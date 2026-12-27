@@ -574,6 +574,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/summary-v2": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Summary V2
+         * @description Each person's figures side by side, and the asset filter that shows each asset type.
+         */
+        get: operations["get_summary_v2_api_summary_v2_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/nps/summary": {
         parameters: {
             query?: never;
@@ -12147,6 +12167,56 @@ export interface components {
             /** Rule Evidence */
             rule_evidence?: string | null;
         };
+        /**
+         * SummaryPersonDto
+         * @description One person's headline figures: the same as `/api/overview` gives for that person.
+         */
+        SummaryPersonDto: {
+            /** Pan Id */
+            pan_id: string;
+            /** Label */
+            label: string;
+            /** Holdings Count */
+            holdings_count: number;
+            /** Net Worth */
+            net_worth: string | null;
+            net_worth_quality: components["schemas"]["QualityDto"];
+            /**
+             * Share Pct
+             * @description Share of the family's net worth, to one decimal.
+             */
+            share_pct: string | null;
+            /** Total Gain */
+            total_gain: string | null;
+            /** Total Gain Pct */
+            total_gain_pct: string | null;
+            gain_quality: components["schemas"]["QualityDto"];
+            /** Xirr Pct */
+            xirr_pct: string | null;
+            /** Xirr Annualised */
+            xirr_annualised: boolean;
+            xirr_quality: components["schemas"]["QualityDto"];
+        };
+        /** SummaryV2Response */
+        SummaryV2Response: {
+            /**
+             * People
+             * @description People with something to show under this asset filter. Empty for one person.
+             */
+            people: components["schemas"]["SummaryPersonDto"][];
+            /**
+             * No Owner Net Worth
+             * @description What accounts without an owner hold: in the family's net worth, in no row.
+             */
+            no_owner_net_worth: string | null;
+            /**
+             * Asset Type Filters
+             * @description For each label in `allocation_rows`, the one of `filters` that shows it.
+             */
+            asset_type_filters: {
+                [key: string]: string;
+            };
+        };
         /** SupportedFormatDto */
         SupportedFormatDto: {
             /** Name */
@@ -14093,6 +14163,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UsWalletStatementResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_summary_v2_api_summary_v2_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+                bucket?: string;
+                /** @description The asset filters on offer. */
+                filters?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SummaryV2Response"];
                 };
             };
             /** @description Validation Error */

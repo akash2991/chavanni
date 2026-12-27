@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
 import { useScopedReport } from "../../hooks/useScopedReport";
-import { OverviewRealized } from "./OverviewRealized";
+import { Realized } from "./Realized";
 
 const figures = (gain: string | null, sale_value: string | null, cost: string | null, unknown = 0) => ({
   gain,
@@ -71,7 +71,7 @@ function Loaded({ panId = "", privacy = false }: { panId?: string; privacy?: boo
   const report = useScopedReport<components["schemas"]["RealizedProfitResponse"]>({
     path: "/api/realized-profit", panId, bucket: "all", refreshToken: 1, wanted: true,
   });
-  return <OverviewRealized report={report} privacy={privacy} onNavigate={onNavigate} />;
+  return <Realized report={report} privacy={privacy} onNavigate={onNavigate} />;
 }
 const card = (props: { panId?: string; privacy?: boolean } = {}) => <Loaded {...props} />;
 const cellsOf = (table: HTMLElement, name: RegExp) =>
@@ -83,7 +83,7 @@ afterEach(() => {
   onNavigate.mockReset();
 });
 
-describe("OverviewRealized", () => {
+describe("Realized", () => {
   it("shows profit by asset class and year, dollars first, with what is unknown counted", async () => {
     answer();
     render(card());

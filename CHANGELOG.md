@@ -5,6 +5,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 ## [Unreleased]
 
 ### Added
+- **New Summary:** the main figures, each person, each asset type and what needs your attention now come first, and the rest is under **More**. **Show original screen** brings the old one back.
 - **Bank:** a new page reads bank statements from HDFC Bank, SBI and Axis Bank, shows where money came from and went, and keeps family transfers apart. **Reconcile** now opens on **Bank and investments**, which matches every investment and withdrawal with its bank payment, both ways; the check of statement units is its second view, **Units**. Net worth, returns and tax don't change.
 - **Your bank's exchange rate:** each US deposit's bank rate now sets the rupee cost of that person's dollar transactions; tax and current values keep using SBI's rates.
 - **INDmoney US stocks import:** upload the US Stocks Transaction Report as downloaded; a bundled broker recipe reads it in dollars. Recipes can now say `currency = "USD"`, by [shikharvaish28](https://github.com/shikharvaish28) (#478).

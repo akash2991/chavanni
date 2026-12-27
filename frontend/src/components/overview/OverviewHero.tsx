@@ -5,7 +5,6 @@ import { InfoTip } from "../common/InfoTip";
 import { QualityBadge } from "../common/QualityBadge";
 import { Money, ReturnBadge } from "../money/Money";
 import { formatDayMonth } from "../../lib/istDate";
-import { useCurrency } from "../../lib/currency";
 import { fmtCompactInr, type OverviewNavigate } from "../../lib/overview";
 import { maskInrText } from "../../lib/privacy";
 import { Button } from "../ui";
@@ -19,10 +18,7 @@ export const OverviewHero: React.FC<{
   sampleMode?: boolean;
   onNavigate: OverviewNavigate;
   onSyncAll: () => void;
-  /** More headline figures, under the main ones. */
-  children?: React.ReactNode;
-}> = ({ data, privacy, syncing, sampleMode = false, onNavigate, onSyncAll, children }) => {
-  const view = useCurrency();
+}> = ({ data, privacy, syncing, sampleMode = false, onNavigate, onSyncAll }) => {
   const dayChangeDates = data.day_change_dates ?? [];
   const benchmarkDiffPp =
     data.twr_pct !== null && data.benchmark_twr_pct !== null
@@ -31,11 +27,11 @@ export const OverviewHero: React.FC<{
   const holdingWord = data.holdings_count === 1 ? "holding" : "holdings";
   const unknownCostValue =
     data.cost_unknown_value !== null && data.cost_unknown_value !== undefined
-      ? fmtCompactInr(Number(data.cost_unknown_value), privacy, view)
+      ? fmtCompactInr(Number(data.cost_unknown_value), privacy)
       : null;
   // A statement gives only an FD's balance: it counts in net worth, but there is no cost.
   const fdSnapshotValue = data.fd_snapshot_value
-    ? fmtCompactInr(Number(data.fd_snapshot_value), privacy, view)
+    ? fmtCompactInr(Number(data.fd_snapshot_value), privacy)
     : null;
   const hasException = data.cost_unknown_count > 0 || data.unpriced_count > 0;
   const noPriceCount = data.unpriced_count - (data.rate_missing_count ?? 0);
@@ -217,7 +213,6 @@ export const OverviewHero: React.FC<{
           </div>
         </div>
       </div>
-      {children}
     </section>
   );
 };
