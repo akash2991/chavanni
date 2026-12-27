@@ -120,9 +120,10 @@ def test_an_unknown_cost_stays_unknown_for_that_person_only(world: World) -> Non
     assert b["market_value"] == "300.00"
 
 
-def test_a_missing_rate_leaves_rupees_unknown_and_dollars_known(world: World) -> None:
-    with write_tx(world.conn):
-        world.conn.execute("DELETE FROM fx_rates")
+def test_a_missing_rate_leaves_rupees_unknown_and_dollars_known(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("chavanni.core.fx.load_bundled_sbi_usd_rates", dict)
     share = world.us_holding("Sample US Co", "equity")
     world.price(share, "130", "2026-12-08", "yahoo_us")
     world.buy(world.acc_a, share, "2026-06-02", "2", "200")

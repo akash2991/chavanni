@@ -14,6 +14,7 @@ import { leavePanel, panelHasTypedText, RightPanel } from "./components/shell/Ri
 import { SessionEnded } from "./components/shell/SessionEnded";
 import { Button, Callout, Card, Spinner, TooltipProvider } from "./components/ui";
 import { hasOpenFocusTrap } from "./hooks/useFocusTrap";
+import { OriginalHoldingsNotes } from "./v2/components/OriginalHoldingsNotes";
 import { OriginalSummaryNotes } from "./v2/components/OriginalSummaryNotes";
 import { versioned } from "./v2/versioned";
 import { useCurrencyChoice } from "./hooks/useCurrencyChoice";
@@ -74,6 +75,8 @@ const OverviewPage = lazyPage(() =>
   import("./pages/OverviewPage").then((m) => ({ default: m.OverviewPage }))
 );
 const SummaryV2 = lazyPage(() => import("./v2/pages/SummaryV2").then((m) => ({ default: m.SummaryV2 })));
+const HoldingsV2 = lazyPage(() => import("./v2/pages/HoldingsV2").then((m) => ({ default: m.HoldingsV2 })));
+const Holdings = versioned("holdings", HoldingsV2, HoldingsPage, OriginalHoldingsNotes);
 const Summary = versioned("overview", SummaryV2, OverviewPage, OriginalSummaryNotes);
 const ReconcilePage = lazyPage(() =>
   import("./pages/ReconcilePage").then((m) => ({ default: m.ReconcilePage }))
@@ -1699,7 +1702,7 @@ const AppRoot: React.FC = () => {
           )}
 
           {tab === "holdings" && (
-            <HoldingsPage
+            <Holdings
               holdings={holdings}
               lots={lots}
               events={events}

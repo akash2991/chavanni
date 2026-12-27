@@ -8,7 +8,7 @@ import { Button } from "../../components/ui";
 import { ChevronDown, ChevronRight } from "../../components/ui/icons";
 import { useLoaded } from "../../hooks/useLoaded";
 import { useScopedReport } from "../../hooks/useScopedReport";
-import { ASSET_BUCKETS } from "../../lib/buckets";
+import { ASSET_BUCKETS, METAL_BUCKETS } from "../../lib/buckets";
 import type { OverviewPageProps } from "../../pages/OverviewPage";
 import { AssetTypes } from "../components/AssetTypes";
 import { Attention } from "../components/Attention";
@@ -28,6 +28,7 @@ export interface SummaryV2Props extends OverviewPageProps {
   onSelectBucket: (bucket: string) => void;
 }
 
+const FILTERS = [...new Set([...ASSET_BUCKETS, ...METAL_BUCKETS].map((b) => b.id))].join(",");
 const MORE_KEY = "chavanni_summary_more";
 
 function savedMore(): boolean {
@@ -86,7 +87,7 @@ const Filled: React.FC<SummaryV2Props> = ({
   const scope = { panId, bucket, refreshToken: data, wanted: true };
   const contributions = useScopedReport<ContributionsResponse>({ path: "/api/contributions", ...scope });
   const realized = useScopedReport<RealizedProfitResponse>({ path: "/api/realized-profit", ...scope });
-  const qs = new URLSearchParams({ bucket, filters: ASSET_BUCKETS.map((b) => b.id).join(",") });
+  const qs = new URLSearchParams({ bucket, filters: FILTERS });
   if (panId) qs.set("pan_id", panId);
   const breakdown = useLoaded<SummaryV2Response>(`/api/summary-v2?${qs}`, data);
   const people = breakdown.data?.people ?? [];

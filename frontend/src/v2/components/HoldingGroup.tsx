@@ -1,0 +1,388 @@
+import React from "react";
+import type { components } from "../../api/schema";
+import { QualityBadge } from "../../components/common/QualityBadge";
+import { Money } from "../../components/money/Money";
+import { Badge, Button, Card } from "../../components/ui";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight } from "../../components/ui/icons";
+import { useCurrency } from "../../lib/currency";
+import { holdingName } from "../../lib/holdingName";
+import { formatDayMonth } from "../../lib/istDate";
+import { instrumentKindLabel } from "../../lib/labels";
+import { screenText } from "../../lib/privacy";
+import { unmatchedBadgeLabel, unmatchedUnitVerb } from "../../lib/unmatched";
+import {
+  COLUMN_NAMES,
+  cell,
+  columnHeading,
+  columnsOf,
+  hasNavs,
+  OtherRate,
+  type CellContext,
+  type ColumnId,
+} from "./holdingColumns";
+import { rowTotals, shortNames, sumKnown, type Group, type Row } from "./holdingFigures";
+
+type UnmatchedSale = components["schemas"]["UnmatchedSaleDto"];
+
+export interface Sort {
+  id: ColumnId;
+  desc: boolean;
+}
+
+interface HoldingGroupProps {
+  group: Group;
+  /** Already searched, filtered and sorted. */
+  rows: Row[];
+  totalValue: number | null;
+  /** The rate named at the top of the page. */
+  pageRate: string | null;
+  /** False when one person is chosen: there is nobody to split by. */
+  family: boolean;
+  privacy: boolean;
+  sort: Sort;
+  onSort: (id: ColumnId) => void;
+  openIds: ReadonlySet<number>;
+  onToggle: (instrumentId: number) => void;
+  selectedInstrumentId: number | null;
+  onSelectInstrument: (id: number) => void;
+  accountName: (sale: UnmatchedSale) => string;
+}
+
+const code = ({ holding: h }: Row, privacy: boolean): string =>
+  h.isin ||
+  (h.ticker !== holdingName(h) && h.ticker) ||
+  (h.us_wallet
+    ? "At a US broker"
+    : [instrumentKindLabel(h.kind), !privacy && h.fd_reference_masked].filter(Boolean).join(" · "));
+
+/** Name, badges and the notes that say what is wrong or still due. */
+const Title: React.FC<{ row: Row } & Pick<HoldingGroupProps, "privacy" | "accountName" | "pageRate">> = ({
+  row,
+  privacy,
+  accountName,
+  pageRate,
+}) => {
+  const view = useCurrency();
+  const h = row.holding;
+  const sales = h.unmatched_sales ?? [];
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-x-1.5 font-semibold text-ink">
+        <span className="break-words">{holdingName(h)}</span>
+        {h.nps_details?.locked && <Badge>Locked</Badge>}
+        {h.plan_type === "regular" && <Badge tone="warning">Regular</Badge>}
+        <QualityBadge quality={h.quality} subject={holdingName(h)} compact />
+      </div>
+      {h.full_name && <div className="text-xs text-ink-muted">{h.full_name}</div>}
+      <div className="text-xs text-ink-muted">
+        <span className="font-mono-code">{code(row, privacy)}</span>
+        {h.sub_category ? ` · ${h.sub_category}` : ""}
+      </div>
+      {sales.length > 0 && (
+        <details className="text-xs text-warning" onClick={(e) => e.stopPropagation()}>
+          <summary className="cursor-pointer">{unmatchedBadgeLabel(sales)}</summary>
+          {sales.map((s) => (
+            <p key={s.event_id}>
+              {s.units} units {unmatchedUnitVerb([s])} on {s.sell_date} ({accountName(s)}): {s.cause}
+            </p>
+          ))}
+        </details>
+      )}
+      {h.pending_bonus_note && (
+        <div className="text-xs text-warning">{screenText(h.pending_bonus_note, privacy)}</div>
+      )}
+      {h.fx_missing_date && (
+        <div className="text-xs text-warning">
+          No exchange rate for {formatDayMonth(h.fx_missing_date)}, so there is no rupee value
+        </div>
+      )}
+      <OtherRate row={row} pageRate={pageRate} inRupees={view.choice === "INR"} />
+    </>
+  );
+};
+
+/** Who holds it. With more than one person it opens their lines. */
+const Holders: React.FC<{ row: Row; open: boolean; onToggle: () => void }> = ({ row, open, onToggle }) => {
+  const names = shortNames(row.people.map((p) => p.label));
+  const uneven = Object.keys(row.gaps).length > 0;
+  if (names.length <= 1 && !uneven) {
+    return names.length === 1 ? <div className="text-xs text-ink-muted">{names[0]}</div> : null;
+  }
+  const count = names.length === 1 ? "1 person" : `${names.length} people`;
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="-ml-2 h-auto! min-h-7 max-w-full whitespace-normal! text-left"
+      aria-expanded={open}
+      aria-label={`${holdingName(row.holding)}, held by ${names.join(", ") || "nobody named"}: each person's part`}
+      icon={open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle();
+      }}
+    >
+      {names.length > 0 && names.length <= 3 ? `${count}: ${names.join(", ")}` : count}
+    </Button>
+  );
+};
+
+const GapNote: React.FC<{ row: Row; privacy: boolean }> = ({ row, privacy }) => {
+  const native = row.gaps.native_market_value;
+  const value = native ?? row.gaps.market_value;
+  return (
+    <span className="text-sm text-warning">
+      These lines don&apos;t add up to the holding.{" "}
+      {value !== undefined && (
+        <>
+          <Money
+            value={value}
+            currency={native !== undefined ? row.holding.currency : "INR"}
+            privacy={privacy}
+            decimals={2}
+          />{" "}
+          of its value is in nobody&apos;s line.{" "}
+        </>
+      )}
+      An account may have no owner: check Settings.
+    </span>
+  );
+};
+
+/** What a group's subtotal leaves out, in words. */
+function leftOut(rows: Row[], groupId: string, costUnknown: number, unpriced: number): string | null {
+  if (groupId === "fixed_deposits") {
+    const n = rows.filter((r) => !r.deposit?.principal).length;
+    return n > 0 ? `The subtotal leaves out the principal of ${n} ${n === 1 ? "deposit" : "deposits"}: it isn't known.` : null;
+  }
+  const parts = [
+    groupId !== "cash" && costUnknown > 0 && `invested and gain leave out ${costUnknown} without a known cost`,
+    unpriced > 0 && `all amounts leave out ${unpriced} without a value`,
+  ].filter(Boolean);
+  if (parts.length === 0) return null;
+  const text = parts.join("; ");
+  return `In the subtotal, ${text}.`;
+}
+
+/** One asset type: a table on a wide screen, cards on a phone, and its subtotal. */
+export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
+  const { group, rows, totalValue, privacy, sort, onSort, openIds, onToggle, onSelectInstrument } = props;
+  const view = useCurrency();
+  const columns = columnsOf(group.id);
+  const totals = rowTotals(rows.map((r) => r.holding), view);
+  const inRupees = rowTotals(rows.map((r) => r.holding), { choice: "INR", usdRate: null });
+  const own = { currency: totals.currency, decimals: totals.currency === "INR" ? 0 : 2, privacy };
+  const note = leftOut(rows, group.id, totals.costUnknownCount, totals.unpricedCount);
+
+  const subtotal = (id: ColumnId): React.ReactNode => {
+    switch (id) {
+      case "weight":
+        return inRupees.netWorth !== null && totalValue
+          ? `${((inRupees.netWorth / totalValue) * 100).toFixed(1)}%`
+          : "—";
+      case "invested":
+        return <Money value={totals.invested} {...own} />;
+      case "value":
+        return <Money value={totals.netWorth} {...own} />;
+      case "gain":
+        return <Money value={totals.gain} pct={totals.gainPct} signed showArrow {...own} />;
+      case "principal":
+        return <Money value={sumKnown(rows.map((r) => r.deposit?.principal))} privacy={privacy} />;
+      case "interest":
+        return <Money value={sumKnown(rows.map((r) => r.deposit?.interest))} privacy={privacy} />;
+      default:
+        return null;
+    }
+  };
+
+  const context = (row: Row, open: boolean): CellContext => ({ row, group, totalValue, exact: open, privacy });
+  const lines = (row: Row) =>
+    row.people.map((p) => ({
+      person: p,
+      part: { amounts: p, units: p.units, deposit: p.deposit },
+      name: (
+        <>
+          {p.label}
+          {p.share_pct !== null && <span className="text-ink-muted"> · {p.share_pct}% of this</span>}
+        </>
+      ),
+    }));
+
+  return (
+    <section aria-label={group.label} className="space-y-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <h2 className="text-lg font-semibold tracking-tight">
+          {group.label} <span className="text-sm font-normal text-ink-muted">({rows.length})</span>
+        </h2>
+        {group.prices_as_of && (
+          <span className="text-sm text-ink-muted">
+            {hasNavs(group.id) ? "NAVs" : "Prices"} of {formatDayMonth(group.prices_as_of)}
+          </span>
+        )}
+      </div>
+
+      <Card className="hidden overflow-x-auto md:block" tabIndex={0} role="region" aria-label={`${group.label} table`}>
+        <table className="cv-ledger-table" aria-label={group.label}>
+          <thead>
+            <tr>
+              {(["name", ...columns] as ColumnId[]).map((id, i) => (
+                <th
+                  key={id}
+                  onClick={() => onSort(id)}
+                  aria-sort={sort.id === id ? (sort.desc ? "descending" : "ascending") : undefined}
+                  className={`cursor-pointer select-none hover:text-ink ${i === 0 ? "cv-sticky-col" : "num"}`}
+                >
+                  <span className="inline-flex items-center gap-1">
+                    {columnHeading(id, group.id)}
+                    {sort.id === id &&
+                      (sort.desc ? (
+                        <ArrowDown className="size-3 text-accent" />
+                      ) : (
+                        <ArrowUp className="size-3 text-accent" />
+                      ))}
+                  </span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => {
+              const id = row.holding.instrument_id;
+              const open = openIds.has(id);
+              return (
+                <React.Fragment key={id}>
+                  <tr
+                    tabIndex={0}
+                    className="cursor-pointer"
+                    data-selected={props.selectedInstrumentId === id ? "true" : undefined}
+                    onClick={(e) => {
+                      // A focused row is the place Esc returns to when its panel closes.
+                      e.currentTarget.focus({ preventScroll: true });
+                      onSelectInstrument(id);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+                      e.preventDefault();
+                      onSelectInstrument(id);
+                    }}
+                  >
+                    <td className="cv-sticky-col">
+                      <div className="min-w-40 max-w-72">
+                        <Title row={row} {...props} />
+                        {props.family && <Holders row={row} open={open} onToggle={() => onToggle(id)} />}
+                      </div>
+                    </td>
+                    {columns.map((column) => (
+                      <td key={column} className="num">
+                        {cell(column, context(row, open))}
+                      </td>
+                    ))}
+                  </tr>
+                  {open &&
+                    lines(row).map(({ person, part, name }) => (
+                      <tr key={person.pan_id} data-testid="person-line">
+                        <td className="cv-sticky-col">
+                          <div className="pl-5 text-sm">{name}</div>
+                        </td>
+                        {columns.map((column) => (
+                          <td key={column} className="num text-sm">
+                            {cell(column, context(row, true), part)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  {open && Object.keys(row.gaps).length > 0 && (
+                    <tr>
+                      <td colSpan={columns.length + 1}>
+                        <GapNote row={row} privacy={privacy} />
+                      </td>
+                    </tr>
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td>Subtotal</td>
+              {columns.map((column) => (
+                <td key={column} className="num">
+                  {subtotal(column)}
+                </td>
+              ))}
+            </tr>
+          </tfoot>
+        </table>
+      </Card>
+
+      <div className="space-y-2 md:hidden" data-testid="holding-cards">
+        {rows.map((row) => {
+          const id = row.holding.instrument_id;
+          const open = openIds.has(id);
+          return (
+            <Card
+              as="article"
+              key={id}
+              aria-label={holdingName(row.holding)}
+              data-selected={props.selectedInstrumentId === id ? "true" : undefined}
+              className={`cursor-pointer space-y-2 p-3 ${props.selectedInstrumentId === id ? "border-accent" : ""}`}
+              onClick={() => onSelectInstrument(id)}
+            >
+              <Title row={row} {...props} />
+              <Fields columns={columns} group={group} render={(c) => cell(c, context(row, open))} />
+              <div className="flex flex-wrap items-center justify-between gap-x-2">
+                {props.family ? <Holders row={row} open={open} onToggle={() => onToggle(id)} /> : <span />}
+                <Button
+                  variant="link"
+                  size="sm"
+                  aria-label={`View details for ${holdingName(row.holding)}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectInstrument(id);
+                  }}
+                >
+                  Details
+                </Button>
+              </div>
+              {open &&
+                lines(row).map(({ person, part, name }) => (
+                  <div key={person.pan_id} className="space-y-1 border-t border-rule pt-2">
+                    <div className="text-sm">{name}</div>
+                    <Fields columns={columns} group={group} render={(c) => cell(c, context(row, true), part)} />
+                  </div>
+                ))}
+              {open && Object.keys(row.gaps).length > 0 && <GapNote row={row} privacy={privacy} />}
+            </Card>
+          );
+        })}
+        <Card className="space-y-1 bg-surface-sunken p-3">
+          <div className="text-sm font-semibold">{group.label}: subtotal</div>
+          <Fields columns={columns} group={group} render={subtotal} />
+        </Card>
+      </div>
+      {note && <p className="text-sm text-ink-muted">{note}</p>}
+    </section>
+  );
+};
+
+/** A phone card's figures, two to a line, leaving out columns that have nothing for it. */
+const Fields: React.FC<{
+  columns: ColumnId[];
+  group: Group;
+  render: (id: ColumnId) => React.ReactNode;
+}> = ({ columns, group, render }) => (
+  <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-sm tabular-nums">
+    {columns.map((id) => {
+      const shown = render(id);
+      if (shown === null) return null;
+      return (
+        <div key={id} className="min-w-0">
+          <dt className="text-xs text-ink-muted">
+            {id === "price" && hasNavs(group.id) ? "NAV" : COLUMN_NAMES[id]}
+          </dt>
+          <dd className="break-words">{shown}</dd>
+        </div>
+      );
+    })}
+  </dl>
+);

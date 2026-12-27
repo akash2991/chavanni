@@ -74,7 +74,7 @@ afterEach(() => {
 });
 
 describe("UsWallet", () => {
-  it("shows each balance in dollars first, and what is wrong with an incomplete one", async () => {
+  it("shows each balance in dollars, and what is wrong with an incomplete one", async () => {
     serve(list([wallet({ replaced: [{ instrument_id: 3, name: "Broker cash" }] }), RAVI]));
     const { container } = render(card());
     await screen.findByText("Asha");
@@ -83,7 +83,7 @@ describe("UsWallet", () => {
     expect(asha.textContent).toMatch(/Sample US Broker · last entry 4 Jun 2025/);
     expect(asha.textContent).toMatch(/“Broker cash”, entered by hand, is no longer counted/);
     expect(ravi.textContent).toMatch(/−\$20\.00.*not in net worth.*falls below zero/);
-    expect(container.textContent).toMatch(/Total without 1 incomplete\$325\.75₹29,318/);
+    expect(container.textContent).toMatch(/Total without 1 incomplete\$325\.75Worked out/);
     expect(container.textContent).toMatch(/Worked out from your files/);
   });
 

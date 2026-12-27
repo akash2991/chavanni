@@ -10,9 +10,9 @@ import {
 import { Button, Popover, SegmentedControl } from "../ui";
 
 const ABOUT: Record<CurrencyChoice, string> = {
-  original: "Indian holdings in rupees, US holdings in dollars.",
-  INR: "Everything in rupees. US holdings show their dollars underneath.",
-  USD: "Everything in dollars. US holdings show their own dollar figures.",
+  original: "Indian holdings in rupees, US holdings in dollars. Totals of both are in rupees.",
+  INR: "Everything in rupees.",
+  USD: "Everything in dollars. US holdings show their own dollar figures; the rest is converted.",
 };
 
 const SHORT: Record<CurrencyChoice, string> = { original: "₹/$", INR: "₹", USD: "$" };

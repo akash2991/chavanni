@@ -31,12 +31,12 @@ describe("amounts under the currency switch", () => {
     expect(shown(usd, <Money value="10" currency="USD" privacy={false} />).textContent).toBe("$10");
   });
 
-  it("swaps a US holding's two real figures instead of converting either", () => {
+  it("shows one of a US holding's two real figures and converts neither", () => {
     const holding = (
       <DualMoney value="900" pct="5" native="10" nativePct="4" nativeCurrency="USD" privacy={false} />
     );
-    expect(shown(usd, holding).textContent).toBe("$10.00 (+4.0%)₹900 (+5.0%)");
-    expect(shown(inr, holding).textContent).toBe("₹900 (+5.0%)$10.00 (+4.0%)");
+    expect(shown(usd, holding).textContent).toBe("$10.00 (+4.0%)");
+    expect(shown(inr, holding).textContent).toBe("₹900 (+5.0%)");
   });
 
   it("masks amounts in the shown currency, with no amount in the tooltip", () => {

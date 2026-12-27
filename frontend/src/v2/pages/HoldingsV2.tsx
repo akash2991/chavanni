@@ -1,0 +1,221 @@
+import React, { useMemo, useState } from "react";
+import { Download, Plus, Upload } from "../../components/ui/icons";
+import { HoldingsEventsTab } from "../../components/holdings/HoldingsEventsTab";
+import { HoldingsLotsTab } from "../../components/holdings/HoldingsLotsTab";
+import type { PosFilter } from "../../components/holdings/HoldingsPositionsTab";
+import { useAllEvents } from "../../hooks/useAllEvents";
+import { useHoldingsEvents } from "../../hooks/useHoldingsEvents";
+import { ShortfallNotice } from "../../components/common/ShortfallNotice";
+import NpsPanel from "../../components/nps/NpsPanel";
+import { Button, Callout, Tabs, buttonClass } from "../../components/ui";
+import type { HoldingsPageProps } from "../../pages/HoldingsPage";
+import { Positions } from "../components/Positions";
+
+/** Our Holdings: the same tabs and actions as the original, with our own Positions. */
+export const HoldingsV2: React.FC<HoldingsPageProps> = ({
+  holdings,
+  lots,
+  events: newestEvents,
+  unmatchedSales,
+  selectedPan,
+  selectedInstrumentId = null,
+  bucket = "all",
+  privacy,
+  sampleMode = false,
+  onSelectInstrument,
+  onOpenManualPanel,
+  onOpenInbox,
+  onEditEvent,
+  onDeleteEvent,
+  onBulkDeleteEvents,
+  summary = null,
+  accounts = [],
+  onDataChanged,
+  notice = null,
+}) => {
+  const ownerByAccount = useMemo(
+    () => new Map(accounts.map((a) => [a.id, a.owner_pan])),
+    [accounts]
+  );
+  const [subTab, setSubTab] = useState<"positions" | "lots" | "events">("positions");
+  // Kept here so the chosen filter is still set after a visit to another tab.
+  const [posFilter, setPosFilter] = useState<PosFilter>("all");
+  const eventTotal = Math.max(summary?.ledger_event_count ?? 0, newestEvents.length);
+  const {
+    events,
+    error: eventsError,
+    retry: retryEvents,
+  } = useAllEvents({
+    events: newestEvents,
+    total: eventTotal,
+    wanted: subTab === "events",
+    panId: selectedPan ?? "",
+    bucket,
+  });
+  const ev = useHoldingsEvents({
+    events,
+    subTab,
+    privacy,
+    scopeKey: `${selectedPan ?? ""}|${bucket}`,
+    onDeleteEvent,
+  });
+  const {
+    actionMsg,
+    actionErr,
+    deleteShortfall,
+    setDeleteShortfall,
+    actionBusy,
+    setActionBusy,
+    setActionErr,
+    setActionMsg,
+    setSelectedEventIds,
+    setConfirmBulkDelete,
+  } = ev;
+
+  // Most people have no NPS, so the block comes first only for those who do. It keeps its place
+  // while they add their first contribution in it.
+  const npsScope = `${selectedPan ?? ""}|${bucket}`;
+  const hasNps = bucket === "nps" || holdings.some((h) => h.kind === "nps");
+  const [npsPlace, setNpsPlace] = useState({ scope: npsScope, first: hasNps });
+  if (npsPlace.scope !== npsScope) setNpsPlace({ scope: npsScope, first: hasNps });
+  const npsFirst = npsPlace.first;
+  const npsPanel = (bucket === "all" || bucket === "nps") && (
+    <NpsPanel privacy={privacy} selectedPan={selectedPan} onChanged={onDataChanged} />
+  );
+
+  return (
+    <div className="space-y-4">
+      <h1 className="sr-only">Holdings</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Tabs
+          label="Holdings views"
+          value={subTab}
+          onValueChange={setSubTab}
+          items={[
+            { value: "positions", label: `Positions (${holdings.length})` },
+            { value: "lots", label: `Open lots (${lots.length})` },
+            { value: "events", label: `Ledger events (${eventTotal})` },
+          ]}
+        />
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="primary" icon={<Plus />} onClick={onOpenManualPanel}>
+            Add transaction / asset
+          </Button>
+          <Button icon={<Upload />} onClick={onOpenInbox}>
+            Import CAS / Excel
+          </Button>
+          <a
+            href="/api/export/ledger.zip"
+            download={sampleMode ? "chavanni_sample_ledger.zip" : "chavanni_ledger.zip"}
+            title="Complete importable ledger archive: portfolio, history, corporate actions, tax-class choices and settings"
+            className={buttonClass("secondary", "md")}
+          >
+            <Download />
+            <span>Full ledger archive</span>
+          </a>
+          <a
+            href={
+              selectedPan
+                ? `/api/export/ledger.csv?pan_id=${encodeURIComponent(selectedPan)}`
+                : "/api/export/ledger.csv"
+            }
+            download={sampleMode ? "chavanni_sample_ledger.csv" : "chavanni_ledger.csv"}
+            title="Current ledger events as CSV"
+            className={buttonClass("secondary", "md")}
+          >
+            <Download />
+            <span>Export CSV</span>
+          </a>
+        </div>
+      </div>
+
+      {notice && (
+        <div role="status">
+          <Callout tone="success">{notice}</Callout>
+        </div>
+      )}
+      {npsFirst && npsPanel}
+
+      {actionMsg && (
+        <div role="status">
+          <Callout tone="success">{actionMsg}</Callout>
+        </div>
+      )}
+      {actionErr && (
+        <Callout tone="error">{actionErr}</Callout>
+      )}
+      {deleteShortfall && (
+        <ShortfallNotice
+          shortfalls={deleteShortfall.shortfalls}
+          message={deleteShortfall.message}
+          busy={actionBusy}
+          confirmLabel="Delete anyway"
+          onConfirm={async () => {
+            setActionBusy(true);
+            setActionErr(null);
+            try {
+              if (deleteShortfall.eventId !== undefined) {
+                await onDeleteEvent(deleteShortfall.eventId, true);
+                setSelectedEventIds((prev) => {
+                  const next = new Set(prev);
+                  next.delete(deleteShortfall.eventId as number);
+                  return next;
+                });
+                setActionMsg(`Deleted transaction #${deleteShortfall.eventId}.`);
+              } else {
+                const ids = deleteShortfall.eventIds ?? [];
+                await onBulkDeleteEvents(ids, true);
+                setSelectedEventIds(new Set());
+                setConfirmBulkDelete(false);
+                setActionMsg(`Deleted ${ids.length} selected transaction(s).`);
+              }
+              setDeleteShortfall(null);
+            } catch (err) {
+              setActionErr(
+                err instanceof Error ? err.message : "Failed to delete transaction"
+              );
+            } finally {
+              setActionBusy(false);
+            }
+          }}
+          onCancel={() => setDeleteShortfall(null)}
+        />
+      )}
+
+      {subTab === "positions" && (
+        <Positions
+          holdings={holdings}
+          unmatchedSales={unmatchedSales}
+          panId={selectedPan ?? ""}
+          bucket={bucket}
+          selectedInstrumentId={selectedInstrumentId}
+          privacy={privacy}
+          onSelectInstrument={onSelectInstrument}
+          filter={posFilter}
+          onFilter={setPosFilter}
+          summary={summary}
+          ownerByAccount={ownerByAccount}
+        />
+      )}
+      {!npsFirst && subTab === "positions" && npsPanel}
+
+      {subTab === "lots" && (
+        <HoldingsLotsTab lots={lots} privacy={privacy} onSelectInstrument={onSelectInstrument} />
+      )}
+
+      {subTab === "events" && (
+        <HoldingsEventsTab
+          ev={ev}
+          loaded={events.length}
+          total={eventTotal}
+          loadError={eventsError}
+          onRetryLoad={retryEvents}
+          onEditEvent={onEditEvent}
+          onSelectInstrument={onSelectInstrument}
+          onBulkDeleteEvents={onBulkDeleteEvents}
+        />
+      )}
+    </div>
+  );
+};

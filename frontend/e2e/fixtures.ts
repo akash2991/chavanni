@@ -292,7 +292,7 @@ export class AppServer {
 }
 
 /** The pages in src/v2/screens.ts. */
-const NEW_SCREENS = ["overview"];
+const NEW_SCREENS = ["overview", "holdings"];
 
 export async function signInWithCreateSession(
   server: AppServer,
@@ -300,7 +300,7 @@ export async function signInWithCreateSession(
   options: { fresh?: boolean; newScreens?: boolean } = {}
 ): Promise<void> {
   if (!options.newScreens) {
-    // Upstream's specs check upstream's screens; ours have their own spec (summary_v2.spec.ts).
+    // Upstream's specs check upstream's screens; ours have their own spec (*_v2.spec.ts).
     await context.addInitScript((pages) => {
       try {
         for (const page of pages) {

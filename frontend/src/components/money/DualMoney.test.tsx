@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { CurrencyContext } from "../../lib/currency";
 import { DualMoney, FxRateNote } from "./DualMoney";
 
 const text = (node: React.ReactElement) => render(node).container.textContent;
@@ -16,21 +17,24 @@ describe("DualMoney", () => {
     showArrow: true,
   };
 
-  it("puts the dollar figure first, each with its own percentage", () => {
-    expect(text(<DualMoney {...gain} privacy={false} />)).toBe("▼ −$120.50 (−3.1%)+₹12,345 (+15.2%)");
+  it("shows only the dollar figure, with its own percentage", () => {
+    expect(text(<DualMoney {...gain} privacy={false} />)).toBe("▼ −$120.50 (−3.1%)");
   });
 
-  it("hides both amounts in privacy mode", () => {
+  it("hides the amount in privacy mode", () => {
     const shown = text(<DualMoney {...gain} privacy />) ?? "";
     expect(shown).toContain("$ •••••");
-    expect(shown).toContain("₹ •••••");
     expect(shown).not.toMatch(/120|12,345/);
   });
 
-  it("shows — for unknown rupees under known dollars, and only rupees without dollars", () => {
-    expect(text(<DualMoney value={null} native="10" nativeCurrency="USD" privacy={false} />)).toBe(
-      "$10.00—"
+  it("says a rate is missing instead of showing dollars as rupees, and shows rupees without dollars", () => {
+    const noRate = <DualMoney value={null} native="10" nativeCurrency="USD" privacy={false} />;
+    expect(text(noRate)).toBe("$10.00");
+    const { container } = render(
+      <CurrencyContext.Provider value={{ choice: "INR", usdRate: null }}>{noRate}</CurrencyContext.Provider>
     );
+    expect(container.textContent).toBe("—");
+    expect(container.querySelector("[title*='exchange rate is missing']")).toBeTruthy();
     expect(text(<DualMoney value="900" native={null} nativeCurrency="USD" privacy={false} />)).toBe(
       "₹900"
     );

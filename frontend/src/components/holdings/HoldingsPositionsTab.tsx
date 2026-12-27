@@ -1,10 +1,8 @@
-import { holdingName } from "../../lib/holdingName";
 import { ChevronRight } from "../ui/icons";
 import { EmptyState } from "../common/EmptyState";
 import { InfoTip } from "../common/InfoTip";
 import { LedgerTable } from "../common/LedgerTable";
 import { QualityBadge } from "../common/QualityBadge";
-import { DualMoney, FxRateNote } from "../money/DualMoney";
 import { Money, ReturnBadge } from "../money/Money";
 import React, { useMemo } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
@@ -23,13 +21,6 @@ type UnmatchedSaleDto = components["schemas"]["UnmatchedSaleDto"];
 type HoldingsSummaryResponse = components["schemas"]["HoldingsSummaryResponse"];
 
 export type PosFilter = "all" | "profit" | "loss" | "regular";
-
-const hasNoUnits = (h: HoldingDto): boolean => h.us_wallet || isBalanceAsset(h.kind);
-
-const noGainNote = (h: HoldingDto): string =>
-  h.us_wallet && h.market_value !== null
-    ? "Cash has no gain or loss"
-    : `Needs ${missingFigureNeed(h)}: not guessed`;
 
 export const HoldingsPositionsTab: React.FC<{
   holdings: HoldingDto[];
@@ -86,9 +77,7 @@ export const HoldingsPositionsTab: React.FC<{
   const posColumns = useMemo<ColumnDef<HoldingDto, unknown>[]>(
     () => [
       {
-        id: "name",
-        // The full name is part of the value so that the row filter finds it too.
-        accessorFn: (h) => [holdingName(h), h.full_name].filter(Boolean).join(" "),
+        accessorKey: "name",
         header: "Holding",
         cell: ({ row }) => {
           const h = row.original;
@@ -96,7 +85,7 @@ export const HoldingsPositionsTab: React.FC<{
           return (
             <div className="min-w-[165px] max-w-[190px] sm:max-w-[280px]">
               <div className="font-semibold text-ink flex flex-wrap items-center gap-x-1.5">
-                <span>{holdingName(h)}</span>
+                <span>{h.name}</span>
                 {h.nps_details?.locked && (
                   <Badge className="shrink-0">Locked</Badge>
                 )}
@@ -119,11 +108,10 @@ export const HoldingsPositionsTab: React.FC<{
                     {unmatchedBadgeLabel(unmatchedSales)}
                   </Badge>
                 )}
-                <QualityBadge quality={h.quality} subject={holdingName(h)} compact />
+                <QualityBadge quality={h.quality} subject={h.name} compact />
               </div>
-              {h.full_name && <div className="text-xs text-ink-muted">{h.full_name}</div>}
               <div className="text-xs text-ink-muted font-mono-figure">
-                <span className="font-mono-code">{h.isin || h.ticker || (h.kind === "fixed_deposit" ? ["Fixed Deposit", !privacy && h.fd_reference_masked].filter(Boolean).join(" · ") : h.us_wallet ? "Cash" : instrumentKindLabel(h.kind))}</span>
+                <span className="font-mono-code">{h.isin || h.ticker || (h.kind === "fixed_deposit" ? ["Fixed Deposit", !privacy && h.fd_reference_masked].filter(Boolean).join(" · ") : instrumentKindLabel(h.kind))}</span>
                 {h.sub_category ? ` · ${h.sub_category}` : ""}
               </div>
               {h.pending_bonus_note && (
@@ -169,7 +157,7 @@ export const HoldingsPositionsTab: React.FC<{
         accessorFn: (r) => Number(r.units),
         header: "Units",
         cell: ({ row }) =>
-          hasNoUnits(row.original)
+          isBalanceAsset(row.original.kind)
             ? "—"
             : Number(row.original.units).toLocaleString("en-IN", {
                 minimumFractionDigits: 2,
@@ -181,17 +169,10 @@ export const HoldingsPositionsTab: React.FC<{
         accessorFn: (r) => (r.avg_cost !== null ? Number(r.avg_cost) : -1),
         header: "Avg cost",
         cell: ({ row }) =>
-          hasNoUnits(row.original) ||
-          (row.original.avg_cost === null && row.original.native_avg_cost == null) ? (
+          isBalanceAsset(row.original.kind) || row.original.avg_cost === null ? (
             <span className="text-ink-muted">—</span>
           ) : (
-            <DualMoney
-              value={row.original.avg_cost}
-              native={row.original.native_avg_cost}
-              nativeCurrency={row.original.currency}
-              privacy={privacy}
-              decimals={2}
-            />
+            <Money value={row.original.avg_cost} privacy={privacy} decimals={2} />
           ),
       },
       {
@@ -199,27 +180,21 @@ export const HoldingsPositionsTab: React.FC<{
         accessorFn: (r) => (r.latest_price !== null ? Number(r.latest_price) : -1),
         header: "Price / NAV",
         cell: ({ row }) =>
-          hasNoUnits(row.original) ? (
+          isBalanceAsset(row.original.kind) ? (
             <span className="text-ink-muted">—</span>
           ) : (
             <div>
-              <DualMoney
-                value={row.original.latest_price}
-                native={row.original.native_latest_price}
-                nativeCurrency={row.original.currency}
-                privacy={privacy}
-                decimals={2}
-              />
+              <Money value={row.original.latest_price} privacy={privacy} decimals={2} />
               {row.original.price_date && (
                 <div className="text-2xs text-ink-muted whitespace-nowrap">
                   {row.original.price_date}
                 </div>
               )}
-              <FxRateNote
-                currency={row.original.currency}
-                rate={row.original.fx_rate}
-                date={row.original.fx_rate_date}
-              />
+              {row.original.fx_rate_date && (
+                <div className="text-2xs text-ink-muted whitespace-nowrap">
+                  FX {row.original.fx_rate_date}
+                </div>
+              )}
             </div>
           ),
       },
@@ -231,12 +206,7 @@ export const HoldingsPositionsTab: React.FC<{
           const h = row.original;
           return (
             <span className="inline-flex flex-col items-end">
-              <DualMoney
-                value={h.cost_basis}
-                native={h.native_cost_basis}
-                nativeCurrency={h.currency}
-                privacy={privacy}
-              />
+              <Money value={h.cost_basis} privacy={privacy} />
               {Number(h.bonus_stripping_adjustment ?? "0") > 0 && (
                 <span
                   className="text-2xs text-ink-muted"
@@ -260,12 +230,7 @@ export const HoldingsPositionsTab: React.FC<{
         header: "Market value",
         cell: ({ row }) => (
           <span className="font-semibold">
-            <DualMoney
-              value={row.original.market_value}
-              native={row.original.native_market_value}
-              nativeCurrency={row.original.currency}
-              privacy={privacy}
-            />
+            <Money value={row.original.market_value} privacy={privacy} />
           </span>
         ),
       },
@@ -274,20 +239,16 @@ export const HoldingsPositionsTab: React.FC<{
         accessorFn: (r) => (r.unrealized_gain !== null ? Number(r.unrealized_gain) : -999999999),
         header: "Unrealized P&L",
         cell: ({ row }) =>
-          (row.original.cost_basis === null || row.original.market_value === null) &&
-          row.original.native_unrealized_gain == null ? (
+          row.original.cost_basis === null || row.original.market_value === null ? (
             <span
               className="text-ink-muted"
-              title={noGainNote(row.original)}
+              title={`Needs ${missingFigureNeed(row.original)}: not guessed`}
             >
               —
             </span>
           ) : (
-          <DualMoney
+          <Money
             value={row.original.unrealized_gain}
-            native={row.original.native_unrealized_gain}
-            nativePct={row.original.native_unrealized_gain_pct}
-            nativeCurrency={row.original.currency}
             privacy={privacy}
             signed
             showArrow
@@ -576,9 +537,7 @@ export const HoldingsPositionsTab: React.FC<{
                   </Card>
                 ) : (
                   rows.map((h) => {
-                    const unknownGain =
-                      (h.cost_basis === null || h.market_value === null) &&
-                      h.native_unrealized_gain == null;
+                    const unknownGain = h.cost_basis === null || h.market_value === null;
                     return (
                       <Card as="article"
                         key={h.instrument_id}
@@ -591,13 +550,10 @@ export const HoldingsPositionsTab: React.FC<{
                         <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
                           <div className="min-w-0 flex-1 basis-[12rem] space-y-0.5">
                             <div className="font-semibold text-md leading-snug text-ink break-words">
-                              {holdingName(h)}
+                              {h.name}
                             </div>
-                            {h.full_name && (
-                              <div className="text-xs text-ink-muted break-words">{h.full_name}</div>
-                            )}
                             <div className="text-xs text-ink-muted font-mono-figure break-all">
-                              <span className="font-mono-code">{h.isin || h.ticker || (h.kind === "fixed_deposit" ? ["Fixed Deposit", !privacy && h.fd_reference_masked].filter(Boolean).join(" · ") : h.us_wallet ? "Cash" : instrumentKindLabel(h.kind))}</span>
+                              <span className="font-mono-code">{h.isin || h.ticker || (h.kind === "fixed_deposit" ? ["Fixed Deposit", !privacy && h.fd_reference_masked].filter(Boolean).join(" · ") : instrumentKindLabel(h.kind))}</span>
                               {h.sub_category ? ` · ${h.sub_category}` : ""}
                             </div>
                           </div>
@@ -608,7 +564,7 @@ export const HoldingsPositionsTab: React.FC<{
                             {h.plan_type === "regular" && (
                               <Badge tone="warning">Regular</Badge>
                             )}
-                            <QualityBadge quality={h.quality} subject={holdingName(h)} compact />
+                            <QualityBadge quality={h.quality} subject={h.name} compact />
                           </div>
                         </div>
                         {(h.unmatched_sales ?? []).length > 0 && (
@@ -633,13 +589,7 @@ export const HoldingsPositionsTab: React.FC<{
                               Value
                             </div>
                             <div className="font-semibold text-md text-ink break-words">
-                              <DualMoney
-                                value={h.market_value}
-                                native={h.native_market_value}
-                                nativeCurrency={h.currency}
-                                privacy={privacy}
-                                className="!whitespace-normal break-words"
-                              />
+                              <Money value={h.market_value} privacy={privacy} className="!whitespace-normal break-words" />
                             </div>
                           </div>
                           <div className="min-w-0 text-right">
@@ -650,16 +600,13 @@ export const HoldingsPositionsTab: React.FC<{
                               {unknownGain ? (
                                 <span
                                   className="text-ink-muted"
-                                  title={noGainNote(h)}
+                                  title={`Needs ${missingFigureNeed(h)}: not guessed`}
                                 >
                                   —
                                 </span>
                               ) : (
-                                <DualMoney
+                                <Money
                                   value={h.unrealized_gain}
-                                  native={h.native_unrealized_gain}
-                                  nativePct={h.native_unrealized_gain_pct}
-                                  nativeCurrency={h.currency}
                                   privacy={privacy}
                                   signed
                                   showArrow
@@ -671,10 +618,9 @@ export const HoldingsPositionsTab: React.FC<{
                             </div>
                           </div>
                         </div>
-                        <FxRateNote currency={h.currency} rate={h.fx_rate} date={h.fx_rate_date} />
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs text-ink-muted">
-                            {hasNoUnits(h)
+                            {isBalanceAsset(h.kind)
                               ? "Tap for details"
                               : `${Number(h.units).toLocaleString("en-IN", {
                                   minimumFractionDigits: 2,
@@ -684,7 +630,7 @@ export const HoldingsPositionsTab: React.FC<{
                           <Button
                             variant="link"
                             size="sm"
-                            aria-label={`View details for ${holdingName(h)}`}
+                            aria-label={`View details for ${h.name}`}
                             onClick={(e) => {
                               e.stopPropagation();
                               onSelectInstrument(h.instrument_id);

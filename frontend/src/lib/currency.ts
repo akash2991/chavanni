@@ -55,6 +55,12 @@ export function convertAmount(
   return { amount, currency, converted: false };
 }
 
+/** Whether a holding's own foreign figure is shown, and not its rupees. */
+export const showsNative = (currency: string | null | undefined, view: CurrencyView): boolean => {
+  const own = (currency || "INR").toUpperCase();
+  return own !== "INR" && (view.choice === "original" || view.choice === own);
+};
+
 /** For a chart of past rupee amounts: says that its dollars use today's rate, not each day's. */
 export const pastAmountsNote = (view: CurrencyView): string =>
   rupeesShownIn(view) === "USD" ? " · Approximate dollars, converted at today's rate" : "";

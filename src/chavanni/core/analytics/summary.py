@@ -7,6 +7,9 @@ from decimal import Decimal
 
 from chavanni.core.ledger.models import HUNDRED, ZERO, HoldingSummary, Ledger, classify_asset_label
 
+# A metal fund is also under Mutual funds or ETFs, which can happen to be narrower.
+_METAL_FILTERS = {"Gold": "gold", "Silver": "silver", "Gold & Silver": "metals"}
+
 
 def share_pct(part: Decimal | None, whole: Decimal | None) -> Decimal | None:
     """`part` as a percentage of `whole`. None when either isn't known or there is nothing to share."""
@@ -15,28 +18,36 @@ def share_pct(part: Decimal | None, whole: Decimal | None) -> Decimal | None:
     return part / whole * HUNDRED
 
 
+def asset_label(ledger: Ledger, h: HoldingSummary) -> str:
+    """The asset type a holding counts under in the allocation."""
+    inst = ledger.instruments[h.instrument_id]
+    return classify_asset_label(
+        h.kind,
+        h.scheme_basis,
+        isin=h.isin,
+        name=h.name,
+        sub_category=h.sub_category,
+        guessed=h.scheme_basis_source == "guess",
+        currency=inst.currency,
+        metal=inst.metal,
+    )
+
+
 def filters_by_asset_type(
     ledger: Ledger, holdings: Iterable[HoldingSummary], filters: Iterable[str]
 ) -> dict[str, str]:
-    """The narrowest of `filters` that shows everything counted under each asset type's label."""
+    """The narrowest of `filters` that shows everything counted under each asset type's label.
+
+    A metal opens its own filter whenever that one is offered.
+    """
     held: dict[str, set[int]] = {}
     for h in holdings:
-        label = classify_asset_label(
-            h.kind,
-            h.scheme_basis,
-            isin=h.isin,
-            name=h.name,
-            category=h.category,
-            sub_category=h.sub_category,
-            ticker=h.ticker,
-            guessed=h.scheme_basis_source == "guess",
-            currency=ledger.instruments[h.instrument_id].currency,
-        )
-        held.setdefault(label, set()).add(h.instrument_id)
+        held.setdefault(asset_label(ledger, h), set()).add(h.instrument_id)
     everything = set().union(*held.values()) if held else set()
     shown = {f: {i for i in everything if ledger.instruments[i].matches_bucket(f)} for f in filters}
     found = {
         label: min((f for f in shown if ids <= shown[f]), key=lambda f: len(shown[f]), default=None)
         for label, ids in held.items()
     }
+    found |= {m: f for m, f in _METAL_FILTERS.items() if m in found and f in shown}
     return {label: f for label, f in found.items() if f is not None}

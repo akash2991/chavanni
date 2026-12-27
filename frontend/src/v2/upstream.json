@@ -1,6 +1,8 @@
 {
   "reviewed": "0de31a13b65cfee4e354e792333d67e5ccdbfa4d",
   "beside": {
+    "v2/pages/HoldingsV2.tsx": ["pages/HoldingsPage.tsx"],
+    "v2/components/Positions.tsx": ["components/holdings/HoldingsPositionsTab.tsx"],
     "v2/pages/SummaryV2.tsx": ["pages/OverviewPage.tsx", "components/overview/"],
     "v2/components/Headline.tsx": ["components/overview/OverviewHero.tsx"],
     "v2/components/AssetTypes.tsx": [
@@ -22,6 +24,7 @@
     "api/",
     "charts/",
     "components/common/",
+    "components/holdings/",
     "components/money/",
     "components/overview/OverviewFreshness.tsx",
     "components/overview/OverviewMarginNotes.tsx",

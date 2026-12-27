@@ -9,7 +9,7 @@ import pytest
 
 from tests.support.corporate_action_world import World
 
-FILTERS = "all,mutual_funds,india_stocks,us_stocks,etfs,nps,fixed_gold"
+FILTERS = "all,mutual_funds,india_stocks,us_stocks,etfs,nps,fixed,metals,gold,silver"
 
 
 @pytest.fixture
@@ -60,12 +60,16 @@ def test_every_asset_type_opens_the_narrowest_filter_that_shows_it(world: World)
     _hold(world, world.acc_a, "equity", "Alpha Ltd", "INE000A01011", "30")
     _hold(world, world.acc_a, "mutual_fund", "Sample Flexi Cap Fund", "INF000A01012", "10")
     _hold(world, world.acc_a, "sgb", "Sovereign Gold Bond", "IN0020190115", "2")
+    _hold(world, world.acc_a, "etf", "Sample Silver ETF", "INF000A01020", "2")
+    _hold(world, world.acc_a, "mutual_fund", "Sample Gold and Silver Passive FoF", "INF000A01038", "2")
     client = world.client()
     labels = {r["label"] for r in client.get("/api/overview").json()["allocation_rows"]}
     found = client.get("/api/summary-v2", params={"filters": FILTERS}).json()["asset_type_filters"]
     assert set(found) == labels
     assert found["Indian Stocks"] == "india_stocks"
-    assert set(found.values()) == {"india_stocks", "mutual_funds", "fixed_gold"}
+    assert {label: found[label] for label in ("Gold", "Silver", "Gold & Silver")} == {
+        "Gold": "gold", "Silver": "silver", "Gold & Silver": "metals",
+    }
     narrow = client.get("/api/summary-v2", params={"filters": "equity,india_stocks,nps"}).json()
     assert set(narrow["asset_type_filters"].values()) <= {"equity", "india_stocks"}
     assert client.get("/api/summary-v2").json()["asset_type_filters"] == {}

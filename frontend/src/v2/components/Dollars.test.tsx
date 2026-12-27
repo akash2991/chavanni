@@ -49,7 +49,7 @@ const IN_DOLLARS: CurrencyView = {
 const types = <AssetTypes data={data} filters={{}} privacy={false} onOpen={vi.fn()} />;
 
 describe("US holdings on the new Summary", () => {
-  it("shows an asset type in dollars first and the total in rupees", () => {
+  it("shows an asset type in dollars and the total in rupees", () => {
     render(types);
     const row = screen.getByText("US Stocks & ETFs").closest("tr")?.textContent;
     expect(row).toContain("$1,500.00");
@@ -62,7 +62,7 @@ describe("US holdings on the new Summary", () => {
     expect(screen.getByText("Total").closest("tr")?.textContent).toContain("$1,500.00");
   });
 
-  it("shows a listed holding in dollars first", () => {
+  it("shows a listed holding in dollars", () => {
     const { container } = render(
       <HoldingList
         title="Largest holdings"
@@ -73,6 +73,7 @@ describe("US holdings on the new Summary", () => {
       />
     );
     expect(container.textContent).toContain("$1,500.00");
+    expect(container.textContent).not.toContain("₹");
   });
 
   it.each([

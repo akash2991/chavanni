@@ -1,6 +1,6 @@
 import React from "react";
 import { formatDayMonth } from "../../lib/istDate";
-import { useCurrency } from "../../lib/currency";
+import { showsNative, useCurrency } from "../../lib/currency";
 import { Money, type MoneyProps } from "./Money";
 
 export interface DualMoneyProps extends Omit<MoneyProps, "currency"> {
@@ -11,8 +11,8 @@ export interface DualMoneyProps extends Omit<MoneyProps, "currency"> {
 }
 
 /**
- * A foreign holding's amount: its own currency first, with the rupee figure small under it. The
- * header's switch to rupees puts them the other way round. Both figures are real, never converted.
+ * A foreign holding's amount in one currency: its own, or rupees when the header's switch asks for
+ * them. Both figures come from the server; neither is converted here.
  */
 export const DualMoney: React.FC<DualMoneyProps> = ({
   native,
@@ -20,30 +20,19 @@ export const DualMoney: React.FC<DualMoneyProps> = ({
   nativeCurrency,
   ...rupees
 }) => {
-  const { choice } = useCurrency();
-  const currency = (nativeCurrency || "INR").toUpperCase();
-  if (currency === "INR" || native === null || native === undefined) {
-    return <Money {...rupees} />;
+  const view = useCurrency();
+  if (!nativeCurrency || native === null || native === undefined) return <Money {...rupees} />;
+  if (showsNative(nativeCurrency, view)) {
+    return <Money {...rupees} value={native} pct={nativePct} currency={nativeCurrency} decimals={2} />;
   }
-  const own: MoneyProps = { ...rupees, value: native, pct: nativePct, currency, decimals: 2 };
-  // Switched to dollars, a holding in a third currency still leads with dollars.
-  const ownFirst = choice === "original" || (choice === "USD" && currency === "USD");
-  const [first, second] = ownFirst ? [own, rupees] : [rupees, own];
-  return (
-    <span className="inline-block">
-      <span className="block">
-        <Money {...first} keepCurrency={currency === "USD" || choice !== "USD"} />
+  if (rupees.value === null || rupees.value === undefined) {
+    return (
+      <span className="text-ink-muted whitespace-nowrap" title="No rupee amount: an exchange rate is missing">
+        —
       </span>
-      <span className="block text-xs font-normal text-ink-muted">
-        <Money
-          {...second}
-          keepCurrency
-          showArrow={false}
-          className={`${rupees.className ?? ""} !text-ink-muted`}
-        />
-      </span>
-    </span>
-  );
+    );
+  }
+  return <Money {...rupees} />;
 };
 
 /** The exchange rate a foreign holding's rupee figures use: "$1 = ₹92.48 · 23 Dec". */

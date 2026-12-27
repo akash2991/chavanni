@@ -3,7 +3,7 @@ import { Plus } from "../ui/icons";
 import React, { useEffect, useState } from "react";
 import type { components } from "../../api/schema";
 import { apiJson } from "../../lib/api";
-import { useCurrency } from "../../lib/currency";
+import { showsNative, useCurrency } from "../../lib/currency";
 import { todayIst } from "../../lib/istDate";
 import { currencySymbol } from "../../lib/manualEntry";
 import { QualityBadge } from "../common/QualityBadge";
@@ -158,7 +158,7 @@ const ManualPricePanel: React.FC<{
   onChanged: () => Promise<void>;
 }> = ({ holding, privacy, openSignal, containerRef, onChanged }) => {
   const currency = (holding.currency || "INR").toUpperCase();
-  const rupeesFirst = useCurrency().choice === "INR" && holding.latest_price !== null;
+  const rupeesFirst = !showsNative(currency, useCurrency());
   const isForeign = currency !== "INR";
   const isManualPrice = holding.price_source === "manual";
   const canManualPrice = holding.takes_manual_price;
@@ -258,19 +258,6 @@ const ManualPricePanel: React.FC<{
                   decimals={2}
                 />
               </span>
-              {holding.latest_price != null && (
-                <span className="text-xs text-ink-muted">
-                  (
-                  <Money
-                    value={rupeesFirst ? holding.native_latest_price : holding.latest_price}
-                    currency={rupeesFirst ? currency : "INR"}
-                    keepCurrency
-                    privacy={privacy}
-                    decimals={2}
-                  />
-                  )
-                </span>
-              )}
             </div>
             <div className="text-xs text-ink-muted space-y-0.5">
               {holding.price_date ? (
@@ -464,7 +451,7 @@ export const HoldingDetailSummary: React.FC<{
   ownerByAccount = new Map(),
 }) => {
   const holdingCcy = (detail.holding.currency || "INR").toUpperCase();
-  const avgInRupees = useCurrency().choice === "INR" && detail.holding.avg_cost !== null;
+  const nativeShown = showsNative(holdingCcy, useCurrency());
   const isForeign = holdingCcy !== "INR";
   return (
   <>
@@ -525,6 +512,7 @@ export const HoldingDetailSummary: React.FC<{
               </div>
               {isForeign &&
                 !isSoldOut &&
+                !nativeShown &&
                 detail.holding.share_gain_inr != null &&
                 detail.holding.fx_gain_inr != null && (
                   <div
@@ -582,8 +570,8 @@ export const HoldingDetailSummary: React.FC<{
                 <div className="text-xs text-ink-muted">
                   avg{" "}
                   <Money
-                    value={avgInRupees ? detail.holding.avg_cost : detail.holding.native_avg_cost}
-                    currency={avgInRupees ? "INR" : holdingCcy}
+                    value={nativeShown ? detail.holding.native_avg_cost : detail.holding.avg_cost}
+                    currency={nativeShown ? holdingCcy : "INR"}
                     privacy={privacy}
                     decimals={2}
                   />

@@ -514,6 +514,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/holdings-v2": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Holdings V2
+         * @description Holdings by asset type, each split by person. The totals are those of `/api/holdings`.
+         */
+        get: operations["get_holdings_v2_api_holdings_v2_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/realized-profit": {
         parameters: {
             query?: never;
@@ -6148,6 +6168,20 @@ export interface components {
              */
             kept: number;
         };
+        /** DepositFiguresDto */
+        DepositFiguresDto: {
+            /** Rate Pct */
+            rate_pct: string | null;
+            /** Maturity Date */
+            maturity_date: string | null;
+            /** Principal */
+            principal: string | null;
+            /**
+             * Interest
+             * @description None when no interest is recorded for the deposit.
+             */
+            interest: string | null;
+        };
         /**
          * DepositoryGroupDto
          * @description One (PAN, instrument) group of incoming depository rows and both preview answers.
@@ -7938,6 +7972,92 @@ export interface components {
              */
             bonus_stripping_note?: string | null;
         };
+        /** HoldingGroupDto */
+        HoldingGroupDto: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /**
+             * Prices As Of
+             * @description The newest price day in this group.
+             */
+            prices_as_of: string | null;
+            /** Rows */
+            rows: components["schemas"]["HoldingRowDto"][];
+        };
+        /**
+         * HoldingPersonDto
+         * @description One person's part of a holding, from that person's own holdings.
+         */
+        HoldingPersonDto: {
+            /** Pan Id */
+            pan_id: string;
+            /** Label */
+            label: string;
+            /**
+             * Share Pct
+             * @description Share of this holding's value, to one decimal.
+             */
+            share_pct: string | null;
+            /**
+             * Units
+             * @description None for a balance, such as cash or a deposit.
+             */
+            units: string | null;
+            /** Avg Cost */
+            avg_cost: string | null;
+            /** Cost Basis */
+            cost_basis: string | null;
+            /** Market Value */
+            market_value: string | null;
+            /** Unrealized Gain */
+            unrealized_gain: string | null;
+            /** Unrealized Gain Pct */
+            unrealized_gain_pct: string | null;
+            /** Native Avg Cost */
+            native_avg_cost: string | null;
+            /** Native Cost Basis */
+            native_cost_basis: string | null;
+            /** Native Market Value */
+            native_market_value: string | null;
+            /** Native Unrealized Gain */
+            native_unrealized_gain: string | null;
+            /** Native Unrealized Gain Pct */
+            native_unrealized_gain_pct: string | null;
+            /** Xirr Pct */
+            xirr_pct: string | null;
+            /** Xirr Annualised */
+            xirr_annualised: boolean;
+            /** Xirr Note */
+            xirr_note: string | null;
+            deposit: components["schemas"]["DepositFiguresDto"] | null;
+        };
+        /** HoldingRowDto */
+        HoldingRowDto: {
+            /** Instrument Id */
+            instrument_id: number;
+            /** Has Units */
+            has_units: boolean;
+            /**
+             * Units
+             * @description Unrounded enough to check the lines against.
+             */
+            units: string;
+            deposit: components["schemas"]["DepositFiguresDto"] | null;
+            /**
+             * People
+             * @description Empty when one person is chosen.
+             */
+            people: components["schemas"]["HoldingPersonDto"][];
+            /**
+             * Gaps
+             * @description Total less the lines, by figure, where they don't agree. Empty when they do.
+             */
+            gaps: {
+                [key: string]: string;
+            };
+        };
         /**
          * HoldingsSummaryResponse
          * @description Aggregate data-quality state for the Holdings page ribbon (same model as Overview).
@@ -7951,6 +8071,14 @@ export interface components {
              * @description All ledger events in this scope; `/api/events` gives the newest `limit`.
              */
             ledger_event_count: number;
+        };
+        /** HoldingsV2Response */
+        HoldingsV2Response: {
+            /**
+             * Groups
+             * @description Every holding once, in the order to show.
+             */
+            groups: components["schemas"]["HoldingGroupDto"][];
         };
         /** IgnoredInstrumentDto */
         IgnoredInstrumentDto: {
@@ -14408,6 +14536,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ContributionsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_holdings_v2_api_holdings_v2_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+                bucket?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HoldingsV2Response"];
                 };
             };
             /** @description Validation Error */

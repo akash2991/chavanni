@@ -7,16 +7,15 @@ from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
+from chavanni.core.analytics.summary import asset_label, share_pct
 from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND, is_summary_deposit
 from chavanni.core.ledger.fixed_deposits import deposit_terms
 from chavanni.core.ledger.models import (
-    HUNDRED,
     ZERO,
     ForeignHoldingBreakdown,
     HoldingSummary,
     Ledger,
     ReplayResult,
-    classify_asset_label,
 )
 from chavanni.core.rounding import PAISE, to_paisa
 
@@ -60,18 +59,7 @@ _NO_UNITS_KINDS = frozenset({"epf", "ppf", FIXED_DEPOSIT_KIND})
 
 def holding_group(ledger: Ledger, h: HoldingSummary) -> str:
     """The one group a holding is listed in. It follows the asset allocation's own label."""
-    inst = ledger.instruments[h.instrument_id]
-    label = classify_asset_label(
-        h.kind,
-        h.scheme_basis,
-        isin=h.isin,
-        name=h.name,
-        sub_category=h.sub_category,
-        guessed=h.scheme_basis_source == "guess",
-        currency=inst.currency,
-        metal=inst.metal,
-    )
-    return _GROUP_OF_LABEL.get(label, "other")
+    return _GROUP_OF_LABEL.get(asset_label(ledger, h), "other")
 
 
 def has_units(h: HoldingSummary) -> bool:
@@ -188,10 +176,6 @@ def round_to_total(parts: Sequence[Decimal], total: Decimal) -> list[Decimal] | 
     return rounded
 
 
-def _share(part: Decimal | None, whole: Decimal | None) -> Decimal | None:
-    return part / whole * HUNDRED if part is not None and whole else None
-
-
 def split_by_person(
     whole: HoldingSummary,
     whole_native: ForeignHoldingBreakdown | None,
@@ -218,7 +202,7 @@ def split_by_person(
             gaps["units"] = units_left
     return HoldingSplit(
         lines=tuple(
-            PersonLine(pan, h, native, f, _share(h.market_value, whole.market_value))
+            PersonLine(pan, h, native, f, share_pct(h.market_value, whole.market_value))
             for (pan, h, native), f in zip(own, figures, strict=True)
         ),
         gaps=gaps,

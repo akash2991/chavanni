@@ -25,6 +25,7 @@ All figures render through `<Money>` and `<ReturnBadge>` (`frontend/src/componen
 | INR in summaries/axes | Compact `₹1.25 L`, `₹4.21 Cr` |
 | Change | `▲ +₹12,430 (+2.4%)` / `▼ −₹12,430 (−2.4%)` with true minus `−` |
 | Returns | Always labelled `Portfolio TWR · portfolio` / `Your Money (XIRR)` to one decimal place (`p.a.` when annualised) |
+| Foreign holding | One currency at a time, through `<DualMoney>`: its own, or rupees when the switch asks for them. The rate and its date appear once per page |
 | Unavailable | `—`, never `₹0` |
 | Bonus-stripping adjustment | Shown separately from paid cost/invested with the "Not verified" note; tax cost includes it, paid cost stays what was paid |
 | Privacy mode | Fixed-width `₹ •••••`; percentages stay visible |

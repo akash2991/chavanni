@@ -84,7 +84,7 @@ afterEach(() => {
 });
 
 describe("Realized", () => {
-  it("shows profit by asset class and year, dollars first, with what is unknown counted", async () => {
+  it("shows profit by asset class and year, US sales in dollars, with what is unknown counted", async () => {
     answer();
     render(card());
     const table = await screen.findByRole("table", { name: "Realized profit and loss" });
@@ -92,7 +92,7 @@ describe("Realized", () => {
       "Sold", "Lifetime", "FY 2025-26", "FY 2024-25",
     ]);
     expect(cellsOf(table, /^US stocks/)).toEqual([
-      "US stocks & ETFs", "▲ +$29.00+₹2,968", "▲ +$29.00+₹2,968", "No sales",
+      "US stocks & ETFs", "▲ +$29.00", "▲ +$29.00", "No sales",
     ]);
     expect(cellsOf(table, /^Mutual funds/)).toEqual([
       "Mutual funds", "▼ −₹551 unknown", "No sales", "▼ −₹551 unknown",
@@ -112,7 +112,7 @@ describe("Realized", () => {
       "Lifetime▲ +₹2,913",
       "This year (FY 2026-27)No sales",
       "Mutual funds, lifetime▼ −₹55",
-      "US stocks & ETFs, lifetime▲ +$29.00+₹2,968",
+      "US stocks & ETFs, lifetime▲ +$29.00",
     ]);
   });
 
