@@ -35,6 +35,7 @@ from chavanni.core.ledger.engine import (
     compute_holdings,
     compute_reconcile,
     event_facts,
+    foreign_holding_breakdowns,
     has_scope_events,
     replay_lots,
     scheme_class_on,
@@ -43,6 +44,7 @@ from chavanni.core.ledger.engine import (
 from chavanni.core.ledger.models import (
     HUNDRED,
     ZERO,
+    ForeignHoldingBreakdown,
     HoldingSummary,
     Ledger,
     ReplayResult,
@@ -96,6 +98,12 @@ class AllocationRowData:
     cost_unknown_value: str | None
     unpriced_count: int
     quality: Any
+    # Set only when every holding in the row is in this one foreign currency.
+    native_currency: str | None = None
+    native_cost_basis: str | None = None
+    native_market_value: str | None = None
+    native_unrealized_gain: str | None = None
+    native_unrealized_gain_pct: str | None = None
 
 
 @dataclass(slots=True)
@@ -138,6 +146,8 @@ class OverviewHoldingData:
     day_change: str | None
     day_change_pct: str | None
     pending_bonus_note: str | None
+    native_currency: str | None = None
+    native_market_value: str | None = None
 
 
 @dataclass(slots=True)
@@ -245,9 +255,54 @@ def format_inr_lead(val: Decimal) -> str:
     return f"{sign}₹{abs_v:,.0f}"
 
 
-def _map_overview_holding(h: HoldingSummary, total_market_value: Decimal) -> OverviewHoldingData:
+def _native_row_figures(
+    holdings: list[HoldingSummary],
+    foreign: Mapping[int, ForeignHoldingBreakdown],
+) -> dict[str, str | None]:
+    """An allocation row's figures in the one foreign currency all its holdings share.
+
+    Counts the same holdings as the rupee figures: priced ones, and for cost and gain only those
+    whose cost is known. A figure missing for any counted holding leaves the total unknown.
+    """
+    parts = [foreign.get(h.instrument_id) for h in holdings]
+    currencies = {p.native_currency if p is not None else None for p in parts}
+    if len(currencies) != 1 or None in currencies:
+        return {}
+
+    def total(values: list[Decimal | None]) -> Decimal | None:
+        known = [v for v in values if v is not None]
+        return sum(known, ZERO) if known and len(known) == len(values) else None
+
+    priced = [
+        (h, p) for h, p in zip(holdings, parts, strict=True) if p and h.market_value is not None
+    ]
+    costed = [p for h, p in priced if h.cost_basis is not None]
+    gain = total([p.native_unrealized_gain for p in costed])
+    costed_value = total([p.native_market_value for p in costed])
+    # Value less gain is the tax cost, which the rupee percentage is also taken on.
+    gain_base = costed_value - gain if costed_value is not None and gain is not None else None
+    gain_pct = (
+        gain / gain_base * HUNDRED
+        if gain is not None and gain_base is not None and gain_base > ZERO
+        else None
+    )
+    return {
+        "native_currency": currencies.pop(),
+        "native_cost_basis": _s(total([p.native_cost_basis for p in costed])),
+        "native_market_value": _s(total([p.native_market_value for _, p in priced])),
+        "native_unrealized_gain": _s(gain),
+        "native_unrealized_gain_pct": _s(gain_pct, 1),
+    }
+
+
+def _map_overview_holding(
+    h: HoldingSummary,
+    total_market_value: Decimal,
+    foreign: Mapping[int, ForeignHoldingBreakdown],
+) -> OverviewHoldingData:
     mv = h.market_value or ZERO
     wt = (mv / total_market_value * HUNDRED) if total_market_value > ZERO else ZERO
+    native = foreign.get(h.instrument_id)
     return OverviewHoldingData(
         instrument_id=h.instrument_id,
         name=h.name,
@@ -260,6 +315,8 @@ def _map_overview_holding(h: HoldingSummary, total_market_value: Decimal) -> Ove
         day_change=_s(h.day_change),
         day_change_pct=_s(h.day_change_pct, 1),
         pending_bonus_note=h.pending_bonus_note,
+        native_currency=native.native_currency if native is not None else None,
+        native_market_value=_s(native.native_market_value) if native is not None else None,
     )
 
 
@@ -378,13 +435,26 @@ def compute_overview(
     period: str,
     today: date,
     replay: ReplayResult | None = None,
+    native_ledger: Ledger | None = None,
+    native_replay: ReplayResult | None = None,
 ) -> OverviewData:
-    """Compute every figure the Overview page and API show for one scope and period."""
+    """Compute every figure the Overview page and API show for one scope and period.
+
+    `native_ledger` adds the dollar figures of foreign holdings; without it they stay unset.
+    """
     from chavanni.core.ledger.models import require_rupee_ledger
 
     require_rupee_ledger(ledger, "compute_overview")
     rep = replay if replay is not None else replay_lots(ledger)
     holdings_list = compute_holdings(ledger, rep, pan=pan or None, bucket=bucket)
+    foreign_map = foreign_holding_breakdowns(
+        ledger,
+        native_ledger,
+        holdings_list,
+        native_replay=native_replay,
+        pan=pan or None,
+        bucket=bucket,
+    )
 
     # Invested, gain and XIRR leave out holdings whose cost or purchase date is unknown
     # (core/ledger/quality.py); net worth still includes their market value.
@@ -661,6 +731,7 @@ def compute_overview(
                 category=hm.category,
                 sub_category=hm.sub_category,
                 ticker=hm.ticker,
+                currency=ledger.instruments[hm.instrument_id].currency,
             )
         else:
             inst = ledger.instruments.get(r.instrument_id)
@@ -674,6 +745,7 @@ def compute_overview(
                 category=inst.category,
                 sub_category=inst.sub_category,
                 ticker=inst.ticker,
+                currency=inst.currency,
             )
         scope_mismatches_by_label.setdefault(lbl, []).extend(
             mismatch_reasons(ledger, [r], pan=pan or None)
@@ -690,6 +762,7 @@ def compute_overview(
             sub_category=h.sub_category,
             ticker=h.ticker,
             guessed=h.scheme_basis_source == "guess",
+            currency=ledger.instruments[h.instrument_id].currency,
         )
         alloc_holdings.setdefault(lbl, []).append(h)
         entry = alloc_map.setdefault(
@@ -761,6 +834,7 @@ def compute_overview(
                 cost_unknown_value=_s(d["unknown_val"]) if d["unknown"] > ZERO else None,
                 unpriced_count=int(d["unpriced"]),
                 quality=row_quality,
+                **_native_row_figures(alloc_holdings.get(lbl, []), foreign_map),
             )
         )
 
@@ -797,7 +871,7 @@ def compute_overview(
     # Visual dashboard slices: top holdings, gainers, losers, 12M cashflow pace
     priced_h = [h for h in holdings_list if h.market_value is not None and h.market_value > ZERO]
     tot_mv_h = sum((h.market_value for h in priced_h if h.market_value is not None), ZERO)
-    top_holdings = [_map_overview_holding(h, tot_mv_h) for h in priced_h[:8]]
+    top_holdings = [_map_overview_holding(h, tot_mv_h, foreign_map) for h in priced_h[:8]]
     gainers = sorted(
         [
             h
@@ -987,8 +1061,8 @@ def compute_overview(
             for s in lt.sector_allocation[:8]
         ],
         top_holdings=top_holdings,
-        top_gainers=[_map_overview_holding(h, tot_mv_h) for h in gainers],
-        top_losers=[_map_overview_holding(h, tot_mv_h) for h in losers],
+        top_gainers=[_map_overview_holding(h, tot_mv_h, foreign_map) for h in gainers],
+        top_losers=[_map_overview_holding(h, tot_mv_h, foreign_map) for h in losers],
         monthly_cashflows=monthly_cfs,
         cost_unknown_count=totals.cost_unknown_count,
         cost_unknown_value=_s(totals.cost_unknown_value) if totals.cost_unknown_count else None,

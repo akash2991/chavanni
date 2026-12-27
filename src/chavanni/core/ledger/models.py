@@ -295,6 +295,7 @@ def is_government_bond_saved_as_share(kind: str, isin: str | None) -> bool:
 
 # AMFI sub-categories held like cash. Every other debt category carries more rate or credit risk.
 _CASH_LIKE_FUND_RE = re.compile(r"\b(?:overnight|liquid|money market)\b", re.IGNORECASE)
+_CASH_WORD_RE = re.compile(r"\bcash\b", re.IGNORECASE)
 
 
 def classify_asset_label(
@@ -307,8 +308,9 @@ def classify_asset_label(
     sub_category: str | None = None,
     ticker: str | None = None,
     guessed: bool = False,
+    currency: str | None = "INR",
 ) -> str:
-    """Map an instrument kind and tax basis to a human-readable asset allocation label.
+    """Map an instrument kind, tax basis and currency to a human-readable asset allocation label.
 
     `guessed` is true when the tax class is a guess: a guess says only what is safe for tax, not what
     the fund holds, so it is never used to call a fund debt.
@@ -322,12 +324,15 @@ def classify_asset_label(
         return "NPS (Retirement)"
     if kind == "sgb":
         return "Gold & SGB"
+    # US dollars are the only foreign currency Chavanni supports.
+    if kind in ("equity", "etf") and normalize_currency(currency) != "INR":
+        return "US Stocks & ETFs"
     if kind == "etf":
         return "Gold & SGB" if ("gold" in text or "silver" in text) else "ETFs"
     if is_government_bond_saved_as_share(kind, isin):
         return "Other Assets"
     if kind == "equity":
-        return "Direct Stocks"
+        return "Indian Stocks"
     if kind == "mutual_fund":
         if "gold" in text or "silver" in text:
             return "Gold & SGB"
@@ -339,6 +344,8 @@ def classify_asset_label(
                 return "Liquid & Money Market MFs"
             return "Debt MFs"
         return "Hybrid & Other MFs"
+    if kind == "custom" and _CASH_WORD_RE.search(name):
+        return "Cash"
     return "Other Assets"
 
 

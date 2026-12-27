@@ -399,7 +399,7 @@ def get_overview(
     require_full_session(request, conn, cfg)
     pan = _scope_pan(conn, pan_id)
     today = today_ist()
-    ledger = ledger_cache.get(today)
+    ledger, native_ledger = ledger_cache.get_with_native(today)
     def key_fn():
         return (
             "overview",
@@ -424,6 +424,10 @@ def get_overview(
             period=period,
             today=today,
             replay=ledger_cache.replay(ledger),
+            native_ledger=native_ledger,
+            native_replay=(
+                ledger_cache.replay(native_ledger) if native_ledger is not None else None
+            ),
         ),
         key_check=key_fn,
     )

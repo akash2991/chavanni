@@ -505,6 +505,17 @@ class AllocationRowDto(BaseModel):
         ),
     )
     quality: QualityDto
+    native_currency: str | None = Field(
+        default=None,
+        description=(
+            "Currency of the native_* figures, set only when every holding in the row is in this "
+            "one foreign currency. They count the same holdings as the rupee figures."
+        ),
+    )
+    native_cost_basis: str | None = None
+    native_market_value: str | None = None
+    native_unrealized_gain: str | None = None
+    native_unrealized_gain_pct: str | None = None
 
 
 class TwrPointDto(BaseModel):
@@ -647,6 +658,10 @@ class OverviewHoldingDto(BaseModel):
     pending_bonus_note: str | None = Field(
         default=None, description="For example 'Includes 100 bonus shares due on 15 Dec 2026.'"
     )
+    native_currency: str | None = Field(
+        default=None, description="The holding's own currency, set only for a foreign holding."
+    )
+    native_market_value: str | None = None
 
 
 class MonthlyCashflowDto(BaseModel):

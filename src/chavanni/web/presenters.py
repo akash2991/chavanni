@@ -878,6 +878,8 @@ def _overview_holding_dto(h) -> OverviewHoldingDto:
         day_change=h.day_change,
         day_change_pct=h.day_change_pct,
         pending_bonus_note=h.pending_bonus_note,
+        native_currency=h.native_currency,
+        native_market_value=h.native_market_value,
     )
 
 
@@ -921,6 +923,11 @@ def overview_response(data, ledger: Ledger, *, replay=None) -> OverviewResponse:
                 cost_unknown_value=r.cost_unknown_value,
                 unpriced_count=r.unpriced_count,
                 quality=_quality_dto(r.quality),
+                native_currency=r.native_currency,
+                native_cost_basis=r.native_cost_basis,
+                native_market_value=r.native_market_value,
+                native_unrealized_gain=r.native_unrealized_gain,
+                native_unrealized_gain_pct=r.native_unrealized_gain_pct,
             )
             for r in data.allocation_rows
         ],

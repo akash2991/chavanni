@@ -546,6 +546,23 @@ def test_cash_like_funds_are_shown_apart_from_other_debt_funds(
     )
 
 
+@pytest.mark.parametrize(
+    ("kind", "name", "currency", "label"),
+    [
+        ("equity", "Test Industries Ltd", "INR", "Indian Stocks"),
+        ("equity", "Test Corp", "USD", "US Stocks & ETFs"),
+        ("etf", "Test Gold Trust", "usd", "US Stocks & ETFs"),
+        ("etf", "Test Nifty ETF", "INR", "ETFs"),
+        ("custom", "Broker Cash balance", "USD", "Cash"),
+        ("custom", "Cashew farm share", "INR", "Other Assets"),
+    ],
+)
+def test_stocks_are_split_by_currency_and_cash_has_its_own_label(
+    kind: str, name: str, currency: str, label: str
+) -> None:
+    assert classify_asset_label(kind, "other", name=name, currency=currency) == label
+
+
 def test_demo_data_funds_all_have_a_real_amfi_category(env: Env, tmp_path: Path) -> None:
     from chavanni.core.seed_demo import seed_demo_data
 

@@ -26,7 +26,7 @@ function makeOverview(overrides: Partial<OverviewResponse> = {}): OverviewRespon
 describe("OverviewAllocation chart load failure", () => {
   it("tells the user when the Asset Mix chart cannot be loaded", async () => {
     const data = makeOverview({
-      asset_mix: [{ label: "Direct Stocks", value: "1000", pct: "100" }],
+      asset_mix: [{ label: "Indian Stocks", value: "1000", pct: "100" }],
       market_cap_eligible_count: 1,
       net_worth: "1000",
     });
@@ -35,7 +35,7 @@ describe("OverviewAllocation chart load failure", () => {
     expect(alert.textContent).toContain("This chart could not be loaded.");
     // The total and the list of classes stay: only the ring is missing.
     expect(screen.getByText("Total")).toBeTruthy();
-    expect(screen.getByText("Direct Stocks")).toBeTruthy();
+    expect(screen.getByText("Indian Stocks")).toBeTruthy();
     expect(screen.getByText("100%")).toBeTruthy();
     expect(alert.querySelector("button")?.textContent).toBe("Reload page");
   });
@@ -179,7 +179,7 @@ describe("OverviewAllocation Equity Market Cap Mix states", () => {
     const user = userEvent.setup();
     const onSyncAll = vi.fn();
     const data = makeOverview({
-      asset_mix: [{ label: "Direct Stocks", value: "150000", pct: "100" }],
+      asset_mix: [{ label: "Indian Stocks", value: "150000", pct: "100" }],
       market_cap_mix: [{ label: "Unclassified", value: "150000.00", pct: "100.0" }],
       market_cap_eligible_count: 1,
       market_cap_unpriced_count: 0,
@@ -216,7 +216,7 @@ describe("OverviewAllocation Equity Market Cap Mix states", () => {
   it("keeps price guidance when identified company holdings are all Unclassified and unpriced eligible holdings also exist", async () => {
     const user = userEvent.setup();
     const data = makeOverview({
-      asset_mix: [{ label: "Direct Stocks", value: "150000", pct: "100" }],
+      asset_mix: [{ label: "Indian Stocks", value: "150000", pct: "100" }],
       market_cap_mix: [{ label: "Unclassified", value: "150000.00", pct: "100.0" }],
       market_cap_eligible_count: 2,
       market_cap_unpriced_count: 1,
@@ -240,7 +240,7 @@ describe("OverviewAllocation Equity Market Cap Mix states", () => {
   it("renders populated market-cap mix normally in both chart and table modes (including partial Unclassified)", async () => {
     const user = userEvent.setup();
     const data = makeOverview({
-      asset_mix: [{ label: "Direct Stocks", value: "100000", pct: "100" }],
+      asset_mix: [{ label: "Indian Stocks", value: "100000", pct: "100" }],
       market_cap_mix: [
         { label: "Large Cap", value: "70000.00", pct: "70.0" },
         { label: "Unclassified", value: "30000.00", pct: "30.0" },

@@ -14,6 +14,7 @@ from tests.support.app import client_for as _client
 from chavanni.core.analytics.data_health import build_data_health
 from chavanni.core.analytics.overview import compute_overview
 from chavanni.core.analytics.returns import day_change_summary, twr_and_series
+from chavanni.core.clock import today_ist
 from chavanni.core.config import Config
 from chavanni.core.data_mode import ensure_sample_database
 from chavanni.core.db.connect import connect_rw, write_tx
@@ -542,6 +543,75 @@ def test_foreign_day_change_gain_split_manual_price_mcp_parity_and_plugin_views(
         stale_q = holding_quality(stale_ledger, compute_holdings(stale_ledger)[0])
         stale_r = next(r for r in stale_q.reasons if r.code == PRICE_STALE)
         assert stale_r.link_path == f"/holdings?instrument={aapl_id}&fix=price"
+    conn.close()
+
+
+def test_overview_shows_us_shares_in_dollars_at_the_newest_rate(tmp_path: Path) -> None:
+    cfg, conn = _make_env(tmp_path)
+    today = today_ist()
+    price_day = today - timedelta(days=5)
+    with write_tx(conn):
+        _add_fx(conn, "2025-01-10", "80.00")
+        _add_fx(conn, price_day.isoformat(), "88.00")
+        _add_fx(conn, (today - timedelta(days=1)).isoformat(), "90.00")
+        buy = [("BUY", "2025-01-10", "10", "100.00", "1000.00")]
+        _, priced_id = _add_us_holding(conn, trades=buy)
+        # No price: left out of the dollar totals as it is of the rupee ones, never counted as 0.
+        _, unpriced_id = _add_us_holding(
+            conn, ticker="TEST", isin="US5949181045", name="Test Corp", trades=buy
+        )
+        indian_id = conn.execute(
+            "INSERT INTO instruments (kind, isin, ticker, name, currency, metadata) "
+            "VALUES ('equity', 'INE000A01021', 'TESTIN', 'Test India Ltd', 'INR', '{}')"
+        ).lastrowid
+        conn.execute(
+            """
+            INSERT INTO ledger_events (
+                event_type, account_id, instrument_id, trade_date, settle_date, quantity, price,
+                amount, fees, currency, source_kind, dedup_key, occurrence_index, detail, created_at
+            ) VALUES ('BUY', 1, ?, '2025-01-10', '2025-01-10', '1', '500', '500', '0', 'INR',
+                      'manual', 'in-1', 0, '{}', '2026-01-01')
+            """,
+            (indian_id,),
+        )
+        conn.execute(
+            "INSERT INTO prices (instrument_id, as_of, source, price, currency) VALUES "
+            "(?, ?, 'manual', '150.00', 'USD'), (?, ?, 'manual', '600', 'INR')",
+            (priced_id, price_day.isoformat(), indian_id, price_day.isoformat()),
+        )
+
+    with _client(cfg, conn) as client:
+        body = client.get("/api/overview").json()
+        holdings = {h["instrument_id"]: h for h in client.get("/api/holdings").json()}
+    rows = {r["label"]: r for r in body["allocation_rows"]}
+    us = rows["US Stocks & ETFs"]
+    # The rate of the newest day (90), not the older price's own day (88).
+    assert holdings[priced_id]["fx_rate"] == "90.0000"
+    assert holdings[unpriced_id]["native_market_value"] is None
+    assert us["market_value"] == "135000.00"
+    assert us["unpriced_count"] == 1
+    assert {k: v for k, v in us.items() if k.startswith("native_")} == {
+        "native_currency": "USD",
+        "native_cost_basis": "1000.00",
+        "native_market_value": "1500.00",
+        "native_unrealized_gain": "500.00",
+        "native_unrealized_gain_pct": "50.0",
+    }
+    assert {v for k, v in rows["Indian Stocks"].items() if k.startswith("native_")} == {None}
+    top = {h["instrument_id"]: h for h in body["top_holdings"]}
+    assert (top[priced_id]["native_currency"], top[priced_id]["native_market_value"]) == (
+        "USD",
+        "1500.00",
+    )
+    assert top[indian_id]["native_currency"] is None
+
+    with write_tx(conn):
+        conn.execute("DELETE FROM prices WHERE instrument_id = ?", (priced_id,))
+    with _client(cfg, conn) as client:
+        body = client.get("/api/overview").json()
+    us = next(r for r in body["allocation_rows"] if r["label"] == "US Stocks & ETFs")
+    assert us["native_currency"] == "USD"
+    assert us["native_market_value"] is None and us["native_cost_basis"] is None
     conn.close()
 
 

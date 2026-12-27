@@ -3265,6 +3265,19 @@ export interface components {
              */
             unpriced_count: number;
             quality: components["schemas"]["QualityDto"];
+            /**
+             * Native Currency
+             * @description Currency of the native_* figures, set only when every holding in the row is in this one foreign currency. They count the same holdings as the rupee figures.
+             */
+            native_currency?: string | null;
+            /** Native Cost Basis */
+            native_cost_basis?: string | null;
+            /** Native Market Value */
+            native_market_value?: string | null;
+            /** Native Unrealized Gain */
+            native_unrealized_gain?: string | null;
+            /** Native Unrealized Gain Pct */
+            native_unrealized_gain_pct?: string | null;
         };
         /**
          * AppliedRecipeDto
@@ -8469,6 +8482,13 @@ export interface components {
              * @description For example 'Includes 100 bonus shares due on 15 Dec 2026.'
              */
             pending_bonus_note?: string | null;
+            /**
+             * Native Currency
+             * @description The holding's own currency, set only for a foreign holding.
+             */
+            native_currency?: string | null;
+            /** Native Market Value */
+            native_market_value?: string | null;
         };
         /** OverviewPluginCardDto */
         OverviewPluginCardDto: {

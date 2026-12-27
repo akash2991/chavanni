@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import type { components } from "../../api/schema";
 import { LedgerChart } from "../../charts/LedgerChart";
-import { Money } from "../money/Money";
+import { DualMoney } from "../money/DualMoney";
 import type { OverviewNavigate } from "../../lib/overview";
 import { fmtCompactInr } from "../../lib/overview";
 import { buildMonthlyCashflowOption } from "../../lib/overviewCharts";
@@ -88,7 +88,12 @@ export const OverviewTopHoldings: React.FC<{
                           </td>
                           <td className="num">{h.weight_pct}%</td>
                           <td className="num">
-                            <Money value={h.market_value} privacy={privacy} />
+                            <DualMoney
+                              value={h.market_value}
+                              native={h.native_market_value}
+                              nativeCurrency={h.native_currency}
+                              privacy={privacy}
+                            />
                           </td>
                           <td className="num">
                             {h.unrealized_gain_pct !== null ? `${h.unrealized_gain_pct}%` : "—"}
@@ -119,8 +124,14 @@ export const OverviewTopHoldings: React.FC<{
                             {h.name}
                           </span>
                           <div className="flex items-center gap-2 shrink-0">
-                            <span className="text-xs text-ink-muted">
-                              <Money value={h.market_value} privacy={privacy} compact />
+                            <span className="text-xs text-ink-muted text-right">
+                              <DualMoney
+                                value={h.market_value}
+                                native={h.native_market_value}
+                                nativeCurrency={h.native_currency}
+                                privacy={privacy}
+                                compact
+                              />
                             </span>
                             <span className="font-semibold w-11 text-right">{h.weight_pct}%</span>
                           </div>

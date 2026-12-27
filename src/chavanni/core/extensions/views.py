@@ -198,6 +198,7 @@ def build_holdings_view(
             sub_category=h.sub_category,
             ticker=h.ticker,
             guessed=h.scheme_basis_source == "guess",
+            currency=ledger.instruments[h.instrument_id].currency,
         )
         items.append(
             {
@@ -265,6 +266,7 @@ def build_overview_view(ledger: Ledger, holdings: list[HoldingSummary]) -> dict[
             sub_category=h.sub_category,
             ticker=h.ticker,
             guessed=h.scheme_basis_source == "guess",
+            currency=ledger.instruments[h.instrument_id].currency,
         )
         entry = alloc_map.setdefault(
             lbl,
@@ -391,7 +393,7 @@ def build_sample_plugin_views(
                     "name": "HDFC Bank Ltd",
                     "kind": "equity",
                     "bucket": "equity",
-                    "allocation_label": "Direct Stocks",
+                    "allocation_label": "Indian Stocks",
                     "asset_class": "equity",
                     "asset_class_source": "kind",
                     "category": None,
@@ -501,7 +503,7 @@ def build_sample_plugin_views(
                     "market_value": "520000",
                 },
                 {
-                    "label": "Direct Stocks",
+                    "label": "Indian Stocks",
                     "count": 1,
                     "priced_count": 1,
                     "unpriced_count": 0,

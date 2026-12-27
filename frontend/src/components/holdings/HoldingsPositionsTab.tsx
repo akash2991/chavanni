@@ -3,6 +3,7 @@ import { EmptyState } from "../common/EmptyState";
 import { InfoTip } from "../common/InfoTip";
 import { LedgerTable } from "../common/LedgerTable";
 import { QualityBadge } from "../common/QualityBadge";
+import { DualMoney, FxRateNote } from "../money/DualMoney";
 import { Money, ReturnBadge } from "../money/Money";
 import React, { useMemo } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
@@ -168,10 +169,17 @@ export const HoldingsPositionsTab: React.FC<{
         accessorFn: (r) => (r.avg_cost !== null ? Number(r.avg_cost) : -1),
         header: "Avg cost",
         cell: ({ row }) =>
-          isBalanceAsset(row.original.kind) || row.original.avg_cost === null ? (
+          isBalanceAsset(row.original.kind) ||
+          (row.original.avg_cost === null && row.original.native_avg_cost == null) ? (
             <span className="text-ink-muted">—</span>
           ) : (
-            <Money value={row.original.avg_cost} privacy={privacy} decimals={2} />
+            <DualMoney
+              value={row.original.avg_cost}
+              native={row.original.native_avg_cost}
+              nativeCurrency={row.original.currency}
+              privacy={privacy}
+              decimals={2}
+            />
           ),
       },
       {
@@ -183,17 +191,23 @@ export const HoldingsPositionsTab: React.FC<{
             <span className="text-ink-muted">—</span>
           ) : (
             <div>
-              <Money value={row.original.latest_price} privacy={privacy} decimals={2} />
+              <DualMoney
+                value={row.original.latest_price}
+                native={row.original.native_latest_price}
+                nativeCurrency={row.original.currency}
+                privacy={privacy}
+                decimals={2}
+              />
               {row.original.price_date && (
                 <div className="text-2xs text-ink-muted whitespace-nowrap">
                   {row.original.price_date}
                 </div>
               )}
-              {row.original.fx_rate_date && (
-                <div className="text-2xs text-ink-muted whitespace-nowrap">
-                  FX {row.original.fx_rate_date}
-                </div>
-              )}
+              <FxRateNote
+                currency={row.original.currency}
+                rate={row.original.fx_rate}
+                date={row.original.fx_rate_date}
+              />
             </div>
           ),
       },
@@ -205,7 +219,12 @@ export const HoldingsPositionsTab: React.FC<{
           const h = row.original;
           return (
             <span className="inline-flex flex-col items-end">
-              <Money value={h.cost_basis} privacy={privacy} />
+              <DualMoney
+                value={h.cost_basis}
+                native={h.native_cost_basis}
+                nativeCurrency={h.currency}
+                privacy={privacy}
+              />
               {Number(h.bonus_stripping_adjustment ?? "0") > 0 && (
                 <span
                   className="text-2xs text-ink-muted"
@@ -229,7 +248,12 @@ export const HoldingsPositionsTab: React.FC<{
         header: "Market value",
         cell: ({ row }) => (
           <span className="font-semibold">
-            <Money value={row.original.market_value} privacy={privacy} />
+            <DualMoney
+              value={row.original.market_value}
+              native={row.original.native_market_value}
+              nativeCurrency={row.original.currency}
+              privacy={privacy}
+            />
           </span>
         ),
       },
@@ -238,7 +262,8 @@ export const HoldingsPositionsTab: React.FC<{
         accessorFn: (r) => (r.unrealized_gain !== null ? Number(r.unrealized_gain) : -999999999),
         header: "Unrealized P&L",
         cell: ({ row }) =>
-          row.original.cost_basis === null || row.original.market_value === null ? (
+          (row.original.cost_basis === null || row.original.market_value === null) &&
+          row.original.native_unrealized_gain == null ? (
             <span
               className="text-ink-muted"
               title={
@@ -250,8 +275,11 @@ export const HoldingsPositionsTab: React.FC<{
               —
             </span>
           ) : (
-          <Money
+          <DualMoney
             value={row.original.unrealized_gain}
+            native={row.original.native_unrealized_gain}
+            nativePct={row.original.native_unrealized_gain_pct}
+            nativeCurrency={row.original.currency}
             privacy={privacy}
             signed
             showArrow
@@ -538,7 +566,9 @@ export const HoldingsPositionsTab: React.FC<{
                   </Card>
                 ) : (
                   rows.map((h) => {
-                    const unknownGain = h.cost_basis === null || h.market_value === null;
+                    const unknownGain =
+                      (h.cost_basis === null || h.market_value === null) &&
+                      h.native_unrealized_gain == null;
                     return (
                       <Card as="article"
                         key={h.instrument_id}
@@ -590,7 +620,13 @@ export const HoldingsPositionsTab: React.FC<{
                               Value
                             </div>
                             <div className="font-semibold text-md text-ink break-words">
-                              <Money value={h.market_value} privacy={privacy} className="!whitespace-normal break-words" />
+                              <DualMoney
+                                value={h.market_value}
+                                native={h.native_market_value}
+                                nativeCurrency={h.currency}
+                                privacy={privacy}
+                                className="!whitespace-normal break-words"
+                              />
                             </div>
                           </div>
                           <div className="min-w-0 text-right">
@@ -610,8 +646,11 @@ export const HoldingsPositionsTab: React.FC<{
                                   —
                                 </span>
                               ) : (
-                                <Money
+                                <DualMoney
                                   value={h.unrealized_gain}
+                                  native={h.native_unrealized_gain}
+                                  nativePct={h.native_unrealized_gain_pct}
+                                  nativeCurrency={h.currency}
                                   privacy={privacy}
                                   signed
                                   showArrow
@@ -623,6 +662,7 @@ export const HoldingsPositionsTab: React.FC<{
                             </div>
                           </div>
                         </div>
+                        <FxRateNote currency={h.currency} rate={h.fx_rate} date={h.fx_rate_date} />
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs text-ink-muted">
                             {isBalanceAsset(h.kind)

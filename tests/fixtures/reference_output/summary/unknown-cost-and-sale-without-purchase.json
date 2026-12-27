@@ -26,7 +26,7 @@
   "twr_excluded_count": 2,
   "allocation_rows": [
     {
-      "label": "Direct Stocks",
+      "label": "Indian Stocks",
       "cost_basis": null,
       "market_value": "6725.00",
       "pct": "100.0",
@@ -127,7 +127,7 @@
   ],
   "asset_mix": [
     {
-      "label": "Direct Stocks",
+      "label": "Indian Stocks",
       "value": "6725.00",
       "pct": "100.0"
     }
