@@ -96,7 +96,7 @@ def _holding_dto(ledger: Ledger, h: RealizedHolding) -> RealizedHoldingDto:
     owner = _owner_fields(ledger, h.owner_pan)
     return RealizedHoldingDto(
         instrument_id=h.instrument.id,
-        name=h.instrument.name,
+        name=h.instrument.display_name,
         pan_id=owner["pan_id"],
         owner_label=str(owner["label"]),
         row=_row_dto(h.row),

@@ -1120,6 +1120,12 @@ class HoldingDto(BaseModel):
     amfi_code: str | None
     ticker: str | None
     name: str
+    display_name: str | None = Field(
+        default=None, description="What to show in lists when it isn't `name`: an ETF's exchange symbol."
+    )
+    full_name: str | None = Field(
+        default=None, description="The scheme's own name, to show under `display_name`."
+    )
     kind: str
     bucket: str
     currency: str = Field(

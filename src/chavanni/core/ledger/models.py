@@ -22,7 +22,7 @@ from chavanni.core.ledger.quality import (
     left_out_note,
 )
 from chavanni.core.sgb import tranche_for_isin
-from chavanni.core.tax.fund_class import is_fof_heading
+from chavanni.core.tax.fund_class import company_share_answer, is_fof_heading
 
 if TYPE_CHECKING:
     from chavanni.core.ledger.reported_sales import BenefitHistory
@@ -477,6 +477,28 @@ class Instrument:
         return "custom" if is_government_bond_saved_as_share(ek, self.isin) else ek
 
     @property
+    def is_etf(self) -> bool:
+        """An ETF from any country. A US one is saved as a share, with the answer that it isn't a company."""
+        ek = self._bucket_kind
+        foreign = normalize_currency(self.currency) != "INR"
+        return ek == "etf" or (ek == "equity" and foreign and company_share_answer(self.metadata) is False)
+
+    @property
+    def display_name(self) -> str:
+        """The name to show in lists: an ETF goes by its exchange symbol, as brokers show it."""
+        symbol = (self.ticker or "").strip()
+        if self._bucket_kind == "etf" and re.search("[A-Za-z]", symbol):
+            return symbol
+        return self.name
+
+    @property
+    def full_name(self) -> str | None:
+        """The scheme's own name, when `display_name` is only a symbol."""
+        if self.display_name == self.name:
+            return None
+        return re.sub(r"\s*-\s*Direct Plan\b.*", "", str(self.metadata.get("amfi_name") or "")) or self.name
+
+    @property
     def bucket(self) -> str:
         ek = self._bucket_kind
         if ek == "mutual_fund":
@@ -490,9 +512,9 @@ class Instrument:
     def matches_bucket(self, bucket: str | None) -> bool:
         """Match one of the app's asset filters, or a broader bucket.
 
-        `us_stocks` is shares and ETFs in another currency; `india_stocks` and `etfs` are rupee
-        shares and rupee ETFs. Older links and API clients still send `stocks` (shares in any
-        currency) and `equity` (shares and ETFs in any currency).
+        `india_stocks` and `us_stocks` are rupee and foreign shares, each with its ETFs. `etfs` is
+        the ETFs of both. Older links and API clients still send `stocks` (shares in any currency)
+        and `equity` (shares and ETFs in any currency).
         """
         if not bucket or bucket == "all":
             return True
@@ -503,9 +525,9 @@ class Instrument:
         if bucket == "us_stocks":
             return ek in ("equity", "etf") and not rupee
         if bucket == "india_stocks":
-            return ek == "equity" and rupee
+            return ek in ("equity", "etf") and rupee
         if bucket == "etfs":
-            return ek == "etf" and rupee
+            return self.is_etf
         if bucket == "stocks":
             return ek == "equity"
         if bucket == "equity":

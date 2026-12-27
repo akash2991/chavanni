@@ -7427,6 +7427,16 @@ export interface components {
             ticker: string | null;
             /** Name */
             name: string;
+            /**
+             * Display Name
+             * @description What to show in lists when it isn't `name`: an ETF's exchange symbol.
+             */
+            display_name?: string | null;
+            /**
+             * Full Name
+             * @description The scheme's own name, to show under `display_name`.
+             */
+            full_name?: string | null;
             /** Kind */
             kind: string;
             /** Bucket */

@@ -450,7 +450,7 @@ def _event_dto(ledger: Ledger, ev: LedgerEvent, *, replay=None) -> RecentEventDt
         trade_date=ev.trade_date.isoformat(),
         event_type=ev.event_type,
         instrument_id=inst.id,
-        instrument_name=inst.name,
+        instrument_name=inst.display_name,
         account_id=acc.id,
         account_label=format_account_label(acc.institution, acc.external_id, acc.kind),
         owner_pan=acc.owner_pan,
@@ -614,15 +614,15 @@ def _holding_quality(
                 event_breakdown_map=event_breakdown_map,
             ),
         ),
-        "unmatched_sales": [_unmatched_sale_dto(s) for s in h.unmatched_sales],
+        "unmatched_sales": [_unmatched_sale_dto(ledger, s) for s in h.unmatched_sales],
     }
 
 
-def _unmatched_sale_dto(s: UnmatchedSale) -> UnmatchedSaleDto:
+def _unmatched_sale_dto(ledger: Ledger, s: UnmatchedSale) -> UnmatchedSaleDto:
     return UnmatchedSaleDto(
         event_id=s.event_id,
         instrument_id=s.instrument_id,
-        instrument_name=s.instrument_name,
+        instrument_name=ledger.instruments[s.instrument_id].display_name,
         isin=s.instrument_isin,
         kind=s.instrument_kind,
         account_id=s.account_id,
@@ -705,6 +705,8 @@ def _holding_dto(
         amfi_code=h.amfi_code,
         ticker=h.ticker,
         name=h.name,
+        display_name=inst.display_name if inst is not None else None,
+        full_name=inst.full_name if inst is not None else None,
         kind=h.kind,
         us_wallet=h.us_wallet,
         bucket=h.bucket,

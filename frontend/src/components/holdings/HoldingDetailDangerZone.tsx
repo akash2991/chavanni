@@ -1,3 +1,4 @@
+import { holdingName } from "../../lib/holdingName";
 import { AlertTriangle, ChevronDown, ChevronRight, Trash2 } from "../ui/icons";
 import React from "react";
 import type { components } from "../../api/schema";
@@ -61,7 +62,7 @@ export const HoldingDetailDangerZone: React.FC<{
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                     <span>
                       Remove all {detail.events.length} transaction
-                      {detail.events.length === 1 ? "" : "s"} for {detail.holding.name}?
+                      {detail.events.length === 1 ? "" : "s"} for {holdingName(detail.holding)}?
                     </span>
                   </div>
                   <p className="text-xs text-ink-muted">

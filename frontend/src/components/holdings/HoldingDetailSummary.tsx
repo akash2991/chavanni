@@ -1,3 +1,4 @@
+import { holdingName } from "../../lib/holdingName";
 import { Plus } from "../ui/icons";
 import React, { useEffect, useState } from "react";
 import type { components } from "../../api/schema";
@@ -719,7 +720,7 @@ export const HoldingDetailSummary: React.FC<{
                     <span>
                       {unmatchedSectionTitle(unmatchedSales)} ({unmatchedSales.length})
                     </span>
-                    <QualityBadge quality={detail.holding.quality} subject={detail.holding.name} compact />
+                    <QualityBadge quality={detail.holding.quality} subject={holdingName(detail.holding)} compact />
                   </span>
                 }
               >

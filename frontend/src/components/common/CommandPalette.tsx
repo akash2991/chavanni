@@ -1,3 +1,4 @@
+import { holdingName } from "../../lib/holdingName";
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import {
   Activity,
@@ -375,9 +376,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     const holdingItems: PaletteItem[] = holdings.map((h) => ({
       id: `hold-${h.instrument_id}`,
       section: "Holdings",
-      label: h.name,
+      label: holdingName(h),
       sub: `${h.isin || h.ticker || instrumentKindLabel(h.kind)} · Click to inspect lots`,
-      keywords: h.ticker || "",
+      keywords: [h.ticker, h.name, h.full_name].filter(Boolean).join(" "),
       icon: Layers,
       onSelect: () => onNavigate(`/holdings?instrument=${h.instrument_id}`),
     }));

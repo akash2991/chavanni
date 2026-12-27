@@ -1,3 +1,4 @@
+import { holdingName } from "./lib/holdingName";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { components } from "./api/schema";
 import { CommandPalette } from "./components/common/CommandPalette";
@@ -1225,7 +1226,9 @@ const AppRoot: React.FC = () => {
   };
   const rightPanelTitle = manualPanelOpen
     ? manualPanelTitle(!!manualPrefill?.duplicate)
-    : holdingDetail?.holding.name || "Holding details";
+    : holdingDetail
+      ? holdingName(holdingDetail.holding)
+      : "Holding details";
 
   const panelContent =
     tab === "holdings" && manualPanelOpen ? (

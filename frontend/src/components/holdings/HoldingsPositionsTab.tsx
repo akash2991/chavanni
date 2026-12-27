@@ -1,3 +1,4 @@
+import { holdingName } from "../../lib/holdingName";
 import { ChevronRight } from "../ui/icons";
 import { EmptyState } from "../common/EmptyState";
 import { InfoTip } from "../common/InfoTip";
@@ -85,7 +86,9 @@ export const HoldingsPositionsTab: React.FC<{
   const posColumns = useMemo<ColumnDef<HoldingDto, unknown>[]>(
     () => [
       {
-        accessorKey: "name",
+        id: "name",
+        // The full name is part of the value so that the row filter finds it too.
+        accessorFn: (h) => [holdingName(h), h.full_name].filter(Boolean).join(" "),
         header: "Holding",
         cell: ({ row }) => {
           const h = row.original;
@@ -93,7 +96,7 @@ export const HoldingsPositionsTab: React.FC<{
           return (
             <div className="min-w-[165px] max-w-[190px] sm:max-w-[280px]">
               <div className="font-semibold text-ink flex flex-wrap items-center gap-x-1.5">
-                <span>{h.name}</span>
+                <span>{holdingName(h)}</span>
                 {h.nps_details?.locked && (
                   <Badge className="shrink-0">Locked</Badge>
                 )}
@@ -116,8 +119,9 @@ export const HoldingsPositionsTab: React.FC<{
                     {unmatchedBadgeLabel(unmatchedSales)}
                   </Badge>
                 )}
-                <QualityBadge quality={h.quality} subject={h.name} compact />
+                <QualityBadge quality={h.quality} subject={holdingName(h)} compact />
               </div>
+              {h.full_name && <div className="text-xs text-ink-muted">{h.full_name}</div>}
               <div className="text-xs text-ink-muted font-mono-figure">
                 <span className="font-mono-code">{h.isin || h.ticker || (h.kind === "fixed_deposit" ? ["Fixed Deposit", !privacy && h.fd_reference_masked].filter(Boolean).join(" · ") : h.us_wallet ? "Cash" : instrumentKindLabel(h.kind))}</span>
                 {h.sub_category ? ` · ${h.sub_category}` : ""}
@@ -587,8 +591,11 @@ export const HoldingsPositionsTab: React.FC<{
                         <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
                           <div className="min-w-0 flex-1 basis-[12rem] space-y-0.5">
                             <div className="font-semibold text-md leading-snug text-ink break-words">
-                              {h.name}
+                              {holdingName(h)}
                             </div>
+                            {h.full_name && (
+                              <div className="text-xs text-ink-muted break-words">{h.full_name}</div>
+                            )}
                             <div className="text-xs text-ink-muted font-mono-figure break-all">
                               <span className="font-mono-code">{h.isin || h.ticker || (h.kind === "fixed_deposit" ? ["Fixed Deposit", !privacy && h.fd_reference_masked].filter(Boolean).join(" · ") : h.us_wallet ? "Cash" : instrumentKindLabel(h.kind))}</span>
                               {h.sub_category ? ` · ${h.sub_category}` : ""}
@@ -601,7 +608,7 @@ export const HoldingsPositionsTab: React.FC<{
                             {h.plan_type === "regular" && (
                               <Badge tone="warning">Regular</Badge>
                             )}
-                            <QualityBadge quality={h.quality} subject={h.name} compact />
+                            <QualityBadge quality={h.quality} subject={holdingName(h)} compact />
                           </div>
                         </div>
                         {(h.unmatched_sales ?? []).length > 0 && (
@@ -677,7 +684,7 @@ export const HoldingsPositionsTab: React.FC<{
                           <Button
                             variant="link"
                             size="sm"
-                            aria-label={`View details for ${h.name}`}
+                            aria-label={`View details for ${holdingName(h)}`}
                             onClick={(e) => {
                               e.stopPropagation();
                               onSelectInstrument(h.instrument_id);

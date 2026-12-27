@@ -327,13 +327,15 @@ def _map_overview_holding(
     h: HoldingSummary,
     total_market_value: Decimal,
     foreign: Mapping[int, ForeignHoldingBreakdown],
+    ledger: Ledger,
 ) -> OverviewHoldingData:
     mv = h.market_value or ZERO
     wt = (mv / total_market_value * HUNDRED) if total_market_value > ZERO else ZERO
     native = foreign.get(h.instrument_id)
+    inst = ledger.instruments.get(h.instrument_id)
     return OverviewHoldingData(
         instrument_id=h.instrument_id,
-        name=h.name,
+        name=inst.display_name if inst is not None else h.name,
         kind=h.kind,
         market_value=_s(mv) or "0.00",
         cost_basis=_s(h.cost_basis),
@@ -957,7 +959,7 @@ def compute_overview(
     # Visual dashboard slices: top holdings, gainers, losers, 12M cashflow pace
     priced_h = [h for h in holdings_list if h.market_value is not None and h.market_value > ZERO]
     tot_mv_h = sum((h.market_value for h in priced_h if h.market_value is not None), ZERO)
-    top_holdings = [_map_overview_holding(h, tot_mv_h, foreign_map) for h in priced_h[:8]]
+    top_holdings = [_map_overview_holding(h, tot_mv_h, foreign_map, ledger) for h in priced_h[:8]]
     gainers = sorted(
         [
             h
@@ -1179,8 +1181,8 @@ def compute_overview(
             for s in lt.sector_allocation[:8]
         ],
         top_holdings=top_holdings,
-        top_gainers=[_map_overview_holding(h, tot_mv_h, foreign_map) for h in gainers],
-        top_losers=[_map_overview_holding(h, tot_mv_h, foreign_map) for h in losers],
+        top_gainers=[_map_overview_holding(h, tot_mv_h, foreign_map, ledger) for h in gainers],
+        top_losers=[_map_overview_holding(h, tot_mv_h, foreign_map, ledger) for h in losers],
         monthly_cashflows=monthly_cfs,
         us_cashflow_basis=us_basis,
         us_cashflow_errors=list(deposit_errors) if us_basis == US_FLOWS_UNKNOWN else [],
