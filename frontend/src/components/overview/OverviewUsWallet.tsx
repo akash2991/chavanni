@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import type { components } from "../../api/schema";
-import { apiJson } from "../../lib/api";
+import { useLoaded } from "../../hooks/useLoaded";
 import { formatDayMonth } from "../../lib/istDate";
+import { LoadError } from "../common/LoadError";
 import { DualMoney, FxRateNote } from "../money/DualMoney";
 import { Money } from "../money/Money";
 import { Badge, Button, Callout, Card } from "../ui";
@@ -21,52 +22,6 @@ const WHAT: Record<string, string> = {
   dividend: "Dividend",
   interest: "Interest",
 };
-
-/** Load `url`; a new URL or token drops what the old one answered. */
-function useLoaded<T>(url: string, token: unknown) {
-  const [loaded, setLoaded] = useState<{ url: string; data: T } | null>(null);
-  const [error, setError] = useState<{ url: string; message: string } | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    apiJson<T>(url, { signal: controller.signal })
-      .then((data) => {
-        if (controller.signal.aborted) return;
-        setLoaded({ url, data });
-        setError(null);
-      })
-      .catch((err) => {
-        if (controller.signal.aborted) return;
-        setError({ url, message: err instanceof Error ? err.message : "The server did not answer." });
-      });
-    return () => controller.abort();
-  }, [url, token, attempt]);
-  // Never another person's figures while the new ones load, nor old ones after a failed refresh.
-  const failed = error?.url === url ? error.message : null;
-  return {
-    failed,
-    data: !failed && loaded?.url === url ? loaded.data : null,
-    retry: () => setAttempt((n) => n + 1),
-  };
-}
-
-const LoadError: React.FC<{ title: string; message: string; onRetry: () => void }> = ({
-  title,
-  message,
-  onRetry,
-}) => (
-  <Callout
-    tone="error"
-    title={title}
-    action={
-      <Button size="sm" onClick={onRetry}>
-        Try again
-      </Button>
-    }
-  >
-    {message}
-  </Callout>
-);
 
 const Dollars: React.FC<{ value: string | null; privacy: boolean }> = ({ value, privacy }) => (
   <Money value={value} privacy={privacy} currency="USD" decimals={2} />

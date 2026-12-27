@@ -53,6 +53,8 @@ type TabPayload =
       doubleCounts: PossibleDoubleCountDto[];
     }
   | { tab: "overlap"; data: LookThroughResponse }
+  // The Bank page loads its own data.
+  | { tab: "bank" }
   | {
       tab: "inbox";
       imports: ImportFileDto[];
@@ -172,6 +174,7 @@ async function fetchTabPayload(
       summary: sum,
     };
   }
+  if (targetTab === "bank") return { tab: "bank" };
   if (targetTab === "tax") {
     const bucketQs = bucket && bucket !== "all" ? `&bucket=${encodeURIComponent(bucket)}` : "";
     const incPromise = apiJson<IncomeResponse>(
@@ -419,6 +422,8 @@ export function useLedgerData({
         case "reconcile":
           setReconcileRows(payload.rows);
           setDoubleCounts(payload.doubleCounts);
+          break;
+        case "bank":
           break;
         case "overlap":
           setLookThrough(payload.data);
@@ -1323,6 +1328,7 @@ export function useLedgerData({
           "holdings",
           "tax",
           "reconcile",
+          "bank",
           "overlap",
           "inbox",
           "settings",
@@ -1575,6 +1581,7 @@ export function useLedgerData({
         shownHoldingsSummary = activePayload.summary;
         break;
       case "health":
+      case "bank":
         break;
       case "tax":
         shownIncome = activePayload.income;

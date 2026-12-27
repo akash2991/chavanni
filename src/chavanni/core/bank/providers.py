@@ -1,0 +1,66 @@
+"""Who investment money goes to: fund houses, share brokers, US platforms and deposits.
+
+To add a provider, add a line to `PROVIDERS`. Its bank payments are then recognised and it gets its
+own line on Reconcile. Its records come from the ledger, the saved broker deposits, or a funds
+statement: a new statement layout is one more reader in `intake.READERS`.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from chavanni.core.bank.categories import (
+    BROKER,
+    DEPOSITS,
+    DIVIDENDS,
+    MUTUAL_FUNDS,
+    OTHER_INVESTMENT,
+    US,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Provider:
+    name: str
+    # The kinds of record its payments can match, the likeliest first.
+    channels: tuple[str, ...]
+    # How the bank names it.
+    pattern: re.Pattern[str]
+
+
+def _provider(name: str, channels: tuple[str, ...], pattern: str) -> Provider:
+    return Provider(name, channels, re.compile(pattern, re.IGNORECASE))
+
+
+# The names of kinds with no company of their own, and of anything a person marks by hand.
+MUTUAL_FUND_NAME = "Mutual funds"
+DEPOSIT_NAME = "Fixed and recurring deposits"
+DIVIDEND_NAME = "Dividends"
+OTHER_NAME = "Other investments"
+
+PROVIDERS = (
+    _provider(
+        DEPOSIT_NAME, (DEPOSITS,),
+        r"^[FR]D THROUGH|\b[RF]D INSTALL?MENT|^MATURED [RF]D|AUTO[_ ]REDEEM|^[RF]D CLOSURE",
+    ),
+    _provider("US broker", (US,), r"\bRFX\b.*\bUSD|\d{6}BTT\d+"),
+    _provider("Zerodha", (BROKER,), r"ZERODHA"),
+    _provider(
+        MUTUAL_FUND_NAME, (MUTUAL_FUNDS,),
+        r"INDSTOCKS|INDIAN CLEARI|TP ACH INDIAN|NSE CLEARING|BSEINDIACOM|MUTUAL F|MFUTILITY"
+        r"|MF ?UTILIT|COMMON REDEMPTION|\bICCL|IND ?WEALTH|KUVERA",
+    ),
+    _provider("INDmoney", (US, MUTUAL_FUNDS), r"IND ?MONEY"),
+    _provider("Vested", (US,), r"\bVESTED\b"),
+    _provider("Groww", (BROKER, MUTUAL_FUNDS), r"GROWW"),
+    _provider("Upstox", (BROKER,), r"UPSTOX"),
+    _provider("Angel One", (BROKER,), r"ANGEL ?ONE"),
+    _provider("Portfolio management", (OTHER_INVESTMENT,), r"CAPITAL ?MIND|\bPMS\b"),
+    _provider(DIVIDEND_NAME, (DIVIDENDS,), r"^ACH C-|\bDIV\b|DIVIDEND|FIN ?DIV"),
+)
+
+
+def provider_in(narration: str) -> Provider | None:
+    """The provider a bank payment names, or None when it isn't an investment."""
+    return next((p for p in PROVIDERS if p.pattern.search(narration)), None)

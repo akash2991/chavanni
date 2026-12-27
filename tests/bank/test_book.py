@@ -1,0 +1,188 @@
+"""Saving statements, and what each transaction is taken for."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from chavanni.core.bank.book import friend_balances
+from chavanni.core.bank.schema import BankSchemaError, ensure_bank_schema, set_meta
+from chavanni.core.bank.statement import BankStatementError
+from chavanni.core.bank.store import (
+    dismiss_loan,
+    load_coverage,
+    set_choice,
+    set_family_name,
+    set_payee_rules,
+    set_small_amount,
+)
+from chavanni.core.bank.summary import account_loops, summarize
+from chavanni.core.db.connect import write_tx
+from tests.bank.world import World
+from tests.support.bank_files import axis_cells
+
+
+def upi(name: str, reference: str, note: str = "UPI", address: str = "someone@okaxis") -> str:
+    return f"UPI-{name}-{address.upper()}-UTIB0000001-{reference}-{note}"
+
+
+SHOP = ("2025-04-03", upi("CORNER SHOP", "500000000001"), "", "50", "")
+
+
+def test_importing_again_adds_nothing_and_equal_payments_both_stay(world: World) -> None:
+    # Two equal payments and their refund leave the same balance twice.
+    rows = [SHOP, ("2025-04-03", upi("CORNER SHOP", "500000000002"), "", "", "50"), SHOP]
+    assert len(world.bank(rows).new_rows) == 3
+    again = world.bank(rows)
+    assert (len(again.new_rows), again.already_saved) == (0, 3)
+    assert len(world.book().txns) == 3
+
+
+def test_an_overlapping_file_adds_only_the_new_rows(world: World) -> None:
+    later = ("2025-07-01", upi("CORNER SHOP", "500000000003"), "", "70", "")
+    world.bank([SHOP], end="2025-06-30")
+    plan = world.bank([SHOP, later], end="2025-07-31")
+    assert (len(plan.new_rows), plan.already_saved) == (1, 1)
+    (covered,) = load_coverage(world.conn)
+    assert (covered.start, covered.end) == (date(2025, 4, 1), date(2025, 7, 31))
+
+
+def test_a_file_that_contradicts_a_saved_one_is_refused(world: World) -> None:
+    world.bank([SHOP], end="2025-06-30")
+    with pytest.raises(BankStatementError, match="changed"):
+        world.bank([(*SHOP[:3], "60", "")], end="2025-06-30")
+    with pytest.raises(BankStatementError, match="carry over"):
+        world.bank([], opening="1", start="2025-07-01", end="2025-07-31")
+    assert len(world.book().txns) == 1
+
+
+def test_owner_is_the_person_and_a_huf_is_its_own(world: World) -> None:
+    assert world.bank([SHOP]).owner_id == world.ids["Asha"]
+    plan = world.save(axis_cells([]) + [["1", "01-04-2025", "-", "x", " ", "5", "10005.00", "1"]])
+    assert (plan.owner_kind, plan.owner_label) == ("huf", "Ravi Sharma HUF")
+
+
+def test_account_numbers_are_not_saved(world: World) -> None:
+    world.bank([SHOP])
+    saved = [tuple(r) for r in world.conn.execute("SELECT * FROM bank_accounts")]
+    assert "50100000001111" not in str(saved)
+    assert "1111" in str(saved)
+
+
+@pytest.mark.parametrize(
+    ("text", "out", "into", "category"),
+    [
+        (upi("UBER INDIA", "500000000001"), "150", "", "transport"),
+        (upi("CITY HOSPITAL", "500000000001"), "5000", "", "medical"),
+        (upi("NETFLIX", "500000000001"), "649", "", "entertainment"),
+        (upi("SOMEBODY", "500000000001"), "999.99", "", "miscellaneous"),
+        (upi("SOMEBODY", "500000000001"), "1000", "", "needs_review"),
+        (upi("SOMEBODY", "500000000001"), "", "1000", "needs_review"),
+        (upi("SOMEBODY", "500000000001", "RENT MAY"), "20000", "", "rent"),
+        ("INTEREST PAID TILL 30-JUN-2025", "", "35", "interest"),
+        ("ACH D- INDIAN CLEARING CORP-O12345678901", "5000", "", "investments"),
+        ("NEFT CR-CITI0000001-SAMPLE SOFTWARE PVT LTD-ASHA SHARMA-SALARY MAY", "", "90000", "salary"),
+        ("IMPS-500000000001-BANKCHECK-UTIB-XXXXXX9021-VERIFY", "", "1", "reversed"),
+    ],
+)
+def test_built_in_rules(world: World, text: str, out: str, into: str, category: str) -> None:
+    world.bank([("2025-04-03", text, "", out, into)])
+    (t,) = world.book().txns
+    assert (t.category, t.source) == (category, "auto")
+    assert t.reason
+
+
+def test_the_persons_choice_beats_their_rule_and_a_rule_beats_the_built_in_ones(world: World) -> None:
+    text = upi("UBER INDIA", "500000000001")
+    world.bank([("2025-04-03", text, "", "150", ""), ("2025-04-04", text, "", "160", "")])
+    first, second = world.book().txns
+    set_payee_rules(world.conn, first.party.payee, {"out": "travel"})
+    set_choice(world.conn, first.id, "medical")
+    assert [(t.category, t.source) for t in world.book().txns] == [("medical", "user"), ("travel", "rule")]
+    set_choice(world.conn, first.id, None)
+    set_payee_rules(world.conn, first.party.payee, {"out": None})
+    assert {t.category for t in world.book().txns} == {"transport"}
+    assert second.id != first.id
+
+
+def test_the_small_amount_limit_is_a_setting(world: World) -> None:
+    world.bank([("2025-04-03", upi("SOMEBODY", "500000000001"), "", "800", "")])
+    assert world.book().txns[0].category == "miscellaneous"
+    set_small_amount(world.conn, Decimal("500"))
+    assert world.book().txns[0].category == "needs_review"
+
+
+def test_a_family_transfer_pairs_up_and_nets_to_zero(world: World) -> None:
+    world.bank([("2025-04-03", "NEFT DR-SBIN0000001-RAVI SHARMA-NETBANK, MUM-HDFCN000000000001-HOME", "", "5000", "")])
+    world.bank(
+        [("2025-04-04", "DEP TFR NEFT*HDFC0000001*HDFCN000000000001*ASHA SHARMA", "", "", "5000")],
+        who="Ravi",
+    )
+    txns = world.book().txns
+    total = summarize(txns).total
+    assert {t.category for t in txns} == {"family_transfer"}
+    assert (total.family_net, total.unseen_in, total.unseen_out, total.money_in) == (0, 0, 0, 0)
+    asha = summarize(t for t in txns if t.account.owner_label == "Asha").total
+    assert (asha.family_out, asha.money_out) == (Decimal(5000), 0)
+
+
+def test_a_family_transfer_without_its_other_side_says_so(world: World) -> None:
+    world.bank([("2025-04-03", "NEFT DR-SBIN0000001-RAVI SHARMA-NETBANK, MUM-HDFCN000000000001-HOME", "", "5000", "")])
+    (t,) = world.book().txns
+    assert (t.category, t.pair_id) == ("family_transfer", None)
+    assert "other side not seen" in t.reason
+    assert summarize([t]).total.unseen_out == Decimal(5000)
+
+
+def test_a_name_spelled_differently_can_be_taught(world: World) -> None:
+    world.bank([("2025-04-03", upi("RAVINDRA KUMAR", "500000000001"), "", "5000", "")])
+    assert world.book().txns[0].category == "needs_review"
+    set_family_name(world.conn, "Ravindra Kumar", world.ids["Ravi"])
+    assert world.book().txns[0].other_owner == world.ids["Ravi"]
+
+
+def test_a_payment_that_came_back_cancels_out(world: World) -> None:
+    text = upi("SOMEBODY", "500000000009")
+    world.bank([("2025-04-03", text, "", "4000", ""), ("2025-04-05", f"REV-{text}", "", "", "4000")])
+    txns = world.book().txns
+    assert [t.category for t in txns] == ["reversed", "reversed"]
+    assert summarize(txns).total.net == 0
+
+
+def test_a_loan_is_only_suggested_until_confirmed(world: World) -> None:
+    world.bank([
+        ("2025-04-03", upi("KIRAN RAO", "500000000001"), "", "5000", ""),
+        ("2025-06-03", upi("KIRAN RAO", "500000000002"), "", "", "3000"),
+    ])
+    (friend,) = friend_balances(world.book())
+    assert (friend.confirmed, friend.open_balance) == (False, Decimal(2000))
+    set_payee_rules(world.conn, friend.payee, {"out": "lent", "in": "loan_returned"})
+    assert friend_balances(world.book())[0].confirmed
+    set_payee_rules(world.conn, friend.payee, {"out": None, "in": None})
+    dismiss_loan(world.conn, friend.payee)
+    assert friend_balances(world.book()) == []
+
+
+def test_opening_and_movements_give_the_closing_balance(world: World) -> None:
+    world.bank([SHOP], end="2025-06-30")
+    world.bank([("2025-07-02", upi("A B", "500000000005"), "", "", "20")], opening="9950", start="2025-07-01")
+    book = world.book()
+    (loop,) = account_loops(world.conn, book)
+    assert loop.closes
+    assert loop.closing - loop.opening == summarize(book.txns).total.balance_change == Decimal(-30)
+    with write_tx(world.conn):
+        world.conn.execute("DELETE FROM bank_transactions WHERE credit <> '0.00'")
+    assert not account_loops(world.conn, world.book())[0].closes
+
+
+def test_the_tables_leave_upstreams_schema_alone(world: World) -> None:
+    before = world.conn.execute("PRAGMA user_version").fetchone()[0]
+    ensure_bank_schema(world.conn)
+    ensure_bank_schema(world.conn)
+    assert world.conn.execute("PRAGMA user_version").fetchone()[0] == before
+    with write_tx(world.conn):
+        set_meta(world.conn, "schema_version", "999")
+    with pytest.raises(BankSchemaError, match="newer"):
+        ensure_bank_schema(world.conn)

@@ -1,0 +1,183 @@
+"""This fork's own `bank_*` tables, kept apart from the numbered migrations.
+
+Upstream owns `core/db/migrations` and the database's `user_version`; a number taken here would
+clash with its next one. These tables carry their own version in `bank_meta`, are created the first
+time they are needed, and have no foreign keys into upstream's tables, so upstream can rebuild
+those freely. Being in the same SQLite file, every backup and restore includes them.
+"""
+
+from __future__ import annotations
+
+import secrets
+import sqlite3
+from datetime import UTC, datetime
+
+from chavanni.core.db.connect import write_tx
+
+# Add a step at the end; never edit one that has been released.
+_STEPS = (
+    """
+    CREATE TABLE IF NOT EXISTS bank_accounts (
+        id INTEGER PRIMARY KEY,
+        bank TEXT NOT NULL,
+        number_hash TEXT NOT NULL UNIQUE,
+        last4 TEXT NOT NULL,
+        holder TEXT NOT NULL,
+        owner_kind TEXT NOT NULL CHECK (owner_kind IN ('person', 'huf', 'other')),
+        owner_id TEXT NOT NULL,
+        owner_label TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS bank_statements (
+        id INTEGER PRIMARY KEY,
+        account_id INTEGER NOT NULL REFERENCES bank_accounts(id),
+        file_sha256 TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        period_from TEXT NOT NULL,
+        period_to TEXT NOT NULL,
+        opening TEXT NOT NULL,
+        closing TEXT NOT NULL,
+        row_count INTEGER NOT NULL,
+        added_count INTEGER NOT NULL,
+        imported_at TEXT NOT NULL,
+        UNIQUE (account_id, file_sha256)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS bank_transactions (
+        id INTEGER PRIMARY KEY,
+        account_id INTEGER NOT NULL REFERENCES bank_accounts(id),
+        statement_id INTEGER NOT NULL REFERENCES bank_statements(id),
+        txn_date TEXT NOT NULL,
+        day_position INTEGER NOT NULL,
+        value_date TEXT,
+        narration TEXT NOT NULL,
+        reference TEXT NOT NULL,
+        debit TEXT NOT NULL,
+        credit TEXT NOT NULL,
+        balance TEXT NOT NULL,
+        occurrence INTEGER NOT NULL,
+        UNIQUE (account_id, txn_date, debit, credit, balance, occurrence)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS bank_choices (
+        txn_id INTEGER PRIMARY KEY REFERENCES bank_transactions(id),
+        category TEXT NOT NULL,
+        chosen_at TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS bank_rules (
+        id INTEGER PRIMARY KEY,
+        payee TEXT NOT NULL,
+        direction TEXT NOT NULL CHECK (direction IN ('in', 'out')),
+        category TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (payee, direction)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS bank_names (
+        name TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS bank_dismissed_loans (
+        payee TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS bank_links (
+        txn_id INTEGER NOT NULL REFERENCES bank_transactions(id),
+        movement TEXT NOT NULL,
+        link_group TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('linked', 'rejected')),
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (txn_id, movement)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS bank_broker_statements (
+        id INTEGER PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        broker TEXT NOT NULL,
+        file_sha256 TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        period_from TEXT NOT NULL,
+        period_to TEXT NOT NULL,
+        opening TEXT NOT NULL,
+        paid_in TEXT NOT NULL,
+        paid_out TEXT NOT NULL,
+        purchases TEXT NOT NULL,
+        sales TEXT NOT NULL,
+        charges TEXT NOT NULL,
+        closing TEXT NOT NULL,
+        rounding TEXT NOT NULL,
+        imported_at TEXT NOT NULL,
+        UNIQUE (owner_id, broker, file_sha256)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS bank_broker_transfers (
+        id INTEGER PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        broker TEXT NOT NULL,
+        paid_on TEXT NOT NULL,
+        amount TEXT NOT NULL,
+        direction TEXT NOT NULL CHECK (direction IN ('in', 'out')),
+        reference TEXT NOT NULL,
+        source_file TEXT NOT NULL,
+        occurrence INTEGER NOT NULL,
+        UNIQUE (owner_id, broker, paid_on, amount, direction, reference, occurrence)
+    ) STRICT;
+    """,
+)
+BANK_SCHEMA_VERSION = len(_STEPS)
+
+
+class BankSchemaError(RuntimeError):
+    """The bank tables were made by a newer version of this fork."""
+
+
+def bank_schema_version(conn: sqlite3.Connection) -> int:
+    found = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'bank_meta'"
+    ).fetchone()
+    return int(get_meta(conn, "schema_version") or 0) if found else 0
+
+
+def ensure_bank_schema(conn: sqlite3.Connection) -> None:
+    """Create or upgrade the tables; does nothing when they are current."""
+    version = bank_schema_version(conn)
+    if version == BANK_SCHEMA_VERSION:
+        return
+    if version > BANK_SCHEMA_VERSION:
+        raise BankSchemaError(
+            "The bank data was saved by a newer version of Chavanni. Upgrade Chavanni to open it."
+        )
+    with write_tx(conn):
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS bank_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT"
+        )
+        # Another process may have upgraded it while this one waited for the lock.
+        for step in _STEPS[bank_schema_version(conn):]:
+            for statement in step.split(";"):
+                if statement.strip():
+                    conn.execute(statement)
+        # Account numbers are saved only as hashes with this key, so a copy of the table alone
+        # can't be searched for a number.
+        conn.execute(
+            "INSERT OR IGNORE INTO bank_meta (key, value) VALUES ('hash_key', ?)",
+            (secrets.token_hex(32),),
+        )
+        set_meta(conn, "schema_version", str(BANK_SCHEMA_VERSION))
+
+
+def get_meta(conn: sqlite3.Connection, key: str) -> str | None:
+    row = conn.execute("SELECT value FROM bank_meta WHERE key = ?", (key,)).fetchone()
+    return None if row is None else str(row[0])
+
+
+def set_meta(conn: sqlite3.Connection, key: str, value: str) -> None:
+    conn.execute(
+        "INSERT INTO bank_meta (key, value) VALUES (?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (key, value),
+    )
+
+
+def bump_revision(conn: sqlite3.Connection) -> None:
+    """Mark the bank data as changed, inside the caller's transaction, so cached reports expire."""
+    set_meta(conn, "revision", str(int(get_meta(conn, "revision") or 0) + 1))
+
+
+def now_text() -> str:
+    return datetime.now(UTC).isoformat()

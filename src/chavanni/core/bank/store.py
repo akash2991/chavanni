@@ -1,0 +1,367 @@
+"""Save bank statements: only new rows are added, and nothing saved is ever changed or dropped."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import sqlite3
+from collections import Counter
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from decimal import Decimal
+
+from chavanni.core.bank.narration import payee_key
+from chavanni.core.bank.schema import (
+    bump_revision,
+    ensure_bank_schema,
+    get_meta,
+    now_text,
+    set_meta,
+)
+from chavanni.core.bank.statement import BankRow, BankStatement, BankStatementError
+from chavanni.core.db.connect import write_tx
+from chavanni.core.log_redaction import mask_pans_in_filename
+
+PERSON = "person"
+HUF = "huf"
+OTHER = "other"
+SMALL_AMOUNT_KEY = "small_amount_limit"
+
+
+@dataclass(frozen=True, slots=True)
+class BankAccount:
+    id: int
+    bank: str
+    last4: str
+    holder: str
+    owner_kind: str
+    # The person's `pan_id`; for a HUF or an unknown holder, a key of its own.
+    owner_id: str
+    owner_label: str
+
+    @property
+    def label(self) -> str:
+        return f"{self.bank} ••{self.last4}"
+
+
+@dataclass(frozen=True, slots=True)
+class Coverage:
+    account_id: int
+    start: date
+    end: date
+
+
+@dataclass(slots=True)
+class ImportPlan:
+    """What saving a statement would do. `problems` stop it."""
+
+    statement: BankStatement
+    owner_kind: str
+    owner_id: str
+    owner_label: str
+    known_account: bool
+    new_rows: list[tuple[int, int, BankRow]]
+    already_saved: int
+    problems: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+
+def number_hash(conn: sqlite3.Connection, bank: str, number: str) -> str:
+    key = bytes.fromhex(get_meta(conn, "hash_key") or "")
+    digits = number.lstrip("0")
+    return hmac.new(key, f"{bank}:{digits}".encode(), hashlib.sha256).hexdigest()
+
+
+def load_accounts(conn: sqlite3.Connection) -> list[BankAccount]:
+    return [
+        BankAccount(**dict(row))
+        for row in conn.execute(
+            "SELECT id, bank, last4, holder, owner_kind, owner_id, owner_label "
+            "FROM bank_accounts ORDER BY id"
+        )
+    ]
+
+
+def load_coverage(conn: sqlite3.Connection) -> list[Coverage]:
+    """The days each account's statements cover, with touching periods joined."""
+    joined: list[Coverage] = []
+    for row in conn.execute(
+        "SELECT account_id, period_from, period_to FROM bank_statements "
+        "ORDER BY account_id, period_from, period_to"
+    ):
+        start, end = date.fromisoformat(row[1]), date.fromisoformat(row[2])
+        last = joined[-1] if joined else None
+        if last and last.account_id == row[0] and start <= last.end + timedelta(days=1):
+            joined[-1] = Coverage(last.account_id, last.start, max(last.end, end))
+        else:
+            joined.append(Coverage(row[0], start, end))
+    return joined
+
+
+def find_owner(conn: sqlite3.Connection, statement: BankStatement) -> tuple[str, str, str]:
+    """(kind, id, label) of whose account this is. A HUF is an owner of its own, never the person."""
+    holder = " ".join(statement.holder.replace("(", " ").replace(")", " ").split())
+    if statement.is_huf:
+        name = " ".join(w for w in holder.split() if w != "HUF").title()
+        return HUF, f"huf:{name.casefold()}", f"{name} HUF"
+    people = conn.execute("SELECT pan, pan_id, label FROM pans").fetchall()
+    for pan, pan_id, label in people:
+        if statement.holder_pan and pan == statement.holder_pan:
+            return PERSON, str(pan_id), str(label)
+    words = set(holder.split())
+    matches = [p for p in people if set(str(p[2]).upper().split()) <= words]
+    if len(matches) == 1:
+        return PERSON, str(matches[0][1]), str(matches[0][2])
+    return OTHER, f"other:{holder.casefold()}", holder.title()
+
+
+def _canonical(value: Decimal) -> str:
+    return f"{value.quantize(Decimal('0.01')):f}"
+
+
+def plan_import(conn: sqlite3.Connection, statement: BankStatement) -> ImportPlan:
+    """Compare a checked statement with what is saved. Needs the bank tables to exist."""
+    kind, owner_id, label = find_owner(conn, statement)
+    found = conn.execute(
+        "SELECT id, owner_kind, owner_id, owner_label FROM bank_accounts WHERE number_hash = ?",
+        (number_hash(conn, statement.bank, statement.account_number),),
+    ).fetchone()
+    if found is not None:
+        kind, owner_id, label = found[1], found[2], found[3]
+    account_id = found[0] if found else None
+
+    positions: Counter[date] = Counter()
+    seen: Counter[tuple[str, ...]] = Counter()
+    in_file: dict[tuple[object, ...], tuple[int, int, BankRow]] = {}
+    for row in statement.rows:
+        # Not the narration: banks shorten it differently from one download to the next. The
+        # balance and the count tell apart two equal payments on one day.
+        key = (row.date.isoformat(), _canonical(row.debit), _canonical(row.credit), _canonical(row.balance))
+        in_file[(*key, seen[key])] = (positions[row.date], seen[key], row)
+        positions[row.date] += 1
+        seen[key] += 1
+
+    saved = {
+        tuple(r)
+        for r in conn.execute(
+            "SELECT txn_date, debit, credit, balance, occurrence FROM bank_transactions "
+            "WHERE account_id = ?",
+            (account_id,),
+        )
+    }
+    posted_late = {
+        tuple(r)
+        for r in conn.execute(
+            "SELECT txn_date, debit, credit, balance, occurrence FROM bank_transactions "
+            "WHERE account_id = ? AND value_date < ?",
+            (account_id, statement.period_from.isoformat()),
+        )
+    }
+    plan = ImportPlan(
+        statement=statement,
+        owner_kind=kind,
+        owner_id=owner_id,
+        owner_label=label,
+        known_account=account_id is not None,
+        new_rows=[item for key, item in in_file.items() if key not in saved],
+        already_saved=sum(1 for key in in_file if key in saved),
+    )
+    if statement.ignored_cells:
+        plan.notes.append("Extra columns that aren't the bank's own were ignored.")
+    if not statement.summary:
+        plan.notes.append(
+            "The bank prints no totals in this file, so only the balance of each row was checked."
+        )
+    if account_id is not None:
+        _check_against_saved(conn, account_id, statement, saved - set(in_file) - posted_late, plan)
+    return plan
+
+
+def _check_against_saved(
+    conn: sqlite3.Connection,
+    account_id: int,
+    statement: BankStatement,
+    only_saved: set[tuple[object, ...]],
+    plan: ImportPlan,
+) -> None:
+    start, end = statement.period_from.isoformat(), statement.period_to.isoformat()
+    covered = [
+        (c.start.isoformat(), c.end.isoformat())
+        for c in load_coverage(conn) if c.account_id == account_id
+    ]
+    # The last day of either file may have been cut short by when it was downloaded.
+    missing = [k for k in only_saved if start <= str(k[0]) < end]
+    if missing:
+        plan.problems.append(
+            f"{len(missing)} saved transactions for these dates aren't in this file. One of the two "
+            "files was changed, or this one is incomplete."
+        )
+    clash = [
+        r for _, _, r in plan.new_rows
+        if any(
+            a <= (min(r.value_date, r.date) if r.value_date else r.date).isoformat() < b
+            for a, b in covered
+        )
+    ]
+    if clash:
+        plan.problems.append(
+            f"{len(clash)} transactions in this file are for dates that are already saved without "
+            "them. One of the two files was changed."
+        )
+    before = conn.execute(
+        "SELECT period_to, closing FROM bank_statements WHERE account_id = ? AND period_to < ? "
+        "ORDER BY period_to DESC LIMIT 1",
+        (account_id, start),
+    ).fetchone()
+    after = conn.execute(
+        "SELECT period_from, opening FROM bank_statements WHERE account_id = ? AND period_from > ? "
+        "ORDER BY period_from LIMIT 1",
+        (account_id, end),
+    ).fetchone()
+    for other, mine, day, touching in (
+        (before, statement.opening, "ends", statement.period_from - timedelta(days=1)),
+        (after, statement.closing, "starts", statement.period_to + timedelta(days=1)),
+    ):
+        if other is None:
+            continue
+        when = date.fromisoformat(other[0])
+        if when != touching:
+            plan.notes.append(
+                f"There is a gap: the nearest saved statement {day} on {when:%d %b %Y}."
+            )
+        elif Decimal(other[1]) != mine:
+            plan.problems.append(
+                f"The balance doesn't carry over from the saved statement that {day} on "
+                f"{when:%d %b %Y}."
+            )
+
+
+def save_statement(
+    conn: sqlite3.Connection, statement: BankStatement, *, raw: bytes, filename: str
+) -> ImportPlan:
+    """Save a statement in one transaction. Raises BankStatementError when a check fails."""
+    ensure_bank_schema(conn)
+    with write_tx(conn):
+        plan = plan_import(conn, statement)
+        if plan.problems:
+            raise BankStatementError(plan.problems)
+        hashed = number_hash(conn, statement.bank, statement.account_number)
+        now = now_text()
+        conn.execute(
+            "INSERT OR IGNORE INTO bank_accounts "
+            "(bank, number_hash, last4, holder, owner_kind, owner_id, owner_label, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                statement.bank, hashed, statement.account_number[-4:], statement.holder,
+                plan.owner_kind, plan.owner_id, plan.owner_label, now,
+            ),
+        )
+        account_id = conn.execute(
+            "SELECT id FROM bank_accounts WHERE number_hash = ?", (hashed,)
+        ).fetchone()[0]
+        digest = hashlib.sha256(raw).hexdigest()
+        if conn.execute(
+            "SELECT 1 FROM bank_statements WHERE account_id = ? AND file_sha256 = ?",
+            (account_id, digest),
+        ).fetchone():
+            return plan
+        statement_id = conn.execute(
+            "INSERT INTO bank_statements (account_id, file_sha256, file_name, period_from, "
+            "period_to, opening, closing, row_count, added_count, imported_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                account_id, digest, mask_pans_in_filename(filename),
+                statement.period_from.isoformat(), statement.period_to.isoformat(),
+                _canonical(statement.opening), _canonical(statement.closing),
+                len(statement.rows), len(plan.new_rows), now,
+            ),
+        ).lastrowid
+        conn.executemany(
+            "INSERT INTO bank_transactions (account_id, statement_id, txn_date, day_position, "
+            "value_date, narration, reference, debit, credit, balance, occurrence) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    account_id, statement_id, r.date.isoformat(), position,
+                    r.value_date.isoformat() if r.value_date else None, r.narration, r.reference,
+                    _canonical(r.debit), _canonical(r.credit), _canonical(r.balance), occurrence,
+                )
+                for position, occurrence, r in plan.new_rows
+            ],
+        )
+        bump_revision(conn)
+    return plan
+
+
+def set_family_name(conn: sqlite3.Connection, name: str, owner_id: str) -> None:
+    """Remember that a name in a narration is this family member, as when a surname differs."""
+    ensure_bank_schema(conn)
+    with write_tx(conn):
+        conn.execute(
+            "INSERT INTO bank_names (name, owner_id, created_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(name) DO UPDATE SET owner_id = excluded.owner_id",
+            (payee_key(name), owner_id, now_text()),
+        )
+        bump_revision(conn)
+
+
+def set_choice(conn: sqlite3.Connection, txn_id: int, category: str | None) -> None:
+    """The person's own category for one transaction; None goes back to the automatic one."""
+    with write_tx(conn):
+        if category is None:
+            conn.execute("DELETE FROM bank_choices WHERE txn_id = ?", (txn_id,))
+        else:
+            conn.execute(
+                "INSERT INTO bank_choices (txn_id, category, chosen_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(txn_id) DO UPDATE SET category = excluded.category, "
+                "chosen_at = excluded.chosen_at",
+                (txn_id, category, now_text()),
+            )
+        bump_revision(conn)
+
+
+def set_payee_rules(
+    conn: sqlite3.Connection, payee: str, by_direction: dict[str, str | None]
+) -> None:
+    """The category for everything to or from a payee; None removes the rule."""
+    with write_tx(conn):
+        conn.executemany(
+            "DELETE FROM bank_rules WHERE payee = ? AND direction = ?",
+            [(payee, d) for d, c in by_direction.items() if c is None],
+        )
+        conn.executemany(
+            "INSERT INTO bank_rules (payee, direction, category, created_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(payee, direction) DO UPDATE SET category = excluded.category",
+            [(payee, d, c, now_text()) for d, c in by_direction.items() if c is not None],
+        )
+        bump_revision(conn)
+
+
+def dismiss_loan(conn: sqlite3.Connection, payee: str) -> None:
+    with write_tx(conn):
+        conn.execute(
+            "INSERT OR IGNORE INTO bank_dismissed_loans (payee, created_at) VALUES (?, ?)",
+            (payee, now_text()),
+        )
+        bump_revision(conn)
+
+
+def set_small_amount(conn: sqlite3.Connection, limit: Decimal) -> None:
+    with write_tx(conn):
+        set_meta(conn, SMALL_AMOUNT_KEY, _canonical(limit))
+        bump_revision(conn)
+
+
+def save_links(
+    conn: sqlite3.Connection, pairs: Iterable[tuple[int, str]], *, group: str, linked: bool
+) -> None:
+    """Link bank rows to investment records by hand, or remember that they don't belong together."""
+    with write_tx(conn):
+        conn.executemany(
+            "INSERT INTO bank_links (txn_id, movement, link_group, state, created_at) "
+            "VALUES (?, ?, ?, ?, ?) ON CONFLICT(txn_id, movement) DO UPDATE SET "
+            "link_group = excluded.link_group, state = excluded.state",
+            [(t, m, group, "linked" if linked else "rejected", now_text()) for t, m in pairs],
+        )
+        bump_revision(conn)

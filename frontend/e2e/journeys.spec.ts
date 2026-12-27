@@ -621,7 +621,7 @@ test("loads pages and ECharts only when needed", async ({ page, appServer }) => 
     }
   });
 
-  await page.goto(`${appServer.url}/reconcile`);
+  await page.goto(`${appServer.url}/#reconcile?view=units`);
   await expect(
     page.getByRole("heading", { name: "Reconcile statements vs computed ledger" })
   ).toBeVisible();
@@ -649,7 +649,7 @@ test("loads every page from the navigation", async ({ page, appServer }) => {
     ["Quality", "Quality"],
     ["Inbox", "Inbox"],
     ["Tax", "Tax & Schedule 112A"],
-    ["Reconcile", "Reconcile statements vs computed ledger"],
+    ["Reconcile", "Bank and investments"],
     ["Look-through", "Look-through"],
     ["Settings", "Family & PANs"],
     ["Summary", "Invested Capital"],

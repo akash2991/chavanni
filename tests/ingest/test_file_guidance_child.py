@@ -8,7 +8,6 @@ import subprocess
 import sys
 import zipfile
 
-import openpyxl
 import pytest
 
 from chavanni.core.ingest import file_guidance, limited_child
@@ -18,18 +17,10 @@ from chavanni.core.ingest.parsers import mapped_columns
 from chavanni.core.ingest.parsers.mapped import analyze_mapping
 from chavanni.core.ingest.parsers.zerodha import parse_zerodha_tradebook
 from chavanni.core.ingest.pipeline.preview import detect_and_parse
+from tests.support.bank_files import xlsx as _book
 
 TRADE_HEADINGS = ["symbol", "isin", "trade_date", "exchange", "segment", "series", "trade_type",
                   "auction", "quantity", "price", "trade_id", "order_id", "order_execution_time"]
-
-
-def _book(rows: list[list[object]]) -> bytes:
-    wb = openpyxl.Workbook()
-    for row in rows:
-        wb.active.append(row)
-    out = io.BytesIO()
-    wb.save(out)
-    return out.getvalue()
 
 
 def _with_long_text(raw: bytes, marker: str, chars: int) -> bytes:

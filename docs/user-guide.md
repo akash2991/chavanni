@@ -4,11 +4,11 @@ Chavanni is an end-of-day portfolio tracker and tax worksheet. It keeps an appen
 
 ## Navigation, scope and privacy
 
-- **Left rail:** **Portfolio** — Summary, Holdings, Quality, Look-through; **Operations** — Inbox, Reconcile; **Tax & System** — Tax, Settings. Counts and warning badges show items needing attention.
+- **Left rail:** **Portfolio** — Summary, Holdings, Quality, Look-through; **Operations** — Inbox, Reconcile, Bank; **Tax & System** — Tax, Settings. Counts and warning badges show items needing attention.
 - **Scope bar:** choose **Family** or one PAN, and an asset filter (`All`, `MFs`, `India stocks`, `US stocks`, `ETFs`, `NPS`, `Fixed/Gold`). **US stocks** has US shares and US ETFs; **ETFs** has Indian ones only; dollar cash you added by hand is under **Fixed/Gold**. The selection stays visible across pages.
 - **Privacy:** press `P` or use the privacy button to mask every rupee amount with fixed-width `₹ •••••` placeholders. PANs are always masked to `••••••XXXX`; an eye button reveals one PAN, while privacy mode hides all of them. NPS PRANs are masked the same way. Pickers show only labels and masked PANs.
 - **Currency:** the switch beside **Privacy** shows amounts as **Original** (Indian holdings in rupees, US holdings in dollars), all in **₹**, or all in **$**. On smaller screens it's a button that opens the same choice. US holdings always show both real figures, the chosen one first; other amounts are converted at the latest saved exchange rate, shown with the switch. Past amounts converted this way are approximate, and their tooltip says so. Without a rate, **$** is off. Nothing saved or exported changes. Tax, Inbox, Reconcile and forms ignore the switch, and so do sentences the server writes. The choice is remembered on this device.
-- **Keyboard:** `Ctrl/Cmd+K` opens the command palette, `/` filters the active table, `?` shows shortcuts, `Esc` closes panels and dialogs, and `g` + `o/h/d/t/i/r/l/s` jumps to a screen.
+- **Keyboard:** `Ctrl/Cmd+K` opens the command palette, `/` filters the active table, `?` shows shortcuts, `Esc` closes panels and dialogs, and `g` + `o/h/d/t/i/r/b/l/s` jumps to a screen.
 - **Holding detail:** selecting a row opens a detail panel. On wide screens it sits beside the table; on narrow screens it becomes a modal slide-over. It shows tax class, valuation history, open FIFO lots, events, and actions such as **Enter cost & date**, **Edit**, and **Delete**.
 
 ## Importing statements
@@ -117,7 +117,37 @@ If an entry, edit, or delete would leave a sale larger than the recorded holding
 
 - **Quality** collects everything that makes a figure estimated, unknown, or incomplete: missing or stale prices, unknown cost or purchase date, statement mismatches, unverified demat/folio links, damaged or stale statements, feed problems, and backup issues. Each item states how many items and how much value are affected and links to the fix.
 - Figures share four quality states: `exact`, `estimated`, `unknown`, and `incomplete`. Unavailable values show `—`, never `₹0`. A statement value or date is never presented as a known cost or purchase date.
-- **Reconcile** compares statement balances with the replayed ledger at the statement date. Rows show `match`, `mismatch`, or `can't compare` (for example two demats with different dates or missing purchases). Before any statements exist it shows a neutral "Nothing checked yet". A note appears when a broker marked as settling in a demat that isn't in Chavanni holds units that your only demat's statement may already include.
+- **Reconcile** has two views. **Bank and investments**, the first, checks your providers' records against your [bank statements](#bank). **Units** checks the units on fund and demat statements against your ledger.
+
+### Bank and investments
+
+It compares, both ways, mutual fund purchases and redemptions, deposits to a US broker, transfers to and from a share broker, and dividends with the bank payments. Each provider has its own line; choose one to see only its items. It matches exact amounts only, within a few days. One payment can cover several purchases, and several payments one purchase, when they add up exactly. Share trades settle against the broker's balance, so only transfers to and from the broker have a bank payment; import the broker's funds statement in **Bank → Import** to check those. **Share broker balance** then shows whether that statement adds up, and compares the trades it settled with the ones in your ledger.
+
+| Status | What it means |
+| --- | --- |
+| Matched | The payment is found. A difference in rupees still shows, as when a US deposit matches by its dollars. |
+| Matched, paid by another member | Someone else's account paid, and nothing else fits. |
+| Ambiguous | More than one pair fits, or another member may have paid. Link the right one yourself. |
+| Investment with no bank payment | The owner's statement covers those days and has no such payment. |
+| Bank payment with no investment | Money went to a fund, broker or deposit that your records don't have. |
+| Not checkable | No statement covers those days. **Statements still needed** lists whose, and for which months. |
+
+A year is **Closed** only when every item is matched and the difference is ₹0. Links you make or refuse stay when you import again.
+
+### Units
+
+This view compares statement balances with the replayed ledger at the statement date. Rows show `match`, `mismatch`, or `can't compare` (for example two demats with different dates or missing purchases). Before any statements exist it shows a neutral "Nothing checked yet". A note appears when a broker marked as settling in a demat that isn't in Chavanni holds units that your only demat's statement may already include.
+
+## Bank
+
+**Bank** reads bank statements to show where money came from and where it went. [Reconcile](#quality-and-reconcile) uses them to check that every investment has its bank payment. It never changes your ledger, net worth, returns or tax.
+
+- **Import:** drop Excel (`.xlsx`, `.xls`) or CSV statements from HDFC Bank, SBI or Axis Bank, or a Zerodha equity funds statement. Every row's balance must follow from the one before it, the bank's own totals must match, and the opening balance must carry on from the last saved statement. If one check fails, nothing from that file is saved and the message names the row. Columns you added yourself are ignored. Importing the same or an overlapping file adds only new rows.
+- **Categories** are worked out in this order: your choice, your rule for the payee, a payment that came back, a transfer within the family, a matched investment, then well-known merchants and banking terms. Anything else under ₹1,000 is **Miscellaneous**; ₹1,000 or more goes to **Needs review**. Change a category on its row, for that one or for everything to or from the same payee.
+- **Family transfers** aren't money in or out. Both sides cancel out for the whole family, and show when you choose one person. If the other person's statement isn't imported, the row says the other side isn't seen. If the bank spells a relative's name differently, choose **Change category** and say who it is.
+- **Lent to friends:** money that went to someone and came back is suggested as a loan, and counts as one only after you confirm it.
+
+Bank data is in the same database, so its backups include it; the ledger CSV export doesn't. Account numbers are saved only as a keyed hash and the last four digits. The bank's text for each payment is saved as printed, and long numbers in it are masked on screen.
 
 ## Summary and look-through
 

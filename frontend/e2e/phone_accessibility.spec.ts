@@ -69,7 +69,7 @@ async function waitLoaded(page: Page, path: string): Promise<void> {
     await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
   } else if (path === "/reconcile") {
     await expect(
-      page.getByRole("heading", { name: "Reconcile statements vs computed ledger" })
+      page.getByRole("heading", { name: "Reconcile", exact: true })
     ).toBeVisible();
   } else if (path === "/tax") {
     await expect(page.getByRole("heading", { name: "Tax & Schedule 112A" })).toBeVisible();
@@ -135,7 +135,7 @@ function groups(server: AppServer, taxPerson?: string): Array<GroupDef & { base:
         { label: "history", button: /^History \(/ },
       ],
     },
-    { base, path: "/reconcile", tabId: "reconcile", label: "Reconcile", tabs: [{ label: "Reconcile" }] },
+    { base, path: "/reconcile", tabId: "reconcile", label: "Reconcile", tabs: [{ label: "bank", button: /^Bank and investments/ }, { label: "units", button: /^Units/ }] },
     {
       base,
       path: "/tax",

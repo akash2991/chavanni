@@ -1,0 +1,273 @@
+"""Investments against bank payments, both ways. All people and amounts are made up."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from chavanni.core.bank.broker_funds import (
+    TO_BROKER,
+    parse_broker_funds,
+    save_broker_funds,
+    save_broker_transfers,
+)
+from chavanni.core.bank.statement import BankStatementError
+from chavanni.core.bank.store import save_links
+from chavanni.core.bank.summary import missing_statements, provider_loops, provider_totals
+from chavanni.core.broker_deposits import save_broker_deposits
+from chavanni.core.db.connect import write_tx
+from chavanni.core.ledger.engine import compute_holdings, load_ledger
+from tests.bank.world import FUND_HOUSE, World, grid
+from tests.support.bank_files import funds_cells
+
+
+def paid(day: str, amount: str, text: str = FUND_HOUSE) -> tuple[str, str, str, str, str]:
+    return (day, text, "", amount, "")
+
+
+def received(day: str, amount: str, text: str = FUND_HOUSE) -> tuple[str, str, str, str, str]:
+    return (day, text, "", "", amount)
+
+
+def test_a_purchase_and_a_redemption_close_the_loop(world: World) -> None:
+    world.event("2025-05-06", "5000")
+    world.event("2025-08-01", "7000", event_type="SELL", words="Redemption")
+    world.bank([paid("2025-05-05", "5000"), received("2025-08-04", "7000")])
+    assert world.statuses() == ["matched", "matched"]
+    loops = provider_loops(world.items())
+    assert [(x.state, x.difference) for x in loops] == [("closed", 0), ("closed", 0)]
+    assert {t.category for t in world.book().txns} == {"investments", "investment_sold"}
+
+
+def test_one_debit_pays_for_three_funds(world: World) -> None:
+    for amount in ("1000", "2000", "3500"):
+        world.event("2025-05-06", amount)
+    world.bank([paid("2025-05-06", "6500")])
+    (item,) = world.items()
+    assert (item.status, len(item.movements), item.difference) == ("matched", 3, 0)
+
+
+def test_part_payments_of_one_purchase(world: World) -> None:
+    world.event("2025-05-06", "5000")
+    world.bank([paid("2025-05-05", "2000"), paid("2025-05-06", "3000")])
+    (item,) = world.items()
+    assert (item.status, len(item.payments)) == ("matched", 2)
+
+
+def test_parts_that_do_not_add_up_exactly_stay_open(world: World) -> None:
+    world.event("2025-05-06", "5000")
+    world.bank([paid("2025-05-05", "2000"), paid("2025-05-06", "2999")])
+    assert world.statuses() == ["no_investment", "no_investment", "no_payment"]
+
+
+def test_paid_by_another_member_when_the_owners_statement_shows_nothing(world: World) -> None:
+    world.event("2025-05-06", "5000", who="Ravi")
+    world.bank([received("2025-06-30", "9", "INTEREST CREDIT")], who="Ravi")
+    world.bank([paid("2025-05-06", "5000")])
+    (item,) = world.items()
+    assert item.status == "matched_family"
+    assert item.payments[0].first.account.owner_label == "Asha"
+
+
+def test_another_members_payment_is_not_assumed_among_repeated_amounts(world: World) -> None:
+    # Without Ravi's statement a monthly amount proves nothing about who paid.
+    for month in ("05", "06"):
+        world.event(f"2025-{month}-06", "5000", who="Ravi")
+    world.bank([paid("2025-05-06", "5000"), paid("2025-06-06", "5000")])
+    assert world.statuses() == ["ambiguous"] * 4
+
+
+def test_equal_candidates_are_never_chosen_between(world: World) -> None:
+    world.event("2025-05-07", "5000")
+    world.bank([paid("2025-05-05", "5000", "UPI-GROWFUND MUTUAL FUND-A@B-UTIB0000001-500000000001-X")])
+    world.event("2025-05-06", "5000", who="Ravi")
+    world.bank([paid("2025-05-05", "5000", "DEBIT ACHDr YESB00000000000001 INDIAN CLEARING")], who="Ravi")
+    # Each has their own payment: not ambiguous.
+    assert world.statuses() == ["matched", "matched"]
+
+
+def test_two_records_for_one_payment_are_ambiguous(world: World) -> None:
+    world.event("2025-05-05", "5000")
+    world.event("2025-05-07", "5000", who="Asha")
+    world.bank([paid("2025-05-04", "5000")])
+    statuses = world.statuses()
+    # The nearest date is one clear choice; the other has no payment.
+    assert statuses == ["matched", "no_payment"]
+
+
+def test_a_reversed_payment_is_not_an_investment(world: World) -> None:
+    text = "UPI-SAMPLE MUTUAL FUND-MF@ICICI-ICIC0000001-500000000001-SIP"
+    world.event("2025-05-06", "5000")
+    world.bank([paid("2025-05-05", "5000", text), received("2025-05-05", "5000", f"REV-{text}")])
+    assert world.statuses() == ["no_payment"]
+
+
+def test_a_payment_too_far_away_does_not_match(world: World) -> None:
+    world.event("2025-05-20", "5000")
+    world.bank([paid("2025-05-05", "5000")])
+    assert world.statuses() == ["no_investment", "no_payment"]
+
+
+def test_a_missing_statement_is_neither_wrong_nor_right(world: World) -> None:
+    world.event("2025-05-06", "5000")
+    world.event("2024-05-06", "3000")
+    world.event("2025-05-06", "4000", who="Ravi")
+    world.bank([paid("2025-05-06", "5000")])
+    snapshot = world.snapshot()
+    assert world.statuses() == ["matched", "not_checkable", "not_checkable"]
+    states = {(x.fy, x.recorded): (x.state, x.difference) for x in provider_loops(world.items())}
+    assert states[("2024-25", Decimal(3000))] == ("partly_checked", 0)
+    wanted = {(m.owner_id, m.start, m.amount) for m in missing_statements(snapshot)}
+    assert wanted == {
+        (world.ids["Asha"], "2024-05", Decimal(3000)), (world.ids["Ravi"], "2025-05", Decimal(4000)),
+    }
+
+
+def test_a_slightly_different_amount_is_pointed_out_not_matched(world: World) -> None:
+    world.event("2025-05-06", "5000.25")
+    world.bank([paid("2025-05-06", "5000")])
+    record = next(i for i in world.items() if i.movements)
+    assert record.status == "no_payment"
+    assert "stamp duty" in record.why
+    assert len(record.candidate_txns) == 1
+
+
+def test_a_link_by_hand_stays_after_importing_again_and_can_be_undone(world: World) -> None:
+    rows = [paid("2025-05-20", "5000")]
+    world.event("2025-05-06", "5000")
+    world.bank(rows)
+    record = next(i for i in world.items() if i.movements)
+    txn = world.book().txns[0].id
+    pair = [(txn, record.movements[0].key)]
+    save_links(world.conn, pair, group="g1", linked=True)
+    world.bank(rows)
+    (item,) = world.items()
+    assert (item.status, item.source) == ("matched", "user")
+    save_links(world.conn, pair, group="g2", linked=False)
+    assert world.statuses() == ["no_investment", "no_payment"]
+
+
+def test_an_automatic_match_can_be_refused(world: World) -> None:
+    world.event("2025-05-06", "5000")
+    world.bank([paid("2025-05-06", "5000")])
+    (item,) = world.items()
+    save_links(world.conn, [(item.payments[0].first.id, item.movements[0].key)], group="g", linked=False)
+    assert world.statuses() == ["no_investment", "no_payment"]
+
+
+def us_deposit(**more: object) -> dict[str, object]:
+    return {
+        "date": "2025-05-06", "owner_label": "Asha", "broker": "INDmoney", "bank": "HDFC",
+        "amount_inr": "9045", "gst_inr": "45", "tcs_inr": None, "bank_fee_inr": None,
+        "usd": "100.00", "rate": "90", "kind": None, "source_file": "a.xlsx", **more,
+    }
+
+
+def test_a_us_deposit_with_its_tax_in_separate_rows(world: World) -> None:
+    save_broker_deposits(world.conn, [us_deposit()])
+    world.bank([
+        paid("2025-05-06", "9000", "RFX 060525BTT00001 USD100.00@90"),
+        paid("2025-05-06", "22.50", "060525BTT00001 DPO0000000000001 CGST"),
+        paid("2025-05-06", "22.50", "060525BTT00001 DPO0000000000001 SGST"),
+    ])
+    (item,) = world.items("us")
+    assert (item.status, item.bank_extra, item.difference) == ("matched", Decimal(45), 0)
+
+
+def test_equal_dollars_match_but_a_rupee_difference_still_shows(world: World) -> None:
+    save_broker_deposits(world.conn, [us_deposit(amount_inr="9500", gst_inr=None)])
+    world.bank([paid("2025-05-06", "9000", "RFX 060525BTT00001 USD100.00@90")])
+    (item,) = world.items("us")
+    assert (item.status, item.difference) == ("matched", Decimal(500))
+    assert provider_loops([item])[0].state == "open"
+    (total,) = provider_totals(provider_loops([item]))
+    assert (total.matched, total.still_open, total.state) == (0, 1, "open")
+
+
+FUNDS = [
+    ("Funds added using UPI with reference number 500000000077", "2025-05-06", "Bank Receipts", "0", "5000"),
+    ("Net settlement for Equity with settlement number: 1", "2025-05-08", "Book Voucher", "3000.5", "0"),
+    ("AMC charges", "2025-05-09", "Journal Entry", "10", "0"),
+    ("Net settlement for Equity with settlement number: 2", "2025-06-08", "Book Voucher", "0", "1000.5"),
+    ("Payout with reference number 500000000088", "2025-06-10", "Bank Payments", "2000", "0"),
+]
+
+
+def test_a_brokers_funds_statement_closes_and_its_transfers_match(world: World) -> None:
+    funds = parse_broker_funds(grid(funds_cells(FUNDS)))
+    assert funds.worked_out_closing == funds.closing == Decimal(990)
+    assert (funds.purchases, funds.sales, funds.charges) == (Decimal("3000.5"), Decimal("1000.5"), 10)
+    owner = world.ids["Asha"]
+    assert save_broker_funds(world.conn, owner, funds, raw=b"1", filename="funds.xlsx") == 2
+    assert save_broker_funds(world.conn, owner, funds, raw=b"1", filename="funds.xlsx") == 0
+    world.bank([
+        paid("2025-05-06", "5000", "UPI-ZERODHA-Z@HDFCBANK-HDFC0000001-500000000077-ADD"),
+        received("2025-06-11", "2000", "NEFT CR-HDFC0000001-ZERODHA BROKING LTD-ASHA SHARMA-REF9"),
+    ])
+    assert world.statuses("broker") == ["matched", "matched"]
+
+
+def test_a_brokers_rounding_of_one_last_decimal_is_kept_but_no_more(world: World) -> None:
+    funds = parse_broker_funds(grid(funds_cells(FUNDS, rounding="0.0001")))
+    assert funds.worked_out_closing == funds.closing
+    with pytest.raises(BankStatementError, match="doesn't follow"):
+        parse_broker_funds(grid(funds_cells(FUNDS, rounding="0.0002")))
+
+
+def test_a_broker_payment_without_a_funds_statement_is_not_checkable(world: World) -> None:
+    world.bank([paid("2025-05-06", "5000", "UPI-ZERODHA-Z@HDFCBANK-HDFC0000001-500000000077-ADD")])
+    assert world.statuses("broker") == ["not_checkable"]
+    (wanted,) = missing_statements(world.snapshot())
+    assert wanted.kind == "broker"
+
+
+def test_reconciling_changes_nothing_in_the_ledger(world: World) -> None:
+    world.event("2025-05-06", "5000")
+
+    def ledger_state():
+        rows = [tuple(r) for r in world.conn.execute("SELECT * FROM ledger_events")]
+        return rows, repr(compute_holdings(load_ledger(world.conn)))
+
+    before = ledger_state()
+    world.bank([paid("2025-05-06", "5000")])
+    world.snapshot()
+    assert ledger_state() == before
+
+
+def test_a_new_broker_needs_only_its_saved_transfers(world: World) -> None:
+    owner = world.ids["Asha"]
+    # Equal transfers with two brokers on one day: each goes to the broker the bank names.
+    for broker in ("Upstox", "Zerodha"):
+        save_broker_transfers(
+            world.conn, owner, broker, [(date(2025, 5, 6), Decimal(5000), TO_BROKER, "")],
+            source_file="funds.xlsx",
+        )
+    world.bank([
+        paid("2025-05-06", "5000", "UPI-UPSTOX SECURITIES-U@HDFCBANK-HDFC0000001-500000000001-ADD"),
+        paid("2025-05-06", "5000", "UPI-ZERODHA-Z@HDFCBANK-HDFC0000001-500000000002-ADD"),
+    ])
+    found = {i.provider: (i.status, i.payments[0].provider) for i in world.items("broker")}
+    assert found == {"Upstox": ("matched", "Upstox"), "Zerodha": ("matched", "Zerodha")}
+    totals = provider_totals(provider_loops(world.items("broker")))
+    assert [(t.name, t.matched, t.state) for t in totals] == [
+        ("Upstox", 1, "closed"), ("Zerodha", 1, "closed"),
+    ]
+
+
+def test_recorded_trades_are_compared_with_what_the_broker_settled(world: World) -> None:
+    funds = parse_broker_funds(grid(funds_cells(FUNDS)))
+    save_broker_funds(world.conn, world.ids["Asha"], funds, raw=b"1", filename="funds.xlsx")
+    (before,) = world.snapshot().broker_checks
+    assert (before.traded, before.trade_gap) == (None, None)
+    with write_tx(world.conn):
+        world.conn.execute(
+            "UPDATE accounts SET kind = 'demat', institution = 'ZERODHA' WHERE id = ?",
+            (world.accounts["Asha"],),
+        )
+        world.conn.execute("UPDATE instruments SET kind = 'equity'")
+    world.event("2025-05-07", "3000")
+    world.event("2025-06-07", "1005", event_type="SELL")
+    (after,) = world.snapshot().broker_checks
+    assert (after.settled, after.traded, after.trade_gap) == (Decimal(2000), Decimal(1995), Decimal(5))

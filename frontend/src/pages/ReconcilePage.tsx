@@ -170,9 +170,9 @@ export const ReconcilePage: React.FC<ReconcilePageProps> = ({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">
+          <h2 className="text-lg font-semibold tracking-tight">
             Reconcile statements vs computed ledger
-          </h1>
+          </h2>
           <p className="text-base text-ink-muted">
             Closing units on CAMS/KFintech/MFCentral and CDSL statements, against the units your transactions
             add up to on that date.

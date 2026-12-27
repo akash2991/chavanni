@@ -1,0 +1,175 @@
+"""Money in and money out: the categories, and the rules that need no private knowledge.
+
+Built-in rules name only public merchants, companies and banking terms. What a person teaches the
+app (payees, family names) is kept in the database.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from decimal import Decimal
+
+IN = "in"
+OUT = "out"
+BOTH = "both"
+
+# An unrecognised amount below this is filed as Miscellaneous; from here up a person must look.
+DEFAULT_SMALL_AMOUNT = Decimal("1000")
+# Banks and apps send up to this much only to check that an account works.
+TEST_PAYMENT_MAX = Decimal("1")
+
+FAMILY = "family_transfer"
+REVERSED = "reversed"
+INVESTMENTS = "investments"
+INVESTMENT_SOLD = "investment_sold"
+LENT = "lent"
+LOAN_RETURNED = "loan_returned"
+SALARY = "salary"
+OTHER_IN = "other_in"
+MISC = "miscellaneous"
+NEEDS_REVIEW = "needs_review"
+
+
+
+@dataclass(frozen=True, slots=True)
+class Category:
+    key: str
+    label: str
+    direction: str
+
+
+CATEGORIES = (
+    Category(SALARY, "Salary", IN),
+    Category(INVESTMENT_SOLD, "Investment sold or redeemed", IN),
+    Category("interest", "Interest", IN),
+    Category("dividend", "Dividend", IN),
+    Category("rent_received", "Rent received", IN),
+    Category("refund", "Refund", IN),
+    Category(LOAN_RETURNED, "Loan returned", IN),
+    Category(OTHER_IN, "Other money in", IN),
+    Category(INVESTMENTS, "Investments", OUT),
+    Category("rent", "Rent", OUT),
+    Category("food", "Food & groceries", OUT),
+    Category("shopping", "Shopping", OUT),
+    Category("entertainment", "Entertainment", OUT),
+    Category("transport", "Transport", OUT),
+    Category("travel", "Travel", OUT),
+    Category("medical", "Medical", OUT),
+    Category("personal_care", "Personal care & fitness", OUT),
+    Category("bills", "Bills & utilities", OUT),
+    Category("insurance", "Insurance", OUT),
+    Category("education", "Education", OUT),
+    Category("gifts", "Gifts & donations", OUT),
+    Category("tax", "Tax", OUT),
+    Category("bank_charges", "Bank charges", OUT),
+    Category("cash", "Cash withdrawal", OUT),
+    Category("card_payment", "Card payment", OUT),
+    Category(LENT, "Lent to a friend", OUT),
+    Category(MISC, "Miscellaneous", OUT),
+    Category(FAMILY, "Family transfer", BOTH),
+    Category(REVERSED, "Reversed & test payments", BOTH),
+    Category(NEEDS_REVIEW, "Needs review", BOTH),
+)
+BY_KEY = {c.key: c for c in CATEGORIES}
+
+
+def fits(category: str, direction: str) -> bool:
+    found = BY_KEY.get(category)
+    return found is not None and found.direction in (direction, BOTH)
+
+
+@dataclass(frozen=True, slots=True)
+class _Rule:
+    category: str
+    direction: str
+    pattern: re.Pattern[str]
+    reason: str
+
+
+def _rule(category: str, direction: str, words: str, reason: str) -> _Rule:
+    return _Rule(category, direction, re.compile(words, re.IGNORECASE), reason)
+
+
+# What the bank itself did. Matched against the whole narration.
+_BANK_RULES = (
+    _rule("tax", OUT, r"^TAX RECOVERY|\bTCS (?:CHARGES|RECOVERY)\b", "Tax the bank deducted"),
+    _rule(INVESTMENT_SOLD, IN, r"^MATURED [RF]D|AUTO[_ ]REDEEM|^[RF]D CLOSURE", "Deposit paid out"),
+    _rule("interest", IN, r"\bINTEREST\b|\bINT\. ?PD\b|^INT\. AUTO", "Interest from the bank"),
+    _rule(INVESTMENTS, OUT, r"^[FR]D THROUGH|\b[RF]D INSTALL?MENT", "Fixed or recurring deposit"),
+    _rule("dividend", IN, r"\bDIV\b|DIVIDEND|FIN ?DIV|^ACH C-", "Paid by a company to its shareholders"),
+    # The start of "Rent or Security Deposit", which banks offer as a payment purpose.
+    _rule("rent_received", IN, r"/RENT\b", "The payment says rent"),
+    _rule(OTHER_IN, IN, r"ASSURED RETURN", "The payment says assured return"),
+    _rule("refund", IN, r"ITDTAX REFUND", "Income tax refund"),
+    _rule(
+        "bank_charges", OUT,
+        r"INSTAALERTCHG|\bAMC\b|ISSUANCE FEE|MARKUP|\b[CS]GST\b|\bCHARGES?\b|\bCHG\b",
+        "Bank charge",
+    ),
+    _rule("cash", OUT, r"\bATM (?:WDL|CASH)|CASH WITHDRAWAL|^CAS PRES|^(?:NWD|ATW|EAW)-", "Cash"),
+    _rule(OTHER_IN, IN, r"^CASH DEPOSIT", "Cash paid in"),
+    _rule("card_payment", OUT, r"^IB BILLPAY DR|CREDIT CA(?:RD)?\b|^AUTOPAY.*CARD", "Credit card bill"),
+    _rule("refund", IN, r"^EXC PYMT", "Extra card payment sent back"),
+    _rule("insurance", OUT, r"\bPMSBY\b|\bPMJJBY\b", "Government insurance scheme"),
+    _rule(MISC, OUT, r"^UPI-LITE-.*ADD MONEY", "UPI Lite top-up for small payments"),
+)
+
+# Public merchants and plain words in a payee's name. Matched against the name and UPI address.
+_MERCHANT_RULES = (
+    _rule("medical", OUT, r"HOSPITAL|CLINIC|PHARMA|MEDICO|MEDICAL|MEDICA?DE|DIAGNOSTIC|PATH ?LABS?|HEALTH ?CARE|MANIPALHEALTH|NURSING|PRACTO|1MG|NETMEDS|LIFE ?LINE|\bEYE\b|DENTAL|ARTEMIS", "Hospital, chemist or test lab"),
+    _rule("insurance", OUT, r"LIFE ?INS|LIC ?BILL|LICPGI|TATA ?AI[AG]|INSURANCE|\bLIC\b|POLICYBAZAAR|\bACKO\b|STAR HEALTH|HDFC ERGO|HDFC LIFE", "Insurer"),
+    _rule("refund", IN, r"GENERAL INS|INSURANCE COMPANY", "Paid back by an insurer"),
+    _rule(OTHER_IN, IN, r"LIFE INSURANCE", "Paid by a life insurer"),
+    _rule("transport", OUT, r"\bUBER\b|UBERRIDES|\bOLA\b|OLACABS|RAPIDO|METRO RAIL|\bDMRC\b|\bBMRCL\b|FASTAG|PARKIN|PETROL|\bOIL\b|\bBPCL\b|\bHPCL\b|FILLING|\bCAB\b|\bGMR\b|BLUSMART", "Rides, fuel or parking"),
+    _rule("travel", OUT, r"INDIGO|INTERGLOBE|AIR INDIA|VISTARA|AKASA|MAKEMYTRIP|\bMMT\b|IRCTC|GOIBIBO|CLEARTRIP|IXIGO|REDBUS|AIRBNB|\bOYO\b|EASEMYTRIP|BOOKING\.COM|TRAVELS\b", "Travel company"),
+    _rule("entertainment", OUT, r"BOOK ?MY ?SHOW|\bPVR\b|INOX|NETFLIX|HOTSTAR|SONYLIV|\bZEE5?\b|SPOTIFY|DISTRICT\b(?! DINING)|ORBGEN|APPLE MEDIA|GOOGLE PLAY|YOUTUBE", "Films, shows or streaming"),
+    _rule("food", OUT, r"SWIGGY|ZOMATO|ETERNAL LIMITED|ZEPTO|BLINKIT|GROFERS|BIGBASKET|COUNTRY DELIGHT|LICIOUS|INSTAMART|GROCER|DAIRY|DINING|RESTAURANT|SWEETS?\b|HALDIRAM|MCDONALD|DOMINO|\bKFC\b|STARBUCKS|\bMOMO\b|\bCHAAT\b|\bWOK\b|FRESH|FRUITS?|KULFI|\bCAFE\b|BAKERY", "Food or groceries"),
+    _rule("shopping", OUT, r"AMAZON|FLIPKART|MYNTRA|AJIO|NYKAA|MEESHO|DECATHLON|\bIKEA\b|CROMA|RELIANCE (?:DIGITAL|RETAIL)|JOYALUKKAS|TANISHQ|RELAXO|\bBATA\b|FOOTWEAR|HOME APPLIAN|ELECTRICALS", "Shop"),
+    _rule("personal_care", OUT, r"SALON|SALOON|\bSPA\b|\bGYM\b|FITNESS|CULT\.?FIT|ATHLETE", "Salon or gym"),
+    _rule("bills", OUT, r"AIRTEL|VODAFONE|\bVI\b|\bJIO|BSNL|BILLDESK|ELECTRICITY|\bBSES\b|\bBESCOM\b|TATA POWER|BROADBAND|\bGAS\b|GODADDY|GOOGLE INDIA|OPENAI", "Phone, power, internet or another bill"),
+    _rule("education", OUT, r"SCHOOL|COLLEGE|UNIVERSITY|UDEMY|COURSERA|BYJU|UNACADEMY|ALUMNI", "School or course"),
+    _rule("tax", OUT, r"\bCBDT\b|INCOME ?TAX|\bGSTN?\b", "Tax payment"),
+    _rule("gifts", OUT, r"DONATION|TEMPLE|\bTRUST\b|FOUNDATION|\bNGO\b", "Donation"),
+    _rule("refund", IN, r"AMAZON|FLIPKART|SWIGGY|ZOMATO|DISTRICT|GOOGLE INDIA|MYNTRA|UBER", "Paid back by a shop or service"),
+)
+_RENT_RE = re.compile(r"\bRENT", re.IGNORECASE)
+_SALARY_RE = re.compile(r"\bSALARY\b|\bSAL CREDIT\b", re.IGNORECASE)
+_COMPANY_RE = re.compile(r"\b(?:PVT|PRIVATE|PRIV|LTD|LIMITED|LLP|INC|LIM)\b", re.IGNORECASE)
+
+
+def bank_rule(narration: str, direction: str) -> tuple[str, str] | None:
+    return _first(_BANK_RULES, narration, direction)
+
+
+def merchant_rule(name: str, upi_id: str, note: str, direction: str) -> tuple[str, str] | None:
+    found = _first(_MERCHANT_RULES, f"{name} {upi_id}", direction)
+    if found is not None:
+        return found
+    if direction == OUT and _RENT_RE.search(note):
+        return "rent", "You wrote “rent” on the payment"
+    if direction == OUT and re.search(r"DONATION", note, re.IGNORECASE):
+        return "gifts", "You wrote “donation” on the payment"
+    if direction == IN and _SALARY_RE.search(note):
+        return SALARY, "The payment says salary"
+    return None
+
+
+def is_company(name: str) -> bool:
+    return bool(_COMPANY_RE.search(name))
+
+
+def _first(rules: tuple[_Rule, ...], text: str, direction: str) -> tuple[str, str] | None:
+    for rule in rules:
+        if rule.direction == direction and rule.pattern.search(text):
+            return rule.category, rule.reason
+    return None
+
+
+# Which investment records a payment may belong to, by who was paid. In the order they are tried.
+MUTUAL_FUNDS = "mutual_funds"
+US = "us"
+BROKER = "broker"
+DEPOSITS = "deposits"
+DIVIDENDS = "dividends"
+OTHER_INVESTMENT = "other"

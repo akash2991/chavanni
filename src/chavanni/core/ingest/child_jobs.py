@@ -274,6 +274,12 @@ def run_child_job(header: dict[str, Any], data: bytes) -> dict[str, Any]:
             if isinstance(outcome, dict) and outcome.get("unknown_file_kind"):
                 return {"ok": True, "value": outcome}
             return {"ok": True, "value": statement_to_jsonable(outcome)}
+        if job == "bank_grid":
+            from chavanni.core.bank.grid import read_workbook_in_child
+
+            rows = read_workbook_in_child(data)
+            _refuse_oversized_cells(rows)
+            return {"ok": True, "value": rows}
         if job == "inspect_file":
             from chavanni.core.ingest.file_guidance import inspect_in_child
 

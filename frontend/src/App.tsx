@@ -30,6 +30,7 @@ import { bucketLabel } from "./lib/buckets";
 import { panById, panOptionLabel, setKnownPans, splitPanFromHash, splitPanFromSearch } from "./lib/pan";
 import { signInCode, signInWithCode } from "./lib/signInLink";
 import { buildSameOriginUrl } from "./lib/url";
+import type { ReconcileView } from "./pages/ReconcileViewsPage";
 import { currentFyIst, todayIst } from "./lib/istDate";
 import { takesTyping } from "./lib/keyboard";
 import { apiJson, setApiDataMode, setSignedOutHandler } from "./lib/api";
@@ -70,6 +71,10 @@ const OverviewPage = lazyPage(() =>
 const ReconcilePage = lazyPage(() =>
   import("./pages/ReconcilePage").then((m) => ({ default: m.ReconcilePage }))
 );
+const ReconcileViewsPage = lazyPage(() =>
+  import("./pages/ReconcileViewsPage").then((m) => ({ default: m.ReconcileViewsPage }))
+);
+const BankPage = lazyPage(() => import("./pages/BankPage").then((m) => ({ default: m.BankPage })));
 const SettingsPage = lazyPage(() =>
   import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage }))
 );
@@ -103,6 +108,7 @@ const TAB_LOADING_LABELS: Record<NavTab, string> = {
   tax: "Computing capital gains & income schedules…",
   inbox: "Loading your Inbox…",
   reconcile: "Comparing ledger balances against statements…",
+  bank: "Loading bank transactions…",
   overlap: "Computing fund overlap & look-through exposure…",
   settings: "Loading settings & access configuration…",
 };
@@ -193,6 +199,7 @@ const NAV_TABS: readonly NavTab[] = [
   "tax",
   "inbox",
   "reconcile",
+  "bank",
   "overlap",
   "settings",
 ];
@@ -230,6 +237,11 @@ function isLegacyInboxJobsUrl(hash: string, searchText: string, pathname = ""): 
   const tabParam = search.get("tab") ?? hashQuery?.get("tab");
   const jobParam = search.get("job") ?? hashQuery?.get("job");
   return tabParam === "jobs" || Boolean(jobParam);
+}
+
+/** `#reconcile?view=units` opens the units check; the page starts on Bank and investments. */
+function reconcileViewIn(hash: string): ReconcileView {
+  return new URLSearchParams(hash.split("?")[1] ?? "").get("view") === "units" ? "units" : "bank";
 }
 
 function initialTab(): NavTab {
@@ -270,6 +282,11 @@ export const App: React.FC = () => (
 
 const AppRoot: React.FC = () => {
   const [tab, setTab] = useState<NavTab>(initialTab);
+  const [reconcileView, setReconcileView] = useState<ReconcileView>(() =>
+    reconcileViewIn(INITIAL_URL_STATE.hash)
+  );
+  // Reconcile asked for bank statements, so Bank opens on Import.
+  const [bankImport, setBankImport] = useState(false);
   // Set by the Inbox while files wait in Import; it keeps the page mounted on other tabs.
   const [inboxUnfinished, setInboxUnfinished] = useState(false);
   useEffect(() => {
@@ -674,6 +691,7 @@ const AppRoot: React.FC = () => {
         params.push(`job=${encodeURIComponent(inboxJob)}`);
       }
     }
+    if (tab === "reconcile" && reconcileView === "units") params.push("view=units");
     const nextHash = params.length > 0 ? `${base}?${params.join("&")}` : base;
     // Never carry a stale `pan=`/`pan_id=` query forward; migrate Inbox/Settings query state to the hash.
     const { search } = splitPanFromSearch(window.location.search);
@@ -698,7 +716,7 @@ const AppRoot: React.FC = () => {
       }
     }
     syncedRef.current = { tab, url: nextUrl };
-  }, [tab, selectedInstrumentId, inboxSubTab, inboxJob, settingsSubTabRequest]);
+  }, [tab, selectedInstrumentId, inboxSubTab, inboxJob, settingsSubTabRequest, reconcileView]);
 
   // Clean pasted fragments and apply any opaque scope they carry.
   const [hashPanTick, setHashPanTick] = useState(0);
@@ -771,10 +789,11 @@ const AppRoot: React.FC = () => {
         }
       }
       if (
-        ["overview", "holdings", "health", "tax", "inbox", "reconcile", "overlap", "settings"].includes(nextTab)
+        ["overview", "holdings", "health", "tax", "inbox", "reconcile", "bank", "overlap", "settings"].includes(nextTab)
       ) {
         setTab(nextTab);
       }
+      if (nextTab === "reconcile") setReconcileView(reconcileViewIn(hash));
       if (nextTab === "settings") {
         const parts = settingsPathParts(hash);
         setSettingsSubTabRequest(parts.tab);
@@ -840,6 +859,7 @@ const AppRoot: React.FC = () => {
           t: "tax",
           i: "inbox",
           r: "reconcile",
+          b: "bank",
           l: "overlap",
           s: "settings",
         };
@@ -850,6 +870,8 @@ const AppRoot: React.FC = () => {
           leavePanel(() => {
             setSettingsSubTabRequest(null);
             setInboxJob(null);
+            setReconcileView("bank");
+            setBankImport(false);
             setTab(target);
             if (target !== "holdings") {
               setSelectedInstrumentId(null);
@@ -942,6 +964,7 @@ const AppRoot: React.FC = () => {
       tax: "tax",
       inbox: "inbox",
       reconcile: "reconcile",
+      bank: "bank",
       overlap: "overlap",
       settings: "settings",
     };
@@ -953,6 +976,9 @@ const AppRoot: React.FC = () => {
     const fyParam = target === "tax" ? params.get("fy") : null;
     if (fyParam) setSelectedFy(fyParam);
     const tabParam = params.get("tab");
+    // The links about units came first, and don't name a view.
+    if (target === "reconcile") setReconcileView(params.get("view") === "bank" ? "bank" : "units");
+    setBankImport(false);
     if (target === "inbox") {
       const jobParam = params.get("job");
       if (jobParam || tabParam === "jobs") {
@@ -1401,6 +1427,8 @@ const AppRoot: React.FC = () => {
         leavePanel(() => {
           setSettingsSubTabRequest(null);
           setInboxJob(null);
+          setReconcileView("bank");
+          setBankImport(false);
           setTab(t);
           if (t !== "holdings") {
             setSelectedInstrumentId(null);
@@ -1411,6 +1439,8 @@ const AppRoot: React.FC = () => {
           }
         })
       }
+      // This view lists HUFs and bank accounts too, so it has its own person filter.
+      hideScope={tab === "reconcile" && reconcileView === "bank"}
       pans={pans}
       selectedPan={selectedPan}
       onSelectPan={(pan) => leavePanel(() => setSelectedPan(pan))}
@@ -1594,6 +1624,8 @@ const AppRoot: React.FC = () => {
                 }
                 if (extra?.settingsTab) setSettingsSubTabRequest(extra.settingsTab);
                 setInboxJob(extra?.inboxJob ?? null);
+                // Notes on Summary that lead here are about units.
+                if (nextTab === "reconcile") setReconcileView("units");
                 setTab(nextTab);
               }}
               onDismissNote={async (noteKey, action) => {
@@ -1706,15 +1738,47 @@ const AppRoot: React.FC = () => {
 
           {tab === "reconcile" && (
             <KeepsCurrency note="Statement values are always in rupees.">
-            <ReconcilePage
-              rows={reconcileRows}
-              doubleCounts={doubleCounts}
-              privacy={privacy}
-              onFixOpeningLot={(row) => {
-                setSelectedInstrumentId(row.instrument_id);
-                setTab("holdings");
-              }}
-            />
+              <ReconcileViewsPage
+                view={reconcileView}
+                onView={setReconcileView}
+                unitMismatches={
+                  loadedTabs.reconcile
+                    ? reconcileRows.filter((r) => r.status === "mismatch").length
+                    : undefined
+                }
+                privacy={privacy}
+                initialOwner={selectedPan}
+                onImportStatements={() => {
+                  setBankImport(true);
+                  setTab("bank");
+                }}
+                units={
+                  <ReconcilePage
+                    rows={reconcileRows}
+                    doubleCounts={doubleCounts}
+                    privacy={privacy}
+                    onFixOpeningLot={(row) => {
+                      setSelectedInstrumentId(row.instrument_id);
+                      setTab("holdings");
+                    }}
+                  />
+                }
+              />
+            </KeepsCurrency>
+          )}
+
+          {tab === "bank" && (
+            <KeepsCurrency note="Bank amounts are always in rupees.">
+              <BankPage
+                privacy={privacy}
+                themeKey={themeKey}
+                initialOwner={selectedPan}
+                startOnImport={bankImport}
+                onOpenReconcile={() => {
+                  setReconcileView("bank");
+                  setTab("reconcile");
+                }}
+              />
             </KeepsCurrency>
           )}
 

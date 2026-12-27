@@ -7,6 +7,7 @@ import {
   Inbox,
   Keyboard,
   Layers,
+  Landmark,
   LayoutDashboard,
   LogOut,
   MoreHorizontal,
@@ -31,6 +32,7 @@ export type NavTab =
   | "tax"
   | "inbox"
   | "reconcile"
+  | "bank"
   | "overlap"
   | "settings";
 
@@ -50,6 +52,8 @@ export interface NavBadge {
 export interface AppShellProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
+  /** The open view has its own person filter. */
+  hideScope?: boolean;
   pans: PanOption[];
   selectedPan: string;
   onSelectPan: (pan: string) => void;
@@ -99,6 +103,7 @@ const NAV_GROUPS: Array<{
     items: [
       { id: "inbox", label: "Inbox", shortLabel: "Inbox", icon: Inbox },
       { id: "reconcile", label: "Reconcile", shortLabel: "Reconcile", icon: ArrowLeftRight },
+      { id: "bank", label: "Bank", shortLabel: "Bank", icon: Landmark },
     ],
   },
   {
@@ -122,6 +127,7 @@ const SCOPE_TABS = new Set<NavTab>(["overview", "holdings", "health", "tax", "re
 export const AppShell: React.FC<AppShellProps> = ({
   activeTab,
   onSelectTab,
+  hideScope = false,
   pans,
   selectedPan,
   onSelectPan,
@@ -282,10 +288,10 @@ export const AppShell: React.FC<AppShellProps> = ({
     return () => observer.disconnect();
   }, []);
 
-  const showScopeBar = SCOPE_TABS.has(activeTab);
+  const showScopeBar = SCOPE_TABS.has(activeTab) && !hideScope;
 
   const mobilePrimaryTabs: NavTab[] = ["overview", "holdings", "health", "tax", "inbox"];
-  const mobileMoreTabs: NavTab[] = ["reconcile", "overlap", "settings"];
+  const mobileMoreTabs: NavTab[] = ["reconcile", "bank", "overlap", "settings"];
 
   return (
     <div

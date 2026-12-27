@@ -1,0 +1,355 @@
+"""Totals of the bank data, and whether each loop closes: accounts, family transfers, investments."""
+
+from __future__ import annotations
+
+import sqlite3
+from collections import defaultdict
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from decimal import Decimal
+
+from chavanni.core.bank import categories as cat
+from chavanni.core.bank import reconcile as rec
+from chavanni.core.bank.book import BankBook, Txn, categorize, load_book
+from chavanni.core.bank.broker_funds import BrokerFunds, SavedBrokerFunds, load_broker_funds
+from chavanni.core.bank.store import BankAccount
+from chavanni.core.ledger.models import ZERO, Ledger
+
+
+@dataclass(frozen=True, slots=True)
+class BrokerCheck:
+    """A broker's funds statement against the trades recorded for the same days."""
+
+    owner_id: str
+    funds: BrokerFunds
+    # Bought less sold, fees included, in your records. None when they have no trade with this broker.
+    traded: Decimal | None
+
+    @property
+    def settled(self) -> Decimal:
+        """Bought less sold as the broker settled it, its taxes and charges on trades included."""
+        return self.funds.purchases - self.funds.sales
+
+    @property
+    def trade_gap(self) -> Decimal | None:
+        return None if self.traded is None else self.settled - self.traded
+
+
+def _broker_check(ledger: Ledger, saved: SavedBrokerFunds) -> BrokerCheck:
+    funds, traded = saved.funds, None
+    for ev in ledger.events:
+        account = ledger.accounts.get(ev.account_id)
+        if (
+            ev.event_type not in ("BUY", "SELL") or account is None or not account.owner_pan
+            or account.institution.casefold() != funds.broker.casefold()
+            or not funds.period_from <= ev.trade_date <= funds.period_to
+        ):
+            continue
+        owner, inst = ledger.pans.get(account.owner_pan), ledger.instruments.get(ev.instrument_id)
+        # Funds bought through a broker are paid for from the bank, not from its balance.
+        if owner is None or str(owner.pan_id) != saved.owner_id or inst is None:
+            continue
+        if inst.effective_kind == "mutual_fund":
+            continue
+        cost = ev.amount + ev.fees if ev.event_type == "BUY" else ev.fees - ev.amount
+        traded = (traded or ZERO) + cost
+    return BrokerCheck(saved.owner_id, funds, traded)
+
+
+@dataclass(slots=True)
+class BankSnapshot:
+    book: BankBook
+    reconciliation: rec.Reconciliation
+    broker_checks: list[BrokerCheck]
+
+
+def load_snapshot(conn: sqlite3.Connection, ledger: Ledger) -> BankSnapshot:
+    """Everything the Bank page shows, worked out from what is saved. Needs the bank tables."""
+    book = load_book(conn)
+    reconciliation = rec.reconcile(conn, ledger, book)
+    categorize(book, reconciliation.matched_txn_ids())
+    return BankSnapshot(
+        book, reconciliation, [_broker_check(ledger, s) for s in load_broker_funds(conn)]
+    )
+
+
+@dataclass(slots=True)
+class Flow:
+    """Money in and out. Family transfers and reversed payments only moved, so they stay apart."""
+
+    money_in: Decimal = ZERO
+    money_out: Decimal = ZERO
+    family_in: Decimal = ZERO
+    family_out: Decimal = ZERO
+    # Family transfers whose other side is in no saved statement.
+    unseen_in: Decimal = ZERO
+    unseen_out: Decimal = ZERO
+    reversed_in: Decimal = ZERO
+    reversed_out: Decimal = ZERO
+    count: int = 0
+
+    @property
+    def net(self) -> Decimal:
+        return self.money_in - self.money_out
+
+    @property
+    def family_net(self) -> Decimal:
+        return self.family_in - self.family_out
+
+    @property
+    def balance_change(self) -> Decimal:
+        """What the bank balances changed by: equal to closing less opening."""
+        return (
+            self.net + self.family_net + self.reversed_in - self.reversed_out
+        )
+
+    def add(self, t: Txn) -> None:
+        self.count += 1
+        if t.category == cat.FAMILY:
+            self.family_in += t.credit
+            self.family_out += t.debit
+            if t.pair_id is None:
+                self.unseen_in += t.credit
+                self.unseen_out += t.debit
+        elif t.category == cat.REVERSED:
+            self.reversed_in += t.credit
+            self.reversed_out += t.debit
+        else:
+            self.money_in += t.credit
+            self.money_out += t.debit
+
+
+@dataclass(slots=True)
+class CategoryTotal:
+    category: str
+    direction: str
+    amount: Decimal = ZERO
+    count: int = 0
+
+
+@dataclass(slots=True)
+class BankSummary:
+    total: Flow = field(default_factory=Flow)
+    months: dict[str, Flow] = field(default_factory=dict)
+    categories: list[CategoryTotal] = field(default_factory=list)
+
+
+def summarize(txns: Iterable[Txn]) -> BankSummary:
+    summary = BankSummary()
+    totals: dict[tuple[str, str], CategoryTotal] = {}
+    for t in txns:
+        summary.total.add(t)
+        summary.months.setdefault(f"{t.day:%Y-%m}", Flow()).add(t)
+        found = totals.setdefault((t.category, t.direction), CategoryTotal(t.category, t.direction))
+        found.amount += t.amount
+        found.count += 1
+    summary.months = dict(sorted(summary.months.items()))
+    summary.categories = sorted(totals.values(), key=lambda c: (-c.amount, c.category))
+    return summary
+
+
+@dataclass(slots=True)
+class AccountLoop:
+    """One unbroken run of an account's statements: opening + in - out = closing."""
+
+    account: BankAccount
+    start: date
+    end: date
+    opening: Decimal
+    money_in: Decimal
+    money_out: Decimal
+    closing: Decimal
+
+    @property
+    def closes(self) -> bool:
+        return self.opening + self.money_in - self.money_out == self.closing
+
+
+def account_loops(conn: sqlite3.Connection, book: BankBook) -> list[AccountLoop]:
+    """Checked again from the saved rows, so a damaged database shows too."""
+    by_id = {a.id: a for a in book.accounts}
+    loops: list[AccountLoop] = []
+    for c in book.coverage:
+        rows = [
+            t for t in book.txns if t.account.id == c.account_id
+            and (c.start <= t.posted <= c.end or (t.value_date and c.start <= t.value_date <= c.end))
+        ]
+        opening = conn.execute(
+            "SELECT opening FROM bank_statements WHERE account_id = ? AND period_from = ?",
+            (c.account_id, c.start.isoformat()),
+        ).fetchone()[0]
+        closing = conn.execute(
+            "SELECT closing FROM bank_statements WHERE account_id = ? AND period_to = ? "
+            "ORDER BY id DESC LIMIT 1",
+            (c.account_id, c.end.isoformat()),
+        ).fetchone()[0]
+        loops.append(
+            AccountLoop(
+                by_id[c.account_id], c.start, c.end, Decimal(opening),
+                sum((t.credit for t in rows), ZERO), sum((t.debit for t in rows), ZERO),
+                Decimal(closing),
+            )
+        )
+    return loops
+
+
+CLOSED = "closed"
+OPEN = "open"
+PARTLY_CHECKED = "partly_checked"
+
+
+@dataclass(slots=True)
+class ProviderLoop:
+    """One person, year, provider and direction: what the records say and what the bank shows."""
+
+    owner_id: str
+    fy: str
+    provider: str
+    direction: str
+    recorded: Decimal = ZERO
+    banked: Decimal = ZERO
+    # GST and TCS the bank took on top, in rows of their own.
+    bank_extra: Decimal = ZERO
+    difference: Decimal = ZERO
+    # Matched items whose rupees still differ, so they stay open.
+    uneven: int = 0
+    counts: dict[str, int] = field(default_factory=lambda: dict.fromkeys(rec.STATUSES, 0))
+    amounts: dict[str, Decimal] = field(default_factory=lambda: dict.fromkeys(rec.STATUSES, ZERO))
+
+    @property
+    def checkable_pct(self) -> Decimal | None:
+        """The share of the money, on either side, that a statement lets us check."""
+        total = sum(self.amounts.values(), ZERO)
+        return (total - self.amounts[rec.NOT_CHECKABLE]) / total * 100 if total else None
+
+    @property
+    def open_count(self) -> int:
+        return self.uneven + sum(
+            self.counts[s] for s in (rec.AMBIGUOUS, rec.NO_PAYMENT, rec.NO_INVESTMENT)
+        )
+
+    @property
+    def state(self) -> str:
+        if self.open_count:
+            return OPEN
+        return PARTLY_CHECKED if self.counts[rec.NOT_CHECKABLE] else CLOSED
+
+
+def provider_loops(items: Iterable[rec.Item]) -> list[ProviderLoop]:
+    """Closed only when every item is matched and nothing is left over, or waiting for a statement."""
+    loops: dict[tuple[str, str, str, str], ProviderLoop] = {}
+    for i in items:
+        key = (i.owner_id, i.fy, i.provider, i.direction)
+        loop = loops.setdefault(key, ProviderLoop(*key))
+        loop.recorded += i.recorded
+        loop.banked += i.banked
+        loop.bank_extra += i.bank_extra
+        loop.counts[i.status] += 1
+        loop.amounts[i.status] += i.amount
+        if i.status != rec.NOT_CHECKABLE:
+            loop.difference += i.difference
+            if i.difference and i.status in (rec.MATCHED, rec.MATCHED_FAMILY):
+                loop.uneven += 1
+    return [loops[key] for key in sorted(loops, key=lambda k: (k[0], k[2], k[3], k[1]))]
+
+
+@dataclass(slots=True)
+class ProviderTotal:
+    """Everything with one provider, for the people and years chosen."""
+
+    name: str
+    matched: int = 0
+    still_open: int = 0
+    not_checkable: int = 0
+    states: set[str] = field(default_factory=set)
+
+    @property
+    def state(self) -> str:
+        return next((s for s in (OPEN, PARTLY_CHECKED) if s in self.states), CLOSED)
+
+
+def provider_totals(loops: Iterable[ProviderLoop]) -> list[ProviderTotal]:
+    totals: dict[str, ProviderTotal] = {}
+    for x in loops:
+        total = totals.setdefault(x.provider, ProviderTotal(x.provider))
+        total.matched += x.counts[rec.MATCHED] + x.counts[rec.MATCHED_FAMILY] - x.uneven
+        total.still_open += x.open_count
+        total.not_checkable += x.counts[rec.NOT_CHECKABLE]
+        total.states.add(x.state)
+    return sorted(totals.values(), key=lambda t: (-t.matched - t.still_open - t.not_checkable, t.name))
+
+
+@dataclass(slots=True)
+class MissingStatement:
+    """A statement that would let more items be checked."""
+
+    owner_id: str
+    # "bank", or "broker" for a broker's funds statement.
+    kind: str
+    # Months, as YYYY-MM.
+    start: str
+    end: str
+    # Banks this person is known to use, from family transfers and their other statements, or the
+    # broker's name.
+    sources: tuple[str, ...]
+    count: int = 0
+    amount: Decimal = ZERO
+
+
+_BANK_CODES = {
+    "HDFC": "HDFC Bank", "SBIN": "SBI", "UTIB": "Axis Bank", "ICIC": "ICICI Bank", "ICI": "ICICI Bank",
+    "KKBK": "Kotak Mahindra Bank", "UBIN": "Union Bank", "PUNB": "Punjab National Bank",
+    "IDFB": "IDFC First Bank", "YESB": "Yes Bank", "INDB": "IndusInd Bank", "BARB": "Bank of Baroda",
+    "CNRB": "Canara Bank", "DBSS": "DBS Bank", "FDRL": "Federal Bank",
+}
+
+
+def _known_banks(book: BankBook) -> dict[str, tuple[str, ...]]:
+    seen: dict[str, dict[str, None]] = defaultdict(dict)
+    for a in book.accounts:
+        seen[a.owner_id][a.bank] = None
+    for t in book.txns:
+        if t.other_owner and t.pair_id is None and (name := _BANK_CODES.get(t.party.bank[:4].upper())):
+            seen[t.other_owner][name] = None
+    return {owner: tuple(banks) for owner, banks in seen.items()}
+
+
+def missing_statements(snapshot: BankSnapshot) -> list[MissingStatement]:
+    """Whose statements, for which months, would let the rest be checked. Largest amount first."""
+    wanted: dict[tuple[str, str], dict[str, tuple[int, Decimal]]] = defaultdict(dict)
+
+    # A broker's statement is wanted by its name, a bank's by "".
+    def want(owner: str, broker: str, day: date, amount: Decimal) -> None:
+        month = f"{day:%Y-%m}"
+        count, total = wanted[(owner, broker)].get(month, (0, ZERO))
+        wanted[(owner, broker)][month] = (count + 1, total + amount)
+
+    for i in snapshot.reconciliation.items:
+        if i.status == rec.NOT_CHECKABLE:
+            want(i.owner_id, "" if i.movements else i.provider, i.day, i.amount)
+    for t in snapshot.book.txns:
+        if t.category == cat.FAMILY and t.pair_id is None and t.other_owner:
+            want(t.other_owner, "", t.posted, t.amount)
+    banks = _known_banks(snapshot.book)
+    found: list[MissingStatement] = []
+    for (owner, broker), months in wanted.items():
+        current: MissingStatement | None = None
+        for month in sorted(months):
+            count, amount = months[month]
+            if current is None or not _within_a_quarter(current.end, month):
+                current = MissingStatement(
+                    owner, "broker" if broker else "bank", month, month,
+                    (broker,) if broker else banks.get(owner, ()),
+                )
+                found.append(current)
+            current.end = month
+            current.count += count
+            current.amount += amount
+    return sorted(found, key=lambda m: (-m.amount, m.owner_id, m.start))
+
+
+def _within_a_quarter(earlier: str, later: str) -> bool:
+    """Nearby months are one request: a person downloads a statement for a period."""
+    a, b = date.fromisoformat(f"{earlier}-01"), date.fromisoformat(f"{later}-01")
+    return b - a <= timedelta(days=93)

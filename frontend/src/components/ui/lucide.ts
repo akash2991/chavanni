@@ -31,6 +31,7 @@ export {
   Info,
   KeyRound,
   Keyboard,
+  Landmark,
   Layers,
   LayoutDashboard,
   LoaderCircle,

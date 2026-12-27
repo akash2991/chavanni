@@ -24,6 +24,7 @@ dependencies = [
     "zstandard>=0.23.0",
     "mcp>=2.0.0",
     "wasmtime>=51.0.0",
+    "xlrd==2.0.2",
 ]
 
 [dependency-groups]

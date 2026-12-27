@@ -83,6 +83,8 @@ erDiagram
 - **Accounts and ownership:** `accounts` enforces `UNIQUE(kind, institution, external_id) WHERE status='active'`. Reassigning a PAN supersedes the old account while preserving history. `resolve_account()` / `find_existing_account()` decide the account for every preview, commit, re-read, undo replay, and manual entry. Real folio/demat numbers and PRANs belonging to another single holder are refused with masked PANs; joint holders go to the joint account; made-up names held by another PAN get `<name>-<last4>`. Account names share one normalization helper (trim, NFC, dash/invisible handling, whitespace collapse, max 100 characters).
 - **Save keys:** forms that add events generate a random `save_key`; the key and a request fingerprint live in event/action `detail`. Repeating a key with the same content returns the same result; a different content is refused. Confirmation-only flags are excluded so retrying "Record anyway" is safe.
 
+- **Bank data (`bank_*` tables, `core/bank`):** kept apart from the ledger. The tables have their own version in `bank_meta` and are created by `core/bank/schema.py` on first use, not by a numbered migration, and nothing in them references other tables. Only facts and a person's decisions are saved (rows, choices, rules, names, links); categories, family pairs and investment matches are worked out on each read. The ledger CSV export doesn't include them. Every file goes through `core/bank/intake.py` (`read_file`, `check`, `save`), so anything that fetches statements later gets the same checks and duplicate handling. `core/bank/providers.py` lists the providers; a new one is a line there, and a new statement layout is one more reader in `intake.READERS`.
+
 ## Ingestion and import undo
 
 ### Statement pipeline
