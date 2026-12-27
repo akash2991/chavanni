@@ -636,6 +636,14 @@ class GainsReport:
     # cover the whole PAN and never enter the estimate.
     foreign_tax: ForeignTaxStatus | None = None
     other_method: OtherMethodTotals | None = None
+    # Loss of the year that no gain of the year absorbed, so it is carried forward (s.74 for
+    # capital losses, eight years; s.73 for a speculation loss, four). `carry_forward_unknown` is
+    # set when a sale of the year was left out for want of a known cost or date, because such a
+    # sale can change the figure. Whole PAN, whatever `rows_filter` lists (issue #197).
+    carry_forward_stcg: Decimal = ZERO
+    carry_forward_ltcg: Decimal = ZERO
+    carry_forward_speculative: Decimal = ZERO
+    carry_forward_unknown: bool = False
 
     @property
     def ltcg_112a_exemption_left(self) -> Decimal:
@@ -1062,6 +1070,10 @@ class SetOff:
     slab_left: Decimal
     # Net s.112A gain left after losses, by rate (10% and 12.5% in FY 2024-25).
     ltcg_112a_by_rate: tuple[tuple[Decimal | None, Decimal], ...] = ()
+    # Loss of the year that no gain of the year absorbed, so it is carried forward (s.74).
+    # These follow the loss order this estimate chose, not a prescribed one.
+    short_loss_left: Decimal = ZERO
+    long_loss_left: Decimal = ZERO
 
     @property
     def total_tax(self) -> Decimal:
@@ -1144,14 +1156,16 @@ def _set_off(groups: dict[_Group, Decimal], limit: Decimal) -> SetOff:
         key=lambda p: (p[0] != "112A", infinity if p[1] is None else p[1], p[0] not in _LONG_TERM),
     )
 
-    def run(losses: list[tuple[Decimal, tuple[str, ...]]]) -> SetOff:
+    def run(losses: list[tuple[str, Decimal, tuple[str, ...]]]) -> SetOff:
         left = {p: groups[p] for p in pools}
-        for loss, buckets in losses:
+        unused: dict[str, Decimal] = {}
+        for name, loss, buckets in losses:
             for pool in pools:
                 if pool[0] in buckets and loss > ZERO:
                     used = min(loss, left[pool])
                     left[pool] -= used
                     loss -= used
+            unused[name] = loss
 
         def tax(bucket: str) -> Decimal:
             return sum((g * rate / HUNDRED for (b, rate), g in left.items() if b == bucket and rate), ZERO)
@@ -1170,11 +1184,20 @@ def _set_off(groups: dict[_Group, Decimal], limit: Decimal) -> SetOff:
             for pool in pools
             if pool[0] == "112A" and left[pool] > ZERO
         )
-        return SetOff(tax("111A"), tax_112a, tax("112"), after_losses, slab_left, by_rate)
+        return SetOff(
+            tax("111A"),
+            tax_112a,
+            tax("112"),
+            after_losses,
+            slab_left,
+            by_rate,
+            short_loss_left=unused.get("short", ZERO),
+            long_loss_left=unused.get("long", ZERO),
+        )
 
     anything = (*_SHORT_TERM, *_LONG_TERM)
-    short_first = run([(short_loss, anything), (long_loss, _LONG_TERM)])
-    long_first = run([(long_loss, _LONG_TERM), (short_loss, anything)])
+    short_first = run([("short", short_loss, anything), ("long", long_loss, _LONG_TERM)])
+    long_first = run([("long", long_loss, _LONG_TERM), ("short", short_loss, anything)])
 
     result = long_first if long_first.total_tax > short_first.total_tax else short_first
     return replace(result, slab_left=max(short_first.slab_left, long_first.slab_left))
@@ -2876,6 +2899,10 @@ def realized_gains(
         section_totals=_section_totals_by_rate(rows, fy),
         foreign_tax=foreign_tax_status(ledger, fy, pan, rep),
         other_method=other_method_totals(rows, incomplete),
+        carry_forward_stcg=to_paisa(so.short_loss_left),
+        carry_forward_ltcg=to_paisa(so.long_loss_left),
+        carry_forward_speculative=to_paisa(max(ZERO, -speculative_gain)),
+        carry_forward_unknown=bool(incomplete),
     )
 
 
