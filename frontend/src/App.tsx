@@ -84,7 +84,7 @@ const ReconcilePage = lazyPage(() =>
 const ReconcileViewsPage = lazyPage(() =>
   import("./pages/ReconcileViewsPage").then((m) => ({ default: m.ReconcileViewsPage }))
 );
-const BankPage = lazyPage(() => import("./pages/BankPage").then((m) => ({ default: m.BankPage })));
+const BankPage = lazyPage(() => import("./v2/pages/BankPage").then((m) => ({ default: m.BankPage })));
 const SettingsPage = lazyPage(() =>
   import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage }))
 );

@@ -69,7 +69,7 @@ CATEGORIES = (
     Category(MISC, "Miscellaneous", OUT),
     Category(FAMILY, "Family transfer", BOTH),
     Category(REVERSED, "Reversed & test payments", BOTH),
-    Category(NEEDS_REVIEW, "Needs review", BOTH),
+    Category(NEEDS_REVIEW, "Needs a category", BOTH),
 )
 BY_KEY = {c.key: c for c in CATEGORIES}
 

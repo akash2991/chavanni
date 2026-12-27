@@ -5,7 +5,7 @@ from __future__ import annotations
 import secrets
 import sqlite3
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from threading import Lock
@@ -16,10 +16,11 @@ from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from chavanni.core.bank import categories as cat
 from chavanni.core.bank import intake, store
 from chavanni.core.bank import reconcile as rec
-from chavanni.core.bank.book import FriendBalance, Txn, friend_balances, rule_payee
+from chavanni.core.bank.book import BankBook, FriendBalance, Txn, friend_balances, rule_payee
 from chavanni.core.bank.broker_funds import BrokerFunds
 from chavanni.core.bank.display import masked
 from chavanni.core.bank.explain import Explainer, method
+from chavanni.core.bank.family import family_flows
 from chavanni.core.bank.huf_links import (
     HufLinkError,
     link_huf,
@@ -27,23 +28,37 @@ from chavanni.core.bank.huf_links import (
     unlink_huf,
     unlinked_owners,
 )
+from chavanni.core.bank.periods import (
+    PATTERN,
+    Comparison,
+    Period,
+    PeriodError,
+    compare,
+    gaps,
+    months_covered,
+    read_period,
+)
+from chavanni.core.bank.review import review_groups
 from chavanni.core.bank.schema import (
     bank_schema_version,
     ensure_bank_schema,
     get_meta,
 )
-from chavanni.core.bank.search import Hit, search
+from chavanni.core.bank.search import EXACT, Hit, items_by_txn, matched_text, search
 from chavanni.core.bank.statement import BankStatementError
 from chavanni.core.bank.summary import (
     BankSnapshot,
+    BankSummary,
     Flow,
     account_loops,
+    category_lines,
     load_snapshot,
     missing_statements,
     provider_loops,
     provider_totals,
     summarize,
 )
+from chavanni.core.clock import today_ist
 from chavanni.core.ledger.models import ZERO
 from chavanni.core.log_redaction import mask_pans_in_filename, redact_text
 from chavanni.core.number_format import format_units
@@ -52,18 +67,22 @@ from chavanni.web.auth import require_full_session
 from chavanni.web.bank_schemas import (
     BankAccountDto,
     BankAccountLoopDto,
+    BankAlsoDto,
     BankBrokerFundsDto,
     BankCategoryDto,
-    BankCategoryRequest,
     BankCategoryTotalDto,
+    BankComparisonDto,
+    BankDecisionRequest,
     BankDoneResponse,
+    BankExplainedDto,
+    BankFamilyFlowDto,
     BankFamilyLoopDto,
-    BankFamilyNameRequest,
     BankFindRequest,
     BankFindResponse,
     BankFlowDto,
     BankFoundDto,
     BankFriendDto,
+    BankGapDto,
     BankHufLinkRequest,
     BankHufPanDto,
     BankHufUndoRequest,
@@ -74,6 +93,7 @@ from chavanni.web.bank_schemas import (
     BankItemDto,
     BankLinkRequest,
     BankLoanRequest,
+    BankMissingSideDto,
     BankMissingStatementDto,
     BankMonthDto,
     BankMovementDto,
@@ -83,14 +103,25 @@ from chavanni.web.bank_schemas import (
     BankOwnerDto,
     BankPaidForDto,
     BankPaymentDto,
+    BankPeriodDto,
     BankProviderDto,
     BankProviderLoopDto,
     BankReconcileResponse,
+    BankReviewGroupDto,
+    BankReviewLineDto,
+    BankReviewResponse,
+    BankSamePayeeDto,
     BankSettingsRequest,
+    BankShareDto,
     BankSourceDto,
+    BankStatementDto,
+    BankSuggestionDto,
+    BankTextPieceDto,
     BankTodoDto,
     BankTransactionDto,
     BankTransactionsResponse,
+    BankUndoRequest,
+    Direction,
 )
 from chavanni.web.routes.common import (
     DbDep,
@@ -153,11 +184,8 @@ def _need_snapshot(request: Request, conn: sqlite3.Connection) -> BankSnapshot:
 
 
 def _flow_dto(flow: Flow) -> BankFlowDto:
-    names = (
-        "money_in", "money_out", "net", "family_in", "family_out", "family_net", "unseen_in", "unseen_out",
-        "reversed_in", "reversed_out",
-    )
-    return BankFlowDto(count=flow.count, balance_change=_text(flow.balance_change), **{n: _text(getattr(flow, n)) for n in names})
+    names = (name for name in BankFlowDto.model_fields if name != "count")
+    return BankFlowDto(count=flow.count, **{n: _text(getattr(flow, n)) for n in names})
 
 
 def _friend_dto(f: FriendBalance) -> BankFriendDto:
@@ -168,29 +196,25 @@ def _friend_dto(f: FriendBalance) -> BankFriendDto:
         open_balance=_text(f.open_balance),
         last_day=f.last_day.isoformat(),
         confirmed=f.confirmed,
+        why=f.why,
         txn_id=f.txn_ids[-1],
     )
 
 
-def _scoped(
-    txns: Iterable[Txn], owner: str | None, account_id: int | None, period: str | None
-) -> list[Txn]:
-    """`period` is a financial year (2025-26) or a month (2025-04)."""
-    return [
-        t for t in txns
-        if (not owner or t.account.owner_id == owner)
-        and (account_id is None or t.account.id == account_id)
-        and (not period or period in (t.fy, f"{t.day:%Y-%m}@month"))
-    ]
-
-
 OwnerQuery = Annotated[str | None, Query(max_length=200)]
 FyQuery = Annotated[str | None, Query(pattern=r"^\d{4}-\d{2}$")]
-MonthQuery = Annotated[str | None, Query(pattern=r"^\d{4}-(?:0[1-9]|1[0-2])$")]
+PeriodQuery = Annotated[str, Query(pattern=PATTERN)]
 
 
-def _period(fy: str | None, month: str | None) -> str | None:
-    return f"{month}@month" if month else fy
+def _accounts_of(book: BankBook, owner: str | None) -> list[store.BankAccount]:
+    return [a for a in book.accounts if not owner or a.owner_id == owner]
+
+
+def _period(book: BankBook, owner: str | None, key: str) -> Period:
+    try:
+        return read_period(key, _accounts_of(book, owner), book.coverage, today_ist())
+    except PeriodError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/api/bank/other-owners", response_model=BankOtherOwnersResponse)
@@ -232,21 +256,13 @@ def undo_bank_huf_link(body: BankHufUndoRequest, request: Request, conn: DbDep) 
 
 @router.get("/api/bank/overview", response_model=BankOverviewResponse)
 def get_bank_overview(
-    request: Request, conn: DbDep, owner: OwnerQuery = None, account_id: SqliteId | None = None,
-    fy: FyQuery = None, month: MonthQuery = None,
+    request: Request, conn: DbDep, owner: OwnerQuery = None, period: PeriodQuery = "all",
 ) -> BankOverviewResponse:
-    """Totals, months and categories for one scope, with what the page needs to filter by."""
+    """Totals, months and categories for one person and period, and the state of every account."""
     require_full_session(request, conn, get_config(request))
     snapshot = _snapshot(request, conn)
     people = [(str(r[0]), masked(str(r[1]))) for r in conn.execute("SELECT pan_id, label FROM pans")]
-    if snapshot is None:
-        return BankOverviewResponse(
-            owners=[BankOwnerDto(id=i, label=n, kind=store.PERSON, has_account=False) for i, n in people],
-            accounts=[], years=[], categories=_category_dtos(),
-            small_amount_limit=_text(cat.DEFAULT_SMALL_AMOUNT), totals=_flow_dto(Flow()), months=[],
-            by_category=[], loops=[], friends=[],
-        )
-    book = snapshot.book
+    book = snapshot.book if snapshot else BankBook()
     with_account = {a.owner_id: a for a in book.accounts}
     owners = [
         BankOwnerDto(id=i, label=n, kind=store.PERSON, has_account=i in with_account)
@@ -255,40 +271,122 @@ def get_bank_overview(
         BankOwnerDto(id=a.owner_id, label=masked(a.owner_label), kind=a.owner_kind, has_account=True)
         for a in with_account.values() if a.owner_id not in dict(people)
     ]
-    summary = summarize(_scoped(book.txns, owner, account_id, _period(fy, month)))
+    accounts, days = _accounts_of(book, owner), _period(book, owner, period)
+    ids = {a.id for a in accounts}
+    mine = [t for t in book.txns if t.account.id in ids]
+    summary = summarize(t for t in mine if days.has(t.day))
+    compared = compare(days, accounts, book.coverage, yearly=period.startswith("fy:"))
+    both = compared and tuple(
+        summarize(t for t in mine if t.account.id in compared.account_ids and p.has(t.day))
+        for p in (compared.now, compared.before)
+    )
+    months = summarize(mine).months
     return BankOverviewResponse(
         owners=owners,
-        accounts=[
-            BankAccountDto(
-                id=a.id, bank=a.bank, last4=a.last4, owner_id=a.owner_id,
-                owner_label=masked(a.owner_label),
-            )
-            for a in book.accounts
-        ],
+        accounts=_account_dtos(conn, book) if snapshot else [],
         years=sorted({t.fy for t in book.txns}, reverse=True),
         categories=_category_dtos(),
         small_amount_limit=_text(book.small_amount),
+        period=BankPeriodDto(
+            start=days.start and days.start.isoformat(), end=days.end and days.end.isoformat(),
+            missing=[
+                a.label for a in accounts
+                if days.start and days.end and not store.covers(book.coverage, {a.id}, days.start, days.end)
+            ],
+        ),
         totals=_flow_dto(summary.total),
+        comparison=_comparison_dto(compared, both) if compared and both else None,
         months=[
-            BankMonthDto(month=m, money_in=_text(f.money_in), money_out=_text(f.money_out))
-            for m, f in summary.months.items()
+            BankMonthDto(
+                month=key, income=_text(flow.income) if m.known else None,
+                spending=_text(flow.spending) if m.known else None, missing=[a.label for a in m.missing],
+            )
+            for m in months_covered(accounts, book.coverage)
+            for key in (f"{m.month:%Y-%m}",) for flow in (months.get(key, Flow()),)
         ],
         by_category=[
             BankCategoryTotalDto(
-                category=c.category, direction=c.direction, amount=_text(c.amount), count=c.count
+                category=c.total.category, direction=c.total.direction, group=c.group,
+                amount=_text(c.total.amount), count=c.total.count,
+                share=None if c.share is None else f"{c.share:.1f}",
+                change=None if c.change is None else _text(c.change),
             )
-            for c in summary.categories
+            for c in category_lines(summary, both)
         ],
-        loops=[
-            BankAccountLoopDto(
-                account_id=x.account.id, start=x.start.isoformat(), end=x.end.isoformat(),
-                opening=_text(x.opening), money_in=_text(x.money_in), money_out=_text(x.money_out),
-                closing=_text(x.closing), closes=x.closes,
-            )
-            for x in account_loops(conn, book)
+        friends=[
+            _friend_dto(f) for f in friend_balances(book) if not owner or ids & _account_ids(book, f)
         ],
-        friends=[_friend_dto(f) for f in friend_balances(book)],
+        family=_family_dtos(book, days, owner),
+        review_count=sum(t.category == cat.NEEDS_REVIEW for t in mine),
     )
+
+
+def _account_ids(book: BankBook, friend: FriendBalance) -> set[int]:
+    wanted = set(friend.txn_ids)
+    return {t.account.id for t in book.txns if t.id in wanted}
+
+
+def _comparison_dto(c: Comparison, both: tuple[BankSummary, ...]) -> BankComparisonDto:
+    now, before = (s.total for s in both)
+    return BankComparisonDto(
+        start=str(c.now.start), end=str(c.now.end), before_start=str(c.before.start),
+        before_end=str(c.before.end), income_change=_text(now.income - before.income),
+        spending_change=_text(now.spending - before.spending), left_out=[a.label for a in c.left_out],
+    )
+
+
+def _account_dtos(conn: sqlite3.Connection, book: BankBook) -> list[BankAccountDto]:
+    loops = account_loops(conn, book)
+    statements = conn.execute(
+        "SELECT account_id, file_sha256, file_name, period_from, period_to FROM bank_statements "
+        "ORDER BY period_from DESC, id DESC"
+    ).fetchall()
+    return [
+        BankAccountDto(
+            id=a.id, bank=a.bank, last4=a.last4, owner_id=a.owner_id, owner_label=masked(a.owner_label),
+            loops=[
+                BankAccountLoopDto(
+                    start=x.start.isoformat(), end=x.end.isoformat(), closes=x.closes,
+                    **{
+                        n: _text(getattr(x, n))
+                        for n in ("opening", "money_in", "money_out", "closing", "difference")
+                    },
+                )
+                for x in loops if x.account.id == a.id
+            ],
+            gaps=[
+                BankGapDto(start=g.start.isoformat(), end=g.end.isoformat(), latest=g.latest)
+                for g in gaps([c for c in book.coverage if c.account_id == a.id], today_ist())
+            ],
+            statements=[
+                BankStatementDto(file_id=r[1], file_name=masked(r[2]), start=r[3], end=r[4])
+                for r in statements if r[0] == a.id
+            ],
+        )
+        for a in book.accounts
+    ]
+
+
+def _family_dtos(book: BankBook, days: Period, owner: str | None) -> list[BankFamilyFlowDto]:
+    labels = {a.owner_id: a.owner_label for a in book.accounts} | book.family.labels
+
+    def label(owner_id: str | None) -> str | None:
+        return masked(labels.get(owner_id, "")) or None if owner_id else None
+
+    return [
+        BankFamilyFlowDto(
+            from_label=label(f.from_owner), to_label=label(f.to_owner), amount=_text(f.amount),
+            count=f.count, unseen_amount=_text(f.unseen_amount), unseen_count=f.unseen_count,
+            missing=[
+                BankMissingSideDto(
+                    owner_label=label(m.owner_id) or "Someone", start=m.start, end=m.end, count=m.count,
+                    amount=_text(m.amount), banks=list(m.banks), other_account=m.other_account,
+                )
+                for m in f.missing
+            ],
+        )
+        for f in family_flows(book, days, owner)
+    ]
 
 
 def _category_dtos() -> list[BankCategoryDto]:
@@ -303,52 +401,109 @@ def _payee_counts(snapshot: BankSnapshot) -> Counter[tuple[str, str]]:
     return Counter((rule_payee(t), t.direction) for t in snapshot.book.txns)
 
 
-def _transaction_dto(t: Txn, payees: Counter[tuple[str, str]]) -> BankTransactionDto:
+def _matches(snapshot: BankSnapshot) -> dict[int, bool]:
+    """Whether each investment payment has its record. Payments that aren't one are left out."""
+    return {
+        txn_id: any(i.status in (rec.MATCHED, rec.MATCHED_FAMILY) for i in items)
+        for txn_id, items in items_by_txn(snapshot).items()
+    }
+
+
+def _transaction_dto(
+    t: Txn, payees: Counter[tuple[str, str]], matches: dict[int, bool]
+) -> BankTransactionDto:
     return BankTransactionDto(
         id=t.id, day=t.posted.isoformat(), account_id=t.account.id,
         owner_label=masked(t.account.owner_label), payee=_payee_label(t),
         narration=masked(t.narration), direction=t.direction, amount=_text(t.amount),
         balance=_text(t.balance), category=t.category, source=t.source,
         reason=masked(t.reason), has_payee=bool(rule_payee(t)),
-        payee_count=payees[(rule_payee(t), t.direction)],
+        payee_count=payees[(rule_payee(t), t.direction)], matched=matches.get(t.id),
     )
 
 
 @router.get("/api/bank/transactions", response_model=BankTransactionsResponse)
 def get_bank_transactions(
     request: Request, conn: DbDep, owner: OwnerQuery = None, account_id: SqliteId | None = None,
-    fy: FyQuery = None, month: MonthQuery = None,
+    period: PeriodQuery = "all",
     category: Annotated[str | None, Query(max_length=40)] = None,
-    search: Annotated[str | None, Query(max_length=100)] = None,
-    largest_first: bool = False,
+    direction: Annotated[Direction | None, Query()] = None,
+    min_amount: Annotated[Decimal | None, Query(ge=0, max_digits=15)] = None,
+    max_amount: Annotated[Decimal | None, Query(ge=0, max_digits=15)] = None,
+    matched: Annotated[bool | None, Query()] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> BankTransactionsResponse:
+    """Newest first. `matched` keeps only investment payments with, or without, their record."""
     require_full_session(request, conn, get_config(request))
     snapshot = _snapshot(request, conn)
     if snapshot is None:
         return BankTransactionsResponse(rows=[], total=0, amount_in="0.00", amount_out="0.00")
-    rows = _scoped(snapshot.book.txns, owner, account_id, _period(fy, month))
-    if category:
-        rows = [t for t in rows if t.category == category]
-    if search and (words := search.casefold().split()):
-        rows = [
-            t for t in rows
-            if all(w in f"{masked(t.narration)} {_payee_label(t)} {t.amount}".casefold() for w in words)
-        ]
-    rows = (
-        sorted(rows, key=lambda t: (-t.amount, t.posted)) if largest_first else list(reversed(rows))
-    )
+    days, matches = _period(snapshot.book, owner, period), _matches(snapshot)
+    rows = [
+        t for t in reversed(snapshot.book.txns)
+        if (not owner or t.account.owner_id == owner)
+        and (account_id is None or t.account.id == account_id)
+        and days.has(t.day)
+        and (not category or t.category == category)
+        and (not direction or t.direction == direction)
+        and (min_amount is None or t.amount >= min_amount)
+        and (max_amount is None or t.amount <= max_amount)
+        and (matched is None or matches.get(t.id) is matched)
+    ]
     payees = _payee_counts(snapshot)
     return BankTransactionsResponse(
-        rows=[_transaction_dto(t, payees) for t in rows[offset:offset + limit]],
+        rows=[_transaction_dto(t, payees, matches) for t in rows[offset:offset + limit]],
         total=len(rows),
         amount_in=_text(sum((t.credit for t in rows), ZERO)),
         amount_out=_text(sum((t.debit for t in rows), ZERO)),
     )
 
 
-_MAX_FOUND = 30
+@router.get("/api/bank/transactions/{txn_id}", response_model=BankExplainedDto)
+def get_bank_transaction(txn_id: SqliteId, request: Request, conn: DbDep) -> BankExplainedDto:
+    """One payment: why it was made, what it paid for, and the file and row it came from."""
+    require_full_session(request, conn, get_config(request))
+    snapshot = _need_snapshot(request, conn)
+    t = _txn_or_404(snapshot, txn_id)
+    explainer = Explainer(conn, get_ledger_cache(request).get(), snapshot)
+    return _explained(
+        Hit(EXACT, 1.0, 0, t.posted, txn=t), explainer, _payee_counts(snapshot), _matches(snapshot)
+    )
+
+
+@router.get("/api/bank/review", response_model=BankReviewResponse)
+def get_bank_review(
+    request: Request, conn: DbDep, owner: OwnerQuery = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 10,
+) -> BankReviewResponse:
+    """Payments without a category, in every month, grouped by payee."""
+    require_full_session(request, conn, get_config(request))
+    snapshot = _snapshot(request, conn)
+    groups = review_groups(snapshot.book, owner) if snapshot else []
+    return BankReviewResponse(
+        count=sum(len(g.txns) for g in groups),
+        amount=_text(sum((g.amount for g in groups), ZERO)),
+        group_count=len(groups),
+        groups=[
+            BankReviewGroupDto(
+                payee=_payee_label(g.txns[0]), has_payee=bool(g.payee), direction=g.direction,
+                amount=_text(g.amount),
+                payments=[
+                    BankReviewLineDto(
+                        id=t.id, day=t.posted.isoformat(), account_id=t.account.id,
+                        amount=_text(t.amount), narration=masked(t.narration),
+                    )
+                    for t in g.txns
+                ],
+                also=[BankAlsoDto(category=c, count=n) for c, n in g.also.most_common()],
+                suggestion=g.suggestion and BankSuggestionDto(
+                    category=g.suggestion.category, why=masked(g.suggestion.why)
+                ),
+            )
+            for g in groups[:limit]
+        ],
+    )
 
 
 @router.post("/api/bank/find", response_model=BankFindResponse)
@@ -360,19 +515,48 @@ def find_bank_transaction(
     snapshot = _need_snapshot(request, conn)
     every = search(snapshot, body.text)
     hits = [h for h in every if not body.owner or h.owner_id == body.owner]
+    rows = [h.txn for h in hits if h.txn]
     explainer = Explainer(conn, get_ledger_cache(request).get(), snapshot)
-    payees = _payee_counts(snapshot)
+    payees, matches = _payee_counts(snapshot), _matches(snapshot)
     return BankFindResponse(
-        results=[_found_dto(h, explainer, payees) for h in hits[:_MAX_FOUND]],
+        results=[
+            BankFoundDto(
+                how=h.how, matched_text=_matched(h.txn, body.text) if h.txn else [],
+                **dict(_explained(h, explainer, payees, matches)),
+            )
+            for h in hits[:body.limit]
+        ],
         total=len(hits),
         elsewhere=len(every) - len(hits),
+        bank_rows=len(rows),
+        amount_in=_text(sum((t.credit for t in rows), ZERO)),
+        amount_out=_text(sum((t.debit for t in rows), ZERO)),
+        same_payee=_same_payee(rows, matches),
     )
 
 
-def _found_dto(h: Hit, explainer: Explainer, payees: Counter[tuple[str, str]]) -> BankFoundDto:
+def _matched(t: Txn, typed: str) -> list[BankTextPieceDto]:
+    pieces = matched_text(redact_text(t.narration), typed) or matched_text(redact_text(t.reference), typed)
+    return [BankTextPieceDto(text=text, hit=hit) for text, hit in pieces]
+
+
+def _same_payee(rows: list[Txn], matches: dict[int, bool]) -> BankSamePayeeDto | None:
+    """None when a choice would hide something better known: an investment, or the other side."""
+    if len(rows) < 2 or len({(rule_payee(t), t.direction) for t in rows}) > 1 or not rule_payee(rows[0]):
+        return None
+    if any(matches.get(t.id) or t.pair_id is not None for t in rows):
+        return None
+    return BankSamePayeeDto(
+        payee=_payee_label(rows[0]), direction=rows[0].direction, txn_ids=[t.id for t in rows]
+    )
+
+
+def _explained(
+    h: Hit, explainer: Explainer, payees: Counter[tuple[str, str]], matches: dict[int, bool]
+) -> BankExplainedDto:
     answer, source, t, m = explainer.answer(h), explainer.source(h), h.txn, h.movement
     common = {
-        "how": h.how, "day": h.day.isoformat(), "owner_label": masked(explainer.owner(h.owner_id)),
+        "day": h.day.isoformat(), "owner_label": masked(explainer.owner(h.owner_id)),
         "explained": answer.found, "title": masked(answer.title), "detail": masked(answer.detail),
         "paid_for": [
             BankPaidForDto(
@@ -383,19 +567,24 @@ def _found_dto(h: Hit, explainer: Explainer, payees: Counter[tuple[str, str]]) -
             for p in answer.paid_for
         ],
         "todo": [BankTodoDto(action=x.action, text=masked(x.text)) for x in answer.todo],
+        "share": None if answer.share is None else BankShareDto(
+            id=str(min(answer.share.txn_ids)), payments=len(answer.share.txn_ids),
+            amount=_text(answer.share.amount), investments=len(answer.share.movements),
+            one_of=answer.share.one_of,
+        ),
         "source": None if source is None else BankSourceDto(
             file_name=masked(source.file_name), period_from=source.period_from,
-            period_to=source.period_to, row=source.row,
+            period_to=source.period_to, row=source.row, file_id=source.file_id,
         ),
     }
     if t is not None:
-        return BankFoundDto(
+        return BankExplainedDto(
             direction=t.direction, amount=_text(t.amount), account=t.account.label,
             payee=_payee_label(t), method=method(t), narration=redact_text(t.narration),
-            reference=redact_text(t.reference) or None, transaction=_transaction_dto(t, payees),
+            reference=redact_text(t.reference) or None, transaction=_transaction_dto(t, payees, matches),
             **common,
         )
-    return BankFoundDto(
+    return BankExplainedDto(
         direction=m.direction, amount=_text(m.amount), account=masked(m.provider),
         payee=masked(m.name), method=None, narration=None, reference=None, transaction=None, **common,
     )
@@ -417,25 +606,54 @@ def _payee_or_400(t: Txn) -> str:
     return payee
 
 
-@router.post("/api/bank/transactions/{txn_id}/category", response_model=BankDoneResponse)
-def set_bank_category(
-    txn_id: SqliteId, body: BankCategoryRequest, request: Request, conn: DbDep
+_MAX_UNDOS = 100
+# Kept here and not sent out: it names payees. Each belongs to one database.
+_UNDOS: dict[str, tuple[str, store.Decisions]] = {}
+_UNDOS_LOCK = Lock()
+
+
+def _decide(
+    request: Request, conn: sqlite3.Connection, new: store.Decisions, changed: int
 ) -> BankDoneResponse:
-    """Choose a category for one transaction, or for everything to or from the same payee."""
+    before = store.decide(conn, new)
+    token = secrets.token_urlsafe(24)
+    with _UNDOS_LOCK:
+        while len(_UNDOS) >= _MAX_UNDOS:
+            del _UNDOS[next(iter(_UNDOS))]
+        _UNDOS[token] = (str(get_config(request).db_path), before)
+    return BankDoneResponse(changed=changed, undo=token)
+
+
+@router.post("/api/bank/decisions", response_model=BankDoneResponse)
+def decide_bank_category(
+    body: BankDecisionRequest, request: Request, conn: DbDep
+) -> BankDoneResponse:
+    """Choose a category, or a family member, for payments; with `always`, for the payee too."""
     require_full_session(request, conn, get_config(request))
     snapshot = _need_snapshot(request, conn)
-    t = _txn_or_404(snapshot, txn_id)
-    if body.category is not None and not cat.fits(body.category, t.direction):
+    txns = [_txn_or_404(snapshot, i) for i in dict.fromkeys(body.txn_ids)]
+    first = txns[0]
+    if body.category is not None and not all(cat.fits(body.category, t.direction) for t in txns):
         raise HTTPException(status_code=400, detail="This category doesn't fit this transaction.")
-    if not body.apply_to_payee:
-        store.set_choice(conn, t.id, body.category)
-        return BankDoneResponse(changed=1)
-    payee = _payee_or_400(t)
-    # Its own choice would hide the rule.
-    store.set_choice(conn, t.id, None)
-    store.set_payee_rules(conn, payee, {t.direction: body.category})
-    same = [x for x in snapshot.book.txns if rule_payee(x) == payee and x.direction == t.direction]
-    return BankDoneResponse(changed=len(same))
+    if body.member is None and not body.always:
+        return _decide(request, conn, store.Decisions(choices={t.id: body.category for t in txns}), len(txns))
+    payee = _payee_or_400(first)
+    if any((rule_payee(t), t.direction) != (payee, first.direction) for t in txns):
+        raise HTTPException(status_code=400, detail="These payments aren't all with one payee.")
+    # Their own choices would hide the rule or the name.
+    new = store.Decisions(choices=dict.fromkeys((t.id for t in txns), None))
+    if body.member is None:
+        new.rules = {(payee, first.direction): body.category}
+        same = [t for t in snapshot.book.txns if (rule_payee(t), t.direction) == (payee, first.direction)]
+        return _decide(request, conn, new, len(same))
+    if body.member not in snapshot.book.family.labels:
+        raise HTTPException(status_code=404, detail="This family member doesn't exist.")
+    if not first.party.payee:
+        raise HTTPException(status_code=400, detail="The bank doesn't name anyone on this transaction.")
+    new.rules = {(payee, cat.IN): None, (payee, cat.OUT): None}
+    new.names = {first.party.payee: body.member}
+    same = [t for t in snapshot.book.txns if t.party.payee == first.party.payee]
+    return _decide(request, conn, new, len(same))
 
 
 @router.post("/api/bank/loans", response_model=BankDoneResponse)
@@ -444,32 +662,31 @@ def answer_bank_loan(body: BankLoanRequest, request: Request, conn: DbDep) -> Ba
     require_full_session(request, conn, get_config(request))
     snapshot = _need_snapshot(request, conn)
     payee = _payee_or_400(_txn_or_404(snapshot, body.txn_id))
-    if body.is_loan:
-        store.set_payee_rules(conn, payee, {cat.OUT: cat.LENT, cat.IN: cat.LOAN_RETURNED})
-    else:
-        store.set_payee_rules(conn, payee, {cat.OUT: None, cat.IN: None})
-        store.dismiss_loan(conn, payee)
-    return BankDoneResponse(changed=sum(1 for t in snapshot.book.txns if rule_payee(t) == payee))
-
-
-@router.post("/api/bank/family-names", response_model=BankDoneResponse)
-def add_bank_family_name(
-    body: BankFamilyNameRequest, request: Request, conn: DbDep
-) -> BankDoneResponse:
-    """Say that a payee is a member of the family, as when the bank spells the name differently."""
-    require_full_session(request, conn, get_config(request))
-    snapshot = _need_snapshot(request, conn)
-    t = _txn_or_404(snapshot, body.txn_id)
-    if body.owner_id not in snapshot.book.family.labels:
-        raise HTTPException(status_code=404, detail="This family member doesn't exist.")
-    if not t.party.payee:
-        raise HTTPException(
-            status_code=400, detail="The bank doesn't name anyone on this transaction."
-        )
-    store.set_family_name(conn, t.party.payee, body.owner_id)
-    return BankDoneResponse(
-        changed=sum(1 for x in snapshot.book.txns if x.party.payee == t.party.payee)
+    lent, returned = (cat.LENT, cat.LOAN_RETURNED) if body.is_loan else (None, None)
+    new = store.Decisions(
+        rules={(payee, cat.OUT): lent, (payee, cat.IN): returned}, dismissed={payee: not body.is_loan}
     )
+    if not body.is_loan:
+        # Single payments may have been called a loan too.
+        new.choices = {
+            t.id: None for t in snapshot.book.txns
+            if rule_payee(t) == payee and snapshot.book.choices.get(t.id) in (cat.LENT, cat.LOAN_RETURNED)
+        }
+    return _decide(request, conn, new, sum(rule_payee(t) == payee for t in snapshot.book.txns))
+
+
+@router.post("/api/bank/undo", response_model=BankDoneResponse)
+def undo_bank_decision(body: BankUndoRequest, request: Request, conn: DbDep) -> BankDoneResponse:
+    cfg = get_config(request)
+    require_full_session(request, conn, cfg)
+    with _UNDOS_LOCK:
+        saved = _UNDOS.pop(body.token, None)
+    if saved is None or saved[0] != str(cfg.db_path):
+        raise HTTPException(
+            status_code=409, detail="This can't be undone any more. Change the category instead."
+        )
+    store.decide(conn, saved[1])
+    return BankDoneResponse(changed=1)
 
 
 @router.post("/api/bank/settings", response_model=BankDoneResponse)

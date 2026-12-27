@@ -986,7 +986,7 @@ export interface paths {
         };
         /**
          * Get Bank Overview
-         * @description Totals, months and categories for one scope, with what the page needs to filter by.
+         * @description Totals, months and categories for one person and period, and the state of every account.
          */
         get: operations["get_bank_overview_api_bank_overview_get"];
         put?: never;
@@ -1004,8 +1004,51 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Bank Transactions */
+        /**
+         * Get Bank Transactions
+         * @description Newest first. `matched` keeps only investment payments with, or without, their record.
+         */
         get: operations["get_bank_transactions_api_bank_transactions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bank/transactions/{txn_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Bank Transaction
+         * @description One payment: why it was made, what it paid for, and the file and row it came from.
+         */
+        get: operations["get_bank_transaction_api_bank_transactions__txn_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bank/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Bank Review
+         * @description Payments without a category, in every month, grouped by payee.
+         */
+        get: operations["get_bank_review_api_bank_review_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1034,7 +1077,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/bank/transactions/{txn_id}/category": {
+    "/api/bank/decisions": {
         parameters: {
             query?: never;
             header?: never;
@@ -1044,10 +1087,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Set Bank Category
-         * @description Choose a category for one transaction, or for everything to or from the same payee.
+         * Decide Bank Category
+         * @description Choose a category, or a family member, for payments; with `always`, for the payee too.
          */
-        post: operations["set_bank_category_api_bank_transactions__txn_id__category_post"];
+        post: operations["decide_bank_category_api_bank_decisions_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1074,7 +1117,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/bank/family-names": {
+    "/api/bank/undo": {
         parameters: {
             query?: never;
             header?: never;
@@ -1083,11 +1126,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Add Bank Family Name
-         * @description Say that a payee is a member of the family, as when the bank spells the name differently.
-         */
-        post: operations["add_bank_family_name_api_bank_family_names_post"];
+        /** Undo Bank Decision */
+        post: operations["undo_bank_decision_api_bank_undo_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3881,11 +3921,18 @@ export interface components {
             owner_id: string;
             /** Owner Label */
             owner_label: string;
+            /** Loops */
+            loops: components["schemas"]["BankAccountLoopDto"][];
+            /** Gaps */
+            gaps: components["schemas"]["BankGapDto"][];
+            /** Statements */
+            statements: components["schemas"]["BankStatementDto"][];
         };
-        /** BankAccountLoopDto */
+        /**
+         * BankAccountLoopDto
+         * @description One unbroken run of statements.
+         */
         BankAccountLoopDto: {
-            /** Account Id */
-            account_id: number;
             /** Start */
             start: string;
             /** End */
@@ -3900,6 +3947,15 @@ export interface components {
             closing: string;
             /** Closes */
             closes: boolean;
+            /** Difference */
+            difference: string;
+        };
+        /** BankAlsoDto */
+        BankAlsoDto: {
+            /** Category */
+            category: string;
+            /** Count */
+            count: number;
         };
         /** BankBrokerFundsDto */
         BankBrokerFundsDto: {
@@ -3943,16 +3999,6 @@ export interface components {
             /** Direction */
             direction: string;
         };
-        /** BankCategoryRequest */
-        BankCategoryRequest: {
-            /** Category */
-            category: string | null;
-            /**
-             * Apply To Payee
-             * @default false
-             */
-            apply_to_payee: boolean;
-        };
         /** BankCategoryTotalDto */
         BankCategoryTotalDto: {
             /** Category */
@@ -3962,87 +4008,63 @@ export interface components {
              * @enum {string}
              */
             direction: "in" | "out";
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "spending" | "income" | "investments" | "moved";
             /** Amount */
             amount: string;
             /** Count */
             count: number;
+            /** Share */
+            share: string | null;
+            /** Change */
+            change: string | null;
+        };
+        /**
+         * BankComparisonDto
+         * @description The days the changes are worked out from: these, less the ones before.
+         */
+        BankComparisonDto: {
+            /** Start */
+            start: string;
+            /** End */
+            end: string;
+            /** Before Start */
+            before_start: string;
+            /** Before End */
+            before_end: string;
+            /** Income Change */
+            income_change: string;
+            /** Spending Change */
+            spending_change: string;
+            /** Left Out */
+            left_out: string[];
+        };
+        /** BankDecisionRequest */
+        BankDecisionRequest: {
+            /** Txn Ids */
+            txn_ids: number[];
+            /** Category */
+            category?: string | null;
+            /** Member */
+            member?: string | null;
+            /**
+             * Always
+             * @default false
+             */
+            always: boolean;
         };
         /** BankDoneResponse */
         BankDoneResponse: {
             /** Changed */
             changed: number;
+            /** Undo */
+            undo?: string | null;
         };
-        /**
-         * BankFamilyLoopDto
-         * @description Transfers between family accounts: with both sides seen, and with one.
-         */
-        BankFamilyLoopDto: {
-            /** Both Sides Count */
-            both_sides_count: number;
-            /** Both Sides Amount */
-            both_sides_amount: string;
-            /** One Side Count */
-            one_side_count: number;
-            /** One Side Amount */
-            one_side_amount: string;
-        };
-        /** BankFamilyNameRequest */
-        BankFamilyNameRequest: {
-            /** Txn Id */
-            txn_id: number;
-            /** Owner Id */
-            owner_id: string;
-        };
-        /** BankFindRequest */
-        BankFindRequest: {
-            /** Text */
-            text: string;
-            /** Owner */
-            owner?: string | null;
-        };
-        /** BankFindResponse */
-        BankFindResponse: {
-            /** Results */
-            results: components["schemas"]["BankFoundDto"][];
-            /** Total */
-            total: number;
-            /** Elsewhere */
-            elsewhere: number;
-        };
-        /** BankFlowDto */
-        BankFlowDto: {
-            /** Money In */
-            money_in: string;
-            /** Money Out */
-            money_out: string;
-            /** Net */
-            net: string;
-            /** Family In */
-            family_in: string;
-            /** Family Out */
-            family_out: string;
-            /** Family Net */
-            family_net: string;
-            /** Unseen In */
-            unseen_in: string;
-            /** Unseen Out */
-            unseen_out: string;
-            /** Reversed In */
-            reversed_in: string;
-            /** Reversed Out */
-            reversed_out: string;
-            /** Balance Change */
-            balance_change: string;
-            /** Count */
-            count: number;
-        };
-        /** BankFoundDto */
-        BankFoundDto: {
-            /**
-             * How
-             * @enum {string}
-             */
-            how: "exact" | "all" | "closest";
+        /** BankExplainedDto */
+        BankExplainedDto: {
             /** Day */
             day: string;
             /**
@@ -4076,6 +4098,146 @@ export interface components {
             todo: components["schemas"]["BankTodoDto"][];
             source: components["schemas"]["BankSourceDto"] | null;
             transaction: components["schemas"]["BankTransactionDto"] | null;
+            share: components["schemas"]["BankShareDto"] | null;
+        };
+        /** BankFamilyFlowDto */
+        BankFamilyFlowDto: {
+            /** From Label */
+            from_label: string | null;
+            /** To Label */
+            to_label: string | null;
+            /** Amount */
+            amount: string;
+            /** Count */
+            count: number;
+            /** Unseen Amount */
+            unseen_amount: string;
+            /** Unseen Count */
+            unseen_count: number;
+            /** Missing */
+            missing: components["schemas"]["BankMissingSideDto"][];
+        };
+        /**
+         * BankFamilyLoopDto
+         * @description Transfers between family accounts: with both sides seen, and with one.
+         */
+        BankFamilyLoopDto: {
+            /** Both Sides Count */
+            both_sides_count: number;
+            /** Both Sides Amount */
+            both_sides_amount: string;
+            /** One Side Count */
+            one_side_count: number;
+            /** One Side Amount */
+            one_side_amount: string;
+        };
+        /** BankFindRequest */
+        BankFindRequest: {
+            /** Text */
+            text: string;
+            /** Owner */
+            owner?: string | null;
+            /**
+             * Limit
+             * @default 100
+             */
+            limit: number;
+        };
+        /** BankFindResponse */
+        BankFindResponse: {
+            /** Results */
+            results: components["schemas"]["BankFoundDto"][];
+            /** Total */
+            total: number;
+            /** Elsewhere */
+            elsewhere: number;
+            /** Bank Rows */
+            bank_rows: number;
+            /** Amount In */
+            amount_in: string;
+            /** Amount Out */
+            amount_out: string;
+            same_payee: components["schemas"]["BankSamePayeeDto"] | null;
+        };
+        /**
+         * BankFlowDto
+         * @description `income` and `spending` leave out investments, family transfers and payments that came back.
+         *
+         *     income + sold - spending - invested + family_net + reversed_in - reversed_out = balance_change.
+         */
+        BankFlowDto: {
+            /** Income */
+            income: string;
+            /** Spending */
+            spending: string;
+            /** Left Over */
+            left_over: string;
+            /** Sold */
+            sold: string;
+            /** Invested */
+            invested: string;
+            /** Money In */
+            money_in: string;
+            /** Money Out */
+            money_out: string;
+            /** Family In */
+            family_in: string;
+            /** Family Out */
+            family_out: string;
+            /** Family Net */
+            family_net: string;
+            /** Reversed In */
+            reversed_in: string;
+            /** Reversed Out */
+            reversed_out: string;
+            /** Balance Change */
+            balance_change: string;
+            /** Count */
+            count: number;
+        };
+        /** BankFoundDto */
+        BankFoundDto: {
+            /** Day */
+            day: string;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "in" | "out";
+            /** Amount */
+            amount: string;
+            /** Owner Label */
+            owner_label: string;
+            /** Account */
+            account: string;
+            /** Payee */
+            payee: string;
+            /** Method */
+            method: string | null;
+            /** Narration */
+            narration: string | null;
+            /** Reference */
+            reference: string | null;
+            /** Explained */
+            explained: boolean;
+            /** Title */
+            title: string;
+            /** Detail */
+            detail: string;
+            /** Paid For */
+            paid_for: components["schemas"]["BankPaidForDto"][];
+            /** Todo */
+            todo: components["schemas"]["BankTodoDto"][];
+            source: components["schemas"]["BankSourceDto"] | null;
+            transaction: components["schemas"]["BankTransactionDto"] | null;
+            share: components["schemas"]["BankShareDto"] | null;
+            /**
+             * How
+             * @enum {string}
+             */
+            how: "exact" | "all" | "part" | "closest";
+            /** Matched Text */
+            matched_text: components["schemas"]["BankTextPieceDto"][];
         };
         /** BankFriendDto */
         BankFriendDto: {
@@ -4091,8 +4253,19 @@ export interface components {
             last_day: string;
             /** Confirmed */
             confirmed: boolean;
+            /** Why */
+            why: string;
             /** Txn Id */
             txn_id: number;
+        };
+        /** BankGapDto */
+        BankGapDto: {
+            /** Start */
+            start: string;
+            /** End */
+            end: string;
+            /** Latest */
+            latest: boolean;
         };
         /** BankHufLinkRequest */
         BankHufLinkRequest: {
@@ -4253,6 +4426,23 @@ export interface components {
             /** Is Loan */
             is_loan: boolean;
         };
+        /** BankMissingSideDto */
+        BankMissingSideDto: {
+            /** Owner Label */
+            owner_label: string;
+            /** Start */
+            start: string;
+            /** End */
+            end: string;
+            /** Count */
+            count: number;
+            /** Amount */
+            amount: string;
+            /** Banks */
+            banks: string[];
+            /** Other Account */
+            other_account: boolean;
+        };
         /** BankMissingStatementDto */
         BankMissingStatementDto: {
             /** Owner Label */
@@ -4277,10 +4467,12 @@ export interface components {
         BankMonthDto: {
             /** Month */
             month: string;
-            /** Money In */
-            money_in: string;
-            /** Money Out */
-            money_out: string;
+            /** Income */
+            income: string | null;
+            /** Spending */
+            spending: string | null;
+            /** Missing */
+            missing: string[];
         };
         /** BankMovementDto */
         BankMovementDto: {
@@ -4325,15 +4517,19 @@ export interface components {
             categories: components["schemas"]["BankCategoryDto"][];
             /** Small Amount Limit */
             small_amount_limit: string;
+            period: components["schemas"]["BankPeriodDto"];
             totals: components["schemas"]["BankFlowDto"];
+            comparison: components["schemas"]["BankComparisonDto"] | null;
             /** Months */
             months: components["schemas"]["BankMonthDto"][];
             /** By Category */
             by_category: components["schemas"]["BankCategoryTotalDto"][];
-            /** Loops */
-            loops: components["schemas"]["BankAccountLoopDto"][];
             /** Friends */
             friends: components["schemas"]["BankFriendDto"][];
+            /** Family */
+            family: components["schemas"]["BankFamilyFlowDto"][];
+            /** Review Count */
+            review_count: number;
         };
         /** BankOwnerDto */
         BankOwnerDto: {
@@ -4377,6 +4573,15 @@ export interface components {
             amount: string;
             /** Extra */
             extra: string | null;
+        };
+        /** BankPeriodDto */
+        BankPeriodDto: {
+            /** Start */
+            start: string | null;
+            /** End */
+            end: string | null;
+            /** Missing */
+            missing: string[];
         };
         /** BankProviderDto */
         BankProviderDto: {
@@ -4457,10 +4662,84 @@ export interface components {
             /** Problems */
             problems: string[];
         };
+        /** BankReviewGroupDto */
+        BankReviewGroupDto: {
+            /** Payee */
+            payee: string;
+            /** Has Payee */
+            has_payee: boolean;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "in" | "out";
+            /** Amount */
+            amount: string;
+            /** Payments */
+            payments: components["schemas"]["BankReviewLineDto"][];
+            /** Also */
+            also: components["schemas"]["BankAlsoDto"][];
+            suggestion: components["schemas"]["BankSuggestionDto"] | null;
+        };
+        /** BankReviewLineDto */
+        BankReviewLineDto: {
+            /** Id */
+            id: number;
+            /** Day */
+            day: string;
+            /** Account Id */
+            account_id: number;
+            /** Amount */
+            amount: string;
+            /** Narration */
+            narration: string;
+        };
+        /** BankReviewResponse */
+        BankReviewResponse: {
+            /** Count */
+            count: number;
+            /** Amount */
+            amount: string;
+            /** Group Count */
+            group_count: number;
+            /** Groups */
+            groups: components["schemas"]["BankReviewGroupDto"][];
+        };
+        /**
+         * BankSamePayeeDto
+         * @description Every bank row found is one way with one payee, and can be filed in one go.
+         */
+        BankSamePayeeDto: {
+            /** Payee */
+            payee: string;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "in" | "out";
+            /** Txn Ids */
+            txn_ids: number[];
+        };
         /** BankSettingsRequest */
         BankSettingsRequest: {
             /** Small Amount Limit */
             small_amount_limit: number | string;
+        };
+        /**
+         * BankShareDto
+         * @description Payments that belong together: to the same records, or each to one of them.
+         */
+        BankShareDto: {
+            /** Id */
+            id: string;
+            /** Payments */
+            payments: number;
+            /** Amount */
+            amount: string;
+            /** Investments */
+            investments: number;
+            /** One Of */
+            one_of: boolean;
         };
         /** BankSourceDto */
         BankSourceDto: {
@@ -4472,6 +4751,33 @@ export interface components {
             period_to: string | null;
             /** Row */
             row: number | null;
+            /** File Id */
+            file_id: string | null;
+        };
+        /** BankStatementDto */
+        BankStatementDto: {
+            /** File Id */
+            file_id: string;
+            /** File Name */
+            file_name: string;
+            /** Start */
+            start: string;
+            /** End */
+            end: string;
+        };
+        /** BankSuggestionDto */
+        BankSuggestionDto: {
+            /** Category */
+            category: string;
+            /** Why */
+            why: string;
+        };
+        /** BankTextPieceDto */
+        BankTextPieceDto: {
+            /** Text */
+            text: string;
+            /** Hit */
+            hit: boolean;
         };
         /** BankTodoDto */
         BankTodoDto: {
@@ -4519,6 +4825,8 @@ export interface components {
             has_payee: boolean;
             /** Payee Count */
             payee_count: number;
+            /** Matched */
+            matched: boolean | null;
         };
         /** BankTransactionsResponse */
         BankTransactionsResponse: {
@@ -4530,6 +4838,11 @@ export interface components {
             amount_in: string;
             /** Amount Out */
             amount_out: string;
+        };
+        /** BankUndoRequest */
+        BankUndoRequest: {
+            /** Token */
+            token: string;
         };
         /** Body_api_import_preview_api_imports_preview_post */
         Body_api_import_preview_api_imports_preview_post: {
@@ -15511,9 +15824,7 @@ export interface operations {
         parameters: {
             query?: {
                 owner?: string | null;
-                account_id?: number | null;
-                fy?: string | null;
-                month?: string | null;
+                period?: string;
             };
             header?: never;
             path?: never;
@@ -15546,11 +15857,12 @@ export interface operations {
             query?: {
                 owner?: string | null;
                 account_id?: number | null;
-                fy?: string | null;
-                month?: string | null;
+                period?: string;
                 category?: string | null;
-                search?: string | null;
-                largest_first?: boolean;
+                direction?: ("in" | "out") | null;
+                min_amount?: number | string | null;
+                max_amount?: number | string | null;
+                matched?: boolean | null;
                 offset?: number;
                 limit?: number;
             };
@@ -15567,6 +15879,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BankTransactionsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_bank_transaction_api_bank_transactions__txn_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                txn_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankExplainedDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_bank_review_api_bank_review_get: {
+        parameters: {
+            query?: {
+                owner?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankReviewResponse"];
                 };
             };
             /** @description Validation Error */
@@ -15613,18 +15988,16 @@ export interface operations {
             };
         };
     };
-    set_bank_category_api_bank_transactions__txn_id__category_post: {
+    decide_bank_category_api_bank_decisions_post: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                txn_id: number;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["BankCategoryRequest"];
+                "application/json": components["schemas"]["BankDecisionRequest"];
             };
         };
         responses: {
@@ -15681,7 +16054,7 @@ export interface operations {
             };
         };
     };
-    add_bank_family_name_api_bank_family_names_post: {
+    undo_bank_decision_api_bank_undo_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -15690,7 +16063,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["BankFamilyNameRequest"];
+                "application/json": components["schemas"]["BankUndoRequest"];
             };
         };
         responses: {

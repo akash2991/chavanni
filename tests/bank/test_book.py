@@ -123,7 +123,7 @@ def test_a_family_transfer_pairs_up_and_nets_to_zero(world: World) -> None:
     txns = world.book().txns
     total = summarize(txns).total
     assert {t.category for t in txns} == {"family_transfer"}
-    assert (total.family_net, total.unseen_in, total.unseen_out, total.money_in) == (0, 0, 0, 0)
+    assert (total.family_net, total.money_in) == (0, 0)
     asha = summarize(t for t in txns if t.account.owner_label == "Asha").total
     assert (asha.family_out, asha.money_out) == (Decimal(5000), 0)
 
@@ -133,7 +133,6 @@ def test_a_family_transfer_without_its_other_side_says_so(world: World) -> None:
     (t,) = world.book().txns
     assert (t.category, t.pair_id) == ("family_transfer", None)
     assert "other side not seen" in t.reason
-    assert summarize([t]).total.unseen_out == Decimal(5000)
 
 
 def test_a_name_spelled_differently_can_be_taught(world: World) -> None:

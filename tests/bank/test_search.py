@@ -9,7 +9,9 @@ from decimal import Decimal
 import pytest
 from fastapi.testclient import TestClient
 
-from chavanni.core.bank.search import read_terms, squeeze
+from chavanni.core.bank.search import matched_text, read_terms, squeeze
+from chavanni.core.bank.shares import shares
+from chavanni.core.bank.store import save_links
 from chavanni.core.broker_deposits import save_broker_deposits
 from tests.bank.test_routes import preview, save
 from tests.bank.world import FUND_HOUSE, World
@@ -58,8 +60,8 @@ def find(client: TestClient, text: str, owner: str | None = None) -> dict:
         ("hdfcn52025110200001", TRANSFER, "exact"),
         (CAB.lower(), CAB, "exact"),
         (f"03/04/25 {CAB} 0000500000000042 450.00", CAB, "exact"),
-        ("0000000042", CAB, "all"),
-        ("00000042 blue", CAB, "all"),
+        ("0000000042", CAB, "part"),
+        ("00000042 blue", CAB, "part"),
         ("789", CHEQUE, "all"),
         ("sample school", CHEQUE, "all"),
         ("₹1,500.50", CHEQUE, "all"),
@@ -74,8 +76,9 @@ def find(client: TestClient, text: str, owner: str | None = None) -> dict:
     ],
 )
 def test_each_way_to_search(client: TestClient, typed: str, narration: str, how: str) -> None:
-    body = find(client, typed)
-    assert (body["results"][0]["narration"], body["results"][0]["how"]) == (narration, how)
+    results = find(client, typed)["results"]
+    # Two rows of one day are equally new.
+    assert (narration, how) in [(r["narration"], r["how"]) for r in results if r["day"] == results[0]["day"]]
 
 
 def test_a_mix_finds_the_row_of_that_day_among_everyone(client: TestClient, world: World) -> None:
@@ -87,7 +90,8 @@ def test_a_mix_finds_the_row_of_that_day_among_everyone(client: TestClient, worl
 
 def test_nothing_found(client: TestClient) -> None:
     for typed in ("", "  - ", "999999999999", "nobody 31/02/25"):
-        assert find(client, typed) == {"results": [], "total": 0, "elsewhere": 0}
+        body = find(client, typed)
+        assert (body["results"], body["total"], body["elsewhere"]) == ([], 0, 0)
 
 
 def test_an_investment_is_named_with_its_units_and_source_row(client: TestClient, world: World) -> None:
@@ -97,7 +101,9 @@ def test_an_investment_is_named_with_its_units_and_source_row(client: TestClient
         {"name": "Sample Flexi Cap Fund", "day": "2025-05-05", "amount": "3000.00", "units": "10",
          "usd": None, "instrument_id": world.fund}
     ]
-    assert r["source"] == {
+    source = r["source"]
+    assert len(source.pop("file_id")) == 64
+    assert source == {
         "file_name": "asha.xlsx", "period_from": "2025-04-01", "period_to": "2026-03-31", "row": 7,
     }
     assert r["transaction"]["category"] == "investments"
@@ -157,3 +163,78 @@ def test_amounts_in_words_and_grouping() -> None:
         term, = read_terms(typed)
         assert term.amount == Decimal(150000), typed
     assert squeeze("00 12-ab") == "12AB"
+
+
+EQUAL = ("2025-06-02", FUND_HOUSE, "", "4000", "")
+
+
+@pytest.fixture
+def three(world: World) -> Iterator[TestClient]:
+    """Three equal payments for three funds, one with an amount of its own, and others."""
+    funds = [
+        world.conn.execute(
+            "INSERT INTO instruments (kind, name) VALUES ('mutual_fund', ?)", (f"Sample Fund {n}",)
+        ).lastrowid
+        for n in ("A", "B", "C")
+    ]
+    for fund in funds:
+        world.event("2025-06-03", "4000", instrument=fund)
+    world.event("2025-06-03", "2600")
+    with client_for(world.cfg, world.conn) as c:
+        c.headers["Origin"] = "https://localhost"
+        rows = [EQUAL, EQUAL, EQUAL, ("2025-06-02", FUND_HOUSE, "", "2600", ""), ("2025-07-01", CHEQUE, "", "90", "")]
+        rows += [(d, "UPI-KIRAN RAO-9000000003@YBL-UTIB0000001-50000000005", "", "1200", "") for d in ("2025-07-02", "2025-08-02")]
+        save(c, preview(c, hdfc_cells(rows, opening="100000")))
+        yield c
+
+
+def test_equal_payments_are_one_line_each_and_share_their_investments(three: TestClient) -> None:
+    body = find(three, "indian clearing corp")
+    assert (body["total"], body["bank_rows"], body["amount_out"], body["amount_in"]) == (4, 4, "14600.00", "0.00")
+    equal = [r for r in body["results"] if r["amount"] == "4000.00"]
+    assert len({r["share"]["id"] for r in equal}) == 1
+    assert equal[0]["share"] == {
+        "id": equal[0]["share"]["id"], "payments": 3, "amount": "12000.00", "investments": 3, "one_of": True,
+    }
+    assert equal[0]["title"] == "Paid for one of these 3 investments"
+    assert sorted(p["name"] for p in equal[0]["paid_for"]) == ["Sample Fund A", "Sample Fund B", "Sample Fund C"]
+    own, = (r for r in body["results"] if r["amount"] == "2600.00")
+    assert (own["share"], [p["name"] for p in own["paid_for"]]) == (None, ["Sample Flexi Cap Fund"])
+    # A choice would hide the investments they are matched with.
+    assert body["same_payee"] is None
+
+
+def test_a_link_by_hand_shows_each_payment_only_its_own(world: World) -> None:
+    world.bank([("2025-06-02", FUND_HOUSE, "", a, "") for a in ("4000", "2600", "700")])
+    for amount in ("4000", "2600", "300", "400"):
+        world.event("2025-06-03", amount)
+    ids = [t.id for t in world.book().txns]
+    keys = [m.key for i in world.items() for m in i.movements]
+    save_links(world.conn, [(t, k) for t in ids for k in keys], group="g", linked=True)
+    item, = world.items()
+    assert [([int(p.amount) for p in s.payments], [int(m.amount) for m in s.movements]) for s in shares(item)] == [
+        ([4000], [4000]), ([2600], [2600]), ([700], [300, 400]),
+    ]
+
+
+def test_results_are_newest_first_and_longer_numbers_come_last(client: TestClient) -> None:
+    days = [r["day"] for r in find(client, "sharma")["results"]]
+    assert days == sorted(days, reverse=True)
+    how = [r["how"] for r in find(client, "2000")["results"]]
+    assert how == sorted(how, key=lambda h: h == "part")
+
+
+def test_the_typed_part_of_the_banks_text_is_pointed_out(client: TestClient) -> None:
+    pieces = find(client, "500000000042")["results"][0]["matched_text"]
+    assert [p["text"] for p in pieces if p["hit"]] == ["500000000042"]
+    assert "".join(p["text"] for p in pieces).startswith("…")
+    assert matched_text("NEFT-0000 500 042-SAMPLE", "000500042") == [
+        ("NEFT-0000 ", False), ("500 042", True), ("-SAMPLE", False),
+    ]
+    assert find(client, "10 Jun 2025")["results"][0]["matched_text"] == []
+
+
+def test_rows_with_one_payee_can_be_filed_together(three: TestClient) -> None:
+    body = find(three, "kiran rao")
+    assert (len(body["same_payee"]["txn_ids"]), body["same_payee"]["direction"]) == (2, "out")
+    assert find(three, "sample")["same_payee"] is None

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -82,12 +82,25 @@ class Flow:
     money_out: Decimal = ZERO
     family_in: Decimal = ZERO
     family_out: Decimal = ZERO
-    # Family transfers whose other side is in no saved statement.
-    unseen_in: Decimal = ZERO
-    unseen_out: Decimal = ZERO
     reversed_in: Decimal = ZERO
     reversed_out: Decimal = ZERO
+    # The parts of `money_in` and `money_out` that came from investments, or went into them.
+    sold: Decimal = ZERO
+    invested: Decimal = ZERO
     count: int = 0
+
+    @property
+    def income(self) -> Decimal:
+        return self.money_in - self.sold
+
+    @property
+    def spending(self) -> Decimal:
+        return self.money_out - self.invested
+
+    @property
+    def left_over(self) -> Decimal:
+        """Money in less money out, without your own investments."""
+        return self.income - self.spending
 
     @property
     def net(self) -> Decimal:
@@ -109,15 +122,15 @@ class Flow:
         if t.category == cat.FAMILY:
             self.family_in += t.credit
             self.family_out += t.debit
-            if t.pair_id is None:
-                self.unseen_in += t.credit
-                self.unseen_out += t.debit
         elif t.category == cat.REVERSED:
             self.reversed_in += t.credit
             self.reversed_out += t.debit
         else:
             self.money_in += t.credit
             self.money_out += t.debit
+            if t.category in (cat.INVESTMENTS, cat.INVESTMENT_SOLD):
+                self.sold += t.credit
+                self.invested += t.debit
 
 
 @dataclass(slots=True)
@@ -149,6 +162,52 @@ def summarize(txns: Iterable[Txn]) -> BankSummary:
     return summary
 
 
+SPENDING = "spending"
+INCOME = "income"
+INVESTED = "investments"
+MOVED = "moved"
+
+
+@dataclass(frozen=True, slots=True)
+class CategoryLine:
+    """A category's total, its share of the income or spending, and how it changed."""
+
+    total: CategoryTotal
+    group: str
+    # A percentage; None for what is shown apart.
+    share: Decimal | None
+    # None when there is no earlier period to compare with.
+    change: Decimal | None = None
+
+
+def _group(c: CategoryTotal) -> str:
+    if c.category in (cat.FAMILY, cat.REVERSED):
+        return MOVED
+    if c.category in (cat.INVESTMENTS, cat.INVESTMENT_SOLD):
+        return INVESTED
+    return INCOME if c.direction == cat.IN else SPENDING
+
+
+def category_lines(
+    summary: BankSummary, compared: tuple[BankSummary, BankSummary] | None
+) -> list[CategoryLine]:
+    """`compared` holds the same days of this period and the one before."""
+    whole = {INCOME: summary.total.income, SPENDING: summary.total.spending}
+    now, before = (
+        ({(c.category, c.direction): c.amount for c in s.categories} for s in compared) if compared else ({}, {})
+    )
+    lines = []
+    for c in summary.categories:
+        key, group = (c.category, c.direction), _group(c)
+        lines.append(
+            CategoryLine(
+                c, group, c.amount / whole[group] * 100 if whole.get(group) else None,
+                now.get(key, ZERO) - before.get(key, ZERO) if compared else None,
+            )
+        )
+    return lines
+
+
 @dataclass(slots=True)
 class AccountLoop:
     """One unbroken run of an account's statements: opening + in - out = closing."""
@@ -163,7 +222,12 @@ class AccountLoop:
 
     @property
     def closes(self) -> bool:
-        return self.opening + self.money_in - self.money_out == self.closing
+        return not self.difference
+
+    @property
+    def difference(self) -> Decimal:
+        """What the closing balance has that the transactions don't explain."""
+        return self.closing - (self.opening + self.money_in - self.money_out)
 
 
 def account_loops(conn: sqlite3.Connection, book: BankBook) -> list[AccountLoop]:
@@ -305,12 +369,17 @@ _BANK_CODES = {
 }
 
 
+def bank_name(code: str) -> str | None:
+    """The bank behind the four letters a narration prints."""
+    return _BANK_CODES.get(code[:4].upper())
+
+
 def _known_banks(book: BankBook) -> dict[str, tuple[str, ...]]:
     seen: dict[str, dict[str, None]] = defaultdict(dict)
     for a in book.accounts:
         seen[a.owner_id][a.bank] = None
     for t in book.txns:
-        if t.other_owner and t.pair_id is None and (name := _BANK_CODES.get(t.party.bank[:4].upper())):
+        if t.other_owner and t.pair_id is None and (name := bank_name(t.party.bank)):
             seen[t.other_owner][name] = None
     return {owner: tuple(banks) for owner, banks in seen.items()}
 
@@ -334,19 +403,36 @@ def missing_statements(snapshot: BankSnapshot) -> list[MissingStatement]:
     banks = _known_banks(snapshot.book)
     found: list[MissingStatement] = []
     for (owner, broker), months in wanted.items():
-        current: MissingStatement | None = None
-        for month in sorted(months):
-            count, amount = months[month]
-            if current is None or not _within_a_quarter(current.end, month):
-                current = MissingStatement(
-                    owner, "broker" if broker else "bank", month, month,
-                    (broker,) if broker else banks.get(owner, ()),
-                )
-                found.append(current)
-            current.end = month
-            current.count += count
-            current.amount += amount
+        found += [
+            MissingStatement(
+                owner, "broker" if broker else "bank", run.start, run.end,
+                (broker,) if broker else banks.get(owner, ()), run.count, run.amount,
+            )
+            for run in month_runs(months)
+        ]
     return sorted(found, key=lambda m: (-m.amount, m.owner_id, m.start))
+
+
+@dataclass(slots=True)
+class MonthRun:
+    """Nearby months, as YYYY-MM, that one statement would cover."""
+
+    start: str
+    end: str
+    count: int = 0
+    amount: Decimal = ZERO
+
+
+def month_runs(months: Mapping[str, tuple[int, Decimal]]) -> list[MonthRun]:
+    """`months` has how many payments each one waits for, and their amount."""
+    runs: list[MonthRun] = []
+    for month in sorted(months):
+        if not runs or not _within_a_quarter(runs[-1].end, month):
+            runs.append(MonthRun(month, month))
+        runs[-1].end = month
+        runs[-1].count += months[month][0]
+        runs[-1].amount += months[month][1]
+    return runs
 
 
 def _within_a_quarter(earlier: str, later: str) -> bool:

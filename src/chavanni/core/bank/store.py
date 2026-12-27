@@ -6,7 +6,7 @@ import hashlib
 import hmac
 import sqlite3
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -97,6 +97,11 @@ def load_coverage(conn: sqlite3.Connection) -> list[Coverage]:
         else:
             joined.append(Coverage(row[0], start, end))
     return joined
+
+
+def covers(coverage: Iterable[Coverage], account_ids: Collection[int], start: date, end: date) -> bool:
+    """Whether one of these accounts has statements for all of these days."""
+    return any(c.account_id in account_ids and c.start <= start and end <= c.end for c in coverage)
 
 
 def is_huf_pan(pan: str) -> bool:
@@ -341,15 +346,18 @@ def fill_source_rows(
     return len(found)
 
 
-def set_family_name(conn: sqlite3.Connection, name: str, owner_id: str) -> None:
+def set_family_name(conn: sqlite3.Connection, name: str, owner_id: str | None) -> None:
     """Remember that a name in a narration is this family member, as when a surname differs."""
     ensure_bank_schema(conn)
     with write_tx(conn):
-        conn.execute(
-            "INSERT INTO bank_names (name, owner_id, created_at) VALUES (?, ?, ?) "
-            "ON CONFLICT(name) DO UPDATE SET owner_id = excluded.owner_id",
-            (payee_key(name), owner_id, now_text()),
-        )
+        if owner_id is None:
+            conn.execute("DELETE FROM bank_names WHERE name = ?", (payee_key(name),))
+        else:
+            conn.execute(
+                "INSERT INTO bank_names (name, owner_id, created_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(name) DO UPDATE SET owner_id = excluded.owner_id",
+                (payee_key(name), owner_id, now_text()),
+            )
         bump_revision(conn)
 
 
@@ -385,13 +393,51 @@ def set_payee_rules(
         bump_revision(conn)
 
 
-def dismiss_loan(conn: sqlite3.Connection, payee: str) -> None:
+def dismiss_loan(conn: sqlite3.Connection, payee: str, dismissed: bool = True) -> None:
+    """Never suggest this payee as a loan again; or, when undone, do."""
     with write_tx(conn):
-        conn.execute(
-            "INSERT OR IGNORE INTO bank_dismissed_loans (payee, created_at) VALUES (?, ?)",
-            (payee, now_text()),
-        )
+        if dismissed:
+            conn.execute(
+                "INSERT OR IGNORE INTO bank_dismissed_loans (payee, created_at) VALUES (?, ?)",
+                (payee, now_text()),
+            )
+        else:
+            conn.execute("DELETE FROM bank_dismissed_loans WHERE payee = ?", (payee,))
         bump_revision(conn)
+
+
+@dataclass(slots=True)
+class Decisions:
+    """What a person said, by what they said it about. None takes an answer back."""
+
+    choices: dict[int, str | None] = field(default_factory=dict)
+    # (payee, direction) to a category.
+    rules: dict[tuple[str, str], str | None] = field(default_factory=dict)
+    # A payee's name to a family member.
+    names: dict[str, str | None] = field(default_factory=dict)
+    dismissed: dict[str, bool] = field(default_factory=dict)
+
+
+def decide(conn: sqlite3.Connection, new: Decisions) -> Decisions:
+    """Save them all in one transaction. Returns what was there before: deciding that undoes this."""
+    with write_tx(conn):
+        choices = dict(conn.execute("SELECT txn_id, category FROM bank_choices").fetchall())
+        rules = {(r[0], r[1]): r[2] for r in conn.execute("SELECT payee, direction, category FROM bank_rules")}
+        names = dict(conn.execute("SELECT name, owner_id FROM bank_names").fetchall())
+        dismissed = {r[0] for r in conn.execute("SELECT payee FROM bank_dismissed_loans")}
+        before = Decisions(
+            {k: choices.get(k) for k in new.choices}, {k: rules.get(k) for k in new.rules},
+            {k: names.get(k) for k in new.names}, {k: k in dismissed for k in new.dismissed},
+        )
+        for txn_id, category in new.choices.items():
+            set_choice(conn, txn_id, category)
+        for (payee, direction), category in new.rules.items():
+            set_payee_rules(conn, payee, {direction: category})
+        for name, owner_id in new.names.items():
+            set_family_name(conn, name, owner_id)
+        for payee, hide in new.dismissed.items():
+            dismiss_loan(conn, payee, hide)
+    return before
 
 
 def set_small_amount(conn: sqlite3.Connection, limit: Decimal) -> None:

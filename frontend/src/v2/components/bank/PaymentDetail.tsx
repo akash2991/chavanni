@@ -1,0 +1,129 @@
+import React from "react";
+import type { components } from "../../../api/schema";
+import { Rupees } from "../../../components/bank/bankShared";
+import { Badge, Button } from "../../../components/ui";
+import { formatDayMonth } from "../../../lib/istDate";
+import { digitsHidden, HIDDEN, payeeText, type BankOverview } from "./bankText";
+import { CategoryPicker } from "./CategoryPicker";
+import { SourceFile } from "./SourceFile";
+import type { Decisions } from "./useDecisions";
+
+export type Explained = components["schemas"]["BankExplainedDto"];
+
+export interface PaymentActions {
+  decisions: Decisions;
+  onOpenReconcile: () => void;
+  onAddStatement: () => void;
+  onOpenHolding: (instrumentId: number) => void;
+}
+
+const Fact: React.FC<{ name: string; children: React.ReactNode }> = ({ name, children }) => (
+  <div className="min-w-0">
+    <dt className="text-xs text-ink-muted">{name}</dt>
+    <dd className="break-words [overflow-wrap:anywhere]">{children}</dd>
+  </div>
+);
+
+/** The investments a payment, or a group of payments, paid for. */
+export const PaidFor: React.FC<{
+  payment: Explained;
+  privacy: boolean;
+  onOpenHolding: (instrumentId: number) => void;
+}> = ({ payment, privacy, onOpenHolding }) =>
+  payment.paid_for.length > 0 && (
+    <ul className="space-y-1.5">
+      {payment.paid_for.map((p, i) => (
+        <li key={i} className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="break-words">{p.name}</div>
+            <div className="text-xs text-ink-muted">
+              {formatDayMonth(p.day)}
+              {p.units && !privacy && ` · ${p.units} units`}
+              {p.usd && ` · ${privacy ? "$••••" : `$${p.usd}`}`}
+            </div>
+            {p.instrument_id !== null && (
+              <Button variant="link" size="sm" onClick={() => onOpenHolding(p.instrument_id!)}>
+                Open holding →
+              </Button>
+            )}
+          </div>
+          <span className="shrink-0"><Rupees value={p.amount} privacy={privacy} /></span>
+        </li>
+      ))}
+    </ul>
+  );
+
+/** Why a payment was made, what it paid for, its category, and the file and row it came from. */
+export const PaymentDetail: React.FC<
+  {
+    payment: Explained;
+    data: BankOverview;
+    privacy: boolean;
+    /** Its investments are already listed once, with the payments it shares them with. */
+    listedAbove?: boolean;
+  } & PaymentActions
+> = ({ payment: r, data, privacy, listedAbove = false, decisions, onOpenReconcile, onAddStatement, onOpenHolding }) => {
+  const t = r.transaction;
+  const category = t && (data.categories.find((c) => c.key === t.category)?.label ?? t.category);
+  const others = t ? t.payee_count - 1 : 0;
+  return (
+    <div className="space-y-3 text-sm">
+      <div className="space-y-1.5 border-l-2 border-rule-strong pl-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-semibold">{digitsHidden(r.title, privacy)}</span>
+          {!r.explained && <Badge tone="warning">Not explained</Badge>}
+        </div>
+        {/* The server's sentence can name a payee, an account or an amount. */}
+        {r.detail && <p className="text-ink-muted">{privacy ? HIDDEN : r.detail}</p>}
+        {listedAbove ? <p className="text-ink-muted">They are listed with the group above.</p> : <PaidFor payment={r} privacy={privacy} onOpenHolding={onOpenHolding} />}
+        {r.todo
+          .filter((x) => x.action !== "category")
+          .map((x) => (
+            <p key={x.text}>
+              {digitsHidden(x.text, privacy)}{" "}
+              <Button variant="link" size="sm" onClick={x.action === "link" ? onOpenReconcile : onAddStatement}>
+                {x.action === "link" ? "Open Reconcile" : "Add a statement"} →
+              </Button>
+            </p>
+          ))}
+      </div>
+      {t && (
+        <div className="space-y-1.5">
+          <div>
+            <span className="text-ink-muted">Category:</span> <strong>{category}</strong>
+          </div>
+          <CategoryPicker
+            key={t.id}
+            data={data}
+            txnIds={[t.id]}
+            direction={t.direction}
+            hasPayee={t.has_payee}
+            label={`Change category of ${payeeText(r.payee, privacy)}, now ${category}`}
+            alwaysNote={others > 0 ? `Also changes ${others} other ${others === 1 ? "payment" : "payments"}` : undefined}
+            source={t.source === "user" || t.source === "rule" ? t.source : undefined}
+            decisions={decisions}
+          />
+        </div>
+      )}
+      <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
+        {t && <Fact name="Method">{r.method ?? "The bank doesn't say"}</Fact>}
+        {t && <Fact name="Reference">{privacy ? HIDDEN : r.reference ?? "None in its own column"}</Fact>}
+        {r.narration !== null && <Fact name="Bank's text">{privacy ? HIDDEN : r.narration}</Fact>}
+        <Fact name="Where this came from">
+          {r.source ? (
+            <>
+              <SourceFile name={r.source.file_name} fileId={r.source.file_id} row={r.source.row} privacy={privacy} />
+              {r.source.period_from && r.source.period_to && (
+                <div className="text-xs text-ink-muted">
+                  Statement for {formatDayMonth(r.source.period_from)} to {formatDayMonth(r.source.period_to)}
+                </div>
+              )}
+            </>
+          ) : (
+            "No single file is known"
+          )}
+        </Fact>
+      </dl>
+    </div>
+  );
+};

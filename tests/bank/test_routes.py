@@ -53,10 +53,10 @@ def test_preview_saves_nothing_and_confirming_does(client: TestClient) -> None:
     assert client.get("/api/bank/overview").json()["accounts"] == []
     assert save(client, file) == {"added": 3, "already_saved": 0, "problems": []}
     assert save(client, preview(client, hdfc_cells(ROWS)))["added"] == 0
-    body = client.get("/api/bank/overview?fy=2025-26").json()
+    body = client.get("/api/bank/overview?period=fy:2025-26").json()
     assert body["totals"]["money_out"] == "10000.00"
-    assert body["loops"][0]["closes"] is True
-    assert client.get("/api/bank/overview?month=2025-04").json()["totals"]["money_out"] == "5000.00"
+    assert body["accounts"][0]["loops"][0]["closes"] is True
+    assert client.get("/api/bank/overview?period=month:2025-04").json()["totals"]["money_out"] == "5000.00"
 
 
 def test_extra_columns_are_mentioned_and_a_bad_file_has_no_token(client: TestClient) -> None:
@@ -82,26 +82,100 @@ def test_numbers_and_pans_are_masked(client: TestClient) -> None:
     assert masked("A/C 50100000009999") == "A/C ••9999"
 
 
+def one(client: TestClient, **filters: str) -> dict:
+    row, = client.get("/api/bank/transactions", params=filters).json()["rows"]
+    return row
+
+
 def test_a_category_for_one_or_for_everything_from_a_payee(client: TestClient) -> None:
     save(client, preview(client, hdfc_cells(ROWS)))
-    row = client.get("/api/bank/transactions?search=kiran").json()["rows"][0]
-    url = f"/api/bank/transactions/{row['id']}/category"
-    assert client.post(url, json={"category": "salary"}).status_code == 400
-    assert client.post(url, json={"category": "medical"}).json() == {"changed": 1}
-    assert client.get("/api/bank/transactions?category=medical").json()["total"] == 1
-    client.post(url, json={"category": "gifts", "apply_to_payee": True})
-    changed = client.get("/api/bank/transactions?category=gifts").json()["rows"][0]
-    assert changed["source"] == "rule"
-    client.post("/api/bank/loans", json={"txn_id": row["id"], "is_loan": True})
+    ids = [one(client, min_amount="5000")["id"]]
+
+    def decide(**body: object) -> dict:
+        answer = client.post("/api/bank/decisions", json={"txn_ids": ids, **body})
+        assert answer.status_code == 200, answer.text
+        return answer.json()
+
+    wrong = client.post("/api/bank/decisions", json={"txn_ids": ids, "category": "salary"})
+    assert wrong.status_code == 400
+    assert decide(category="medical")["changed"] == 1
+    assert one(client, category="medical")["source"] == "user"
+    rule = decide(category="gifts", always=True)
+    assert one(client, category="gifts")["source"] == "rule"
+    # Undoing brings the earlier answer back, once.
+    assert client.post("/api/bank/undo", json={"token": rule["undo"]}).status_code == 200
+    assert one(client, category="medical")["source"] == "user"
+    assert client.post("/api/bank/undo", json={"token": rule["undo"]}).status_code == 409
+    decide(category=None)
+    loan = client.post("/api/bank/loans", json={"txn_id": ids[0], "is_loan": True}).json()
     friend = client.get("/api/bank/overview").json()["friends"][0]
     assert (friend["confirmed"], friend["open_balance"]) == (True, "5000.00")
-    client.post("/api/bank/loans", json={"txn_id": row["id"], "is_loan": False})
+    client.post("/api/bank/undo", json={"token": loan["undo"]})
     assert client.get("/api/bank/overview").json()["friends"] == []
     owner = client.get("/api/bank/overview").json()["owners"][1]["id"]
-    client.post("/api/bank/family-names", json={"txn_id": row["id"], "owner_id": owner})
-    assert client.get("/api/bank/transactions?category=family_transfer").json()["total"] == 1
+    member = decide(member=owner)
+    assert one(client, category="family_transfer")["id"] == ids[0]
+    client.post("/api/bank/undo", json={"token": member["undo"]})
+    assert one(client, category="needs_review", min_amount="5000")["id"] == ids[0]
     assert client.post("/api/bank/settings", json={"small_amount_limit": "250"}).status_code == 200
     assert client.get("/api/bank/overview").json()["small_amount_limit"] == "250.00"
+
+
+def test_a_rule_is_only_for_payments_with_one_payee(client: TestClient) -> None:
+    save(client, preview(client, hdfc_cells(ROWS)))
+    ids = [r["id"] for r in client.get("/api/bank/transactions").json()["rows"]]
+    both = {"txn_ids": ids, "category": "gifts"}
+    assert client.post("/api/bank/decisions", json={**both, "always": True}).status_code == 400
+    assert client.post("/api/bank/decisions", json=both).json()["changed"] == 3
+
+
+def test_the_groups_to_review_are_filed_in_one_go(client: TestClient) -> None:
+    kiran = "UPI-KIRAN RAO-9000000001@YBL-UTIB0000001-50000000000{}-{}"
+    save(client, preview(client, hdfc_cells([
+        ("2025-04-03", kiran.format(1, "DINNER"), "", "5000", ""),
+        ("2025-04-09", kiran.format(2, "UPI"), "", "2000", ""),
+        ("2025-04-12", kiran.format(3, "UPI"), "", "90", ""),
+        ("2025-05-09", "CHQ PAID-MICR CTS-SAMPLE SHOP", "", "6000", ""),
+    ], opening="50000")))
+    body = client.get("/api/bank/review?limit=1").json()
+    assert (body["count"], body["amount"], body["group_count"]) == (3, "13000.00", 2)
+    group, = body["groups"]
+    assert (group["payee"], group["amount"], len(group["payments"])) == ("KIRAN RAO", "7000.00", 2)
+    assert group["also"] == [{"category": "miscellaneous", "count": 1}]
+    assert group["suggestion"]["category"] == "food"
+    assert "dinner" in group["suggestion"]["why"]
+    ids = [p["id"] for p in group["payments"]]
+    client.post("/api/bank/decisions", json={"txn_ids": ids, "category": "food"})
+    left = client.get("/api/bank/review").json()
+    assert (left["count"], left["groups"][0]["payee"]) == (1, "SAMPLE SHOP")
+    assert client.get("/api/bank/overview").json()["review_count"] == 1
+
+
+def test_one_payment_says_why_and_names_its_file(client: TestClient, world: World) -> None:
+    world.event("2025-05-07", "3000")
+    save(client, preview(client, hdfc_cells(ROWS)))
+    row = one(client, matched="true")
+    detail = client.get(f"/api/bank/transactions/{row['id']}").json()
+    assert detail["paid_for"][0]["name"] == "Sample Flexi Cap Fund"
+    source = detail["source"]
+    statement, = client.get("/api/bank/overview").json()["accounts"][0]["statements"]
+    assert (source["row"], source["file_id"]) == (7, statement["file_id"])
+    assert client.get("/api/bank/transactions/999").status_code == 404
+
+
+def test_the_period_and_what_it_is_compared_with(client: TestClient) -> None:
+    save(client, preview(client, hdfc_cells(ROWS)))
+    body = client.get("/api/bank/overview?period=month:2025-05").json()
+    assert (body["totals"]["spending"], body["totals"]["invested"]) == ("2000.00", "3000.00")
+    assert body["comparison"]["before_start"] == "2025-04-01"
+    assert body["comparison"]["spending_change"] == "-3000.00"
+    groups = {c["category"]: (c["group"], c["share"]) for c in body["by_category"]}
+    assert groups["investments"] == ("investments", None)
+    assert [m["spending"] for m in body["months"][:2]] == ["5000.00", "2000.00"]
+    first = client.get("/api/bank/overview?period=month:2025-04").json()
+    assert first["comparison"] is None
+    assert client.get("/api/bank/overview?period=2025-02-30..2025-03-01").status_code == 400
+    assert client.get("/api/bank/overview?period=yesterday").status_code == 422
 
 
 def test_linking_by_hand(client: TestClient, world: World) -> None:
@@ -144,8 +218,7 @@ def test_a_huf_is_an_owner_of_its_own_in_the_header_list(client: TestClient) -> 
 def test_every_route_needs_a_session(world: World) -> None:
     with TestClient(create_app(world.cfg), base_url="https://localhost") as stranger:
         stranger.headers["Origin"] = "https://localhost"
-        for path in ("overview", "transactions", "reconcile", "other-owners"):
+        for path in ("overview", "transactions", "transactions/1", "review", "reconcile", "other-owners"):
             assert stranger.get(f"/api/bank/{path}").status_code == 401
-        for path in ("find", "huf-links", "huf-links/undo", "links", "loans", "family-names", "settings", "import/commit", "import/preview",
-                     "transactions/1/category"):
+        for path in ("find", "huf-links", "huf-links/undo", "links", "loans", "decisions", "undo", "settings", "import/commit", "import/preview"):
             assert stranger.post(f"/api/bank/{path}", json={}).status_code == 401

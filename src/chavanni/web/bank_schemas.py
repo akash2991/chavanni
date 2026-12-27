@@ -56,16 +56,24 @@ class BankHufUndoRequest(BaseModel):
     pan_id: str = Field(max_length=32)
 
 
-class BankAccountDto(BaseModel):
-    id: int
-    bank: str
-    last4: str
-    owner_id: str
-    owner_label: str
+class BankGapDto(BaseModel):
+    start: str
+    end: str
+    # Up to now, rather than between two statements.
+    latest: bool
+
+
+class BankStatementDto(BaseModel):
+    # The original's SHA-256.
+    file_id: str
+    file_name: str
+    start: str
+    end: str
 
 
 class BankAccountLoopDto(BaseModel):
-    account_id: int
+    """One unbroken run of statements."""
+
     start: str
     end: str
     opening: str
@@ -73,6 +81,20 @@ class BankAccountLoopDto(BaseModel):
     money_out: str
     closing: str
     closes: bool
+    # What the closing balance has that the transactions don't explain.
+    difference: str
+
+
+class BankAccountDto(BaseModel):
+    id: int
+    bank: str
+    last4: str
+    owner_id: str
+    owner_label: str
+    loops: list[BankAccountLoopDto]
+    gaps: list[BankGapDto]
+    # Newest first.
+    statements: list[BankStatementDto]
 
 
 class BankCategoryDto(BaseModel):
@@ -83,31 +105,68 @@ class BankCategoryDto(BaseModel):
 
 
 class BankFlowDto(BaseModel):
+    """`income` and `spending` leave out investments, family transfers and payments that came back.
+
+    income + sold - spending - invested + family_net + reversed_in - reversed_out = balance_change.
+    """
+
+    income: str
+    spending: str
+    left_over: str
+    sold: str
+    invested: str
+    # Income and spending with investments.
     money_in: str
     money_out: str
-    net: str
     family_in: str
     family_out: str
     family_net: str
-    unseen_in: str
-    unseen_out: str
     reversed_in: str
     reversed_out: str
     balance_change: str
     count: int
 
 
+class BankPeriodDto(BaseModel):
+    # Null when everything is chosen.
+    start: str | None
+    end: str | None
+    # Accounts whose statements don't cover all of it.
+    missing: list[str]
+
+
+class BankComparisonDto(BaseModel):
+    """The days the changes are worked out from: these, less the ones before."""
+
+    start: str
+    end: str
+    before_start: str
+    before_end: str
+    income_change: str
+    spending_change: str
+    # Accounts without statements for both.
+    left_out: list[str]
+
+
 class BankMonthDto(BaseModel):
     month: str
-    money_in: str
-    money_out: str
+    # Null when no statement covers the month.
+    income: str | None
+    spending: str | None
+    # Accounts with no statement for all of it.
+    missing: list[str]
 
 
 class BankCategoryTotalDto(BaseModel):
     category: str
     direction: Direction
+    group: Literal["spending", "income", "investments", "moved"]
     amount: str
     count: int
+    # A percentage of all income or spending.
+    share: str | None
+    # Null when there is nothing to compare with.
+    change: str | None
 
 
 class BankFriendDto(BaseModel):
@@ -117,8 +176,32 @@ class BankFriendDto(BaseModel):
     open_balance: str
     last_day: str
     confirmed: bool
+    # Why it is suggested; "" once confirmed.
+    why: str
     # Any one of their transactions: how to name them in a request.
     txn_id: int
+
+
+class BankMissingSideDto(BaseModel):
+    owner_label: str
+    start: str
+    end: str
+    count: int
+    amount: str
+    banks: list[str]
+    # Their saved statements cover those days, so another account of theirs was used.
+    other_account: bool
+
+
+class BankFamilyFlowDto(BaseModel):
+    # Null when nobody said who it was.
+    from_label: str | None
+    to_label: str | None
+    amount: str
+    count: int
+    unseen_amount: str
+    unseen_count: int
+    missing: list[BankMissingSideDto]
 
 
 class BankOverviewResponse(BaseModel):
@@ -127,11 +210,15 @@ class BankOverviewResponse(BaseModel):
     years: list[str]
     categories: list[BankCategoryDto]
     small_amount_limit: str
+    period: BankPeriodDto
     totals: BankFlowDto
+    comparison: BankComparisonDto | None
     months: list[BankMonthDto]
     by_category: list[BankCategoryTotalDto]
-    loops: list[BankAccountLoopDto]
     friends: list[BankFriendDto]
+    family: list[BankFamilyFlowDto]
+    # Payments without a category in every month, for the person chosen.
+    review_count: int
 
 
 class BankTransactionDto(BaseModel):
@@ -150,6 +237,8 @@ class BankTransactionDto(BaseModel):
     # Whether "apply to all from this payee" can work: the bank named someone.
     has_payee: bool
     payee_count: int
+    # Null when it isn't an investment.
+    matched: bool | None
 
 
 class BankTransactionsResponse(BaseModel):
@@ -159,12 +248,60 @@ class BankTransactionsResponse(BaseModel):
     amount_out: str
 
 
-class BankCategoryRequest(BaseModel):
+class BankReviewLineDto(BaseModel):
+    id: int
+    day: str
+    account_id: int
+    amount: str
+    narration: str
+
+
+class BankAlsoDto(BaseModel):
+    category: str
+    count: int
+
+
+class BankSuggestionDto(BaseModel):
+    category: str
+    why: str
+
+
+class BankReviewGroupDto(BaseModel):
+    payee: str
+    has_payee: bool
+    direction: Direction
+    amount: str
+    # Newest first.
+    payments: list[BankReviewLineDto]
+    # Other payments with this payee, which a rule would change too, by their category now.
+    also: list[BankAlsoDto]
+    suggestion: BankSuggestionDto | None
+
+
+class BankReviewResponse(BaseModel):
+    count: int
+    amount: str
+    group_count: int
+    # Largest total first.
+    groups: list[BankReviewGroupDto]
+
+
+class BankDecisionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    txn_ids: Annotated[list[SqliteId], Field(min_length=1, max_length=1000)]
     # null goes back to the automatic category.
-    category: str | None
-    apply_to_payee: bool = False
+    category: Annotated[str, Field(max_length=40)] | None = None
+    # A family member instead: everything to and from this payee is then a family transfer.
+    member: Annotated[str, Field(max_length=200)] | None = None
+    # Also for every other payment, past and future, one way with this payee.
+    always: bool = False
+
+
+class BankUndoRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    token: Annotated[str, Field(max_length=100)]
 
 
 class BankLoanRequest(BaseModel):
@@ -172,13 +309,6 @@ class BankLoanRequest(BaseModel):
 
     txn_id: SqliteId
     is_loan: bool
-
-
-class BankFamilyNameRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    txn_id: SqliteId
-    owner_id: Annotated[str, Field(max_length=200)]
 
 
 class BankSettingsRequest(BaseModel):
@@ -189,6 +319,8 @@ class BankSettingsRequest(BaseModel):
 
 class BankDoneResponse(BaseModel):
     changed: int
+    # Takes it back, until the app restarts. Null when it can't be.
+    undo: str | None = None
 
 
 class BankMovementDto(BaseModel):
@@ -375,6 +507,7 @@ class BankFindRequest(BaseModel):
     # Sent in the body, never the URL: a payment reference is personal.
     text: str = Field(max_length=1000)
     owner: str | None = Field(default=None, max_length=200)
+    limit: int = Field(default=100, ge=1, le=500)
 
 
 class BankPaidForDto(BaseModel):
@@ -398,10 +531,22 @@ class BankSourceDto(BaseModel):
     period_to: str | None
     # The row's number in that file; null when it isn't known.
     row: int | None
+    # The original's SHA-256; null when it isn't known.
+    file_id: str | None
 
 
-class BankFoundDto(BaseModel):
-    how: Literal["exact", "all", "closest"]
+class BankShareDto(BaseModel):
+    """Payments that belong together: to the same records, or each to one of them."""
+
+    id: str
+    payments: int
+    amount: str
+    investments: int
+    # Equal payments for as many equal records: nothing says which is which.
+    one_of: bool
+
+
+class BankExplainedDto(BaseModel):
     day: str
     direction: Direction
     amount: str
@@ -421,6 +566,27 @@ class BankFoundDto(BaseModel):
     source: BankSourceDto | None
     # Null for a record without a bank row: it has no category to change.
     transaction: BankTransactionDto | None
+    share: BankShareDto | None
+
+
+class BankTextPieceDto(BaseModel):
+    text: str
+    hit: bool
+
+
+class BankFoundDto(BankExplainedDto):
+    # part: only inside a longer number.
+    how: Literal["exact", "all", "part", "closest"]
+    # The part of the bank's text that was typed; empty when it was found by something else.
+    matched_text: list[BankTextPieceDto]
+
+
+class BankSamePayeeDto(BaseModel):
+    """Every bank row found is one way with one payee, and can be filed in one go."""
+
+    payee: str
+    direction: Direction
+    txn_ids: list[int]
 
 
 class BankFindResponse(BaseModel):
@@ -428,6 +594,11 @@ class BankFindResponse(BaseModel):
     # How many fit for the chosen person, and how many more for everyone else.
     total: int
     elsewhere: int
+    # Bank rows among all that were found; the rest are investment records without a payment.
+    bank_rows: int
+    amount_in: str
+    amount_out: str
+    same_payee: BankSamePayeeDto | None
 
 
 # --- Source files ----------------------------------------------------------------------------

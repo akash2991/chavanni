@@ -1,29 +1,7 @@
 import React from "react";
-import type { components } from "../../api/schema";
 import { apiJson } from "../../lib/api";
 import { formatDayMonth } from "../../lib/istDate";
 import { Money } from "../money/Money";
-
-export type BankOverview = components["schemas"]["BankOverviewResponse"];
-export type BankTransaction = components["schemas"]["BankTransactionDto"];
-
-export interface BankScope {
-  owner: string;
-  accountId: string;
-  /** A financial year as the server lists it, or "" for all. */
-  fy: string;
-  /** A month, such as 2025-04, or "" for the whole year. */
-  month: string;
-}
-
-export function scopeQuery(scope: BankScope): URLSearchParams {
-  const qs = new URLSearchParams();
-  if (scope.owner) qs.set("owner", scope.owner);
-  if (scope.accountId) qs.set("account_id", scope.accountId);
-  if (scope.fy) qs.set("fy", scope.fy);
-  if (scope.month) qs.set("month", scope.month);
-  return qs;
-}
 
 export function postJson<T>(url: string, body: unknown): Promise<T> {
   return apiJson<T>(url, {

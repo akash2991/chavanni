@@ -1,7 +1,7 @@
 """Find a payment from whatever a person copies out of a statement.
 
-A reference, a whole line, a name, an amount, a date, or a mix. An exact reference wins; then rows
-that fit every word; only when there is neither, the closest ones. Investment records that have no
+A reference, a whole line, a name, an amount, a date, or a mix. Rows that fit all of it come newest
+first, then rows that have it only inside a longer number; without either, the closest ones. Investment records that have no
 bank payment are searched the same way.
 """
 
@@ -20,6 +20,8 @@ from chavanni.core.bank.summary import BankSnapshot
 
 EXACT = "exact"
 ALL_WORDS = "all"
+# Only inside a longer number, as 1500 is in many references.
+PART = "part"
 CLOSEST = "closest"
 
 MAX_SEARCH_LENGTH = 1000
@@ -198,6 +200,7 @@ def _fits(term: Term, r: Record) -> int:
 def _judge(whole: str, terms: list[Term], r: Record) -> tuple[str, float, int] | None:
     """How a row fits, the share of what was typed that it fits, and how well."""
     fits = [_fits(t, r) for t in terms]
+    every = ALL_WORDS if _WITHIN not in fits else PART
     how_well = sum(fits)
     total = sum(t.weight for t in terms)
     share = sum(t.weight for t, fit in zip(terms, fits, strict=True) if fit) / total if total else 0.0
@@ -209,7 +212,7 @@ def _judge(whole: str, terms: list[Term], r: Record) -> tuple[str, float, int] |
         if whole in r.refs:
             return EXACT, 1.0, how_well
         if any(whole in ref for ref in r.refs):
-            return ALL_WORDS, 1.0, how_well
+            return PART, 1.0, how_well
     if any(
         t.kind == "word" and t.weight == 3 and squeeze(t.raw) in r.refs for t in terms
     ):
@@ -217,7 +220,7 @@ def _judge(whole: str, terms: list[Term], r: Record) -> tuple[str, float, int] |
     if len(whole) >= 12 and whole in r.line:
         return ALL_WORDS, 1.0, how_well
     if share == 1:
-        return ALL_WORDS, 1.0, how_well
+        return every, 1.0, how_well
     return (CLOSEST, share, how_well) if share >= _MIN_SHARE and len(terms) > 1 else None
 
 
@@ -279,10 +282,43 @@ def search(snapshot: BankSnapshot, typed: str) -> list[Hit]:
     exact = [h for h in hits if h.how == EXACT]
     # A pasted line may hold a phone number that other payments share: the row that fits it all wins.
     exact = [h for h in exact if h.share == 1] or exact
-    best = exact + [h for h in hits if h.how == ALL_WORDS]
+    best = exact + [h for h in hits if h.how in (ALL_WORDS, PART)]
     if not best:
-        top = max((h.share for h in hits), default=0)
-        best = [h for h in hits if h.share == top]
-    order = {EXACT: 0, ALL_WORDS: 1, CLOSEST: 2}
-    best.sort(key=lambda h: h.day, reverse=True)
-    return sorted(best, key=lambda h: (order[h.how], -h.share, -h.how_well))
+        top = max(((h.share, h.how_well) for h in hits), default=None)
+        best = [h for h in hits if (h.share, h.how_well) == top]
+    best.sort(key=lambda h: (h.day, h.txn.id if h.txn else 0), reverse=True)
+    return sorted(best, key=lambda h: h.how == PART)
+
+
+# --- What to point at ------------------------------------------------------------------------
+
+_AROUND = 14
+_LONGEST = 90
+
+
+def matched_text(text: str, typed: str) -> list[tuple[str, bool]]:
+    """The part of a bank's text that was typed, with a little around it: (piece, whether it fits)."""
+    terms = [t for t in read_terms(typed[:MAX_SEARCH_LENGTH]) if t.kind != "date"]
+    pieces = {squeeze(typed), *(squeeze(t.raw) for t in terms)}
+    spans: list[tuple[int, int]] = []
+    for piece in sorted(pieces - {""}, key=len, reverse=True):
+        # The bank may print spaces or dashes inside it, and zeros in front.
+        letters = r"[^A-Za-z0-9]*".join(piece)
+        whole = r"(?<![A-Za-z0-9])" if len(piece) < _MIN_REFERENCE_PIECE else ""
+        for m in re.finditer(whole + letters, text, re.IGNORECASE):
+            if not any(m.start() < end and start < m.end() for start, end in spans):
+                spans.append(m.span())
+    if not spans:
+        return []
+    spans.sort()
+    start = max(0, spans[0][0] - _AROUND)
+    end = min(len(text), start + _LONGEST)
+    found = [("…", False)] if start else []
+    at = start
+    for first, last in spans:
+        if first >= end:
+            break
+        found += [(text[at:first], False), (text[first:min(last, end)], True)]
+        at = min(last, end)
+    found.append((text[at:end] + ("…" if end < len(text) else ""), False))
+    return [(piece, hit) for piece, hit in found if piece]

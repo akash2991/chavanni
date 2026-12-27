@@ -33,6 +33,7 @@ from chavanni.core.bank.providers import (
     MUTUAL_FUND_NAME,
     OTHER_NAME,
 )
+from chavanni.core.bank.store import covers
 from chavanni.core.broker_deposits import BrokerDepositsError, load_broker_deposits
 from chavanni.core.clock import indian_fy
 from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND
@@ -763,7 +764,7 @@ def _window(m: Movement) -> tuple[date, date]:
 
 def _covered(book: BankBook, owner_id: str, start: date, end: date) -> bool:
     ids = {a.id for a in book.accounts if a.owner_id == owner_id}
-    return any(c.account_id in ids and c.start <= start and end <= c.end for c in book.coverage)
+    return covers(book.coverage, ids, start, end)
 
 
 def _why_ambiguous(matcher: _Matcher, pairs: list[tuple[Movement, Payment]]) -> str:

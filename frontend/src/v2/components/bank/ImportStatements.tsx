@@ -1,10 +1,11 @@
 import React, { useRef, useState } from "react";
-import type { components } from "../../api/schema";
-import { apiJson } from "../../lib/api";
-import { formatDayMonth } from "../../lib/istDate";
-import { Badge, Button, Callout, Card, Select } from "../ui";
-import { Upload } from "../ui/icons";
-import { errorText, postJson, Rupees, type BankOverview } from "./bankShared";
+import type { components } from "../../../api/schema";
+import { apiJson } from "../../../lib/api";
+import { formatDayMonth } from "../../../lib/istDate";
+import { Badge, Button, Callout, Card, Select } from "../../../components/ui";
+import { Upload } from "../../../components/ui/icons";
+import { errorText, postJson, Rupees } from "../../../components/bank/bankShared";
+import { digitsHidden, HIDDEN, type BankOverview } from "./bankText";
 
 type Preview = components["schemas"]["BankImportPreviewResponse"];
 type PreviewFile = Preview["files"][number];
@@ -19,12 +20,12 @@ const FileCard: React.FC<{
 }> = ({ file, people, owner, onOwner, privacy }) => (
   <li className="space-y-1.5 border-t border-rule px-4 py-3 text-sm first:border-t-0">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <span className="min-w-0 font-semibold break-words [overflow-wrap:anywhere]">{file.file_name}</span>
+      <span className="min-w-0 font-semibold break-words [overflow-wrap:anywhere]">{privacy ? HIDDEN : file.file_name}</span>
       <Badge tone={file.token ? "gain" : "loss"}>{file.token ? "Checks passed" : "Can't import"}</Badge>
     </div>
     {file.period_from && file.period_to && (
       <div className="text-ink-muted">
-        {file.kind === "broker" ? `${file.bank} funds statement` : `${file.bank} ••${file.last4}, ${file.owner_label}`}{" "}
+        {file.kind === "broker" ? `${file.bank} funds statement` : `${digitsHidden(`${file.bank} ••${file.last4}`, privacy)}, ${file.owner_label}`}{" "}
         · {formatDayMonth(file.period_from)} to {formatDayMonth(file.period_to)}
       </div>
     )}
@@ -39,22 +40,23 @@ const FileCard: React.FC<{
     )}
     {file.needs_owner && (
       <Select
-        label={`Whose broker account is ${file.file_name}`}
+        label={`Whose broker account is ${privacy ? "this" : file.file_name}`}
         placeholder="Whose account is this?"
         value={owner}
         onValueChange={onOwner}
         options={people.map((p) => ({ value: p.id, label: p.label }))}
       />
     )}
+    {/* Notes and problems quote the file's rows. */}
     {(file.notes ?? []).map((note) => (
       <p key={note} className="text-ink-muted">
-        {note}
+        {privacy ? HIDDEN : note}
       </p>
     ))}
     {(file.problems ?? []).length > 0 && (
       <ul className="list-disc pl-5 text-loss">
         {(file.problems ?? []).map((problem) => (
-          <li key={problem}>{problem}</li>
+          <li key={problem}>{privacy ? HIDDEN : problem}</li>
         ))}
       </ul>
     )}
@@ -62,7 +64,7 @@ const FileCard: React.FC<{
 );
 
 /** Add statements, see what was read and checked, then save. */
-export const BankImportTab: React.FC<{
+export const ImportStatements: React.FC<{
   data: BankOverview;
   privacy: boolean;
   onImported: () => void;
@@ -157,7 +159,7 @@ export const BankImportTab: React.FC<{
         <Callout tone={done.problems.length > 0 ? "warning" : "success"} role="status" title="Import finished">
           {done.added} added, {done.already_saved} already saved.
           {done.problems.map((p) => (
-            <div key={p}>{p}</div>
+            <div key={p}>{privacy ? HIDDEN : p}</div>
           ))}
         </Callout>
       )}

@@ -1,0 +1,356 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { BankPage } from "./BankPage";
+
+const account = {
+  id: 1, bank: "HDFC Bank", last4: "1111", owner_id: "p1", owner_label: "Asha",
+  loops: [
+    {
+      start: "2025-04-01", end: "2025-06-30", opening: "10.00", money_in: "90000.00",
+      money_out: "6500.00", closing: "83510.00", closes: true, difference: "0.00",
+    },
+  ],
+  gaps: [{ start: "2025-07-01", end: "2025-08-31", latest: true }],
+  statements: [{ file_id: "f1", file_name: "asha.xlsx", start: "2025-04-01", end: "2025-06-30" }],
+};
+const overview = (more: object = {}) => ({
+  owners: [
+    { id: "p1", label: "Asha", kind: "person", has_account: true },
+    { id: "p2", label: "Ravi", kind: "person", has_account: false },
+  ],
+  accounts: [account],
+  years: ["2025-26"],
+  categories: [
+    { key: "food", label: "Food & groceries", direction: "out" },
+    { key: "salary", label: "Salary", direction: "in" },
+    { key: "investments", label: "Investments", direction: "out" },
+    { key: "needs_review", label: "Needs a category", direction: "both" },
+  ],
+  small_amount_limit: "1000.00",
+  period: { start: "2025-04-01", end: "2025-04-30", missing: [] },
+  totals: {
+    income: "90000.00", spending: "4500.00", left_over: "85500.00", sold: "0.00", invested: "3000.00",
+    money_in: "90000.00", money_out: "7500.00", family_in: "0.00", family_out: "2000.00",
+    family_net: "-2000.00", reversed_in: "0.00", reversed_out: "0.00", balance_change: "80500.00", count: 4,
+  },
+  comparison: {
+    start: "2025-04-01", end: "2025-04-30", before_start: "2025-03-01", before_end: "2025-03-31",
+    income_change: "0.00", spending_change: "-600.00", left_out: [],
+  },
+  months: [
+    { month: "2025-04", income: "90000.00", spending: "4500.00", missing: [] },
+    { month: "2025-05", income: null, spending: null, missing: ["HDFC Bank ••1111"] },
+  ],
+  by_category: [
+    { category: "salary", direction: "in", group: "income", amount: "90000.00", count: 1, share: "100.0", change: "0.00" },
+    { category: "needs_review", direction: "out", group: "spending", amount: "4500.00", count: 1, share: "100.0", change: "-600.00" },
+    { category: "investments", direction: "out", group: "investments", amount: "3000.00", count: 1, share: null, change: "3000.00" },
+  ],
+  friends: [],
+  family: [],
+  review_count: 2,
+  ...more,
+});
+const ROW = {
+  id: 5, day: "2025-04-03", account_id: 1, owner_label: "Asha", payee: "KIRAN RAO",
+  narration: "UPI-KIRAN RAO-••0001", direction: "out", amount: "4500.00", balance: "10.00",
+  category: "needs_review", source: "auto", reason: "Not recognised", has_payee: true,
+  payee_count: 3, matched: null,
+};
+const EXPLAINED = {
+  day: "2025-05-06", direction: "out", amount: "5000.00", owner_label: "Asha",
+  account: "HDFC Bank ••1111", payee: "FUND HOUSE", method: "NEFT",
+  narration: "NEFT-FUND HOUSE-500000000042", reference: "500000000042", explained: true,
+  title: "Paid for this investment", detail: "Paid from FUND HOUSE.",
+  paid_for: [
+    { name: "Sample Flexi Cap Fund", day: "2025-05-06", amount: "5000.00", units: "10", usd: null, instrument_id: 4 },
+  ],
+  todo: [],
+  source: { file_name: "bank.xlsx", period_from: "2025-04-01", period_to: "2026-03-31", row: 7, file_id: "f1" },
+  transaction: ROW, share: null,
+};
+const TYPED = [{ text: "…HOUSE-", hit: false }, { text: "500000000042", hit: true }];
+const PAYMENT = { how: "exact", matched_text: TYPED, ...EXPLAINED };
+const FOUND = {
+  results: [
+    PAYMENT,
+    {
+      how: "exact", matched_text: [], share: null, day: "2025-05-07", direction: "out", amount: "700.00", owner_label: "Ravi",
+      account: "Mutual funds", payee: "Sample Debt Fund", method: null, narration: null, reference: null,
+      explained: false, title: "No bank payment is matched with this record", detail: "",
+      paid_for: [], todo: [{ action: "statement", text: "Missing: Ravi's bank statement." }],
+      source: null, transaction: null,
+    },
+  ],
+  total: 2, elsewhere: 0, bank_rows: 1, amount_in: "0.00", amount_out: "5000.00", same_payee: null,
+};
+const ONE = { ...FOUND, results: [PAYMENT], total: 1 };
+/** Three equal payments, and nothing to tell which paid for which of three investments. */
+const THREE = {
+  ...FOUND, total: 3, bank_rows: 3, amount_out: "15000.00",
+  results: [7, 8, 9].map((id) => ({
+    ...PAYMENT, title: "Paid for one of these 3 investments", transaction: { ...ROW, id },
+    share: { id: "7", payments: 3, amount: "15000.00", investments: 3, one_of: true },
+    paid_for: ["A", "B", "C"].map((n) => ({ ...EXPLAINED.paid_for[0], name: `Sample Fund ${n}` })),
+  })),
+};
+const REVIEW = {
+  count: 2, amount: "7000.00", group_count: 1,
+  groups: [
+    {
+      payee: "KIRAN RAO", has_payee: true, direction: "out", amount: "7000.00",
+      payments: [
+        { id: 6, day: "2025-04-09", account_id: 1, amount: "2000.00", narration: "UPI-KIRAN RAO" },
+        { id: 5, day: "2025-04-03", account_id: 1, amount: "5000.00", narration: "UPI-KIRAN RAO-DINNER" },
+      ],
+      also: [{ category: "food", count: 1 }],
+      suggestion: { category: "food", why: "The note on a payment says “dinner”." },
+    },
+  ],
+};
+const ANSWERS: Record<string, object> = {
+  "/api/bank/overview": overview(),
+  "/api/bank/review": REVIEW,
+  "/api/bank/transactions/": EXPLAINED,
+  "/api/bank/transactions?": { rows: [ROW], total: 1, amount_in: "0.00", amount_out: "4500.00" },
+  "/api/bank/decisions": { changed: 2, undo: "token-1" },
+  "/api/bank/undo": { changed: 1, undo: null },
+  "/api/bank/find": FOUND,
+};
+function serve(more: Record<string, object> = {}) {
+  const mock = vi.fn((url: RequestInfo | URL, _init?: RequestInit) => {
+    const found = Object.entries({ ...ANSWERS, ...more }).find(([part]) => String(url).startsWith(part));
+    return Promise.resolve(new Response(JSON.stringify(found?.[1] ?? {}), { status: found ? 200 : 404 }));
+  });
+  vi.stubGlobal("fetch", mock);
+  return mock;
+}
+const sent = (mock: ReturnType<typeof serve>, url: string) =>
+  mock.mock.calls.filter(([u]) => String(u) === url).map(([, init]) => JSON.parse(String(init?.body)));
+
+const find = async (text: string) =>
+  fireEvent.change(await screen.findByLabelText("Find a transaction", { selector: "input" }), { target: { value: text } });
+const openTab = async (name: string) => fireEvent.click(await screen.findByRole("tab", { name }));
+
+const page = (privacy = false, more: object = {}) => (
+  <BankPage
+    privacy={privacy}
+    themeKey="t"
+    owner=""
+    startOnImport={false}
+    onImported={() => undefined}
+    onOpenReconcile={() => undefined}
+    onOpenHolding={() => undefined}
+    {...more}
+  />
+);
+const show = (privacy = false, more: object = {}) => render(page(privacy, more));
+
+/** Everything a person or a screen reader can get at. */
+const said = (container: HTMLElement) =>
+  [
+    container.textContent,
+    ...[...container.querySelectorAll("*")].flatMap((el) => ["aria-label", "title"].map((a) => el.getAttribute(a))),
+  ].join("\n");
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("BankPage", () => {
+  it("shows the totals, what they leave out and how they changed", async () => {
+    const mock = serve();
+    show();
+    const totals = await screen.findByRole("region", { name: "Totals" });
+    expect(within(totals).getByText("₹85,500")).toBeTruthy();
+    expect(totals.textContent).toContain("₹600 less than 1 Mar 2025 to 31 Mar 2025");
+    expect(totals.textContent).toContain(
+      "Left out: ₹3,000 put into investments and family transfers of ₹2,000 out and ₹0 in."
+    );
+    expect(String(mock.mock.calls[0][0])).toBe("/api/bank/overview?period=latest");
+  });
+
+  it("says why there is no change to show", async () => {
+    serve({ "/api/bank/overview": overview({ comparison: null }) });
+    show();
+    expect(await screen.findByText(/^Change: —/)).toBeTruthy();
+  });
+
+  it("opens a category's transactions, and a month from its bar", async () => {
+    const mock = serve();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /^May 2025/ }));
+    await waitFor(() => expect(String(mock.mock.calls.at(-1)![0])).toBe("/api/bank/overview?period=month%3A2025-05"));
+    fireEvent.click(await screen.findByRole("button", { name: "Salary" }));
+    await screen.findByText("KIRAN RAO");
+    const url = String(mock.mock.calls.find(([u]) => String(u).includes("transactions?"))![0]);
+    expect(url).toContain("category=salary&direction=in");
+    expect(url).toContain("period=month%3A2025-05");
+  });
+
+  it("files a payee's payments with one press and can take it back", async () => {
+    const mock = serve();
+    show();
+    expect(await screen.findByText(/dinner/)).toBeTruthy();
+    expect(screen.getByText("Also changes 1 other payment, now Food & groceries")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Use it" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Undone.")).toBeTruthy();
+    expect(sent(mock, "/api/bank/decisions")).toEqual([{ txn_ids: [6, 5], category: "food", always: false }]);
+    expect(sent(mock, "/api/bank/undo")).toEqual([{ token: "token-1" }]);
+  });
+
+  it("opens a payment in the list with its reason and its row in the file", async () => {
+    serve();
+    show();
+    await openTab("Transactions");
+    fireEvent.click(await screen.findByRole("button", { name: /KIRAN RAO/ }));
+    expect(await screen.findByText("Paid for this investment")).toBeTruthy();
+    expect(screen.getByText(/bank\.xlsx, row 7/)).toBeTruthy();
+  });
+
+  it("says which months an account is missing, and adds statements there", async () => {
+    serve();
+    show();
+    await openTab("Accounts");
+    expect(await screen.findByText("1 Jul 2025 to 31 Aug 2025, the newest months")).toBeTruthy();
+    expect(screen.getByText("Balances add up")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add statements" }));
+    expect(screen.getByRole("button", { name: "Choose files" })).toBeTruthy();
+  });
+
+  it("opens on adding statements when asked to, or when there are none", async () => {
+    serve();
+    show(false, { startOnImport: true });
+    expect(await screen.findByRole("button", { name: "Choose files" })).toBeTruthy();
+    cleanup();
+    serve({ "/api/bank/overview": overview({ accounts: [] }) });
+    show();
+    expect(await screen.findByText("No bank statements yet")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Choose files" })).toBeTruthy();
+  });
+
+  it("hides amounts, names, references and account digits in privacy mode", async () => {
+    const friend = {
+      name: "MEERA NAIR", lent: "900.00", returned: "0.00", open_balance: "900.00", last_day: "2025-04-03",
+      confirmed: true, why: "", txn_id: 9,
+    };
+    serve({ "/api/bank/overview": overview({ friends: [friend] }) });
+    const { container } = show(true);
+    await screen.findByText("Use it");
+    fireEvent.click(screen.getByRole("button", { name: "2 payments, show" }));
+    const seen = [said(container)];
+    await openTab("Transactions");
+    fireEvent.click(await screen.findByRole("button", { name: /Name hidden/ }));
+    await screen.findByText("Paid for this investment");
+    seen.push(said(container));
+    await openTab("Accounts");
+    await screen.findByText("Balances add up");
+    seen.push(said(container));
+    await find("fund house");
+    fireEvent.click(await screen.findByRole("button", { name: /Name hidden.*Money out/ }));
+    seen.push(said(container));
+    for (const text of seen) {
+      expect(text).not.toMatch(/₹\d|KIRAN|MEERA|FUND HOUSE|dinner|1111|5000000000|\.xlsx/);
+    }
+  });
+
+  it("follows the person chosen in the header and never shows another's figures meanwhile", async () => {
+    const mock = serve();
+    const { rerender } = show();
+    await screen.findByText("Where the money went");
+    rerender(page(false, { owner: "huf:sample" }));
+    expect(screen.queryByText("Where the money went")).toBeNull();
+    await screen.findByText("Where the money went");
+    expect(mock.mock.calls.some(([u]) => String(u).includes("overview?period=latest&owner=huf%3Asample"))).toBe(true);
+  });
+
+  it("says when the server fails, with a way to try again", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response("{}", { status: 500 }))));
+    show();
+    expect(await screen.findByText("Bank transactions couldn't be loaded")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("opens the only result, says why and where from, and keeps the text out of the URL", async () => {
+    const mock = serve({ "/api/bank/find": ONE });
+    const onOpenHolding = vi.fn();
+    show(false, { onOpenHolding });
+    await find("500000000042");
+    expect((await screen.findAllByText("Paid for this investment")).length).toBeGreaterThan(0);
+    expect(screen.getByText("500000000042", { selector: "mark" })).toBeTruthy();
+    expect(screen.getByText(/bank\.xlsx, row 7/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Open holding/ }));
+    expect(onOpenHolding).toHaveBeenCalledWith(4);
+    expect(mock.mock.calls.some(([u]) => String(u).includes("500000000042"))).toBe(false);
+  });
+
+  it("lists several results closed, with a record's missing statement one press away", async () => {
+    serve();
+    show();
+    await find("sample");
+    const rows = await screen.findAllByRole("button", { expanded: false, name: /Money out/ });
+    expect(rows.length).toBe(2);
+    expect(screen.queryByText("Where this came from")).toBeNull();
+    fireEvent.keyDown(rows[0], { key: "ArrowDown" });
+    rows[0].focus();
+    fireEvent.keyDown(rows[0], { key: "ArrowDown" });
+    expect(document.activeElement).toBe(rows[1]);
+    fireEvent.click(rows[1]);
+    expect(screen.getByText("Missing: Ravi's bank statement.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Add a statement/ }));
+    expect(screen.getByRole("button", { name: "Choose files" })).toBeTruthy();
+  });
+
+  it("shows equal payments as one line each and their investments once", async () => {
+    serve({ "/api/bank/find": THREE });
+    const { container } = show();
+    await find("fund house");
+    const group = await screen.findByRole("button", { name: /3 payments, ₹15,000\.00 in total, paid for 3 investments/ });
+    const rows = screen.getAllByRole("button", { name: /Money out/ });
+    expect(rows.length).toBe(3);
+    expect(screen.queryByText("Sample Fund A")).toBeNull();
+    fireEvent.click(group);
+    rows.forEach((row) => fireEvent.click(row));
+    expect(screen.getAllByText(/^Sample Fund [ABC]$/).length).toBe(3);
+    expect(container.textContent).toContain("3 bank rows · Out ₹15,000.00");
+  });
+
+  it("files all the rows of one payee from the results", async () => {
+    const same_payee = { payee: "KIRAN RAO", direction: "out", txn_ids: [7, 8] };
+    serve({ "/api/bank/find": { ...FOUND, same_payee } });
+    show();
+    await find("kiran");
+    expect(await screen.findByText(/File all 2 payments to/)).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "Category for all of these" })).toBeTruthy();
+  });
+
+  it("says who was searched and offers the others when nothing is found", async () => {
+    const none = { ...FOUND, results: [], total: 0, bank_rows: 0, elsewhere: 3 };
+    const mock = serve({ "/api/bank/find": none });
+    show(false, { owner: "p1", findText: "sample 700" });
+    expect(await screen.findByText(/Nothing found, for Asha/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    expect(await screen.findByText(/for everyone/)).toBeTruthy();
+    expect(sent(mock, "/api/bank/find").map((b) => b.owner)).toEqual(["p1", null]);
+  });
+
+  it("asks whose broker account a funds statement is before saving", async () => {
+    const file = {
+      file_name: "funds.xlsx", token: "t1", kind: "broker", bank: "Zerodha", last4: null,
+      owner_label: null, period_from: "2025-04-01", period_to: "2026-03-31", opening: "0.00",
+      money_in: "5000.00", money_out: "0.00", closing: "5000.00", row_count: 1, new_count: 1,
+      already_saved: 0, needs_owner: true, notes: [], problems: [],
+    };
+    const bad = { ...file, file_name: "bad.xlsx", token: null, needs_owner: false, problems: ["Row 7: no."] };
+    serve({ "/api/bank/import/preview": { files: [file, bad] } });
+    show(false, { startOnImport: true });
+    fireEvent.change(await screen.findByLabelText("Bank statement files"), {
+      target: { files: [new File(["x"], "funds.xlsx")] },
+    });
+    expect(await screen.findByText("Row 7: no.")).toBeTruthy();
+    const save = screen.getByRole("button", { name: "Save 1 file" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+  });
+});

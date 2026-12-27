@@ -15,6 +15,7 @@ from chavanni.core.bank import categories as cat
 from chavanni.core.bank import reconcile as rec
 from chavanni.core.bank.book import Txn, friend_balances
 from chavanni.core.bank.search import Hit
+from chavanni.core.bank.shares import Share, shares
 from chavanni.core.bank.summary import BankSnapshot
 from chavanni.core.broker_deposits import BrokerDepositsError, load_broker_deposits
 from chavanni.core.ledger.models import Ledger, LedgerEvent
@@ -59,6 +60,8 @@ class Answer:
     detail: str = ""
     paid_for: list[PaidFor] = field(default_factory=list)
     todo: list[Todo] = field(default_factory=list)
+    # The payments and records this one can't be told apart from, itself included.
+    share: Share | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +70,8 @@ class Source:
     period_from: str | None = None
     period_to: str | None = None
     row: int | None = None
+    # The file's SHA-256, which is also how its original is kept.
+    file_id: str | None = None
 
 
 def method(t: Txn) -> str | None:
@@ -118,7 +123,10 @@ class Explainer:
 
     def _investment(self, t: Txn, item: rec.Item) -> Answer:
         owner = self.owner(item.owner_id)
-        what = "Paid for this investment" if t.debit else "Money from this investment"
+        share = next(s for s in shares(item) if t.id in s.txn_ids)
+        count = len(share.movements)
+        these = "this investment" if count == 1 else f"these {count} investments"
+        what = f"Paid for {these}" if t.debit else f"Money from {these}"
         if item.channel == cat.BROKER:
             what = f"Money added to {item.provider}" if t.debit else f"Money withdrawn from {item.provider}"
         elif item.channel == cat.US:
@@ -132,9 +140,15 @@ class Explainer:
         ]
         if item.status == rec.MATCHED_FAMILY:
             detail.append(f"It is {owner}'s investment, paid from another member's account.")
-        if sum(len(p.txns) for p in item.payments) > 1:
-            detail.append("Several bank payments belong to it.")
-        return Answer(True, what, " ".join(detail), [self._paid_for(m) for m in item.movements])
+        if share.one_of:
+            what = f"Paid for one of {these}" if t.debit else f"Money from one of {these}"
+            detail.append(f"{count} payments are equal, and nothing says which belongs to which.")
+        elif len(share.txn_ids) > 1:
+            detail.append(f"{len(share.txn_ids)} bank payments together belong to {'it' if count == 1 else 'them'}.")
+        return Answer(
+            True, what, " ".join(detail), [self._paid_for(m) for m in share.movements],
+            share=share if len(share.txn_ids) > 1 else None,
+        )
 
     def _paid_for(self, m: rec.Movement) -> PaidFor:
         events = self._events_of(m)
@@ -255,7 +269,7 @@ class Explainer:
     def source(self, hit: Hit) -> Source | None:
         if hit.txn is not None:
             row = self.conn.execute(
-                "SELECT s.file_name, s.period_from, s.period_to, t.source_row FROM bank_transactions t "
+                "SELECT s.file_name, s.period_from, s.period_to, t.source_row, s.file_sha256 FROM bank_transactions t "
                 "JOIN bank_statements s ON s.id = t.statement_id WHERE t.id = ?",
                 (hit.txn.id,),
             ).fetchone()
@@ -270,8 +284,8 @@ class Explainer:
         files = {e.import_file_id for e in self._events_of(m)}
         if len(files) != 1 or (file_id := files.pop()) is None:
             return None
-        row = self.conn.execute("SELECT filename FROM import_files WHERE id = ?", (file_id,)).fetchone()
-        return Source(row[0]) if row else None
+        row = self.conn.execute("SELECT filename, sha256 FROM import_files WHERE id = ?", (file_id,)).fetchone()
+        return Source(row[0], file_id=row[1]) if row else None
 
     def _broker_source(self, m: rec.Movement) -> Source | None:
         rows = [
@@ -284,7 +298,15 @@ class Explainer:
         ]
         if len({r["source_file"] for r in rows}) != 1:
             return None
-        return Source(rows[0]["source_file"], row=rows[0]["source_row"] if len(rows) == 1 else None)
+        name = rows[0]["source_file"]
+        files = self.conn.execute(
+            "SELECT DISTINCT file_sha256 FROM bank_broker_statements "
+            "WHERE owner_id = ? AND broker = ? AND file_name = ?", (m.owner_id, m.provider, name),
+        ).fetchall()
+        return Source(
+            name, row=rows[0]["source_row"] if len(rows) == 1 else None,
+            file_id=files[0][0] if len(files) == 1 else None,
+        )
 
     def _deposit_source(self, m: rec.Movement) -> Source | None:
         try:

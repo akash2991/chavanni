@@ -97,6 +97,8 @@ class FriendBalance:
     last_day: date
     txn_ids: list[int]
     confirmed: bool
+    # Why it is suggested, until it is confirmed.
+    why: str = ""
 
     @property
     def open_balance(self) -> Decimal:
@@ -362,27 +364,30 @@ def friend_balances(book: BankBook) -> list[FriendBalance]:
         confirmed = [t for t in txns if t.category in (cat.LENT, cat.LOAN_RETURNED)]
         if confirmed:
             found.append(_balance(payee, confirmed, confirmed=True))
-        elif payee not in book.dismissed and _looks_like_a_loan(book, txns):
-            found.append(_balance(payee, txns, confirmed=False))
+        elif payee not in book.dismissed and (why := _looks_like_a_loan(book, txns)):
+            found.append(_balance(payee, txns, confirmed=False, why=why))
     return sorted(found, key=lambda f: (not f.confirmed, -abs(f.open_balance), f.payee))
 
 
-def _looks_like_a_loan(book: BankBook, txns: list[Txn]) -> bool:
+def _looks_like_a_loan(book: BankBook, txns: list[Txn]) -> str:
+    """Why it does, or "" when it doesn't."""
     if any(t.category not in (cat.NEEDS_REVIEW, cat.MISC, cat.OTHER_IN) for t in txns):
-        return False
+        return ""
     if cat.is_company(txns[0].party.name):
-        return False
+        return ""
     lent = sum((t.debit for t in txns), ZERO)
     back = sum((t.credit for t in txns), ZERO)
     if max(lent, back) < book.small_amount:
-        return False
+        return ""
     if any(w in t.party.note.upper() for t in txns for w in _LOAN_WORDS):
-        return True
+        return "A note on one of the payments says loan."
     first, second = (lent, back) if txns[0].debit else (back, lent)
-    return first * LOAN_RETURN_MIN_SHARE <= second <= first * LOAN_RETURN_MAX_SHARE
+    if first * LOAN_RETURN_MIN_SHARE <= second <= first * LOAN_RETURN_MAX_SHARE:
+        return "Half or more of the money came back." if txns[0].debit else "You paid back half or more of it."
+    return ""
 
 
-def _balance(payee: str, txns: list[Txn], *, confirmed: bool) -> FriendBalance:
+def _balance(payee: str, txns: list[Txn], *, confirmed: bool, why: str = "") -> FriendBalance:
     return FriendBalance(
         payee=payee,
         name=txns[-1].party.name or payee,
@@ -391,4 +396,5 @@ def _balance(payee: str, txns: list[Txn], *, confirmed: bool) -> FriendBalance:
         last_day=txns[-1].posted,
         txn_ids=[t.id for t in txns],
         confirmed=confirmed,
+        why=why,
     )

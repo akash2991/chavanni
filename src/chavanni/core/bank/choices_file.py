@@ -1,0 +1,446 @@
+"""Everything a person decided about bank data, in one file, so a rebuild from statements keeps it.
+
+Statements bring back every payment, but not what was said about it. The file names each payment by
+what the bank printed (bank, last four digits, date, amount, balance, reference) and each
+investment record by its owner, date, amount and name, never by a database id: those are new after a
+rebuild. An entry that fits nothing, or more than one thing, is reported and left out.
+"""
+
+from __future__ import annotations
+
+import json
+import secrets
+import sqlite3
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from chavanni.core.bank import categories as cat
+from chavanni.core.bank.huf_links import HufLinkError, link_huf
+from chavanni.core.bank.reconcile import Movement, load_movements
+from chavanni.core.bank.schema import ensure_bank_schema, get_meta, now_text
+from chavanni.core.bank.store import (
+    SMALL_AMOUNT_KEY,
+    dismiss_loan,
+    save_links,
+    set_choice,
+    set_family_name,
+    set_payee_rules,
+    set_small_amount,
+)
+from chavanni.core.db.connect import write_tx
+from chavanni.core.ledger.engine import load_ledger
+
+FORMAT = "chavanni-bank-choices"
+VERSION = 1
+
+CATEGORIES = "categories"
+RULES = "payee_rules"
+LINKS = "investment_links"
+NOT_LOANS = "not_loans"
+FAMILY_NAMES = "family_names"
+HUF_PANS = "huf_pans"
+LIMIT = "small_amount_limit"
+
+LABELS = {
+    CATEGORIES: "Categories you chose", RULES: "Payee rules (loans included)",
+    LINKS: "Investment links and rejected matches", NOT_LOANS: "Payees that aren't loans",
+    FAMILY_NAMES: "Family names", HUF_PANS: "HUF PAN links", LIMIT: "Small-amount limit",
+}
+
+Entry = dict[str, Any]
+
+
+class ChoicesFileError(ValueError):
+    """The file can't be read, in words for the person."""
+
+
+@dataclass(frozen=True, slots=True)
+class Unmatched:
+    kind: str
+    # The entry's place in its list, from 1. Its text isn't repeated: a terminal keeps what it prints.
+    number: int
+    about: str
+    why: str
+
+
+@dataclass(slots=True)
+class Restored:
+    saved: Counter[str] = field(default_factory=Counter)
+    already: Counter[str] = field(default_factory=Counter)
+    # Different answers here that the file's replace; also counted in `saved`.
+    replaced: Counter[str] = field(default_factory=Counter)
+    unmatched: list[Unmatched] = field(default_factory=list)
+
+    def note(self, kind: str, before: object, now: object) -> bool:
+        """Count one entry. True when it has to be saved."""
+        if before == now:
+            self.already[kind] += 1
+            return False
+        self.saved[kind] += 1
+        self.replaced[kind] += before is not None
+        return True
+
+    def miss(self, kind: str, number: int, why: str, about: str = "") -> None:
+        self.unmatched.append(Unmatched(kind, number, about, why))
+
+
+class _DryRun(Exception):  # noqa: N818 -- not an error: it leaves the transaction so nothing is kept
+    pass
+
+
+# --- What names a thing ----------------------------------------------------------------------
+
+
+def _numbered[T](things: Iterable[tuple[T, Entry]], by: tuple[str, ...]) -> list[tuple[T, Entry]]:
+    """Adds `nth`, from 0, to things that print the same."""
+    seen: Counter[str] = Counter()
+    found = []
+    for thing, entry in things:
+        key = _key(entry, by)
+        found.append((thing, {**entry, "nth": seen[key]}))
+        seen[key] += 1
+    return found
+
+
+def _key(entry: Mapping[str, Any], by: tuple[str, ...]) -> str:
+    return json.dumps([entry.get(name) for name in by], sort_keys=True)
+
+
+_PAYMENT = ("bank", "last4", "date", "direction", "amount", "balance")
+_RECORD = ("kind", "owner", "date", "direction", "amount", "name")
+
+
+def _payments(conn: sqlite3.Connection) -> list[tuple[int, Entry]]:
+    rows = conn.execute(
+        "SELECT t.id, a.bank, a.last4, t.txn_date, t.debit, t.credit, t.balance, t.reference "
+        "FROM bank_transactions t JOIN bank_accounts a ON a.id = t.account_id "
+        "ORDER BY a.id, t.txn_date, t.occurrence, t.day_position"
+    )
+    return _numbered(
+        (
+            (
+                r["id"],
+                {
+                    "bank": r["bank"], "last4": r["last4"], "date": r["txn_date"],
+                    "direction": cat.OUT if Decimal(r["debit"]) else cat.IN,
+                    "amount": r["debit"] if Decimal(r["debit"]) else r["credit"],
+                    "balance": r["balance"], "reference": r["reference"],
+                },
+            )
+            for r in rows
+        ),
+        _PAYMENT,
+    )
+
+
+def _people(conn: sqlite3.Connection) -> dict[str, Entry]:
+    """Each PAN's id to its label and last four characters."""
+    return {
+        str(r[1]): {"label": r[2], "pan_ending": str(r[0])[-4:]}
+        for r in conn.execute("SELECT pan, pan_id, label FROM pans")
+    }
+
+
+def _records(conn: sqlite3.Connection) -> list[tuple[Movement, Entry]]:
+    people = _people(conn)
+    movements, _ = load_movements(conn, load_ledger(conn))
+    return _numbered(
+        (
+            (
+                m,
+                {
+                    "kind": m.channel, "owner": people.get(m.owner_id, {"id": m.owner_id}),
+                    "date": m.day.isoformat(), "direction": m.direction, "amount": f"{m.amount:.2f}",
+                    "name": m.name,
+                },
+            )
+            for m in movements
+        ),
+        _RECORD,
+    )
+
+
+# --- Write -----------------------------------------------------------------------------------
+
+
+def export_choices(conn: sqlite3.Connection) -> Entry:
+    """The whole file, as JSON takes it."""
+    ensure_bank_schema(conn)
+    payments, people = dict(_payments(conn)), _people(conn)
+    links = conn.execute(
+        "SELECT txn_id, movement, link_group, state FROM bank_links ORDER BY link_group, txn_id, movement"
+    ).fetchall()
+    records = {m.key: entry for m, entry in _records(conn)} if links else {}
+    groups: dict[tuple[str, str], list[Entry]] = defaultdict(list)
+    for txn_id, key, group, state in links:
+        # A record that is gone now can only be named by its key, which its own file gives it again.
+        groups[(group, state)].append({"payment": payments[txn_id], "record": records.get(key, {"key": key})})
+    hufs = conn.execute("SELECT huf_id, pan_id, own_names FROM bank_huf_links ORDER BY huf_id").fetchall()
+    own_names = {(r["pan_id"], name) for r in hufs for name in json.loads(r["own_names"])}
+    return {
+        "format": FORMAT,
+        "version": VERSION,
+        "saved_at": now_text(),
+        CATEGORIES: [
+            {"payment": payments[r[0]], "category": r[1]}
+            for r in conn.execute("SELECT txn_id, category FROM bank_choices ORDER BY txn_id")
+        ],
+        RULES: [
+            {"payee": r[0], "direction": r[1], "category": r[2]}
+            for r in conn.execute("SELECT payee, direction, category FROM bank_rules ORDER BY payee, direction")
+        ],
+        LINKS: [{"linked": state == "linked", "pairs": pairs} for (_, state), pairs in groups.items()],
+        NOT_LOANS: [
+            {"payee": r[0]} for r in conn.execute("SELECT payee FROM bank_dismissed_loans ORDER BY payee")
+        ],
+        FAMILY_NAMES: [
+            {
+                "name": r[0], "owner": people.get(r[1], {"id": r[1]}),
+                # Undoing a HUF's link gives back only the names added after it.
+                "before_huf_link": (r[1], r[0]) in own_names,
+            }
+            for r in conn.execute("SELECT name, owner_id FROM bank_names ORDER BY name")
+        ],
+        HUF_PANS: [
+            {"huf": r["huf_id"], "owner": people.get(r["pan_id"], {"id": r["pan_id"]})} for r in hufs
+        ],
+        LIMIT: get_meta(conn, SMALL_AMOUNT_KEY),
+    }
+
+
+# --- Read ------------------------------------------------------------------------------------
+
+
+def read_choices(raw: bytes) -> Entry:
+    """Check the file's shape. What it says is only ever compared, or saved as text."""
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
+        raise ChoicesFileError("This isn't a file of bank choices: it can't be read as JSON.") from exc
+    if not isinstance(data, dict) or data.get("format") != FORMAT:
+        raise ChoicesFileError("This isn't a file of bank choices.")
+    if data.get("version") != VERSION:
+        raise ChoicesFileError("Another version of Chavanni wrote this file, in a form this one can't read.")
+    for name in (CATEGORIES, RULES, LINKS, NOT_LOANS, FAMILY_NAMES, HUF_PANS):
+        entries = data.get(name)
+        if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+            raise ChoicesFileError(f"The list “{name}” is missing from the file or damaged.")
+    return data
+
+
+class _Finder[T]:
+    """Finds the one thing an entry names."""
+
+    def __init__(self, things: Iterable[tuple[T, Entry]], by: tuple[str, ...]) -> None:
+        self.by = by
+        self.things: dict[str, list[tuple[T, Entry]]] = defaultdict(list)
+        for thing, entry in things:
+            self.things[_key(entry, by)].append((thing, entry))
+
+    def find(self, entry: Mapping[str, Any]) -> tuple[T | None, str]:
+        """The thing, or None and why there isn't exactly one."""
+        fits = self.things.get(_key(entry, self.by), [])
+        if not fits:
+            return None, "nothing here has the same details"
+        # Banks print a reference differently in another download, so it only decides between several.
+        same = [t for t in fits if t[1].get("reference") == entry.get("reference")] or fits
+        if len(same) > 1:
+            same = [t for t in same if t[1]["nth"] == entry.get("nth")]
+        return (same[0][0], "") if len(same) == 1 else (None, "more than one here has the same details")
+
+
+def _find_owner(conn: sqlite3.Connection, owner: object) -> str | None:
+    if not isinstance(owner, dict):
+        return None
+    if isinstance(own_id := owner.get("id"), str):
+        known = conn.execute("SELECT 1 FROM bank_accounts WHERE owner_id = ?", (own_id,)).fetchone()
+        return own_id if known else None
+    people = _people(conn)
+    fits = [i for i, p in people.items() if p["pan_ending"] == owner.get("pan_ending")]
+    if len(fits) > 1:
+        fits = [i for i in fits if people[i]["label"] == owner.get("label")]
+    return fits[0] if len(fits) == 1 else None
+
+
+def restore_choices(conn: sqlite3.Connection, data: Entry, *, apply: bool) -> Restored:
+    """Save every entry that fits exactly one thing here, all in one transaction.
+
+    The file's answer replaces a different one; answers it doesn't mention stay. Without `apply` the
+    same is done and then taken back, so the report is what would really happen.
+    """
+    ensure_bank_schema(conn)
+    done = Restored()
+    try:
+        with write_tx(conn):
+            # HUFs early: a link changes whose accounts, names and records the rest is about.
+            _names(conn, data, done, before_huf_link=True)
+            _huf_pans(conn, data, done)
+            _names(conn, data, done, before_huf_link=False)
+            _rules(conn, data, done)
+            _not_loans(conn, data, done)
+            _limit(conn, data, done)
+            payments = _Finder(_payments(conn), _PAYMENT)
+            _categories(conn, data, done, payments)
+            if data[LINKS]:
+                _links(conn, data, done, payments)
+            if not apply:
+                raise _DryRun
+    except _DryRun:
+        pass  # Rolled back on purpose; the report is what was asked for.
+    return done
+
+
+def _names(conn: sqlite3.Connection, data: Entry, done: Restored, *, before_huf_link: bool) -> None:
+    for n, e in enumerate(data[FAMILY_NAMES], 1):
+        if bool(e.get("before_huf_link")) != before_huf_link:
+            continue
+        name, owner = e.get("name"), _find_owner(conn, e.get("owner"))
+        if not isinstance(name, str) or not name or owner is None:
+            done.miss(FAMILY_NAMES, n, "this family member isn't here")
+            continue
+        found = conn.execute("SELECT owner_id FROM bank_names WHERE name = ?", (name,)).fetchone()
+        if done.note(FAMILY_NAMES, found and found[0], owner):
+            set_family_name(conn, name, owner)
+
+
+def _huf_pans(conn: sqlite3.Connection, data: Entry, done: Restored) -> None:
+    for n, e in enumerate(data[HUF_PANS], 1):
+        huf, owner = e.get("huf"), _find_owner(conn, e.get("owner"))
+        if not isinstance(huf, str) or owner is None:
+            done.miss(HUF_PANS, n, "this HUF's PAN isn't added here")
+            continue
+        found = conn.execute("SELECT pan_id FROM bank_huf_links WHERE huf_id = ?", (huf,)).fetchone()
+        if found and found[0] == owner:
+            done.already[HUF_PANS] += 1
+            continue
+        try:
+            link_huf(conn, huf, owner)
+        except HufLinkError as exc:
+            done.miss(HUF_PANS, n, str(exc))
+            continue
+        done.saved[HUF_PANS] += 1
+
+
+def _rules(conn: sqlite3.Connection, data: Entry, done: Restored) -> None:
+    for n, e in enumerate(data[RULES], 1):
+        payee, direction, category = e.get("payee"), e.get("direction"), e.get("category")
+        if not isinstance(payee, str) or not payee or direction not in (cat.IN, cat.OUT):
+            done.miss(RULES, n, "the entry is damaged")
+        elif not isinstance(category, str) or not cat.fits(category, direction):
+            done.miss(RULES, n, "this version has no such category")
+        else:
+            found = conn.execute(
+                "SELECT category FROM bank_rules WHERE payee = ? AND direction = ?", (payee, direction)
+            ).fetchone()
+            if done.note(RULES, found and found[0], category):
+                set_payee_rules(conn, payee, {direction: category})
+
+
+def _not_loans(conn: sqlite3.Connection, data: Entry, done: Restored) -> None:
+    for n, e in enumerate(data[NOT_LOANS], 1):
+        payee = e.get("payee")
+        if not isinstance(payee, str) or not payee:
+            done.miss(NOT_LOANS, n, "the entry is damaged")
+            continue
+        found = conn.execute("SELECT 1 FROM bank_dismissed_loans WHERE payee = ?", (payee,)).fetchone()
+        if done.note(NOT_LOANS, found and True, True):
+            dismiss_loan(conn, payee)
+
+
+def _limit(conn: sqlite3.Connection, data: Entry, done: Restored) -> None:
+    if (value := data.get(LIMIT)) is None:
+        return
+    try:
+        limit = Decimal(str(value))
+    except InvalidOperation:
+        limit = Decimal("NaN")
+    if not limit.is_finite() or limit < 0:
+        done.miss(LIMIT, 1, "this isn't an amount")
+        return
+    saved = get_meta(conn, SMALL_AMOUNT_KEY)
+    if done.note(LIMIT, None if saved is None else Decimal(saved), limit):
+        set_small_amount(conn, limit)
+
+
+def _about(payment: Mapping[str, Any]) -> str:
+    """Enough to find it on the bank's statement, without its amount or text."""
+    return f"{payment.get('bank')} ••{payment.get('last4')}, {payment.get('date')}"
+
+
+def _part(entry: object, name: str) -> Entry:
+    """A part of an entry; empty when it is missing or damaged, so that nothing fits it."""
+    found = entry.get(name) if isinstance(entry, dict) else None
+    return found if isinstance(found, dict) else {}
+
+
+def _categories(conn: sqlite3.Connection, data: Entry, done: Restored, payments: _Finder[int]) -> None:
+    for n, e in enumerate(data[CATEGORIES], 1):
+        payment, category = _part(e, "payment"), e.get("category")
+        txn_id, why = payments.find(payment)
+        if txn_id is None:
+            done.miss(CATEGORIES, n, why, _about(payment))
+        elif not isinstance(category, str) or not cat.fits(category, payment["direction"]):
+            done.miss(CATEGORIES, n, "this version has no such category", _about(payment))
+        else:
+            found = conn.execute("SELECT category FROM bank_choices WHERE txn_id = ?", (txn_id,)).fetchone()
+            if done.note(CATEGORIES, found and found[0], category):
+                set_choice(conn, txn_id, category)
+
+
+def _links(conn: sqlite3.Connection, data: Entry, done: Restored, payments: _Finder[int]) -> None:
+    movements = _records(conn)
+    records = _Finder(((m.key, entry) for m, entry in movements), _RECORD)
+    keys = {m.key for m, _ in movements}
+    people = _people(conn)
+
+    def record(entry: Entry) -> str | None:
+        if "key" in entry:
+            return entry["key"] if entry["key"] in keys else None
+        owner = _find_owner(conn, entry.get("owner"))
+        # The label may have changed since; the owner found is who it means.
+        return records.find({**entry, "owner": people.get(owner or "", entry.get("owner"))})[0]
+
+    for n, e in enumerate(data[LINKS], 1):
+        pairs, linked = e.get("pairs"), e.get("linked") is True
+        found: list[tuple[int, str]] = []
+        lost = not isinstance(pairs, list) or not pairs
+        if lost:
+            done.miss(LINKS, n, "the entry is damaged")
+        for pair in pairs if isinstance(pairs, list) else []:
+            payment = _part(pair, "payment")
+            txn_id, why = payments.find(payment)
+            key = record(_part(pair, "record"))
+            if txn_id is not None and key is not None:
+                found.append((txn_id, key))
+                continue
+            lost = True
+            done.miss(
+                LINKS, n, why or "its investment record isn't here, or more than one is the same", _about(payment)
+            )
+        # Part of a link would match the wrong amounts, so it is all or nothing.
+        if not found or (linked and lost):
+            continue
+        if done.note(LINKS, _saved_state(conn, found), "linked" if linked else "rejected"):
+            save_links(conn, found, group=secrets.token_hex(8), linked=linked)
+
+
+def _saved_state(conn: sqlite3.Connection, pairs: list[tuple[int, str]]) -> str | None:
+    """How these pairs are saved now: the state when all are in one group, "mixed", or None."""
+    rows = [
+        conn.execute("SELECT state, link_group FROM bank_links WHERE txn_id = ? AND movement = ?", p).fetchone()
+        for p in pairs
+    ]
+    known = {tuple(r) for r in rows if r}
+    if not known:
+        return None
+    return next(iter(known))[0] if len(known) == 1 and all(rows) else "mixed"
+
+
+def count_entries(data: Entry) -> dict[str, int]:
+    return {
+        kind: len(value) if isinstance(value := data.get(kind), list) else int(value is not None)
+        for kind in LABELS
+    }
