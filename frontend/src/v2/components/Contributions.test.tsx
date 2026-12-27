@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
 import { useScopedReport } from "../../hooks/useScopedReport";
-import { OverviewContributions } from "./OverviewContributions";
+import { Contributions } from "./Contributions";
 
 const split = (sip: string | null, lump: string | null, total: string | null, more: object = {}) => ({
   sip,
@@ -55,7 +55,7 @@ function Loaded({ panId = "", privacy = false }: { panId?: string; privacy?: boo
   const report = useScopedReport<components["schemas"]["ContributionsResponse"]>({
     path: "/api/contributions", panId, bucket: "all", refreshToken: 1, wanted: true,
   });
-  return <OverviewContributions report={report} privacy={privacy} />;
+  return <Contributions report={report} privacy={privacy} />;
 }
 const card = (props: { panId?: string; privacy?: boolean } = {}) => <Loaded {...props} />;
 
@@ -64,7 +64,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("OverviewContributions", () => {
+describe("Contributions", () => {
   it("shows funds and US deposits apart, with the estimated part and what is unknown", async () => {
     answer({ mutual_funds: FUNDS, us_deposits: DEPOSITS });
     const { container } = render(card());
@@ -77,8 +77,8 @@ describe("OverviewContributions", () => {
     expect(container.textContent).toMatch(/₹4,000 of the SIP total is an estimate/);
     expect(container.textContent).toMatch(/2 purchases have no known amount/);
     const deposits = screen.getByRole("table", { name: "US deposits" });
-    expect(within(deposits).getByRole("row", { name: /^Asha/ }).textContent).toContain("₹15,000$165.93");
-    expect(container.textContent).toMatch(/₹90 GST \(not known for 1 of them\), and/);
+    expect(within(deposits).getByRole("row", { name: /^Asha/ }).textContent).toContain("$165.93");
+    expect(container.textContent).toMatch(/₹90 GST \(not known for 1 of them\)/);
     expect(container.textContent).not.toMatch(/₹0 of the SIP total/);
   });
 

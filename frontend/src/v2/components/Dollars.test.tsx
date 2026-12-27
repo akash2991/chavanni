@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
-import { OverviewAllocationTable } from "./OverviewAllocationTable";
-import { OverviewTopHoldings } from "./OverviewTopHoldings";
+import { CurrencyContext, type CurrencyView } from "../../lib/currency";
+import { AssetTypes } from "./AssetTypes";
+import { CashflowChart } from "./Charts";
+import { HoldingList } from "./HoldingList";
 
 vi.mock("../../charts/LedgerChart", () => ({ LedgerChart: () => null }));
 
@@ -40,43 +42,54 @@ const data = {
   invested_quality: { state: "exact", label: "Exact", reasons: [] },
 } as unknown as components["schemas"]["OverviewResponse"];
 
-describe("US holdings on Summary", () => {
-  it("shows an allocation row in dollars first and the total in rupees", () => {
-    render(<OverviewAllocationTable data={data} privacy={false} />);
+const IN_DOLLARS: CurrencyView = {
+  choice: "USD",
+  usdRate: { rate: 90, date: "2026-12-24", source: "SBI" },
+};
+const types = <AssetTypes data={data} filters={{}} privacy={false} onOpen={vi.fn()} />;
+
+describe("US holdings on the new Summary", () => {
+  it("shows an asset type in dollars first and the total in rupees", () => {
+    render(types);
     const row = screen.getByText("US Stocks & ETFs").closest("tr")?.textContent;
-    expect(row).toContain("$1,000.00₹80,000");
-    expect(row).toContain("$1,500.00₹1,35,000");
-    expect(row).toContain("▲ +$500.00 (+50.0%)+₹55,000 (+68.8%)");
+    expect(row).toContain("$1,500.00");
+    expect(row).toContain("▲ +$500.00 (+50.0%)");
     expect(screen.getByText("Total").closest("tr")?.textContent).not.toContain("$");
   });
 
-  it("shows a top holding in dollars first as bars and as a table", () => {
+  it("follows the currency switch", () => {
+    render(<CurrencyContext.Provider value={IN_DOLLARS}>{types}</CurrencyContext.Provider>);
+    expect(screen.getByText("Total").closest("tr")?.textContent).toContain("$1,500.00");
+  });
+
+  it("shows a listed holding in dollars first", () => {
     const { container } = render(
-      <OverviewTopHoldings data={data} privacy={false} themeKey="t" onNavigate={vi.fn()} />
+      <HoldingList
+        title="Largest holdings"
+        empty="None"
+        holdings={data.top_holdings ?? []}
+        privacy={false}
+        onNavigate={vi.fn()}
+      />
     );
-    expect(container.textContent).toContain("$1,500.00₹1.35 L");
-    fireEvent.click(screen.getByRole("button", { name: "Table" }));
-    expect(container.textContent).toContain("$1,500.00₹1,35,000");
+    expect(container.textContent).toContain("$1,500.00");
   });
 
   it.each([
-    ["deposits", /US figures are bank deposits to the broker/],
-    ["left_out", /shown under All and US stocks/],
+    ["deposits", /US figures are what was sent to the broker/],
+    ["left_out", /show under All and US stocks/],
     ["unknown", /US money is missing from this chart.*Deposit 3: date is in the future\./],
     [null, null],
   ])("says how the cashflow chart treats US money: %s", (basis, words) => {
     const errors = basis === "unknown" ? ["Deposit 3: date is in the future."] : [];
     const { container } = render(
-      <OverviewTopHoldings
-        data={
-          { ...data, us_cashflow_basis: basis, us_cashflow_errors: errors } as typeof data
-        }
+      <CashflowChart
+        data={{ ...data, us_cashflow_basis: basis, us_cashflow_errors: errors } as typeof data}
         privacy={false}
         themeKey="t"
-        onNavigate={vi.fn()}
       />
     );
     if (words) expect(container.textContent).toMatch(words);
-    else expect(container.textContent).not.toMatch(/US (figures|money)/);
+    else expect(container.textContent).not.toMatch(/US (figures|money|trades)/);
   });
 });

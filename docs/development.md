@@ -95,6 +95,14 @@ Browser tests start their own servers on free ports and use temporary databases 
 
 The size check counts both first-page route chunks (`AuthScreen` and `OverviewPage`) and their static imports/preloads, not dynamically loaded pages or ECharts.
 
+## Our own screens
+
+This fork keeps its own screens in `frontend/src/v2`, beside upstream's, so pulling upstream doesn't conflict. `v2/screens.ts` lists the pages that have both, and `versioned()` shows the one chosen in the browser. Upstream's page files stay as they are on `origin/main`: change ours instead, and share the API client, hooks, `components/ui` and charts rather than copying them.
+
+After pulling upstream, run `uv run python scripts/ui_upstream.py`. It lists upstream's UI commits since the last review: those in shared files, which you already have, and those to a page we have our own version of. It fails until each of the second kind has a decision in `v2/upstream.json`.
+
+Upstream's browser specs run on the original screens. Pass `{ newScreens: true }` to `signInWithCreateSession` to test ours.
+
 ## Test policy
 
 Tests assert behaviour, data, privacy, and accessibility contracts. Do not pin prose, docs wording, comments, source strings, or CSS class names unless that wording or format is the product (for example the tax disclaimer, privacy masks, or export/status codes). Locate UI through roles, labels, URLs, and stable `data-testid` hooks rather than copy.

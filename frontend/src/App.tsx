@@ -14,6 +14,8 @@ import { leavePanel, panelHasTypedText, RightPanel } from "./components/shell/Ri
 import { SessionEnded } from "./components/shell/SessionEnded";
 import { Button, Callout, Card, Spinner, TooltipProvider } from "./components/ui";
 import { hasOpenFocusTrap } from "./hooks/useFocusTrap";
+import { OriginalSummaryNotes } from "./v2/components/OriginalSummaryNotes";
+import { versioned } from "./v2/versioned";
 import { useCurrencyChoice } from "./hooks/useCurrencyChoice";
 import { useAuthStatus } from "./hooks/useAuthStatus";
 import { HufPanNote } from "./components/bank/HufPanNote";
@@ -71,6 +73,8 @@ const OverlapRiskPage = lazyPage(() =>
 const OverviewPage = lazyPage(() =>
   import("./pages/OverviewPage").then((m) => ({ default: m.OverviewPage }))
 );
+const SummaryV2 = lazyPage(() => import("./v2/pages/SummaryV2").then((m) => ({ default: m.SummaryV2 })));
+const Summary = versioned("overview", SummaryV2, OverviewPage, OriginalSummaryNotes);
 const ReconcilePage = lazyPage(() =>
   import("./pages/ReconcilePage").then((m) => ({ default: m.ReconcilePage }))
 );
@@ -1626,10 +1630,11 @@ const AppRoot: React.FC = () => {
             }
           >
           {tab === "overview" && overview && (
-            <OverviewPage
+            <Summary
               data={overview}
               panId={selectedPan}
               bucket={selectedBucket}
+              onSelectBucket={setSelectedBucket}
               pluginsRefresh={pluginsRefresh}
               privacy={privacy}
               themeKey={themeKey}

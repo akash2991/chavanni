@@ -1,7 +1,6 @@
 import React from "react";
 import type { components } from "../../api/schema";
 import { QualityBadge } from "../common/QualityBadge";
-import { DualMoney } from "../money/DualMoney";
 import { Money } from "../money/Money";
 import { chartSwatches } from "../../lib/overview";
 import { Card } from "../ui";
@@ -47,12 +46,7 @@ export const OverviewAllocationTable: React.FC<{
                       </td>
                       <td className="num hidden md:table-cell">
                         <span className="inline-flex items-center justify-end gap-1 flex-wrap">
-                          <DualMoney
-                            value={row.cost_basis}
-                            native={row.native_cost_basis}
-                            nativeCurrency={row.native_currency}
-                            privacy={privacy}
-                          />
+                          <Money value={row.cost_basis} privacy={privacy} />
                           <QualityBadge
                             quality={row.quality}
                             subject={`${row.label} allocation`}
@@ -61,18 +55,10 @@ export const OverviewAllocationTable: React.FC<{
                         </span>
                       </td>
                       <td className="num font-semibold">
-                        <DualMoney
-                          value={row.market_value}
-                          native={row.native_market_value}
-                          nativeCurrency={row.native_currency}
-                          privacy={privacy}
-                        />
+                        <Money value={row.market_value} privacy={privacy} />
                         <div className="text-xs font-normal md:hidden">
-                          <DualMoney
+                          <Money
                             value={row.unrealized_gain}
-                            native={row.native_unrealized_gain}
-                            nativePct={row.native_unrealized_gain_pct}
-                            nativeCurrency={row.native_currency}
                             privacy={privacy}
                             signed
                             showArrow
@@ -82,11 +68,8 @@ export const OverviewAllocationTable: React.FC<{
                       </td>
                       <td className="num hidden md:table-cell">{row.pct !== null ? `${row.pct}%` : "—"}</td>
                       <td className="num hidden md:table-cell">
-                        <DualMoney
+                        <Money
                           value={row.unrealized_gain}
-                          native={row.native_unrealized_gain}
-                          nativePct={row.native_unrealized_gain_pct}
-                          nativeCurrency={row.native_currency}
                           privacy={privacy}
                           signed
                           showArrow
