@@ -2244,7 +2244,7 @@ def _is_empty_database(conn: sqlite3.Connection) -> bool:
         ("user_actions", ""),
         ("saved_records", ""),
         ("nav_2018_01_31", "WHERE source = 'user'"),
-        ("fx_rates", "WHERE source = 'manual'"),
+        ("fx_rates", "WHERE source IN ('manual', 'bank_transfer')"),
     )
     for table, where in checks:
         if conn.execute(f"SELECT 1 FROM {table} {where} LIMIT 1").fetchone() is not None:

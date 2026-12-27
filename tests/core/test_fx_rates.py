@@ -23,6 +23,7 @@ from chavanni.core.db.migrate import migrate
 from chavanni.core.feeds.sbi_fx import sync_sbi_fx_rates
 from chavanni.core.fx import (
     BUNDLED_SBI_USD_SHA256,
+    SOURCE_BANK_TRANSFER,
     SOURCE_MANUAL,
     SOURCE_SBI_BUNDLED,
     SOURCE_SBI_TT_BUY,
@@ -33,6 +34,7 @@ from chavanni.core.fx import (
     parse_sbi_usd_csv,
     previous_month_end,
     set_manual_fx_rate,
+    set_transfer_fx_rate,
 )
 from chavanni.core.ingest.models import IngestionError
 from chavanni.core.ingest.pipeline import commit_import, preview_import
@@ -230,6 +232,31 @@ def test_tax_takes_an_older_rate_only_once_sbi_rates_reach_the_day(tmp_path: Pat
     assert for_tax(date(2027, 1, 3)) == (date(2027, 1, 3), Decimal("95.00"))
     add("2027-01-04", SOURCE_SBI_TT_BUY, "96.00")
     assert for_tax(wanted) == (date(2026, 12, 28), Decimal("92.00"))
+    conn.close()
+
+
+def test_a_bank_transfer_rate_sets_cost_until_the_next_transfer_only(tmp_path: Path) -> None:
+    _cfg, conn, _acc = _setup(tmp_path)
+    before = load_fx_store(conn)
+    for sent, rate in ((date(2024, 1, 10), "90.00"), (date(2024, 3, 1), "91.50")):
+        set_transfer_fx_rate(conn, base="USD", as_of=sent, rate=Decimal(rate))
+    store = load_fx_store(conn)
+
+    def cost(day: date) -> tuple[Decimal, str]:
+        found = store.cost_lookup("USD", day)
+        assert found is not None
+        return found.rate, found.source
+
+    assert cost(date(2024, 1, 10)) == (Decimal("90.00"), SOURCE_BANK_TRANSFER)
+    assert cost(date(2024, 2, 29)) == (Decimal("90.00"), SOURCE_BANK_TRANSFER)
+    assert cost(date(2024, 3, 5)) == (Decimal("91.50"), SOURCE_BANK_TRANSFER)
+    # Money sent later didn't pay for this one.
+    assert cost(date(2024, 1, 9))[1] == SOURCE_SBI_BUNDLED
+    for day in (date(2024, 1, 10), date(2024, 1, 31)):
+        assert store.lookup("USD", day) == before.lookup("USD", day)
+        assert store.tax_lookup("USD", day) == before.tax_lookup("USD", day)
+    with pytest.raises(ValueError):
+        set_transfer_fx_rate(conn, base="USD", as_of=date(2024, 1, 10), rate=Decimal("0"))
     conn.close()
 
 

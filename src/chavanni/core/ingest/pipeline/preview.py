@@ -1874,7 +1874,7 @@ def preview_statement(
                         except ValueError:
                             lookup_date = ev.trade_date
             if lookup_date is not None:
-                hit = fx_store.lookup(ev_ccy, lookup_date)
+                hit = fx_store.cost_lookup(ev_ccy, lookup_date)
                 if hit is not None:
                     fx_fields.update(
                         fx_rate=hit.rate,
