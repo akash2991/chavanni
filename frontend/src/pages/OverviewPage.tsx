@@ -11,6 +11,7 @@ import { OverviewMovers } from "../components/overview/OverviewMovers";
 import { OverviewOnboarding } from "../components/overview/OverviewOnboarding";
 import { OverviewPerformanceChart } from "../components/overview/OverviewPerformanceChart";
 import { OverviewPluginCards, type PluginsRefresh } from "../components/overview/OverviewPluginCards";
+import { OverviewRealized } from "../components/overview/OverviewRealized";
 import { OverviewRecentActivity } from "../components/overview/OverviewRecentActivity";
 import { OverviewTopHoldings } from "../components/overview/OverviewTopHoldings";
 import { UpdateNotice } from "../components/overview/UpdateNotice";
@@ -117,6 +118,13 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <OverviewMovers data={data} privacy={privacy} onNavigate={onNavigate} />
           <OverviewAllocationTable data={data} privacy={privacy} />
           <OverviewContributions panId={panId} bucket={bucket} refreshToken={data} privacy={privacy} />
+          <OverviewRealized
+            panId={panId}
+            bucket={bucket}
+            refreshToken={data}
+            privacy={privacy}
+            onNavigate={onNavigate}
+          />
           <OverviewRecentActivity data={data} privacy={privacy} onNavigate={onNavigate} />
         </div>
         <OverviewMarginNotes

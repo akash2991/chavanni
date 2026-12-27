@@ -120,11 +120,32 @@ class World:
                     """
                     INSERT INTO ledger_events (
                         event_type, account_id, instrument_id, trade_date, quantity, price, amount,
-                        fees, source_kind, dedup_key, detail, created_at
-                    ) VALUES (?, ?, ?, ?, ?, '0', ?, ?, 'manual', ?, ?, '2026-01-01')
+                        fees, source_kind, dedup_key, detail, created_at, currency
+                    ) VALUES (?, ?, ?, ?, ?, '0', ?, ?, 'manual', ?, ?, '2026-01-01',
+                        (SELECT currency FROM instruments WHERE id = ?))
                     """,
-                    (kind, acc, inst, on, qty, amount, fees, f"e{self._n}", json.dumps(detail or {})),
+                    (
+                        kind, acc, inst, on, qty, amount, fees, f"e{self._n}",
+                        json.dumps(detail or {}), inst,
+                    ),
                 ).lastrowid
+            )
+
+    def us_holding(self, name: str = "Sample US ETF", kind: str = "etf") -> int:
+        with write_tx(self.conn):
+            return int(
+                self.conn.execute(
+                    "INSERT INTO instruments (kind, ticker, name, currency) VALUES (?, ?, ?, 'USD')",
+                    (kind, name.replace(" ", "")[-9:].upper(), name),
+                ).lastrowid
+            )
+
+    def dollar_rate(self, on: str, rate: str) -> None:
+        with write_tx(self.conn):
+            self.conn.execute(
+                "INSERT INTO fx_rates (base, quote, as_of, source, rate) "
+                "VALUES ('USD', 'INR', ?, 'manual', ?)",
+                (on, rate),
             )
 
     def buy(self, acc: int, inst: int, on: str, qty: str, amount: str) -> int:
@@ -155,11 +176,14 @@ class World:
                 ).lastrowid
             )
 
-    def price(self, inst: int, px: str, on: str = "2026-12-09") -> None:
+    def price(
+        self, inst: int, px: str, on: str = "2026-12-09", source: str = "nse_bhavcopy"
+    ) -> None:
         with write_tx(self.conn):
             self.conn.execute(
-                "INSERT INTO prices (instrument_id, as_of, source, price) VALUES (?, ?, 'nse_bhavcopy', ?)",
-                (inst, on, px),
+                "INSERT INTO prices (instrument_id, as_of, source, price, currency) "
+                "SELECT id, ?, ?, ?, currency FROM instruments WHERE id = ?",
+                (on, source, px, inst),
             )
 
     def client(self) -> TestClient:

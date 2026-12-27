@@ -989,6 +989,8 @@ def overview_response(data, ledger: Ledger, *, replay=None) -> OverviewResponse:
             )
             for m in data.monthly_cashflows
         ],
+        us_cashflow_basis=data.us_cashflow_basis,
+        us_cashflow_errors=data.us_cashflow_errors,
         cost_unknown_count=data.cost_unknown_count,
         cost_unknown_value=data.cost_unknown_value,
         fd_snapshot_value=data.fd_snapshot_value,

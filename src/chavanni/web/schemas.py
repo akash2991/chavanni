@@ -948,6 +948,18 @@ class OverviewResponse(BaseModel):
     top_gainers: list[OverviewHoldingDto] = Field(default_factory=list)
     top_losers: list[OverviewHoldingDto] = Field(default_factory=list)
     monthly_cashflows: list[MonthlyCashflowDto] = Field(default_factory=list)
+    us_cashflow_basis: Literal["deposits", "left_out", "unknown"] | None = Field(
+        default=None,
+        description=(
+            "How `monthly_cashflows` treats the US money of people with saved broker deposits. "
+            "deposits: what they sent from their bank, not their trades. left_out: neither, as a "
+            "deposit belongs to no asset type. unknown: the saved list is damaged, so no US trades "
+            "or deposits are counted. Null: no figure depends on it."
+        ),
+    )
+    us_cashflow_errors: list[str] = Field(
+        default_factory=list, description="What is wrong with the saved deposits, when unknown."
+    )
     cost_unknown_count: int = Field(
         default=0,
         description=(
@@ -5198,4 +5210,75 @@ class ContributionsResponse(BaseModel):
     us_deposits: UsDepositsDto | None
     us_deposits_errors: list[str] = Field(
         description="What is wrong with the saved deposits. Then none of them are counted."
+    )
+
+
+class RealizedFiguresDto(BaseModel):
+    """`sale_value` less `cost` is `gain`. All three are null when only unknown sales are left."""
+
+    gain: str | None
+    sale_value: str | None = Field(description="What the sales brought in, after their charges.")
+    cost: str | None = Field(description="What the sold units cost, purchase charges included.")
+    sale_count: int = Field(description="Sales counted, wholly or in part.")
+    unknown_count: int = Field(
+        description="Sales left out, wholly or in part, because their cost or price isn't known."
+    )
+
+
+class RealizedPeriodDto(BaseModel):
+    inr: RealizedFiguresDto
+    native: RealizedFiguresDto | None = Field(description="In the row's `native_currency`.")
+
+
+class RealizedRowDto(BaseModel):
+    native_currency: str | None = Field(
+        description="Set when every sale in the row is in this one foreign currency."
+    )
+    lifetime: RealizedPeriodDto
+    by_fy: dict[str, RealizedPeriodDto] = Field(description="Only the years with a sale.")
+
+
+class RealizedMemberDto(BaseModel):
+    pan_id: str | None
+    label: str
+    row: RealizedRowDto
+
+
+class RealizedGroupDto(BaseModel):
+    key: str
+    label: str
+    row: RealizedRowDto
+    members: list[RealizedMemberDto]
+
+
+class RealizedSaleDto(BaseModel):
+    event_id: int
+    event_type: str
+    sold_on: str
+    fy: str
+    units: str
+    unknown_units: str | None = Field(description="Units in none of the rupee figures.")
+    unknown_reason: str | None
+    inr: RealizedFiguresDto
+    native: RealizedFiguresDto | None
+
+
+class RealizedHoldingDto(BaseModel):
+    instrument_id: int
+    name: str
+    pan_id: str | None
+    owner_label: str
+    row: RealizedRowDto
+    sales: list[RealizedSaleDto] = Field(description="Newest first.")
+
+
+class RealizedProfitResponse(BaseModel):
+    """Profit made on sales, before tax. Not the taxable gain: see `/api/gains` for that."""
+
+    fys: list[str] = Field(description="Indian financial years with a sale, newest first.")
+    classes: list[RealizedGroupDto]
+    total: RealizedGroupDto | None
+    holdings: list[RealizedHoldingDto]
+    stt_inr: str | None = Field(
+        description="Securities transaction tax recorded on the counted sales. Not taken off."
     )

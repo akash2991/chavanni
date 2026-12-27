@@ -514,6 +514,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/realized-profit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Realized Profit
+         * @description What sales made or lost, by asset class, person, holding and Indian financial year.
+         */
+        get: operations["get_realized_profit_api_realized_profit_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/nps/summary": {
         parameters: {
             query?: never;
@@ -8779,6 +8799,16 @@ export interface components {
             /** Monthly Cashflows */
             monthly_cashflows?: components["schemas"]["MonthlyCashflowDto"][];
             /**
+             * Us Cashflow Basis
+             * @description How `monthly_cashflows` treats the US money of people with saved broker deposits. deposits: what they sent from their bank, not their trades. left_out: neither, as a deposit belongs to no asset type. unknown: the saved list is damaged, so no US trades or deposits are counted. Null: no figure depends on it.
+             */
+            us_cashflow_basis?: ("deposits" | "left_out" | "unknown") | null;
+            /**
+             * Us Cashflow Errors
+             * @description What is wrong with the saved deposits, when unknown.
+             */
+            us_cashflow_errors?: string[];
+            /**
              * Cost Unknown Count
              * @description Priced holdings with an unknown cost (holdings with no price count in unpriced_count instead, whatever their cost). Invested, gain and XIRR leave them out; net worth includes their market value.
              * @default 0
@@ -9468,6 +9498,34 @@ export interface components {
             /** Link Label */
             link_label?: string | null;
         };
+        /**
+         * RealizedFiguresDto
+         * @description `sale_value` less `cost` is `gain`. All three are null when only unknown sales are left.
+         */
+        RealizedFiguresDto: {
+            /** Gain */
+            gain: string | null;
+            /**
+             * Sale Value
+             * @description What the sales brought in, after their charges.
+             */
+            sale_value: string | null;
+            /**
+             * Cost
+             * @description What the sold units cost, purchase charges included.
+             */
+            cost: string | null;
+            /**
+             * Sale Count
+             * @description Sales counted, wholly or in part.
+             */
+            sale_count: number;
+            /**
+             * Unknown Count
+             * @description Sales left out, wholly or in part, because their cost or price isn't known.
+             */
+            unknown_count: number;
+        };
         /** RealizedGainRowDto */
         RealizedGainRowDto: {
             /** Sell Event Id */
@@ -9618,6 +9676,106 @@ export interface components {
             bonus_stripping_note?: string | null;
             quality: components["schemas"]["QualityDto"];
             foreign?: components["schemas"]["ForeignGainDto"] | null;
+        };
+        /** RealizedGroupDto */
+        RealizedGroupDto: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            row: components["schemas"]["RealizedRowDto"];
+            /** Members */
+            members: components["schemas"]["RealizedMemberDto"][];
+        };
+        /** RealizedHoldingDto */
+        RealizedHoldingDto: {
+            /** Instrument Id */
+            instrument_id: number;
+            /** Name */
+            name: string;
+            /** Pan Id */
+            pan_id: string | null;
+            /** Owner Label */
+            owner_label: string;
+            row: components["schemas"]["RealizedRowDto"];
+            /**
+             * Sales
+             * @description Newest first.
+             */
+            sales: components["schemas"]["RealizedSaleDto"][];
+        };
+        /** RealizedMemberDto */
+        RealizedMemberDto: {
+            /** Pan Id */
+            pan_id: string | null;
+            /** Label */
+            label: string;
+            row: components["schemas"]["RealizedRowDto"];
+        };
+        /** RealizedPeriodDto */
+        RealizedPeriodDto: {
+            inr: components["schemas"]["RealizedFiguresDto"];
+            /** @description In the row's `native_currency`. */
+            native: components["schemas"]["RealizedFiguresDto"] | null;
+        };
+        /**
+         * RealizedProfitResponse
+         * @description Profit made on sales, before tax. Not the taxable gain: see `/api/gains` for that.
+         */
+        RealizedProfitResponse: {
+            /**
+             * Fys
+             * @description Indian financial years with a sale, newest first.
+             */
+            fys: string[];
+            /** Classes */
+            classes: components["schemas"]["RealizedGroupDto"][];
+            total: components["schemas"]["RealizedGroupDto"] | null;
+            /** Holdings */
+            holdings: components["schemas"]["RealizedHoldingDto"][];
+            /**
+             * Stt Inr
+             * @description Securities transaction tax recorded on the counted sales. Not taken off.
+             */
+            stt_inr: string | null;
+        };
+        /** RealizedRowDto */
+        RealizedRowDto: {
+            /**
+             * Native Currency
+             * @description Set when every sale in the row is in this one foreign currency.
+             */
+            native_currency: string | null;
+            lifetime: components["schemas"]["RealizedPeriodDto"];
+            /**
+             * By Fy
+             * @description Only the years with a sale.
+             */
+            by_fy: {
+                [key: string]: components["schemas"]["RealizedPeriodDto"];
+            };
+        };
+        /** RealizedSaleDto */
+        RealizedSaleDto: {
+            /** Event Id */
+            event_id: number;
+            /** Event Type */
+            event_type: string;
+            /** Sold On */
+            sold_on: string;
+            /** Fy */
+            fy: string;
+            /** Units */
+            units: string;
+            /**
+             * Unknown Units
+             * @description Units in none of the rupee figures.
+             */
+            unknown_units: string | null;
+            /** Unknown Reason */
+            unknown_reason: string | null;
+            inr: components["schemas"]["RealizedFiguresDto"];
+            native: components["schemas"]["RealizedFiguresDto"] | null;
         };
         /** ReassignPanRequest */
         ReassignPanRequest: {
@@ -12881,6 +13039,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ContributionsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_realized_profit_api_realized_profit_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+                bucket?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RealizedProfitResponse"];
                 };
             };
             /** @description Validation Error */

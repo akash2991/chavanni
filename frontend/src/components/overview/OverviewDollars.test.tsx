@@ -58,4 +58,25 @@ describe("US holdings on Summary", () => {
     fireEvent.click(screen.getByRole("button", { name: "Table" }));
     expect(container.textContent).toContain("$1,500.00₹1,35,000");
   });
+
+  it.each([
+    ["deposits", /US figures are bank deposits to the broker/],
+    ["left_out", /Choose All to see them/],
+    ["unknown", /US money is missing from this chart.*Deposit 3: date is in the future\./],
+    [null, null],
+  ])("says how the cashflow chart treats US money: %s", (basis, words) => {
+    const errors = basis === "unknown" ? ["Deposit 3: date is in the future."] : [];
+    const { container } = render(
+      <OverviewTopHoldings
+        data={
+          { ...data, us_cashflow_basis: basis, us_cashflow_errors: errors } as typeof data
+        }
+        privacy={false}
+        themeKey="t"
+        onNavigate={vi.fn()}
+      />
+    );
+    if (words) expect(container.textContent).toMatch(words);
+    else expect(container.textContent).not.toMatch(/US (figures|money)/);
+  });
 });

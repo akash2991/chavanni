@@ -12,6 +12,8 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **Summary:** overnight, liquid and money market funds now have their own row in the asset allocation, apart from other debt funds.
 - **US and Indian stocks:** the asset allocation now lists US stocks and ETFs, Indian stocks and cash separately, and **Summary** and **Holdings** show US holdings in dollars first, with rupees at the latest exchange rate underneath.
 - **SIP and lump sum:** **Summary** now shows how much each person put into mutual funds as SIPs and as lump sums, and the same for saved deposits to a US broker, in rupees and dollars.
+- **Realized profit and loss:** **Summary** now shows what your sales made or lost before tax, by asset class, person and financial year, down to each sale. US stocks and ETFs show in dollars first.
+- **Monthly Cashflows:** for anyone with saved deposits to a US broker, the chart now counts those deposits instead of their US trades, so a US sale no longer looks like a withdrawal.
 
 ### Fixed
 - **Missing exchange rates:** a holding with a saved price but no exchange rate is no longer reported as having no price, rows waiting only on a rate link to it instead of **Enter cost** (only for currencies whose rate you can enter), and quality notes give one instruction instead of two (#450).

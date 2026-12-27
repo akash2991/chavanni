@@ -5,7 +5,7 @@ import { DualMoney } from "../money/DualMoney";
 import type { OverviewNavigate } from "../../lib/overview";
 import { fmtCompactInr } from "../../lib/overview";
 import { buildMonthlyCashflowOption } from "../../lib/overviewCharts";
-import { Button, Card } from "../ui";
+import { Button, Callout, Card } from "../ui";
 
 type OverviewResponse = components["schemas"]["OverviewResponse"];
 
@@ -183,6 +183,32 @@ export const OverviewTopHoldings: React.FC<{
                   privacy ? "₹ •••••" : Number(m.net).toLocaleString("en-IN"),
                 ])}
               />
+              {data.us_cashflow_basis === "deposits" && (
+                <p role="note" className="mt-1.5 text-xs text-ink-muted leading-snug">
+                  US figures are bank deposits to the broker, for everyone whose deposits are saved.
+                  Their US trades and dividends aren&apos;t counted, as that money stays at the broker.
+                  Money sent back to the bank isn&apos;t recorded, so it isn&apos;t shown.
+                </p>
+              )}
+              {data.us_cashflow_basis === "left_out" && (
+                <p role="note" className="mt-1.5 text-xs text-ink-muted leading-snug">
+                  US figures are bank deposits, which belong to no asset type. Choose All to see them.
+                  US trades aren&apos;t counted here either.
+                </p>
+              )}
+              {data.us_cashflow_basis === "unknown" && (
+                <Callout
+                  tone="error"
+                  className="mt-1.5"
+                  title="US money is missing from this chart: the saved deposit list has a problem"
+                >
+                  <ul className="list-disc pl-5">
+                    {(data.us_cashflow_errors ?? []).map((message) => (
+                      <li key={message}>{message}</li>
+                    ))}
+                  </ul>
+                </Callout>
+              )}
               {unclearMonths.length > 0 && (
                 <p
                   role="note"

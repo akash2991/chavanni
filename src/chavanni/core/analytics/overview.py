@@ -28,6 +28,7 @@ from chavanni.core.analytics.returns import (
     twr_and_series,
 )
 from chavanni.core.analytics.risk_notes import compute_risk_notes
+from chavanni.core.broker_deposits import BrokerDeposit, BrokerDepositsError, load_broker_deposits
 from chavanni.core.config import Config
 from chavanni.core.jobs import latest_feed_check, latest_feed_data_date
 from chavanni.core.ledger.engine import (
@@ -46,9 +47,12 @@ from chavanni.core.ledger.models import (
     ZERO,
     ForeignHoldingBreakdown,
     HoldingSummary,
+    Instrument,
     Ledger,
+    LedgerEvent,
     ReplayResult,
     classify_asset_label,
+    normalize_currency,
 )
 from chavanni.core.ledger.quality import (
     COST_UNKNOWN,
@@ -73,6 +77,14 @@ from chavanni.core.rounding import to_paisa
 from chavanni.core.settings import effective_staleness_days, source_staleness_limit
 
 _MAX_CHART_POINTS = 400
+
+# Money that these move stays at the broker, so it is no money in or out for a person whose own bank
+# transfers are saved. Vests and transfers bring in or take out something other than that money.
+_BROKER_MONEY_TYPES = frozenset({"BUY", "OPENING_LOT", "SELL", "REDEMPTION", "DIVIDEND", "INTEREST"})
+
+US_FLOWS_FROM_DEPOSITS = "deposits"
+US_FLOWS_LEFT_OUT = "left_out"
+US_FLOWS_UNKNOWN = "unknown"
 
 
 @dataclass(slots=True)
@@ -207,6 +219,11 @@ class OverviewData:
     price_dates: list[str]
     statement_dates: dict[str, Any]
     import_dates: dict[str, Any]
+    # How Monthly Cashflows treats US money: one of the US_FLOWS_* values, or None when nothing in it
+    # depends on saved broker deposits.
+    us_cashflow_basis: str | None
+    # What is wrong with the saved deposits, when that keeps US money out of the chart.
+    us_cashflow_errors: list[str]
     look_through_dates: list[str]
 
 
@@ -321,6 +338,16 @@ def _map_overview_holding(
         pending_bonus_note=h.pending_bonus_note,
         native_currency=native.native_currency if native is not None else None,
         native_market_value=_s(native.native_market_value) if native is not None else None,
+    )
+
+
+def _moves_broker_money(ev: LedgerEvent, inst: Instrument) -> bool:
+    """A trade or payout in dollars, or any row of a holding that stands for the broker's cash."""
+    if normalize_currency(inst.currency) == "INR":
+        return False
+    return ev.event_type in _BROKER_MONEY_TYPES or (
+        classify_asset_label(inst.effective_kind, "other", name=inst.name, currency=inst.currency)
+        == "Cash"
     )
 
 
@@ -950,6 +977,16 @@ def compute_overview(
     gift_match = family_gift_match(ledger, today) if pan is None else None
     gift_inside = gift_match.inside_units if gift_match is not None else {}
     gift_unclear = gift_match.unclear_event_ids if gift_match is not None else frozenset()
+    deposits: tuple[BrokerDeposit, ...] = ()
+    deposit_errors: tuple[str, ...] = ()
+    try:
+        deposits = load_broker_deposits(conn)
+    except BrokerDepositsError as exc:
+        deposit_errors = exc.problems
+    pan_of = {info.pan_id: info.pan for info in ledger.pans.values()}
+    deposits = tuple(d for d in deposits if pan is None or pan_of.get(d.owner_id) == pan)
+    depositors = {pan_of.get(d.owner_id) for d in deposits}
+    us_left_out = False
     unclear_months: set[str] = set()
     fx_unclear_months: set[str] = set()
     for ev in ledger.events:
@@ -962,6 +999,14 @@ def compute_overview(
             continue
         inst = ledger.instruments[ev.instrument_id]
         if not inst.matches_bucket(bucket):
+            continue
+        # With a damaged list nobody knows whose trades the deposits stand for, so all are left out.
+        if (
+            acc.owner_pan is not None
+            and (deposit_errors or acc.owner_pan in depositors)
+            and _moves_broker_money(ev, inst)
+        ):
+            us_left_out = us_left_out or first_month_start <= ev.trade_date <= today
             continue
         if ev.id in gift_unclear:
             mk_unclear = f"{ev.trade_date.year:04d}-{ev.trade_date.month:02d}"
@@ -1006,6 +1051,19 @@ def compute_overview(
             )
         elif ev.event_type == "INTEREST" and inst.kind not in CASH_LEDGER_KINDS and ev.amount > ZERO:
             cf_map[mk]["out"] += max(ZERO, ev.amount - ev.fees)
+
+    us_basis: str | None = None
+    if deposit_errors:
+        us_basis = US_FLOWS_UNKNOWN if bucket == "all" or us_left_out else None
+    elif bucket != "all":
+        # A deposit belongs to no asset type.
+        us_basis = US_FLOWS_LEFT_OUT if us_left_out else None
+    elif deposits:
+        us_basis = US_FLOWS_FROM_DEPOSITS
+        for d in deposits:
+            mk = f"{d.paid_on.year:04d}-{d.paid_on.month:02d}"
+            if mk in cf_map:
+                cf_map[mk]["in"] += to_paisa(d.amount_inr)
 
     monthly_cfs = [
         MonthlyCashflowData(
@@ -1103,6 +1161,8 @@ def compute_overview(
         top_gainers=[_map_overview_holding(h, tot_mv_h, foreign_map) for h in gainers],
         top_losers=[_map_overview_holding(h, tot_mv_h, foreign_map) for h in losers],
         monthly_cashflows=monthly_cfs,
+        us_cashflow_basis=us_basis,
+        us_cashflow_errors=list(deposit_errors) if us_basis == US_FLOWS_UNKNOWN else [],
         cost_unknown_count=totals.cost_unknown_count,
         cost_unknown_value=_s(totals.cost_unknown_value) if totals.cost_unknown_count else None,
         fd_snapshot_value=_s(totals.fd_snapshot_value),
