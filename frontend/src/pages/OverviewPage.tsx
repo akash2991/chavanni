@@ -7,6 +7,7 @@ import { OverviewContributions } from "../components/overview/OverviewContributi
 import { OverviewFreshness } from "../components/overview/OverviewFreshness";
 import { OverviewHero } from "../components/overview/OverviewHero";
 import { OverviewMarginNotes } from "../components/overview/OverviewMarginNotes";
+import { OverviewMoneyStrip } from "../components/overview/OverviewMoneyStrip";
 import { OverviewMovers } from "../components/overview/OverviewMovers";
 import { OverviewOnboarding } from "../components/overview/OverviewOnboarding";
 import { OverviewPerformanceChart } from "../components/overview/OverviewPerformanceChart";
@@ -15,8 +16,11 @@ import { OverviewRealized } from "../components/overview/OverviewRealized";
 import { OverviewRecentActivity } from "../components/overview/OverviewRecentActivity";
 import { OverviewTopHoldings } from "../components/overview/OverviewTopHoldings";
 import { UpdateNotice } from "../components/overview/UpdateNotice";
+import { useScopedReport } from "../hooks/useScopedReport";
 
 type OverviewResponse = components["schemas"]["OverviewResponse"];
+type ContributionsResponse = components["schemas"]["ContributionsResponse"];
+type RealizedProfitResponse = components["schemas"]["RealizedProfitResponse"];
 
 export interface OverviewPageProps {
   data: OverviewResponse;
@@ -57,7 +61,12 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   onSyncAll,
   syncing,
 }) => {
-  if (data.holdings_count === 0 && data.recent_events.length === 0) {
+  const empty = data.holdings_count === 0 && data.recent_events.length === 0;
+  const scope = { panId, bucket, refreshToken: data, wanted: !empty };
+  const contributions = useScopedReport<ContributionsResponse>({ path: "/api/contributions", ...scope });
+  const realized = useScopedReport<RealizedProfitResponse>({ path: "/api/realized-profit", ...scope });
+
+  if (empty) {
     return (
       <div className="space-y-5">
         <OverviewOnboarding
@@ -88,7 +97,9 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         sampleMode={sampleMode}
         onNavigate={onNavigate}
         onSyncAll={onSyncAll}
-      />
+      >
+        <OverviewMoneyStrip contributions={contributions} realized={realized} privacy={privacy} />
+      </OverviewHero>
       <OverviewFreshness data={data} onNavigate={onNavigate} />
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_264px] gap-7 items-start">
         <div className="space-y-5 min-w-0">
@@ -100,6 +111,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             themeKey={themeKey}
             privacy={privacy}
           />
+          <OverviewRealized report={realized} privacy={privacy} onNavigate={onNavigate} />
+          <OverviewContributions report={contributions} privacy={privacy} />
           <OverviewAllocation
             data={data}
             privacy={privacy}
@@ -117,14 +130,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <OverviewTopHoldings data={data} privacy={privacy} themeKey={themeKey} onNavigate={onNavigate} />
           <OverviewMovers data={data} privacy={privacy} onNavigate={onNavigate} />
           <OverviewAllocationTable data={data} privacy={privacy} />
-          <OverviewContributions panId={panId} bucket={bucket} refreshToken={data} privacy={privacy} />
-          <OverviewRealized
-            panId={panId}
-            bucket={bucket}
-            refreshToken={data}
-            privacy={privacy}
-            onNavigate={onNavigate}
-          />
           <OverviewRecentActivity data={data} privacy={privacy} onNavigate={onNavigate} />
         </div>
         <OverviewMarginNotes

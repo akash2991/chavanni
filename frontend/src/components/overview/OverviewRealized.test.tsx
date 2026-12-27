@@ -1,5 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { components } from "../../api/schema";
+import { useScopedReport } from "../../hooks/useScopedReport";
 import { OverviewRealized } from "./OverviewRealized";
 
 const figures = (gain: string | null, sale_value: string | null, cost: string | null, unknown = 0) => ({
@@ -25,6 +27,7 @@ const TOTAL = row(inr("2912.50", "11052.50", "8140.00", 1), {
 });
 const DATA = {
   fys: ["2025-26", "2024-25"],
+  current_fy: "2026-27",
   classes: [
     { key: "mutual_funds", label: "Mutual funds", row: FUND, members: [{ pan_id: "p2", label: "Ravi", row: FUND }] },
     { key: "us_stocks_etfs", label: "US stocks & ETFs", row: US_ROW, members: [{ pan_id: "p1", label: "Asha", row: US_ROW }] },
@@ -64,15 +67,13 @@ function answer(body: object = DATA) {
 }
 
 const onNavigate = vi.fn();
-const card = (props: { panId?: string; privacy?: boolean } = {}) => (
-  <OverviewRealized
-    panId={props.panId ?? ""}
-    bucket="all"
-    refreshToken={1}
-    privacy={props.privacy ?? false}
-    onNavigate={onNavigate}
-  />
-);
+function Loaded({ panId = "", privacy = false }: { panId?: string; privacy?: boolean }) {
+  const report = useScopedReport<components["schemas"]["RealizedProfitResponse"]>({
+    path: "/api/realized-profit", panId, bucket: "all", refreshToken: 1, wanted: true,
+  });
+  return <OverviewRealized report={report} privacy={privacy} onNavigate={onNavigate} />;
+}
+const card = (props: { panId?: string; privacy?: boolean } = {}) => <Loaded {...props} />;
 const cellsOf = (table: HTMLElement, name: RegExp) =>
   within(within(table).getByRole("row", { name })).getAllByRole("cell").map((c) => c.textContent);
 
@@ -101,6 +102,18 @@ describe("OverviewRealized", () => {
     expect(cellsOf(table, /^Total/)[1]).toContain("₹8,140");
     fireEvent.click(screen.getByRole("button", { name: "see Tax" }));
     expect(onNavigate).toHaveBeenCalledWith("tax");
+  });
+
+  it("leads with lifetime, this year and each asset class", async () => {
+    answer();
+    const { container } = render(card());
+    await screen.findByRole("table");
+    expect([...container.querySelectorAll("dl > div")].map((d) => d.textContent)).toEqual([
+      "Lifetime▲ +₹2,913",
+      "This year (FY 2026-27)No sales",
+      "Mutual funds, lifetime▼ −₹55",
+      "US stocks & ETFs, lifetime▲ +$29.00+₹2,968",
+    ]);
   });
 
   it("splits by person when asked", async () => {
@@ -138,7 +151,7 @@ describe("OverviewRealized", () => {
     const { rerender, container } = render(card());
     await screen.findByRole("table");
     mock.mockResolvedValueOnce(
-      response({ fys: [], classes: [], total: null, holdings: [], stt_inr: null })
+      response({ fys: [], current_fy: "2026-27", classes: [], total: null, holdings: [], stt_inr: null })
     );
     rerender(card({ panId: "p3" }));
     expect(container.textContent).toBe("");

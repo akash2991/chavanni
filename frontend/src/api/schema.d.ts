@@ -503,7 +503,7 @@ export interface paths {
         };
         /**
          * Get Contributions
-         * @description SIP and lump sum totals. Deposits belong to no asset class, so a bucket leaves them out.
+         * @description SIP and lump sum totals. US deposits are in them for the buckets `all` and `us_stocks`.
          */
         get: operations["get_contributions_api_contributions_get"];
         put?: never;
@@ -4205,9 +4205,10 @@ export interface components {
         };
         /**
          * ContributionsResponse
-         * @description New money put in. The two parts are never added together, nor into invested or net worth.
+         * @description New money put in, also for units sold and money withdrawn since. Not the cost of what is held.
          */
         ContributionsResponse: {
+            total: components["schemas"]["NewMoneyDto"];
             mutual_funds: components["schemas"]["FundContributionsDto"] | null;
             us_deposits: components["schemas"]["UsDepositsDto"] | null;
             /**
@@ -8326,6 +8327,26 @@ export interface components {
              */
             unknown_interest: string;
         };
+        /**
+         * NewMoneyDto
+         * @description Mutual fund purchases and US bank deposits together, in rupees.
+         */
+        NewMoneyDto: {
+            /** @description Null when `bucket` covers neither kind of money or there is none, and when the saved deposits have a problem, as the sum isn't known then. */
+            split: components["schemas"]["ContributionSplitDto"] | null;
+            /**
+             * Sip Pct
+             * @description Share of `split.total`, to one decimal.
+             */
+            sip_pct: string | null;
+            /** Lump Sum Pct */
+            lump_sum_pct: string | null;
+            /**
+             * Us Purchases Without Deposits
+             * @description People who bought US holdings and have no saved bank deposits. That money isn't in `split`.
+             */
+            us_purchases_without_deposits: string[];
+        };
         /** NoteActionRequest */
         NoteActionRequest: {
             /**
@@ -8800,7 +8821,7 @@ export interface components {
             monthly_cashflows?: components["schemas"]["MonthlyCashflowDto"][];
             /**
              * Us Cashflow Basis
-             * @description How `monthly_cashflows` treats the US money of people with saved broker deposits. deposits: what they sent from their bank, not their trades. left_out: neither, as a deposit belongs to no asset type. unknown: the saved list is damaged, so no US trades or deposits are counted. Null: no figure depends on it.
+             * @description How `monthly_cashflows` treats the US money of people with saved broker deposits. deposits: what they sent from their bank, not their trades. left_out: neither, as this bucket covers only a part of what the deposits paid for. unknown: the saved list is damaged, so no US trades or deposits are counted. Null: no figure depends on it.
              */
             us_cashflow_basis?: ("deposits" | "left_out" | "unknown") | null;
             /**
@@ -9728,6 +9749,11 @@ export interface components {
              * @description Indian financial years with a sale, newest first.
              */
             fys: string[];
+            /**
+             * Current Fy
+             * @description Today's financial year. In `fys` only once it has a sale.
+             */
+            current_fy: string;
             /** Classes */
             classes: components["schemas"]["RealizedGroupDto"][];
             total: components["schemas"]["RealizedGroupDto"] | null;
@@ -16809,7 +16835,7 @@ export interface operations {
         parameters: {
             query?: {
                 pan_id?: string | null;
-                bucket?: "all" | "mutual_funds" | "stocks" | "etfs" | "equity" | "nps" | "fixed_gold";
+                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "nps" | "fixed_gold" | "stocks" | "equity";
                 as_of?: string | null;
             };
             header?: never;
@@ -16871,7 +16897,7 @@ export interface operations {
         parameters: {
             query?: {
                 pan_id?: string | null;
-                bucket?: "all" | "mutual_funds" | "stocks" | "etfs" | "equity" | "nps" | "fixed_gold";
+                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "nps" | "fixed_gold" | "stocks" | "equity";
                 as_of?: string | null;
             };
             header?: never;
@@ -16933,7 +16959,7 @@ export interface operations {
         parameters: {
             query?: {
                 pan_id?: string | null;
-                bucket?: "all" | "mutual_funds" | "stocks" | "etfs" | "equity" | "nps" | "fixed_gold";
+                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "nps" | "fixed_gold" | "stocks" | "equity";
                 as_of?: string | null;
                 limit?: number;
                 offset?: number;
@@ -16997,7 +17023,7 @@ export interface operations {
         parameters: {
             query?: {
                 pan_id?: string | null;
-                bucket?: "all" | "mutual_funds" | "stocks" | "etfs" | "equity" | "nps" | "fixed_gold";
+                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "nps" | "fixed_gold" | "stocks" | "equity";
                 as_of?: string | null;
             };
             header?: never;
@@ -17060,7 +17086,7 @@ export interface operations {
             query?: {
                 pan_id?: string | null;
                 instrument_id?: number | null;
-                bucket?: "all" | "mutual_funds" | "stocks" | "etfs" | "equity" | "nps" | "fixed_gold";
+                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "nps" | "fixed_gold" | "stocks" | "equity";
                 as_of?: string | null;
                 limit?: number;
                 offset?: number;
@@ -17190,7 +17216,7 @@ export interface operations {
         parameters: {
             query?: {
                 pan_id?: string | null;
-                bucket?: "all" | "mutual_funds" | "stocks" | "etfs" | "equity" | "nps" | "fixed_gold";
+                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "nps" | "fixed_gold" | "stocks" | "equity";
             };
             header?: never;
             path?: never;
@@ -17375,7 +17401,7 @@ export interface operations {
             query?: {
                 pan_id?: string | null;
                 fy?: string | null;
-                bucket?: "all" | "mutual_funds" | "stocks" | "etfs" | "equity" | "nps" | "fixed_gold";
+                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "nps" | "fixed_gold" | "stocks" | "equity";
                 limit?: number;
             };
             header?: never;
@@ -17437,7 +17463,7 @@ export interface operations {
         parameters: {
             query?: {
                 pan_id?: string | null;
-                bucket?: "all" | "mutual_funds" | "stocks" | "etfs" | "equity" | "nps" | "fixed_gold";
+                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "nps" | "fixed_gold" | "stocks" | "equity";
                 as_of?: string | null;
                 top_n?: number;
                 min_overlap_pct?: number;

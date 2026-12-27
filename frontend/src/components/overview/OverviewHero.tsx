@@ -18,7 +18,9 @@ export const OverviewHero: React.FC<{
   sampleMode?: boolean;
   onNavigate: OverviewNavigate;
   onSyncAll: () => void;
-}> = ({ data, privacy, syncing, sampleMode = false, onNavigate, onSyncAll }) => {
+  /** More headline figures, under the main ones. */
+  children?: React.ReactNode;
+}> = ({ data, privacy, syncing, sampleMode = false, onNavigate, onSyncAll, children }) => {
   const dayChangeDates = data.day_change_dates ?? [];
   const benchmarkDiffPp =
     data.twr_pct !== null && data.benchmark_twr_pct !== null
@@ -213,6 +215,7 @@ export const OverviewHero: React.FC<{
           </div>
         </div>
       </div>
+      {children}
     </section>
   );
 };

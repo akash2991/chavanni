@@ -80,10 +80,11 @@ class World:
                 "INSERT INTO ledger_events (event_type, account_id, instrument_id, trade_date, "
                 "quantity, price, amount, fees, currency, source_kind, dedup_key, occurrence_index, "
                 "related_event_id, detail, created_at) "
-                "VALUES (?, ?, ?, ?, '10', '1', ?, ?, 'INR', 'cas_cams', ?, 0, ?, ?, ?)",
+                "VALUES (?, ?, ?, ?, '10', '1', ?, ?, "
+                "(SELECT currency FROM instruments WHERE id = ?), 'cas_cams', ?, 0, ?, ?, ?)",
                 (
                     event_type, self.accounts[pan], fund or self.fund, day, amount, fees,
-                    f"k{self.seq}", related, json.dumps({"description": words, **detail}), NOW,
+                    fund or self.fund, f"k{self.seq}", related, json.dumps({"description": words, **detail}), NOW,
                 ),
             ).lastrowid
 
@@ -385,6 +386,51 @@ def test_route_scope_privacy_and_changed_deposits(world: World) -> None:
     broken = client.get("/api/contributions").json()
     assert broken["us_deposits"] is None and "amount_inr" in broken["us_deposits_errors"][0]
     assert broken["mutual_funds"]["total"]["total"] == "300.00"
+
+
+def test_combined_new_money(world: World) -> None:
+    client = client_for(world.cfg, world.conn)
+
+    def total(**params: str) -> dict:
+        return client.get("/api/contributions", params=params).json()["total"]
+
+    assert total() == {
+        "split": None, "sip_pct": None, "lump_sum_pct": None, "us_purchases_without_deposits": [],
+    }
+    world.buy("2026-01-05", "2000")
+    with write_tx(world.conn):
+        us = world.conn.execute(
+            "INSERT INTO instruments (kind, ticker, name, currency) "
+            "VALUES ('equity', 'SMPL', 'Sample US ETF', 'USD')"
+        ).lastrowid
+    for pan in (ASHA, RAVI):
+        world.buy("2026-01-05", "10", pan=pan, fund=us)
+    assert total()["us_purchases_without_deposits"] == ["Asha", "Ravi"]
+
+    save_broker_deposits(world.conn, [deposit(amount="1000", kind="sip")])
+    both = total()
+    assert (both["split"]["sip"], both["split"]["lump_sum"], both["split"]["total"]) == (
+        "1000.00", "2000.00", "3000.00",
+    )
+    assert (both["sip_pct"], both["lump_sum_pct"]) == ("33.3", "66.7")
+    # US purchases are never added: deposits stand for them, and Ravi has none saved.
+    assert both["us_purchases_without_deposits"] == ["Ravi"]
+
+    us_only = total(bucket="us_stocks")
+    assert (us_only["split"]["total"], us_only["sip_pct"]) == ("1000.00", "100.0")
+    assert us_only["us_purchases_without_deposits"] == ["Ravi"]
+    funds = total(bucket="mutual_funds")
+    assert (funds["split"]["total"], funds["us_purchases_without_deposits"]) == ("2000.00", [])
+    assert total(bucket="india_stocks")["split"] is None
+
+    # A purchase with no known amount: "no SIP found" isn't 0%.
+    world.buy("2026-01-06", "0")
+    funds = total(bucket="mutual_funds")
+    assert (funds["split"]["sip"], funds["sip_pct"], funds["split"]["unknown_count"]) == (None, None, 1)
+
+    world.store(json.dumps({"version": 1, "deposits": [deposit(amount="oops")]}))
+    assert total()["split"] is None and total(bucket="us_stocks")["split"] is None
+    assert total(bucket="mutual_funds")["split"]["total"] == "2000.00"
 
 
 def test_route_needs_a_session_and_a_known_person(world: World) -> None:

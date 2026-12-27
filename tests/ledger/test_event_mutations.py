@@ -23,6 +23,7 @@ from chavanni.core.config import Config
 from chavanni.core.db.connect import connect_rw
 from chavanni.core.db.migrate import migrate
 from chavanni.core.ingest.pipeline import commit_import, preview_import
+from chavanni.core.ledger.models import Instrument
 from chavanni.core.seed_demo import seed_demo_data
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
@@ -388,6 +389,25 @@ def test_bucket_filtering_stocks_etfs_mfs_across_endpoints(tmp_path: Path) -> No
 
         inc_etfs = client.get("/api/income?bucket=etfs&fy=2026-27").json()
         assert inc_etfs["total_income"] == "0.00"
+
+
+def test_every_holding_is_under_one_asset_filter(tmp_path: Path) -> None:
+    def matches(kind: str, currency: str, isin: str | None = None) -> set[str]:
+        inst = Instrument(
+            1, kind, isin, None, None, None, "Sample", None, None, None, None, None, None, None,
+            None, currency, {},
+        )
+        ids = ("mutual_funds", "india_stocks", "us_stocks", "etfs", "nps", "fixed_gold", "stocks", "equity")
+        return {b for b in ids if inst.matches_bucket(b)}
+
+    # The last two are the older, broader ids.
+    assert matches("equity", "INR") == {"india_stocks", "stocks", "equity"}
+    assert matches("equity", "usd") == {"us_stocks", "stocks", "equity"}
+    assert matches("etf", "INR") == {"etfs", "equity"}
+    assert matches("etf", "USD") == {"us_stocks", "equity"}
+    assert matches("mutual_fund", "INR") == {"mutual_funds"}
+    assert matches("nps", "INR") == {"nps"}
+    assert matches("custom", "USD") == matches("sgb", "INR") == {"fixed_gold"}
 
 
 def _insert_event(

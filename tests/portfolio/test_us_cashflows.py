@@ -91,6 +91,15 @@ def test_deposits_replace_only_their_owners_trades(world: UsWorld) -> None:
     assert after.xirr_pct is not None and after.returns_left_out == []
 
 
+def test_us_stocks_show_the_deposits(world: UsWorld) -> None:
+    trades = ({"2026-06": ("18000.00", "14400.00")}, None)
+    assert world.flows(PAN_A, "us_stocks") == trades
+    save_broker_deposits(world.conn, [deposit("2026-05-04", "18100.50")])
+    assert world.flows(PAN_A, "us_stocks") == ({"2026-05": ("18100.50", "0.00")}, "deposits")
+    assert world.flows(PAN_B, "us_stocks") == trades
+    assert world.flows(PAN_A, "india_stocks") == ({"2026-07": ("1000.00", "0.00")}, None)
+
+
 def test_one_asset_type_leaves_both_out_and_says_so(world: UsWorld) -> None:
     save_broker_deposits(world.conn, [deposit("2026-05-04", "18100.50")])
     assert world.flows(PAN_A, "stocks") == ({"2026-07": ("1000.00", "0.00")}, "left_out")
@@ -122,6 +131,7 @@ def test_damaged_list_is_reported_not_ignored(world: UsWorld) -> None:
     assert world.flows() == ({"2026-07": ("2000.00", "0.00")}, "unknown")
     assert world.overview().us_cashflow_errors
     assert world.flows(bucket="stocks")[1] == "unknown"
+    assert world.flows(bucket="us_stocks")[1] == "unknown"
     funds = world.overview(bucket="mutual_funds")
     assert (funds.us_cashflow_basis, funds.us_cashflow_errors) == (None, [])
     got = world.client().get("/api/overview").json()

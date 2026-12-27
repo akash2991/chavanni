@@ -433,6 +433,10 @@ def is_demat_security(instrument: object) -> bool:
     return is_demat_security_kind(kind, isin)
 
 
+# The asset filters that cover everything a US broker holds, so money sent there belongs with them.
+US_MONEY_BUCKETS = frozenset({"all", "us_stocks"})
+
+
 @dataclass(frozen=True, slots=True)
 class Instrument:
     id: int
@@ -483,16 +487,26 @@ class Instrument:
         return "fixed_gold"
 
     def matches_bucket(self, bucket: str | None) -> bool:
-        """Match either fine-grained asset filters (stocks/etfs/mutual_funds/nps) or broad buckets."""
+        """Match one of the app's asset filters, or a broader bucket.
+
+        `us_stocks` is shares and ETFs in another currency; `india_stocks` and `etfs` are rupee
+        shares and rupee ETFs. Older links and API clients still send `stocks` (shares in any
+        currency) and `equity` (shares and ETFs in any currency).
+        """
         if not bucket or bucket == "all":
             return True
         ek = self._bucket_kind
         if bucket == "mutual_funds":
             return ek == "mutual_fund"
+        rupee = normalize_currency(self.currency) == "INR"
+        if bucket == "us_stocks":
+            return ek in ("equity", "etf") and not rupee
+        if bucket == "india_stocks":
+            return ek == "equity" and rupee
+        if bucket == "etfs":
+            return ek == "etf" and rupee
         if bucket == "stocks":
             return ek == "equity"
-        if bucket == "etfs":
-            return ek == "etf"
         if bucket == "equity":
             return ek in ("equity", "etf")
         if bucket == "nps":

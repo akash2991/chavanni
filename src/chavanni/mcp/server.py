@@ -501,7 +501,18 @@ _FEED_CATEGORIES = (
     "other_unparsed",
 )
 
-BucketFilter = Literal["all", "mutual_funds", "stocks", "etfs", "equity", "nps", "fixed_gold"]
+# The app's filters, then `stocks` and `equity`: shares, and shares with ETFs, in any currency.
+BucketFilter = Literal[
+    "all",
+    "mutual_funds",
+    "india_stocks",
+    "us_stocks",
+    "etfs",
+    "nps",
+    "fixed_gold",
+    "stocks",
+    "equity",
+]
 
 
 def _parse_iso_date(raw: str | None, field_name: str) -> date | None:

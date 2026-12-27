@@ -192,8 +192,8 @@ export const OverviewTopHoldings: React.FC<{
               )}
               {data.us_cashflow_basis === "left_out" && (
                 <p role="note" className="mt-1.5 text-xs text-ink-muted leading-snug">
-                  US figures are bank deposits, which belong to no asset type. Choose All to see them.
-                  US trades aren&apos;t counted here either.
+                  US figures are bank deposits, shown under All and US stocks. US trades aren&apos;t
+                  counted here either.
                 </p>
               )}
               {data.us_cashflow_basis === "unknown" && (

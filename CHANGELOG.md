@@ -11,8 +11,9 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **Missed splits:** after you import a share sale with no matching purchase, Chavanni looks through NSE's files for a split that changed the share's ISIN and puts it in your **Inbox** to approve. It stops looking if you turn off corporate-action sync (#464).
 - **Summary:** overnight, liquid and money market funds now have their own row in the asset allocation, apart from other debt funds.
 - **US and Indian stocks:** the asset allocation now lists US stocks and ETFs, Indian stocks and cash separately, and **Summary** and **Holdings** show US holdings in dollars first, with rupees at the latest exchange rate underneath.
-- **SIP and lump sum:** **Summary** now shows how much each person put into mutual funds as SIPs and as lump sums, and the same for saved deposits to a US broker, in rupees and dollars.
-- **Realized profit and loss:** **Summary** now shows what your sales made or lost before tax, by asset class, person and financial year, down to each sale. US stocks and ETFs show in dollars first.
+- **SIP and lump sum:** **Summary** now shows how much each person put into mutual funds as SIPs and as lump sums, and the same for saved deposits to a US broker, in rupees and dollars. **Money put in**, at the top, gives the total of both.
+- **Realized profit and loss:** **Summary** now shows what your sales made or lost before tax, by asset class, person and financial year, down to each sale. US stocks and ETFs show in dollars first. The lifetime and this year's totals are at the top.
+- **Asset filter:** **Stocks** is now **India stocks** and **US stocks**. US ETFs are under **US stocks**, and **ETFs** has only Indian ones. API clients can still ask for `stocks`; `etfs` no longer includes US ETFs.
 - **Monthly Cashflows:** for anyone with saved deposits to a US broker, the chart now counts those deposits instead of their US trades, so a US sale no longer looks like a withdrawal.
 
 ### Fixed

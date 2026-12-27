@@ -14,7 +14,7 @@ from chavanni.core.analytics.realized import (
     Totals,
     realized_profit,
 )
-from chavanni.core.clock import today_ist
+from chavanni.core.clock import current_fy_label, today_ist
 from chavanni.core.ledger.models import ZERO, Ledger
 from chavanni.core.log_redaction import redact_text
 from chavanni.web.auth import require_full_session
@@ -129,6 +129,7 @@ def get_realized_profit(
         )
         return RealizedProfitResponse(
             fys=report.fys,
+            current_fy=current_fy_label(),
             classes=[_group_dto(ledger, g) for g in report.classes],
             total=_group_dto(ledger, report.total) if report.total else None,
             holdings=[_holding_dto(ledger, h) for h in report.holdings],

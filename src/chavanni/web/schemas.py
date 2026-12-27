@@ -952,8 +952,8 @@ class OverviewResponse(BaseModel):
         default=None,
         description=(
             "How `monthly_cashflows` treats the US money of people with saved broker deposits. "
-            "deposits: what they sent from their bank, not their trades. left_out: neither, as a "
-            "deposit belongs to no asset type. unknown: the saved list is damaged, so no US trades "
+            "deposits: what they sent from their bank, not their trades. left_out: neither, as "
+            "this bucket covers only a part of what the deposits paid for. unknown: the saved list is damaged, so no US trades "
             "or deposits are counted. Null: no figure depends on it."
         ),
     )
@@ -5203,9 +5203,29 @@ class UsDepositsDto(BaseModel):
     gst_unknown_count: int
 
 
-class ContributionsResponse(BaseModel):
-    """New money put in. The two parts are never added together, nor into invested or net worth."""
+class NewMoneyDto(BaseModel):
+    """Mutual fund purchases and US bank deposits together, in rupees."""
 
+    split: ContributionSplitDto | None = Field(
+        description=(
+            "Null when `bucket` covers neither kind of money or there is none, and when the saved "
+            "deposits have a problem, as the sum isn't known then."
+        )
+    )
+    sip_pct: str | None = Field(description="Share of `split.total`, to one decimal.")
+    lump_sum_pct: str | None
+    us_purchases_without_deposits: list[str] = Field(
+        description=(
+            "People who bought US holdings and have no saved bank deposits. That money isn't in "
+            "`split`."
+        )
+    )
+
+
+class ContributionsResponse(BaseModel):
+    """New money put in, also for units sold and money withdrawn since. Not the cost of what is held."""
+
+    total: NewMoneyDto
     mutual_funds: FundContributionsDto | None
     us_deposits: UsDepositsDto | None
     us_deposits_errors: list[str] = Field(
@@ -5276,6 +5296,7 @@ class RealizedProfitResponse(BaseModel):
     """Profit made on sales, before tax. Not the taxable gain: see `/api/gains` for that."""
 
     fys: list[str] = Field(description="Indian financial years with a sale, newest first.")
+    current_fy: str = Field(description="Today's financial year. In `fys` only once it has a sale.")
     classes: list[RealizedGroupDto]
     total: RealizedGroupDto | None
     holdings: list[RealizedHoldingDto]

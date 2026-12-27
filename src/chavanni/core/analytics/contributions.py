@@ -1,8 +1,9 @@
 """New money put in, split into SIP instalments and lump sums.
 
 Mutual fund purchases come from the ledger, deposits to a US broker from the saved list in
-`core/broker_deposits.py`. The two are never added together: a deposit is a bank transfer, a fund
-purchase is an investment, and neither feeds net worth or invested capital.
+`core/broker_deposits.py`. They come from different bank payments, so `new_money` can add them. US
+purchases are never added: the deposits paid for them. Nothing here feeds net worth or invested
+capital, which is only the cost of what is still held.
 
 An instalment is one that its own record calls a SIP, or one of at least three equal amounts paid
 at regular dates. The second kind is an estimate and is also counted on its own.
@@ -12,14 +13,14 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Hashable, Iterable
+from collections.abc import Hashable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from chavanni.core.broker_deposits import KIND_LUMP_SUM, KIND_SIP, BrokerDeposit
 from chavanni.core.ledger.engine import event_facts
-from chavanni.core.ledger.models import ZERO, Ledger, LedgerEvent
+from chavanni.core.ledger.models import US_MONEY_BUCKETS, ZERO, Ledger, LedgerEvent
 from chavanni.core.ledger.quality import is_bonus_credit
 from chavanni.core.rounding import to_paisa
 
@@ -59,6 +60,13 @@ class Split:
     @property
     def total(self) -> Decimal:
         return self.sip + self.lump_sum
+
+    @property
+    def sip_pct(self) -> Decimal | None:
+        """The SIP part to one decimal; None when a part or the total isn't known."""
+        if self.total <= ZERO or (self.unknown_count and not (self.sip_count and self.lump_sum_count)):
+            return None
+        return (self.sip / self.total * 100).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
 
     def add(self, amount: Decimal, how: str) -> None:
         if how == KIND_LUMP_SUM:
@@ -226,3 +234,34 @@ def sum_deposit_splits(splits: Iterable[DepositSplit]) -> DepositSplit:
         gst_inr=sum((r.gst_inr for r in rows), ZERO),
         gst_unknown_count=sum(r.gst_unknown_count for r in rows),
     )
+
+
+def us_buyers(
+    ledger: Ledger, *, pan: str | None = None, bucket: str | None = None
+) -> set[str | None]:
+    """Owners who bought a US share or ETF, when `bucket` covers US money."""
+    if (bucket or "all") not in US_MONEY_BUCKETS:
+        return set()
+    found: set[str | None] = set()
+    for ev in ledger.events:
+        acc = ledger.accounts.get(ev.account_id)
+        inst = ledger.instruments.get(ev.instrument_id)
+        if (
+            ev.event_type == "BUY"
+            and acc is not None
+            and acc.status != "superseded"
+            and acc.superseded_by is None
+            and (not pan or acc.owner_pan == pan)
+            and inst is not None
+            and inst.matches_bucket("us_stocks")
+        ):
+            found.add(acc.owner_pan)
+    return found
+
+
+def new_money(
+    funds: Mapping[str | None, Split], deposits: Mapping[str, DepositSplit]
+) -> Split | None:
+    """Fund purchases and US deposits together, in rupees; None when there are neither."""
+    parts = [*funds.values(), *(d.inr for d in deposits.values())]
+    return sum_splits(parts) if parts else None

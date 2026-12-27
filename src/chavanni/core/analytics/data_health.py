@@ -1586,7 +1586,7 @@ def _etrade_companion_file_items(
     unmatched_disposals: Iterable[Any],
 ) -> list[dict[str, Any]]:
     """Companion-file reminders derived from committed E*TRADE BenefitHistory & G&L files."""
-    if bucket not in ("all", "equity", "stocks"):
+    if bucket not in ("all", "us_stocks", "equity", "stocks"):
         return []
     items: list[dict[str, Any]] = []
 

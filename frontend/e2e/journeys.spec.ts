@@ -796,12 +796,12 @@ test("switching asset filter keeps page state and handles a failed load", async 
 
   // While the new scope loads, the page and its filters stay put and say what is shown.
   const holdStartedPromise = beginHold();
-  await page.getByRole("button", { name: "Stocks", exact: true }).click();
+  await page.getByRole("button", { name: "India stocks", exact: true }).click();
   await holdStartedPromise;
   const staleStatus = page.getByRole("status").filter({ hasText: "Showing" });
   await expect(staleStatus).toBeVisible();
   await expect(staleStatus).toContainText("All");
-  await expect(staleStatus).toContainText("Stocks");
+  await expect(staleStatus).toContainText("India stocks");
   await expect(profitFilter).toHaveAttribute("aria-pressed", "true");
   await expectHoldingRow(page, HOLDING.initialUnits);
   mode = "pass";
@@ -852,10 +852,10 @@ test("switching asset filter clears selected ledger events", async ({ page, appS
   const stocksResponse = page.waitForResponse(
     (response) =>
       response.url().includes("/api/holdings?") &&
-      response.url().includes("bucket=stocks") &&
+      response.url().includes("bucket=india_stocks") &&
       response.status() === 200
   );
-  await page.getByRole("button", { name: "Stocks", exact: true }).click();
+  await page.getByRole("button", { name: "India stocks", exact: true }).click();
   await stocksResponse;
   await expect(page.getByRole("status").filter({ hasText: "Showing" })).toHaveCount(0);
   await expect(page.getByRole("checkbox", { name: /Select transaction/ }).first()).not.toBeChecked();
@@ -880,10 +880,10 @@ test("returning to a visited asset filter uses cached data without refetching", 
   const stocksResponse = page.waitForResponse(
     (response) =>
       response.url().includes("/api/holdings?") &&
-      response.url().includes("bucket=stocks") &&
+      response.url().includes("bucket=india_stocks") &&
       response.status() === 200
   );
-  await page.getByRole("button", { name: "Stocks", exact: true }).click();
+  await page.getByRole("button", { name: "India stocks", exact: true }).click();
   await stocksResponse;
   await expectHoldingRow(page, HOLDING.initialUnits);
   const afterStocks = holdingsRequests.length;
@@ -908,11 +908,11 @@ test("prefetches sibling asset filters in the background", async ({ page, appSer
 
   // The idle prefetch warms the other asset filters for this person and tab.
   const stocksRequests = () =>
-    holdingsRequests.filter((url) => url.includes("bucket=stocks")).length;
+    holdingsRequests.filter((url) => url.includes("bucket=india_stocks")).length;
   await expect.poll(() => stocksRequests(), { timeout: 10_000 }).toBeGreaterThan(0);
   const beforeClick = stocksRequests();
 
-  await page.getByRole("button", { name: "Stocks", exact: true }).click();
+  await page.getByRole("button", { name: "India stocks", exact: true }).click();
   await expectHoldingRow(page, HOLDING.initialUnits);
   await expect(page.getByRole("status").filter({ hasText: "Showing" })).toHaveCount(0);
   await page.waitForTimeout(200);

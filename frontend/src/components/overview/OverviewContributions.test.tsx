@@ -1,5 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { components } from "../../api/schema";
+import { useScopedReport } from "../../hooks/useScopedReport";
 import { OverviewContributions } from "./OverviewContributions";
 
 const split = (sip: string | null, lump: string | null, total: string | null, more: object = {}) => ({
@@ -38,7 +40,8 @@ const DEPOSITS = {
   gst_inr: "90.00",
   gst_unknown_count: 1,
 };
-const NONE = { mutual_funds: null, us_deposits: null, us_deposits_errors: [] as string[] };
+const NO_TOTAL = { split: null, sip_pct: null, lump_sum_pct: null, us_purchases_without_deposits: [] };
+const NONE = { total: NO_TOTAL, mutual_funds: null, us_deposits: null, us_deposits_errors: [] as string[] };
 
 const response = (body: object) => new Response(JSON.stringify({ ...NONE, ...body }));
 
@@ -48,14 +51,13 @@ function answer(body: object) {
   return mock;
 }
 
-const card = (props: { panId?: string; privacy?: boolean } = {}) => (
-  <OverviewContributions
-    panId={props.panId ?? ""}
-    bucket="all"
-    refreshToken={1}
-    privacy={props.privacy ?? false}
-  />
-);
+function Loaded({ panId = "", privacy = false }: { panId?: string; privacy?: boolean }) {
+  const report = useScopedReport<components["schemas"]["ContributionsResponse"]>({
+    path: "/api/contributions", panId, bucket: "all", refreshToken: 1, wanted: true,
+  });
+  return <OverviewContributions report={report} privacy={privacy} />;
+}
+const card = (props: { panId?: string; privacy?: boolean } = {}) => <Loaded {...props} />;
 
 afterEach(() => {
   cleanup();
@@ -78,6 +80,16 @@ describe("OverviewContributions", () => {
     expect(within(deposits).getByRole("row", { name: /^Asha/ }).textContent).toContain("₹15,000$165.93");
     expect(container.textContent).toMatch(/₹90 GST \(not known for 1 of them\), and/);
     expect(container.textContent).not.toMatch(/₹0 of the SIP total/);
+  });
+
+  it("leads with SIP and lump sum over both sources", async () => {
+    const total = {
+      ...NO_TOTAL, split: split("21000.00", "80000.00", "101000.00"), sip_pct: "20.8", lump_sum_pct: "79.2",
+    };
+    answer({ total, mutual_funds: FUNDS, us_deposits: DEPOSITS });
+    const { container } = render(card());
+    await screen.findByRole("table", { name: "Mutual funds" });
+    expect(container.querySelector("dl")?.textContent).toBe("SIP₹21,000 20.8%Lump sum₹80,000 79.2%");
   });
 
   it("hides every amount in privacy mode", async () => {

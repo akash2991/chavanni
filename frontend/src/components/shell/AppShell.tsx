@@ -225,10 +225,15 @@ export const AppShell: React.FC<AppShellProps> = ({
     onSelectBucket(id);
   };
   const bucketItems = ASSET_BUCKETS.map((b) => ({
-    value: b.id as string,
+    value: b.id,
     label: (
       <span data-bucket={b.id} className="inline-flex items-center gap-1">
-        {b.label}
+        {b.short && (
+          <span aria-hidden className="sm:hidden">
+            {b.short}
+          </span>
+        )}
+        <span className={b.short && "max-sm:sr-only"}>{b.label}</span>
         {loading && selectedBucket === b.id && <Spinner className="size-2.5" />}
       </span>
     ),

@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from chavanni.core.analytics.realized import realized_profit
+from chavanni.core.clock import current_fy_label
 from chavanni.core.ledger.engine import compute_holdings, load_ledger, replay_lots
 from chavanni.core.tax.gains import realized_gains
 from tests.support.corporate_action_world import PAN_A, PAN_B
@@ -243,6 +244,8 @@ def test_route_by_person_asset_type_and_year(world: World) -> None:
     assert only_b["total"]["row"]["lifetime"]["inr"]["gain"] == "40.00"
     stocks = client.get("/api/realized-profit", params={"bucket": "stocks"}).json()
     assert [c["key"] for c in stocks["classes"]] == ["indian_stocks_etfs"]
+    us = client.get("/api/realized-profit", params={"bucket": "us_stocks"}).json()
+    assert us["total"] is None and us["current_fy"] == current_fy_label()
     nothing = client.get("/api/realized-profit", params={"bucket": "nps"}).json()
     assert (nothing["total"], nothing["classes"], nothing["holdings"]) == (None, [], [])
 

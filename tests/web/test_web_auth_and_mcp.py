@@ -188,11 +188,13 @@ def test_mcp_readonly_tools(tmp_path: Path) -> None:
         assert bucket_prop["enum"] == [
             "all",
             "mutual_funds",
-            "stocks",
+            "india_stocks",
+            "us_stocks",
             "etfs",
-            "equity",
             "nps",
             "fixed_gold",
+            "stocks",
+            "equity",
         ]
 
     with pytest.raises(ToolError):

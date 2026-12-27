@@ -1,13 +1,14 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import type { components } from "../../api/schema";
-import { apiJson } from "../../lib/api";
+import type { ScopedReport } from "../../hooks/useScopedReport";
 import { formatDayMonth } from "../../lib/istDate";
 import type { OverviewNavigate } from "../../lib/overview";
 import { unitsText } from "../../lib/units";
-import { DualMoney } from "../money/DualMoney";
 import { Money } from "../money/Money";
 import { Button, Callout, Card, SegmentedControl, Select } from "../ui";
 import { ChevronDown, ChevronRight } from "../ui/icons";
+import { REALIZED_CARD_ID } from "./OverviewMoneyStrip";
+import { RealizedMoney } from "./RealizedMoney";
 
 type RealizedProfitResponse = components["schemas"]["RealizedProfitResponse"];
 type Row = components["schemas"]["RealizedRowDto"];
@@ -31,22 +32,6 @@ const SALE_TYPES: Record<string, string> = {
 const periodOf = (row: Row, period: string): Period | undefined =>
   period === LIFETIME ? row.lifetime : row.by_fy[period];
 
-const FigureMoney: React.FC<{
-  period: Period;
-  currency: string | null;
-  figure: Figure;
-  privacy: boolean;
-}> = ({ period, currency, figure, privacy }) => (
-  <DualMoney
-    value={period.inr[figure]}
-    native={period.native?.[figure]}
-    nativeCurrency={currency}
-    privacy={privacy}
-    signed={figure === "gain"}
-    showArrow={figure === "gain"}
-  />
-);
-
 const PeriodCell: React.FC<{ row: Row; period: string; figure: Figure; privacy: boolean }> = ({
   row,
   period,
@@ -58,7 +43,7 @@ const PeriodCell: React.FC<{ row: Row; period: string; figure: Figure; privacy: 
     <td className="num">
       {found ? (
         <>
-          <FigureMoney
+          <RealizedMoney
             period={found}
             currency={row.native_currency}
             figure={figure}
@@ -125,7 +110,7 @@ const HoldingRows: React.FC<{
             </td>
             {FIGURES.map(({ value }) => (
               <td key={value} className="num text-sm">
-                <FigureMoney
+                <RealizedMoney
                   period={sale}
                   currency={row.native_currency}
                   figure={value}
@@ -139,44 +124,60 @@ const HoldingRows: React.FC<{
   );
 };
 
+/** The profit figures a person looks for first: lifetime, this year, then each asset class. */
+const Headline: React.FC<{ data: RealizedProfitResponse; total: Row; privacy: boolean }> = ({
+  data,
+  total,
+  privacy,
+}) => {
+  const figures = [
+    { key: LIFETIME, label: "Lifetime", row: total, period: total.lifetime },
+    {
+      key: "this-year",
+      label: `This year (FY ${data.current_fy})`,
+      row: total,
+      period: total.by_fy[data.current_fy],
+    },
+    ...(data.classes.length > 1 ? data.classes : []).map((group) => ({
+      key: group.key,
+      label: `${group.label}, lifetime`,
+      row: group.row,
+      period: group.row.lifetime,
+    })),
+  ];
+  return (
+    <dl
+      aria-label="Realized profit totals"
+      className="flex flex-wrap items-start gap-x-8 gap-y-3 border-b border-rule px-3 py-3"
+    >
+      {figures.map(({ key, label, row, period }) => (
+        <div key={key}>
+          <dt className="text-sm text-ink-muted">{label}</dt>
+          <dd className={`font-semibold tabular-nums ${key === LIFETIME ? "text-2xl" : "text-lg"}`}>
+            {period ? (
+              <RealizedMoney period={period} currency={row.native_currency} privacy={privacy} />
+            ) : (
+              <span className="text-sm font-normal text-ink-muted">No sales</span>
+            )}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+};
+
 /** What sales made or lost before tax, by asset class and year, down to each sale. */
 export const OverviewRealized: React.FC<{
-  panId: string;
-  bucket: string;
-  /** Changes when the page's own data is loaded again, so this follows an import or an edit. */
-  refreshToken: unknown;
+  report: ScopedReport<RealizedProfitResponse>;
   privacy: boolean;
   onNavigate: OverviewNavigate;
-}> = ({ panId, bucket, refreshToken, privacy, onNavigate }) => {
-  const scope = `${panId}|${bucket}`;
-  const [loaded, setLoaded] = useState<{ scope: string; data: RealizedProfitResponse } | null>(null);
-  const [error, setError] = useState<{ scope: string; message: string } | null>(null);
-  const [attempt, setAttempt] = useState(0);
+}> = ({ report, privacy, onNavigate }) => {
+  const { data, failed, retry } = report;
   const [figure, setFigure] = useState<Figure>("gain");
   const [byPerson, setByPerson] = useState(false);
   const [showSales, setShowSales] = useState(false);
   const [chosenPeriod, setChosenPeriod] = useState(LIFETIME);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const qs = new URLSearchParams({ bucket });
-    if (panId) qs.set("pan_id", panId);
-    apiJson<RealizedProfitResponse>(`/api/realized-profit?${qs}`, { signal: controller.signal })
-      .then((data) => {
-        if (controller.signal.aborted) return;
-        setLoaded({ scope, data });
-        setError(null);
-      })
-      .catch((err) => {
-        if (controller.signal.aborted) return;
-        setError({ scope, message: err instanceof Error ? err.message : "The server did not answer." });
-      });
-    return () => controller.abort();
-  }, [scope, panId, bucket, refreshToken, attempt]);
-
-  // Never another person's figures while the new ones load, nor old ones after a failed refresh.
-  const failed = error?.scope === scope ? error.message : null;
-  const data = !failed && loaded?.scope === scope ? loaded.data : null;
   const total = data?.total;
   if (!failed && !total) return null;
 
@@ -198,14 +199,14 @@ export const OverviewRealized: React.FC<{
     ));
 
   return (
-    <section className="space-y-2">
+    <section id={REALIZED_CARD_ID} tabIndex={-1} className="scroll-mt-16 space-y-2 outline-none">
       <h2 className="text-lg font-semibold tracking-tight">Realized profit and loss</h2>
       {failed && (
         <Callout
           tone="error"
           title="Realized profit and loss couldn't be loaded"
           action={
-            <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>
+            <Button size="sm" onClick={retry}>
               Try again
             </Button>
           }
@@ -215,6 +216,7 @@ export const OverviewRealized: React.FC<{
       )}
       {data && total && (
         <Card>
+          <Headline data={data} total={total.row} privacy={privacy} />
           <div className="flex flex-wrap items-center gap-2 px-3 py-2">
             <SegmentedControl
               label="Figure"

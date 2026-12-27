@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React from "react";
 import type { components } from "../../api/schema";
-import { apiJson } from "../../lib/api";
+import type { ScopedReport } from "../../hooks/useScopedReport";
 import { Money } from "../money/Money";
 import { Button, Callout, Card } from "../ui";
+import { CONTRIBUTIONS_CARD_ID } from "./OverviewMoneyStrip";
+import { SplitParts } from "./SplitParts";
 
 type ContributionsResponse = components["schemas"]["ContributionsResponse"];
 type Split = components["schemas"]["ContributionSplitDto"];
@@ -76,57 +78,35 @@ const rowKey = (row: { pan_id: string | null; label: string }) => row.pan_id ?? 
 
 /** How much new money went in as SIPs and as lump sums: into funds, and to a US broker. */
 export const OverviewContributions: React.FC<{
-  panId: string;
-  bucket: string;
-  /** Changes when the page's own data is loaded again, so this follows an import or an edit. */
-  refreshToken: unknown;
+  report: ScopedReport<ContributionsResponse>;
   privacy: boolean;
-}> = ({ panId, bucket, refreshToken, privacy }) => {
-  const scope = `${panId}|${bucket}`;
-  const [loaded, setLoaded] = useState<{ scope: string; data: ContributionsResponse } | null>(null);
-  const [error, setError] = useState<{ scope: string; message: string } | null>(null);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const qs = new URLSearchParams({ bucket });
-    if (panId) qs.set("pan_id", panId);
-    apiJson<ContributionsResponse>(`/api/contributions?${qs}`, { signal: controller.signal })
-      .then((data) => {
-        if (controller.signal.aborted) return;
-        setLoaded({ scope, data });
-        setError(null);
-      })
-      .catch((err) => {
-        if (controller.signal.aborted) return;
-        setError({ scope, message: err instanceof Error ? err.message : "The server did not answer." });
-      });
-    return () => controller.abort();
-  }, [scope, panId, bucket, refreshToken, attempt]);
-
-  // Never another person's figures while the new ones load, nor old ones after a failed refresh.
-  const failed = error?.scope === scope ? error.message : null;
-  const data = !failed && loaded?.scope === scope ? loaded.data : null;
+}> = ({ report, privacy }) => {
+  const { data, failed, retry } = report;
   const funds = data?.mutual_funds;
   const deposits = data?.us_deposits;
   const listErrors = data?.us_deposits_errors ?? [];
   if (!failed && !funds && !deposits && listErrors.length === 0) return null;
 
   return (
-    <section className="space-y-2">
+    <section id={CONTRIBUTIONS_CARD_ID} tabIndex={-1} className="scroll-mt-16 space-y-2 outline-none">
       <h2 className="text-lg font-semibold tracking-tight">SIP and lump sum</h2>
       {failed && (
         <Callout
           tone="error"
           title="SIP and lump sum totals couldn't be loaded"
           action={
-            <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>
+            <Button size="sm" onClick={retry}>
               Try again
             </Button>
           }
         >
           {failed}
         </Callout>
+      )}
+      {data?.total.split && (
+        <Card className="p-3">
+          <SplitParts money={data.total} privacy={privacy} large />
+        </Card>
       )}
       {funds && (
         <SplitTable

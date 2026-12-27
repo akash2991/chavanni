@@ -44,6 +44,7 @@ from chavanni.core.ledger.engine import (
 )
 from chavanni.core.ledger.models import (
     HUNDRED,
+    US_MONEY_BUCKETS,
     ZERO,
     ForeignHoldingBreakdown,
     HoldingSummary,
@@ -241,6 +242,8 @@ def _s(v: Decimal | None, places: int = 2) -> str | None:
 def bucket_label(bucket: str) -> str:
     return {
         "mutual_funds": "Mutual Funds",
+        "us_stocks": "US Stocks",
+        "india_stocks": "India Stocks",
         "stocks": "Stocks",
         "etfs": "ETFs",
         "equity": "Stocks & ETFs",
@@ -1054,9 +1057,9 @@ def compute_overview(
 
     us_basis: str | None = None
     if deposit_errors:
-        us_basis = US_FLOWS_UNKNOWN if bucket == "all" or us_left_out else None
-    elif bucket != "all":
-        # A deposit belongs to no asset type.
+        us_basis = US_FLOWS_UNKNOWN if bucket in US_MONEY_BUCKETS or us_left_out else None
+    elif bucket not in US_MONEY_BUCKETS:
+        # A deposit can't be split between narrower asset types.
         us_basis = US_FLOWS_LEFT_OUT if us_left_out else None
     elif deposits:
         us_basis = US_FLOWS_FROM_DEPOSITS

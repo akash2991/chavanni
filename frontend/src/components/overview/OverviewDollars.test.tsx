@@ -61,7 +61,7 @@ describe("US holdings on Summary", () => {
 
   it.each([
     ["deposits", /US figures are bank deposits to the broker/],
-    ["left_out", /Choose All to see them/],
+    ["left_out", /shown under All and US stocks/],
     ["unknown", /US money is missing from this chart.*Deposit 3: date is in the future\./],
     [null, null],
   ])("says how the cashflow chart treats US money: %s", (basis, words) => {
