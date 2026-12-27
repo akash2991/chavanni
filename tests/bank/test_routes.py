@@ -11,7 +11,7 @@ from chavanni.core.bank.display import masked
 from chavanni.web.app import create_app
 from tests.bank.world import FUND_HOUSE, World
 from tests.support.app import client_for
-from tests.support.bank_files import funds_cells, hdfc_cells, xlsx
+from tests.support.bank_files import axis_cells, funds_cells, hdfc_cells, xlsx
 
 ROWS = [
     ("2025-04-03", "UPI-KIRAN RAO-9000000001@YBL-UTIB0000001-500000000001-UPI", "", "5000", ""),
@@ -129,11 +129,24 @@ def test_a_brokers_file_needs_an_owner(client: TestClient, world: World) -> None
     assert client.get("/api/bank/reconcile").json()["broker_funds"][0]["closes"] is True
 
 
+def test_a_huf_is_an_owner_of_its_own_in_the_header_list(client: TestClient) -> None:
+    assert client.get("/api/bank/other-owners").json() == []
+    save(client, preview(client, hdfc_cells(ROWS)))
+    assert client.get("/api/bank/other-owners").json() == []
+    save(client, preview(client, axis_cells([("2025-05-01", "INTEREST PAID", "", "", "40")])))
+    huf, = client.get("/api/bank/other-owners").json()
+    assert huf["label"].endswith("HUF")
+    rows = client.get("/api/bank/transactions", params={"owner": huf["id"]}).json()
+    assert (rows["total"], rows["amount_in"]) == (1, "40.00")
+    everyone = client.post("/api/bank/find", json={"text": "interest paid", "owner": huf["id"]}).json()
+    assert everyone["total"] == 1
+
+
 def test_every_route_needs_a_session(world: World) -> None:
     with TestClient(create_app(world.cfg), base_url="https://localhost") as stranger:
         stranger.headers["Origin"] = "https://localhost"
-        for path in ("overview", "transactions", "reconcile"):
+        for path in ("overview", "transactions", "reconcile", "other-owners"):
             assert stranger.get(f"/api/bank/{path}").status_code == 401
-        for path in ("links", "loans", "family-names", "settings", "import/commit", "import/preview",
+        for path in ("find", "links", "loans", "family-names", "settings", "import/commit", "import/preview",
                      "transactions/1/category"):
             assert stranger.post(f"/api/bank/{path}", json={}).status_code == 401

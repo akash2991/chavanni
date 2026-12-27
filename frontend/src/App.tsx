@@ -15,6 +15,7 @@ import { Button, Callout, Card, Spinner, TooltipProvider } from "./components/ui
 import { hasOpenFocusTrap } from "./hooks/useFocusTrap";
 import { useCurrencyChoice } from "./hooks/useCurrencyChoice";
 import { useAuthStatus } from "./hooks/useAuthStatus";
+import { useBankScope } from "./hooks/useBankScope";
 import { useHoldingDetail } from "./hooks/useHoldingDetail";
 import { useLedgerData } from "./hooks/useLedgerData";
 import { useTheme } from "./theme/store";
@@ -239,9 +240,10 @@ function isLegacyInboxJobsUrl(hash: string, searchText: string, pathname = ""): 
   return tabParam === "jobs" || Boolean(jobParam);
 }
 
-/** `#reconcile?view=units` opens the units check; the page starts on Bank and investments. */
+/** `#reconcile?view=units` opens the units check, `files` the source files; else it starts on Bank and investments. */
 function reconcileViewIn(hash: string): ReconcileView {
-  return new URLSearchParams(hash.split("?")[1] ?? "").get("view") === "units" ? "units" : "bank";
+  const view = new URLSearchParams(hash.split("?")[1] ?? "").get("view");
+  return view === "units" || view === "files" ? view : "bank";
 }
 
 function initialTab(): NavTab {
@@ -287,6 +289,8 @@ const AppRoot: React.FC = () => {
   );
   // Reconcile asked for bank statements, so Bank opens on Import.
   const [bankImport, setBankImport] = useState(false);
+  // What to look for on Bank, from the quick search. Never in the URL: it can be a payment reference.
+  const [bankFind, setBankFind] = useState("");
   // Set by the Inbox while files wait in Import; it keeps the page mounted on other tabs.
   const [inboxUnfinished, setInboxUnfinished] = useState(false);
   useEffect(() => {
@@ -300,6 +304,11 @@ const AppRoot: React.FC = () => {
   // The PAN scope is held as the opaque `pan_id` from /api/meta, never the PAN, so it can go in
   // query strings without reaching access logs or browser history.
   const [selectedPan, setSelectedPan] = useState("");
+  const bankScope = useBankScope(
+    tab === "bank" || (tab === "reconcile" && reconcileView !== "units"),
+    selectedPan,
+    setSelectedPan
+  );
   // Apply the URL's opaque scope after loading the PAN list.
   const pendingPanRefFromUrl = useRef<string | null>(INITIAL_URL_STATE.panRef);
   const [selectedBucket, setSelectedBucket] = useState("all");
@@ -872,6 +881,7 @@ const AppRoot: React.FC = () => {
             setInboxJob(null);
             setReconcileView("bank");
             setBankImport(false);
+            setBankFind("");
             setTab(target);
             if (target !== "holdings") {
               setSelectedInstrumentId(null);
@@ -977,8 +987,12 @@ const AppRoot: React.FC = () => {
     if (fyParam) setSelectedFy(fyParam);
     const tabParam = params.get("tab");
     // The links about units came first, and don't name a view.
-    if (target === "reconcile") setReconcileView(params.get("view") === "bank" ? "bank" : "units");
+    if (target === "reconcile") {
+      const view = params.get("view");
+      setReconcileView(view === "bank" || view === "files" ? view : "units");
+    }
     setBankImport(false);
+    setBankFind("");
     if (target === "inbox") {
       const jobParam = params.get("job");
       if (jobParam || tabParam === "jobs") {
@@ -1387,6 +1401,9 @@ const AppRoot: React.FC = () => {
     ? scopeLabel(loadedScopePan, loadedScopeBucket, pans)
     : "";
   const currentScopeName = scopeLabel(selectedPan, selectedBucket, pans);
+  const ownerLabel =
+    panById(pans, selectedPan)?.label ??
+    bankScope.extraOwners?.find((o) => o.value === bankScope.owner)?.label;
   const pagePan = tabDataStaleForChoice ? loadedScopePan : selectedPan;
   const pageBucket = tabDataStaleForChoice ? loadedScopeBucket : selectedBucket;
 
@@ -1429,6 +1446,7 @@ const AppRoot: React.FC = () => {
           setInboxJob(null);
           setReconcileView("bank");
           setBankImport(false);
+          setBankFind("");
           setTab(t);
           if (t !== "holdings") {
             setSelectedInstrumentId(null);
@@ -1439,11 +1457,10 @@ const AppRoot: React.FC = () => {
           }
         })
       }
-      // This view lists HUFs and bank accounts too, so it has its own person filter.
-      hideScope={tab === "reconcile" && reconcileView === "bank"}
+      extraOwners={bankScope.extraOwners}
       pans={pans}
-      selectedPan={selectedPan}
-      onSelectPan={(pan) => leavePanel(() => setSelectedPan(pan))}
+      selectedPan={bankScope.owner}
+      onSelectPan={(pan) => leavePanel(() => bankScope.selectOwner(pan))}
       selectedBucket={selectedBucket}
       onSelectBucket={(bucket) => leavePanel(() => setSelectedBucket(bucket))}
       sampleMode={dataMode === "sample"}
@@ -1747,9 +1764,11 @@ const AppRoot: React.FC = () => {
                     : undefined
                 }
                 privacy={privacy}
-                initialOwner={selectedPan}
+                owner={bankScope.owner}
+                ownerLabel={ownerLabel}
                 onImportStatements={() => {
                   setBankImport(true);
+                  setBankFind("");
                   setTab("bank");
                 }}
                 units={
@@ -1772,8 +1791,14 @@ const AppRoot: React.FC = () => {
               <BankPage
                 privacy={privacy}
                 themeKey={themeKey}
-                initialOwner={selectedPan}
+                owner={bankScope.owner}
+                onImported={bankScope.refreshOwners}
                 startOnImport={bankImport}
+                findText={bankFind}
+                onOpenHolding={(instrumentId) => {
+                  setSelectedInstrumentId(instrumentId);
+                  setTab("holdings");
+                }}
                 onOpenReconcile={() => {
                   setReconcileView("bank");
                   setTab("reconcile");
@@ -2107,6 +2132,12 @@ const AppRoot: React.FC = () => {
       privacy={privacy}
       holdings={holdings}
       onNavigate={(path) => leavePanel(() => navigateQualityPath(path))}
+      onFindPayment={(text) =>
+        leavePanel(() => {
+          navigateQualityPath("/bank");
+          setBankFind(text);
+        })
+      }
       onSelectPan={(pan) => leavePanel(() => setSelectedPan(pan))}
       onOpenManual={() =>
         leavePanel(() => {

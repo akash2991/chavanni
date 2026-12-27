@@ -20,7 +20,7 @@ type Transactions = components["schemas"]["BankTransactionsResponse"];
 const PAGE_SIZE = 50;
 const AUTOMATIC = "automatic";
 
-const CategoryDialog: React.FC<{
+export const CategoryDialog: React.FC<{
   row: BankTransaction;
   data: BankOverview;
   onClose: () => void;
@@ -210,8 +210,8 @@ export const BankTransactionsTab: React.FC<{
       <div className="flex flex-wrap items-center gap-2">
         <div className="w-full sm:max-w-xs">
           <Input
-            aria-label="Search transactions"
-            placeholder="Search name, text or amount"
+            aria-label="Filter this list"
+            placeholder="Filter by name, text or amount"
             value={typed}
             icon={<Search />}
             onChange={(e) => setTyped(e.target.value)}

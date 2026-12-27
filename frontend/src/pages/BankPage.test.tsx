@@ -57,17 +57,48 @@ function serve(first: object = overview(), replies: Record<string, object> = {})
     return Promise.resolve(new Response(JSON.stringify(body)));
   });
   vi.stubGlobal("fetch", mock);
+  return mock;
 }
-const show = (privacy = false) =>
-  render(
+const FOUND = {
+  results: [
+    {
+      how: "exact", day: "2025-05-06", direction: "out", amount: "5000.00", owner_label: "Asha",
+      account: "HDFC Bank ••1111", payee: "FUND HOUSE", method: "NEFT",
+      narration: "NEFT-FUND HOUSE-500000000042", reference: "500000000042", explained: true,
+      title: "Paid for this investment", detail: "You linked them.",
+      paid_for: [
+        { name: "Sample Flexi Cap Fund", day: "2025-05-06", amount: "5000.00", units: "10", usd: null, instrument_id: 4 },
+      ],
+      todo: [],
+      source: { file_name: "bank.xlsx", period_from: "2025-04-01", period_to: "2026-03-31", row: 7 },
+      transaction: TRANSACTIONS.rows[0],
+    },
+    {
+      how: "exact", day: "2025-05-07", direction: "out", amount: "700.00", owner_label: "Ravi",
+      account: "Mutual funds", payee: "Sample Debt Fund", method: null, narration: null, reference: null,
+      explained: false, title: "No bank payment is matched with this record", detail: "",
+      paid_for: [], todo: [{ action: "statement", text: "Missing: Ravi's bank statement." }],
+      source: null, transaction: null,
+    },
+  ],
+  total: 2, elsewhere: 0,
+};
+const find = async (text: string) =>
+  fireEvent.change(await screen.findByLabelText("Find a transaction", { selector: "input" }), { target: { value: text } });
+
+const page = (privacy = false, more: object = {}) => (
     <BankPage
       privacy={privacy}
       themeKey="t"
-      initialOwner=""
+      owner=""
       startOnImport={false}
+      onImported={() => undefined}
       onOpenReconcile={() => undefined}
+      onOpenHolding={() => undefined}
+      {...more}
     />
-  );
+);
+const show = (privacy = false, more: object = {}) => render(page(privacy, more));
 
 afterEach(() => {
   cleanup();
@@ -98,6 +129,18 @@ describe("BankPage", () => {
     expect(screen.getByRole("button", { name: "Choose files" })).toBeTruthy();
   });
 
+  it("follows the person chosen in the header, and has no list of people itself", async () => {
+    const mock = serve();
+    const { rerender } = show();
+    await screen.findByText("Where money went");
+    expect(screen.queryByText(/Whole family/)).toBeNull();
+    expect(screen.queryByLabelText("Person")).toBeNull();
+    rerender(page(false, { owner: "huf:sample" }));
+    await screen.findByText("Where money went");
+    const urls = mock.mock.calls.map(([u]) => String(u));
+    expect(urls.at(-1)).toContain("owner=huf%3Asample");
+  });
+
   it("says when the server fails, with a way to try again", async () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response("{}", { status: 500 }))));
     show();
@@ -113,6 +156,42 @@ describe("BankPage", () => {
     const dialog = await screen.findByRole("dialog");
     const all = within(dialog).getByRole("button", { name: "Apply to all 3 to this payee" });
     expect((all as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("finds a payment, says why and where from, and keeps the text out of the URL", async () => {
+    const mock = serve(overview(), { "/api/bank/find": FOUND });
+    const onOpenHolding = vi.fn();
+    show(false, { onOpenHolding });
+    await find("500000000042");
+    expect(await screen.findByText("Paid for this investment")).toBeTruthy();
+    expect(screen.getByText(/bank\.xlsx, row 7/)).toBeTruthy();
+    expect(screen.getByText("Missing: Ravi's bank statement.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Open holding/ }));
+    expect(onOpenHolding).toHaveBeenCalledWith(4);
+    expect(mock.mock.calls.some(([u]) => String(u).includes("500000000042"))).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: /Add a statement/ }));
+    expect(screen.queryByText("Paid for this investment")).toBeNull();
+    expect(screen.getByRole("button", { name: "Choose files" })).toBeTruthy();
+  });
+
+  it("hides the bank's text, reference and amounts of a result in privacy mode", async () => {
+    serve(overview(), { "/api/bank/find": FOUND });
+    const { container } = show(true);
+    await find("fund house");
+    await screen.findByText("Paid for this investment");
+    expect(container.textContent).not.toContain("500000000042");
+    expect(container.textContent).not.toMatch(/₹\d/);
+    expect(screen.getAllByText("Hidden in privacy mode").length).toBe(2);
+  });
+
+  it("says who was searched and offers everyone when nothing is found", async () => {
+    const mock = serve(overview(), { "/api/bank/find": { results: [], total: 0, elsewhere: 3 } });
+    show(false, { owner: "p1", findText: "sample 700" });
+    expect(await screen.findByText(/Nothing found, for Asha only/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Search everyone (3 more)" }));
+    expect(await screen.findByText(/among everyone/)).toBeTruthy();
+    const bodies = mock.mock.calls.filter(([u]) => String(u).includes("/find")).length;
+    expect(bodies).toBe(2);
   });
 
   it("asks whose broker account a funds statement is before saving", async () => {

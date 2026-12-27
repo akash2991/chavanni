@@ -62,6 +62,7 @@ from chavanni.web.routes import (
     review,
     sample,
     settings,
+    source_files,
     spa,
     tax,
     updates,
@@ -494,6 +495,7 @@ def create_app(
     app.include_router(tax.instrument_router)
     app.include_router(reconcile.router)
     app.include_router(bank.router)
+    app.include_router(source_files.router)
     app.include_router(tax.router)
     app.include_router(analytics.router)
     app.include_router(imports.router)

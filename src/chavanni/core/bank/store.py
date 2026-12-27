@@ -120,6 +120,24 @@ def _canonical(value: Decimal) -> str:
     return f"{value.quantize(Decimal('0.01')):f}"
 
 
+RowKey = tuple[str, str, str, str, int]
+
+
+def row_keys(statement: BankStatement) -> dict[RowKey, BankRow]:
+    """Each row by what makes it the same payment as a saved one, in the file's order.
+
+    Not the narration: banks shorten it differently from one download to the next. The balance and
+    the count tell apart two equal payments on one day.
+    """
+    seen: Counter[tuple[str, ...]] = Counter()
+    keyed: dict[RowKey, BankRow] = {}
+    for row in statement.rows:
+        key = (row.date.isoformat(), _canonical(row.debit), _canonical(row.credit), _canonical(row.balance))
+        keyed[(*key, seen[key])] = row
+        seen[key] += 1
+    return keyed
+
+
 def plan_import(conn: sqlite3.Connection, statement: BankStatement) -> ImportPlan:
     """Compare a checked statement with what is saved. Needs the bank tables to exist."""
     kind, owner_id, label = find_owner(conn, statement)
@@ -132,15 +150,10 @@ def plan_import(conn: sqlite3.Connection, statement: BankStatement) -> ImportPla
     account_id = found[0] if found else None
 
     positions: Counter[date] = Counter()
-    seen: Counter[tuple[str, ...]] = Counter()
-    in_file: dict[tuple[object, ...], tuple[int, int, BankRow]] = {}
-    for row in statement.rows:
-        # Not the narration: banks shorten it differently from one download to the next. The
-        # balance and the count tell apart two equal payments on one day.
-        key = (row.date.isoformat(), _canonical(row.debit), _canonical(row.credit), _canonical(row.balance))
-        in_file[(*key, seen[key])] = (positions[row.date], seen[key], row)
+    in_file: dict[RowKey, tuple[int, int, BankRow]] = {}
+    for key, row in row_keys(statement).items():
+        in_file[key] = (positions[row.date], key[-1], row)
         positions[row.date] += 1
-        seen[key] += 1
 
     saved = {
         tuple(r)
@@ -261,10 +274,11 @@ def save_statement(
             "SELECT id FROM bank_accounts WHERE number_hash = ?", (hashed,)
         ).fetchone()[0]
         digest = hashlib.sha256(raw).hexdigest()
-        if conn.execute(
-            "SELECT 1 FROM bank_statements WHERE account_id = ? AND file_sha256 = ?",
+        if known := conn.execute(
+            "SELECT id FROM bank_statements WHERE account_id = ? AND file_sha256 = ?",
             (account_id, digest),
         ).fetchone():
+            fill_source_rows(conn, known[0], statement)
             return plan
         statement_id = conn.execute(
             "INSERT INTO bank_statements (account_id, file_sha256, file_name, period_from, "
@@ -279,19 +293,42 @@ def save_statement(
         ).lastrowid
         conn.executemany(
             "INSERT INTO bank_transactions (account_id, statement_id, txn_date, day_position, "
-            "value_date, narration, reference, debit, credit, balance, occurrence) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "value_date, narration, reference, debit, credit, balance, occurrence, source_row) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [
                 (
                     account_id, statement_id, r.date.isoformat(), position,
                     r.value_date.isoformat() if r.value_date else None, r.narration, r.reference,
                     _canonical(r.debit), _canonical(r.credit), _canonical(r.balance), occurrence,
+                    r.line,
                 )
                 for position, occurrence, r in plan.new_rows
             ],
         )
         bump_revision(conn)
     return plan
+
+
+def fill_source_rows(
+    conn: sqlite3.Connection, statement_id: int, statement: BankStatement
+) -> int:
+    """Give rows saved before row numbers were kept their number in the file that added them.
+
+    Inside the caller's transaction. Returns how many were found; one without exactly the saved
+    figures and text in the file is left as it is.
+    """
+    in_file = row_keys(statement)
+    found = []
+    for r in conn.execute(
+        "SELECT txn_date, debit, credit, balance, occurrence, id, narration, reference "
+        "FROM bank_transactions WHERE statement_id = ? AND source_row IS NULL",
+        (statement_id,),
+    ):
+        row = in_file.get(tuple(r)[:5])
+        if row is not None and (row.narration, row.reference) == (r["narration"], r["reference"]):
+            found.append((row.line, r["id"]))
+    conn.executemany("UPDATE bank_transactions SET source_row = ? WHERE id = ?", found)
+    return len(found)
 
 
 def set_family_name(conn: sqlite3.Connection, name: str, owner_id: str) -> None:

@@ -119,6 +119,11 @@ _STEPS = (
         UNIQUE (owner_id, broker, paid_on, amount, direction, reference, occurrence)
     ) STRICT;
     """,
+    # The row's number in the file that added it. NULL until the file is read again (`repair.py`).
+    """
+    ALTER TABLE bank_transactions ADD COLUMN source_row INTEGER;
+    ALTER TABLE bank_broker_transfers ADD COLUMN source_row INTEGER;
+    """,
 )
 BANK_SCHEMA_VERSION = len(_STEPS)
 

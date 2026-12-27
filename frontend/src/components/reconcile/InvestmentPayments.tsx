@@ -321,11 +321,10 @@ const Providers: React.FC<{
 
 /** Every investment against its bank payment, both ways: what closes, and what is still open. */
 export const InvestmentPayments: React.FC<{
-  initialOwner: string;
+  owner: string;
   privacy: boolean;
   onImportStatements: () => void;
-}> = ({ initialOwner, privacy, onImportStatements }) => {
-  const [owner, setOwner] = useState(initialOwner);
+}> = ({ owner, privacy, onImportStatements }) => {
   const [fy, setFy] = useState("");
   const [provider, setProvider] = useState("");
   const [show, setShow] = useState<Show>("open");
@@ -361,16 +360,6 @@ export const InvestmentPayments: React.FC<{
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Select
-          label="Person"
-          className="sm:w-48"
-          value={owner}
-          onValueChange={setOwner}
-          options={[
-            { value: "", label: "Whole family" },
-            ...shell.owners.map((o) => ({ value: o.id, label: o.label })),
-          ]}
-        />
         <Select
           label="Financial year"
           className="sm:w-48"
