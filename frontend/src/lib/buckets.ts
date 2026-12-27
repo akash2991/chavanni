@@ -12,9 +12,22 @@ export const ASSET_BUCKETS: readonly AssetBucket[] = [
   { id: "us_stocks", label: "US stocks", short: "US" },
   { id: "etfs", label: "ETFs" },
   { id: "nps", label: "NPS" },
-  { id: "fixed_gold", label: "Fixed/Gold" },
+  { id: "fixed", label: "Fixed" },
+  { id: "metals", label: "Metals" },
 ];
 
+/** The second choice, shown while Metals is on. */
+export const METAL_BUCKETS: readonly AssetBucket[] = [
+  { id: "metals", label: "All" },
+  { id: "gold", label: "Gold" },
+  { id: "silver", label: "Silver" },
+];
+
+/** The asset filter that is on when `id` is chosen: Gold and Silver sit under Metals. */
+export function topBucket(id: string): string {
+  return METAL_BUCKETS.some((b) => b.id === id) ? "metals" : id;
+}
+
 export function bucketLabel(id: string): string {
-  return ASSET_BUCKETS.find((b) => b.id === id)?.label ?? id;
+  return [...ASSET_BUCKETS, ...METAL_BUCKETS].find((b) => b.id === id)?.label ?? id;
 }

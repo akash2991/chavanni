@@ -327,13 +327,15 @@ def _map_overview_holding(
     h: HoldingSummary,
     total_market_value: Decimal,
     foreign: Mapping[int, ForeignHoldingBreakdown],
+    ledger: Ledger,
 ) -> OverviewHoldingData:
     mv = h.market_value or ZERO
     wt = (mv / total_market_value * HUNDRED) if total_market_value > ZERO else ZERO
     native = foreign.get(h.instrument_id)
+    inst = ledger.instruments.get(h.instrument_id)
     return OverviewHoldingData(
         instrument_id=h.instrument_id,
-        name=h.name,
+        name=inst.display_name if inst is not None else h.name,
         kind=h.kind,
         market_value=_s(mv) or "0.00",
         cost_basis=_s(h.cost_basis),
@@ -803,48 +805,19 @@ def compute_overview(
     for r in reconcile_rows_ov:
         if r.status != "mismatch":
             continue
-        hm = next((h for h in holdings_list if h.instrument_id == r.instrument_id), None)
-        if hm is not None:
-            lbl = classify_asset_label(
-                hm.kind,
-                hm.scheme_basis,
-                isin=hm.isin,
-                name=hm.name,
-                category=hm.category,
-                sub_category=hm.sub_category,
-                ticker=hm.ticker,
-                currency=ledger.instruments[hm.instrument_id].currency,
-            )
-        else:
-            inst = ledger.instruments.get(r.instrument_id)
-            if inst is None:
-                continue
-            lbl = classify_asset_label(
-                inst.effective_kind,
-                scheme_class_on(ledger, inst.id, ledger.as_of).basis,
-                isin=inst.isin,
-                name=inst.name,
-                category=inst.category,
-                sub_category=inst.sub_category,
-                ticker=inst.ticker,
-                currency=inst.currency,
-            )
+        inst = ledger.instruments.get(r.instrument_id)
+        if inst is None:
+            continue
+        fund_class = scheme_class_on(ledger, inst.id, ledger.as_of)
+        lbl = inst.allocation_label(fund_class.basis, guessed=fund_class.guessed)
         scope_mismatches_by_label.setdefault(lbl, []).extend(
             mismatch_reasons(ledger, [r], pan=pan or None)
         )
     alloc_map: dict[str, dict[str, Decimal]] = {}
     alloc_holdings: dict[str, list] = {}
     for h in holdings_list:
-        lbl = classify_asset_label(
-            h.kind,
-            h.scheme_basis,
-            isin=h.isin,
-            name=h.name,
-            category=h.category,
-            sub_category=h.sub_category,
-            ticker=h.ticker,
-            guessed=h.scheme_basis_source == "guess",
-            currency=ledger.instruments[h.instrument_id].currency,
+        lbl = ledger.instruments[h.instrument_id].allocation_label(
+            h.scheme_basis, guessed=h.scheme_basis_source == "guess"
         )
         alloc_holdings.setdefault(lbl, []).append(h)
         entry = alloc_map.setdefault(
@@ -957,7 +930,7 @@ def compute_overview(
     # Visual dashboard slices: top holdings, gainers, losers, 12M cashflow pace
     priced_h = [h for h in holdings_list if h.market_value is not None and h.market_value > ZERO]
     tot_mv_h = sum((h.market_value for h in priced_h if h.market_value is not None), ZERO)
-    top_holdings = [_map_overview_holding(h, tot_mv_h, foreign_map) for h in priced_h[:8]]
+    top_holdings = [_map_overview_holding(h, tot_mv_h, foreign_map, ledger) for h in priced_h[:8]]
     gainers = sorted(
         [
             h
@@ -1179,8 +1152,8 @@ def compute_overview(
             for s in lt.sector_allocation[:8]
         ],
         top_holdings=top_holdings,
-        top_gainers=[_map_overview_holding(h, tot_mv_h, foreign_map) for h in gainers],
-        top_losers=[_map_overview_holding(h, tot_mv_h, foreign_map) for h in losers],
+        top_gainers=[_map_overview_holding(h, tot_mv_h, foreign_map, ledger) for h in gainers],
+        top_losers=[_map_overview_holding(h, tot_mv_h, foreign_map, ledger) for h in losers],
         monthly_cashflows=monthly_cfs,
         us_cashflow_basis=us_basis,
         us_cashflow_errors=list(deposit_errors) if us_basis == US_FLOWS_UNKNOWN else [],

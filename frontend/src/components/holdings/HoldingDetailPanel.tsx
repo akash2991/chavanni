@@ -1,3 +1,4 @@
+import { holdingName } from "../../lib/holdingName";
 import React, { useEffect, useContext, useMemo, useRef, useState } from "react";
 import type { components } from "../../api/schema";
 import type { Shortfall } from "../../lib/api";
@@ -327,12 +328,12 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
     <QualityUiContext.Provider value={panelQualityUi}>
     <RightPanel
       open={detail !== null}
-      title={detail?.holding.name || ""}
+      title={detail ? holdingName(detail.holding) : ""}
       subtitle={
         detail
           ? detail.holding.us_wallet
             ? "Dollar cash at your broker"
-            : `${instrumentKindLabel(detail.holding.kind)} · ${
+            : `${detail.holding.full_name || instrumentKindLabel(detail.holding.kind)} · ${
                 detail.holding.isin || detail.holding.ticker || "Manual"
               }`
           : undefined

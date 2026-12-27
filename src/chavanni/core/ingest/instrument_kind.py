@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
-import re
-
 from chavanni.core.ledger.disclosure_rows import (
     is_government_security_isin,
     isin_security_kind,
     valid_isin,
 )
+from chavanni.core.ledger.metals import SGB_NAME_RE
 from chavanni.core.ledger.models import is_etf_instrument, is_fund_isin
 from chavanni.core.sgb import tranche_for_isin
-
-_SGB_NAME_RE = re.compile(r"^\s*(?:sgb|sovereign\s+gold\s+bond)\b", re.IGNORECASE)
 
 
 def kind_for_isin(kind: str, isin: str | None) -> str:
@@ -49,7 +46,7 @@ def sgb_instrument(
         return True
     if (ticker or "").strip().upper().startswith("SGB"):
         return True
-    return bool(_SGB_NAME_RE.match(name or ""))
+    return bool(SGB_NAME_RE.match(name or ""))
 
 
 def instrument_kind_for_row(

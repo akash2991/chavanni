@@ -17,7 +17,7 @@ import {
   Settings,
 } from "../ui/icons";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ASSET_BUCKETS } from "../../lib/buckets";
+import { ASSET_BUCKETS, METAL_BUCKETS, topBucket, type AssetBucket } from "../../lib/buckets";
 import { panOptionLabel } from "../../lib/pan";
 import { BrandMark } from "../common/BrandMark";
 import { ThemeMenu } from "../common/ThemePicker";
@@ -234,7 +234,12 @@ export const AppShell: React.FC<AppShellProps> = ({
     clearIntent(`bucket:${id}`);
     onSelectBucket(id);
   };
-  const bucketItems = ASSET_BUCKETS.map((b) => ({
+  const selectedTop = topBucket(selectedBucket);
+  const chooseTopBucket = (id: string) => {
+    // Pressing Metals again keeps Gold or Silver on, as pressing any other chosen filter does.
+    if (id !== selectedTop) chooseBucket(id);
+  };
+  const segments = (buckets: readonly AssetBucket[], selected: string) => buckets.map((b) => ({
     value: b.id,
     label: (
       <span data-bucket={b.id} className="inline-flex items-center gap-1">
@@ -244,10 +249,11 @@ export const AppShell: React.FC<AppShellProps> = ({
           </span>
         )}
         <span className={b.short && "max-sm:sr-only"}>{b.label}</span>
-        {loading && selectedBucket === b.id && <Spinner className="size-2.5" />}
+        {loading && selected === b.id && <Spinner className="size-2.5" />}
       </span>
     ),
   }));
+  const bucketItems = segments(ASSET_BUCKETS, selectedTop);
 
   useEffect(() => {
     if (!moreOpen) return;
@@ -463,8 +469,8 @@ export const AppShell: React.FC<AppShellProps> = ({
                   <SegmentedControl
                     label="Asset type"
                     size="sm"
-                    value={selectedBucket}
-                    onValueChange={chooseBucket}
+                    value={selectedTop}
+                    onValueChange={chooseTopBucket}
                     items={bucketItems}
                   />
                 </div>
@@ -581,10 +587,28 @@ export const AppShell: React.FC<AppShellProps> = ({
             <SegmentedControl
               label="Asset type filter"
               size="sm"
-              value={selectedBucket}
-              onValueChange={chooseBucket}
+              value={selectedTop}
+              onValueChange={chooseTopBucket}
               items={bucketItems}
             />
+          </section>
+        )}
+        {showScopeBar && selectedTop === "metals" && (
+          <section
+            aria-label="Metal filter"
+            className="px-3 sm:px-6 py-1.5 border-b border-rule bg-surface flex flex-wrap items-center gap-x-3 gap-y-1"
+            {...bucketIntentProps}
+          >
+            <SegmentedControl
+              label="Metal"
+              size="sm"
+              value={selectedBucket}
+              onValueChange={chooseBucket}
+              items={segments(METAL_BUCKETS, selectedBucket)}
+            />
+            {selectedBucket !== "metals" && (
+              <span className="text-xs text-ink-muted">Funds holding both are under All.</span>
+            )}
           </section>
         )}
 

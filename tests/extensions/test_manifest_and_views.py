@@ -24,7 +24,7 @@ from chavanni.core.extensions.manifest import (
 )
 from chavanni.core.extensions.views import build_plugin_views, build_sample_plugin_views
 from chavanni.core.extensions.wasm_runner import WASM_MAGIC
-from chavanni.core.ledger.models import Instrument, classify_asset_label
+from chavanni.core.ledger.models import Instrument
 from chavanni.core.tax.fund_class import automatic_class
 
 VALID_MANIFEST = """
@@ -172,12 +172,12 @@ def test_sample_holdings_use_the_values_of_real_ones() -> None:
     sample = build_sample_plugin_views(["holdings", "overview"])
     for item in sample["holdings"]["items"]:
         unset = dict.fromkeys(f.name for f in fields(Instrument))
-        real = Instrument(**{**unset, "name": item["name"], "kind": item["kind"], "metadata": {}})
-        assert item["bucket"] == real.bucket
         about = {key: item[key] for key in ("name", "kind", "category", "sub_category")}
+        real = Instrument(**{**unset, **about, "metadata": {}})
+        assert item["bucket"] == real.bucket
         tax_class = automatic_class(**about)
-        assert item["allocation_label"] == classify_asset_label(
-            item["kind"], tax_class.from_fy2025, guessed=tax_class.from_fy2025_source == "guess"
+        assert item["allocation_label"] == real.allocation_label(
+            tax_class.from_fy2025, guessed=tax_class.from_fy2025_source == "guess"
         )
         if item["kind"] == "mutual_fund":
             assert tax_class.from_fy2025_source != "guess"

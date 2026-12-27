@@ -391,23 +391,35 @@ def test_bucket_filtering_stocks_etfs_mfs_across_endpoints(tmp_path: Path) -> No
         assert inc_etfs["total_income"] == "0.00"
 
 
+def test_transactions_and_lots_call_an_etf_by_its_symbol(tmp_path: Path) -> None:
+    cfg, client = _auth_client(tmp_path)
+    conn = connect_rw(cfg.db_path)
+    seed_demo_data(conn)
+    conn.close()
+    with client:
+        for path in ("lots", "events"):
+            rows = client.get(f"/api/{path}?bucket=etfs").json()
+            assert rows and {r["instrument_name"] for r in rows} == {"GOLDBEES"}
+
+
 def test_every_holding_is_under_one_asset_filter(tmp_path: Path) -> None:
     def matches(kind: str, currency: str, isin: str | None = None) -> set[str]:
         inst = Instrument(
             1, kind, isin, None, None, None, "Sample", None, None, None, None, None, None, None,
             None, currency, {},
         )
-        ids = ("mutual_funds", "india_stocks", "us_stocks", "etfs", "nps", "fixed_gold", "stocks", "equity")
+        ids = ("mutual_funds", "india_stocks", "us_stocks", "etfs", "nps", "fixed", "fixed_gold", "stocks", "equity")
         return {b for b in ids if inst.matches_bucket(b)}
 
-    # The last two are the older, broader ids.
+    # The last three are the older, broader ids.
     assert matches("equity", "INR") == {"india_stocks", "stocks", "equity"}
     assert matches("equity", "usd") == {"us_stocks", "stocks", "equity"}
-    assert matches("etf", "INR") == {"etfs", "equity"}
-    assert matches("etf", "USD") == {"us_stocks", "equity"}
+    assert matches("etf", "INR") == {"india_stocks", "etfs", "equity"}
+    assert matches("etf", "USD") == {"us_stocks", "etfs", "equity"}
     assert matches("mutual_fund", "INR") == {"mutual_funds"}
     assert matches("nps", "INR") == {"nps"}
-    assert matches("custom", "USD") == matches("sgb", "INR") == {"fixed_gold"}
+    assert matches("custom", "USD") == {"fixed", "fixed_gold"}
+    assert matches("sgb", "INR") == {"fixed_gold"}
 
 
 def _insert_event(

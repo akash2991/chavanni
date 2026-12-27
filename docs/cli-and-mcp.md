@@ -154,7 +154,7 @@ Connected apps share the same Bearer tokens (`Authorization: Bearer chv_...`), P
 
 ### Read endpoints (`read` permission, `connect_ro` only)
 
-Every MCP read tool has a 1:1 REST mirror. `bucket` takes the app's asset filters: `all`, `mutual_funds`, `india_stocks`, `us_stocks` (US shares and ETFs), `etfs` (Indian ones only), `nps` or `fixed_gold`. The older `stocks` (shares in any currency) and `equity` (shares and ETFs in any currency) still work.
+Every MCP read tool has a 1:1 REST mirror. `bucket` takes the app's asset filters: `all`, `mutual_funds`, `india_stocks` (Indian shares and ETFs), `us_stocks` (US shares and ETFs), `etfs` (the ETFs of both), `nps`, `fixed` (deposits, provident funds, bonds, cash and other assets), `metals`, `gold` or `silver`. They can overlap: a gold ETF is under `india_stocks`, `etfs`, `metals` and `gold`. A fund holding both metals is only under `metals`. The older `stocks` (shares in any currency), `equity` (shares and ETFs in any currency) and `fixed_gold` (everything except shares, ETFs, mutual funds and NPS) still work.
 
 - `GET /api/ext/pans`
 - `GET /api/ext/overview` (`pan_id`, `bucket`, `as_of`)

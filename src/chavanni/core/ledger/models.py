@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND
 from chavanni.core.ledger.disclosure_rows import is_government_security_isin
+from chavanni.core.ledger.metals import BOTH, GOLD, SILVER, metal_held
 from chavanni.core.ledger.quality import (
     COST_UNKNOWN,
     DEMAT_LINK_UNVERIFIED,
@@ -22,7 +23,7 @@ from chavanni.core.ledger.quality import (
     left_out_note,
 )
 from chavanni.core.sgb import tranche_for_isin
-from chavanni.core.tax.fund_class import is_fof_heading
+from chavanni.core.tax.fund_class import company_share_answer, is_fof_heading
 
 if TYPE_CHECKING:
     from chavanni.core.ledger.reported_sales import BenefitHistory
@@ -295,6 +296,8 @@ def is_government_bond_saved_as_share(kind: str, isin: str | None) -> bool:
     return kind == "equity" and is_government_security_isin(isin)
 
 
+# A fund holding both metals has a row of its own: its split isn't known, so neither row may claim it.
+_METAL_LABELS = {GOLD: "Gold", SILVER: "Silver", BOTH: "Gold & Silver"}
 # AMFI sub-categories held like cash. Every other debt category carries more rate or credit risk.
 _CASH_LIKE_FUND_RE = re.compile(r"\b(?:overnight|liquid|money market)\b", re.IGNORECASE)
 _CASH_WORD_RE = re.compile(r"\bcash\b", re.IGNORECASE)
@@ -306,38 +309,36 @@ def classify_asset_label(
     *,
     isin: str | None = None,
     name: str = "",
-    category: str | None = None,
     sub_category: str | None = None,
-    ticker: str | None = None,
     guessed: bool = False,
     currency: str | None = "INR",
+    metal: str | None = None,
 ) -> str:
     """Map an instrument kind, tax basis and currency to a human-readable asset allocation label.
+
+    `metal` is `Instrument.metal`; the name is never read for gold or silver here.
 
     `guessed` is true when the tax class is a guess: a guess says only what is safe for tax, not what
     the fund holds, so it is never used to call a fund debt.
     """
-    text = f"{category or ''} {sub_category or ''} {name} {ticker or ''}".lower()
     if kind == FIXED_DEPOSIT_KIND:
         return "Fixed Deposits"
     if kind in ("epf", "ppf"):
         return "Provident & Fixed (EPF/PPF)"
     if kind == "nps":
         return "NPS (Retirement)"
-    if kind == "sgb":
-        return "Gold & SGB"
     # US dollars are the only foreign currency Chavanni supports.
     if kind in ("equity", "etf") and normalize_currency(currency) != "INR":
         return "US Stocks & ETFs"
+    if metal is not None:
+        return _METAL_LABELS[metal]
     if kind == "etf":
-        return "Gold & SGB" if ("gold" in text or "silver" in text) else "ETFs"
+        return "ETFs"
     if is_government_bond_saved_as_share(kind, isin):
         return "Other Assets"
     if kind == "equity":
         return "Indian Stocks"
     if kind == "mutual_fund":
-        if "gold" in text or "silver" in text:
-            return "Gold & SGB"
         if scheme_basis == "equity_oriented":
             return "Equity Mutual Funds"
         if scheme_basis == "specified_mf" and not guessed:
@@ -477,6 +478,62 @@ class Instrument:
         return "custom" if is_government_bond_saved_as_share(ek, self.isin) else ek
 
     @property
+    def is_etf(self) -> bool:
+        """An ETF from any country. A US one is saved as a share, with the answer that it isn't a company."""
+        ek = self._bucket_kind
+        foreign = normalize_currency(self.currency) != "INR"
+        return ek == "etf" or (ek == "equity" and foreign and company_share_answer(self.metadata) is False)
+
+    @property
+    def _official_name(self) -> str | None:
+        """AMFI's own scheme name, which the price feed saves beside the imported one."""
+        official = self.metadata.get("amfi_name") if isinstance(self.metadata, dict) else None
+        return official if isinstance(official, str) and official.strip() else None
+
+    @property
+    def metal(self) -> str | None:
+        """Gold, silver or both, when that is what this holding is; see `metals.metal_held`."""
+        return metal_held(
+            kind=self._bucket_kind,
+            name=self.name,
+            official_name=self._official_name,
+            category=self.category,
+            sub_category=self.sub_category,
+            ticker=self.ticker,
+            isin=self.isin,
+            foreign=normalize_currency(self.currency) != "INR",
+            foreign_fund=self.is_etf,
+        )
+
+    def allocation_label(self, scheme_basis: str, *, guessed: bool = False) -> str:
+        """Its one row in the asset allocation."""
+        return classify_asset_label(
+            self.effective_kind,
+            scheme_basis,
+            isin=self.isin,
+            name=self.name,
+            sub_category=self.sub_category,
+            guessed=guessed,
+            currency=self.currency,
+            metal=self.metal,
+        )
+
+    @property
+    def display_name(self) -> str:
+        """The name to show in lists: an ETF goes by its exchange symbol, as brokers show it."""
+        symbol = (self.ticker or "").strip()
+        if self._bucket_kind == "etf" and re.search("[A-Za-z]", symbol):
+            return symbol
+        return self.name
+
+    @property
+    def full_name(self) -> str | None:
+        """The scheme's own name, when `display_name` is only a symbol."""
+        if self.display_name == self.name:
+            return None
+        return re.sub(r"\s*-\s*Direct Plan\b.*", "", self._official_name or "") or self.name
+
+    @property
     def bucket(self) -> str:
         ek = self._bucket_kind
         if ek == "mutual_fund":
@@ -490,9 +547,12 @@ class Instrument:
     def matches_bucket(self, bucket: str | None) -> bool:
         """Match one of the app's asset filters, or a broader bucket.
 
-        `us_stocks` is shares and ETFs in another currency; `india_stocks` and `etfs` are rupee
-        shares and rupee ETFs. Older links and API clients still send `stocks` (shares in any
-        currency) and `equity` (shares and ETFs in any currency).
+        `india_stocks` and `us_stocks` are rupee and foreign shares, each with its ETFs. `etfs` is
+        the ETFs of both. Older links and API clients still send `stocks` (shares in any currency)
+        and `equity` (shares and ETFs in any currency).
+
+        `metals` is every gold and silver holding and `fixed` what is left of the older `fixed_gold`.
+        A metal fund or ETF is also under its own kind, so the filters can overlap.
         """
         if not bucket or bucket == "all":
             return True
@@ -503,17 +563,22 @@ class Instrument:
         if bucket == "us_stocks":
             return ek in ("equity", "etf") and not rupee
         if bucket == "india_stocks":
-            return ek == "equity" and rupee
+            return ek in ("equity", "etf") and rupee
         if bucket == "etfs":
-            return ek == "etf" and rupee
+            return self.is_etf
         if bucket == "stocks":
             return ek == "equity"
         if bucket == "equity":
             return ek in ("equity", "etf")
         if bucket == "nps":
             return ek == "nps"
-        if bucket == "fixed_gold":
-            return ek not in ("mutual_fund", "equity", "etf", "nps")
+        if bucket == "metals":
+            return self.metal is not None
+        if bucket in (GOLD, SILVER):
+            return self.metal == bucket
+        if bucket in ("fixed_gold", "fixed"):
+            other = ek not in ("mutual_fund", "equity", "etf", "nps")
+            return other and (bucket == "fixed_gold" or self.metal is None)
         return self.bucket == bucket
 
 

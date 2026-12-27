@@ -78,7 +78,7 @@ describe("HoldingsPage positions", () => {
     expect(screen.queryByRole("region", { name: "NPS holdings" })).toBeNull();
     mutual.unmount();
 
-    const fixed = page([], { bucket: "fixed_gold" });
+    const fixed = page([], { bucket: "fixed" });
     expect(screen.queryByRole("region", { name: "NPS holdings" })).toBeNull();
     fixed.unmount();
 

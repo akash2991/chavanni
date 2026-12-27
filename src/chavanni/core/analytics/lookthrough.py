@@ -49,7 +49,6 @@ from chavanni.core.ledger.models import (
     Ledger,
     MfHoldingRow,
     ReplayResult,
-    classify_asset_label,
     is_fund_isin,
 )
 from chavanni.core.ledger.quality import (
@@ -1483,16 +1482,8 @@ def _compute_look_through(
         val = h.market_value or ZERO
         if val <= ZERO:
             continue
-        lbl = classify_asset_label(
-            h.kind,
-            h.scheme_basis,
-            isin=h.isin,
-            name=h.name,
-            category=h.category,
-            sub_category=h.sub_category,
-            ticker=h.ticker,
-            guessed=h.scheme_basis_source == "guess",
-            currency=ledger.instruments[h.instrument_id].currency,
+        lbl = ledger.instruments[h.instrument_id].allocation_label(
+            h.scheme_basis, guessed=h.scheme_basis_source == "guess"
         )
         bucket_totals[lbl] += val
     asset_allocation = [

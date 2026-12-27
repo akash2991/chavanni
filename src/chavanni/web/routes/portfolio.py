@@ -706,7 +706,7 @@ def get_unmatched_sales(
         ledger,
         key,
         lambda: [
-            _unmatched_sale_dto(s)
+            _unmatched_sale_dto(ledger, s)
             for s in compute_unmatched_sales(
                 ledger,
                 ledger_cache.replay(ledger),
@@ -819,7 +819,7 @@ def get_holding_detail(
                     account_label=format_account_label(acc.institution, acc.external_id, acc.kind),
                     owner_pan=lot.owner_pan,
                     instrument_id=instrument_id,
-                    instrument_name=h.name,
+                    instrument_name=ledger.instruments[h.instrument_id].display_name,
                     isin=h.isin,
                     kind=h.kind,
                     event_type=lot.event_type,
@@ -1214,7 +1214,7 @@ def get_lots(
                     account_label=format_account_label(acc.institution, acc.external_id, acc.kind),
                     owner_pan=lot.owner_pan,
                     instrument_id=lot.instrument_id,
-                    instrument_name=h.name,
+                    instrument_name=ledger.instruments[h.instrument_id].display_name,
                     isin=h.isin,
                     kind=h.kind,
                     event_type=lot.event_type,

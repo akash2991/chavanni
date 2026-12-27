@@ -93,7 +93,8 @@ _OT = OTHER
 # --- Reading a name ----------------------------------------------------------------------------
 
 
-def _norm(*parts: str | None) -> str:
+def normalize_name(*parts: str | None) -> str:
+    """Lower-case words with single spaces, as every pattern here reads them."""
     text = " ".join(p for p in parts if p).lower().replace("’", "'").replace("u.s.", " us ")
     text = re.sub(r"[^a-z0-9&+:%.\- ]", " ", text)
     return re.sub(r"\s+", " ", text).strip()
@@ -105,7 +106,8 @@ def _w(*alternatives: str) -> re.Pattern[str]:
 
 # Exchange tickers run words together (GOLDBEES, KOTAKSILV), so for a single token these also match
 # inside it.
-_GOLD = _w("gold(?:bees|etf|share|case)?", "silver(?:bees|etf|case)?", "silv")
+GOLD_WORD = _w("gold(?:bees|etf|share|case)?")
+SILVER_WORD = _w("silver(?:bees|etf|case)?", "silv")
 _TICKER_GOLD = re.compile(r"gold|silv")
 _ETF = _w("etfs?", "exchange traded funds?", r"\w*bees")
 _DEBT = _w(
@@ -281,9 +283,13 @@ class _Name:
     """A name (and ticker) read once: which of the words that matter it holds."""
 
     def __init__(self, name: str | None, ticker: str | None = None) -> None:
-        self.text = _norm(name, ticker)
+        self.text = normalize_name(name, ticker)
         single = " " not in self.text
-        self.gold = bool(_GOLD.search(self.text) or (single and _TICKER_GOLD.search(self.text)))
+        self.gold = bool(
+            GOLD_WORD.search(self.text)
+            or SILVER_WORD.search(self.text)
+            or (single and _TICKER_GOLD.search(self.text))
+        )
         self.etf = bool(_ETF.search(self.text))
         self.debt = bool(_DEBT.search(self.text) or (single and _TICKER_DEBT.search(self.text)))
         self.overseas = bool(_OVERSEAS.search(self.text) or (single and _TICKER_OVERSEAS.search(self.text)))
@@ -672,7 +678,7 @@ _HEADING_GROUPS: tuple[tuple[object, tuple[str, ...]], ...] = (
 @lru_cache(maxsize=8192)
 def heading_key(category: str | None, sub_category: str | None) -> str:
     """Normalised key for an AMFI heading, as `parse_nav_all` splits it into category and sub-category."""
-    return f"{_norm(category)}|{_norm(sub_category)}"
+    return f"{normalize_name(category)}|{normalize_name(sub_category)}"
 
 
 def _split_heading(inner: str) -> tuple[str, str | None]:
@@ -710,6 +716,18 @@ _ELSS_HEADINGS = {
 def is_fof_heading(category: str | None, sub_category: str | None) -> bool:
     """Is this AMFI category/sub-category a fund-of-funds heading?"""
     return heading_key(category, sub_category) in _FOF_HEADINGS
+
+
+@lru_cache(maxsize=8192)
+def heading_leaves_metal_to_name(category: str | None, sub_category: str | None) -> bool:
+    """Whether a fund under this AMFI heading may be a gold or silver fund, so its name decides.
+
+    AMFI lists some gold and silver ETFs under "Equity ETF" and "Other ETFs", and their funds of
+    funds under the domestic heading. Any other known heading, such as a multi-asset or overseas
+    one, says the fund holds something else.
+    """
+    resolver = _HEADINGS.get(heading_key(category, sub_category))
+    return resolver is None or resolver in (_equity_etf, _other_etf, _domestic_fof, _GOLD_FUND)
 
 
 def elss_status(

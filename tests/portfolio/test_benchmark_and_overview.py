@@ -432,10 +432,10 @@ def test_unclassified_mf_never_produces_phantom_epf_ppf_in_overview(tmp_path: Pa
     mix_labels = {s["label"] for s in ov["asset_mix"]}
     assert "Provident & Fixed (EPF/PPF)" not in alloc_labels
     assert "Provident & Fixed (EPF/PPF)" not in mix_labels
-    assert alloc_labels == {"Hybrid & Other MFs", "Gold & SGB"}
+    assert alloc_labels == {"Hybrid & Other MFs", "Gold"}
     # Prices are older than the 30-day lookup window here, so no holding is priced: asset_mix
     # has no priced slices (never ₹0/100% slices), and no phantom EPF/PPF label appears.
-    assert mix_labels <= {"Hybrid & Other MFs", "Gold & SGB"}
+    assert mix_labels <= {"Hybrid & Other MFs", "Gold"}
 
 
 def test_overview_period_start_supports_five_years() -> None:

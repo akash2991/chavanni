@@ -1543,5 +1543,5 @@ def test_a_sold_gold_bond_saved_as_a_share_is_checked_with_the_other_gold_bonds(
     with _client(cfg, conn) as client:
         rows = client.get("/api/overview").json()["allocation_rows"]
     conn.close()
-    gold = next(r for r in rows if r["label"] == "Gold & SGB")
+    gold = next(r for r in rows if r["label"] == "Gold")
     assert "units_mismatch" in {r["code"] for r in gold["quality"]["reasons"]}
