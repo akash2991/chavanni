@@ -57,7 +57,8 @@ function renderPage(
   pack?: { complete: boolean; count: number },
   changed: Partial<GainsResponse> = {},
   privacy = false,
-  onSaveResidency = vi.fn().mockResolvedValue(undefined)
+  onSaveResidency = vi.fn().mockResolvedValue(undefined),
+  pan = "ABCDE1234F"
 ) {
   const gains = { ...gainsWithExemptionOrder(shown), ...changed };
   if (pack) {
@@ -67,7 +68,7 @@ function renderPage(
   return render(
     <TaxPage
       pans={[
-        { pan_id: "p1", pan: "ABCDE1234F", label: "Asha Example", is_primary: true },
+        { pan_id: "p1", pan, label: "Asha Example", is_primary: true },
       ]}
       selectedPan="p1"
       onSelectPan={vi.fn()}
@@ -286,5 +287,15 @@ describe("TaxPage tax pack error and accessibility", () => {
     } finally {
       fetchSpy.mockRestore();
     }
+  });
+});
+
+describe("a HUF's tax", () => {
+  it("warns that the figures follow the rules for individuals", () => {
+    renderPage(false).unmount();
+    expect(screen.queryByText("HUF tax isn't supported")).toBeNull();
+    // The 4th letter of a HUF's PAN is H.
+    renderPage(false, undefined, {}, false, undefined, "ABCDE1234F".replace("D", "H"));
+    expect(screen.getByText("HUF tax isn't supported")).toBeTruthy();
   });
 });

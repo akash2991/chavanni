@@ -49,6 +49,9 @@ export function panById<T extends PanLike>(pans: T[], panId: string): T | undefi
 }
 
 /** A label safe to show unmasked: the label (PAN-shaped text masked) plus the masked PAN. */
+/** The 4th letter of a PAN says what its holder is; H is a Hindu undivided family. */
+export const isHufPan = (pan: string) => pan.charAt(3).toUpperCase() === "H";
+
 export function panOptionLabel(p: PanLike): string {
   return `${maskPanText(p.label)} · ${maskPan(p.pan)}`;
 }

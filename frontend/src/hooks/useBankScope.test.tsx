@@ -5,9 +5,9 @@ import { useBankScope } from "./useBankScope";
 
 afterEach(() => vi.unstubAllGlobals());
 
-const HUF = { id: "huf:sample", label: "Sample HUF" };
+const HUF = { id: "huf:sample", label: "Sample HUF", is_huf: true, matches: [] };
 function open(onBank = true) {
-  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify([HUF]))));
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ others: [HUF], linked: [] }))));
   return renderHook(
     ({ bank }) => {
       const [pan, setPan] = useState("");
@@ -19,7 +19,7 @@ function open(onBank = true) {
 
 it("lists a HUF on bank pages, and falls back to Family on others", async () => {
   const { result, rerender } = open();
-  await waitFor(() => expect(result.current.scope.extraOwners).toEqual([{ value: HUF.id, label: HUF.label }]));
+  await waitFor(() => expect(result.current.scope.extraOwners).toEqual([{ value: HUF.id, label: "Sample HUF · PAN not added" }]));
   act(() => result.current.scope.selectOwner(HUF.id));
   expect([result.current.scope.owner, result.current.pan]).toEqual([HUF.id, ""]);
   rerender({ bank: false });

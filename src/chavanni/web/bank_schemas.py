@@ -24,9 +24,36 @@ class BankOwnerDto(BaseModel):
     has_account: bool
 
 
-class BankAccountOwnerDto(BaseModel):
+class BankHufPanDto(BaseModel):
+    pan_id: str
+    label: str
+
+
+class BankOtherOwnerDto(BaseModel):
     id: str
     label: str
+    is_huf: bool
+    # PANs that may be this HUF's, for the person to confirm.
+    matches: list[BankHufPanDto]
+
+
+class BankOtherOwnersResponse(BaseModel):
+    others: list[BankOtherOwnerDto]
+    # PANs linked to a HUF's accounts, with the HUF's name on its statements.
+    linked: list[BankHufPanDto]
+
+
+class BankHufLinkRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    huf_id: str = Field(max_length=200)
+    pan_id: str = Field(max_length=32)
+
+
+class BankHufUndoRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    pan_id: str = Field(max_length=32)
 
 
 class BankAccountDto(BaseModel):

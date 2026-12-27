@@ -99,18 +99,28 @@ def load_coverage(conn: sqlite3.Connection) -> list[Coverage]:
     return joined
 
 
+def is_huf_pan(pan: str) -> bool:
+    """The 4th letter of a PAN says what its holder is; H is a HUF."""
+    return pan[3:4].upper() == "H"
+
+
 def find_owner(conn: sqlite3.Connection, statement: BankStatement) -> tuple[str, str, str]:
     """(kind, id, label) of whose account this is. A HUF is an owner of its own, never the person."""
     holder = " ".join(statement.holder.replace("(", " ").replace(")", " ").split())
     if statement.is_huf:
         name = " ".join(w for w in holder.split() if w != "HUF").title()
-        return HUF, f"huf:{name.casefold()}", f"{name} HUF"
+        huf_id = f"huf:{name.casefold()}"
+        linked = conn.execute(
+            "SELECT p.pan_id, p.label FROM bank_huf_links l JOIN pans p ON p.pan_id = l.pan_id "
+            "WHERE l.huf_id = ?", (huf_id,)
+        ).fetchone()
+        return (HUF, str(linked[0]), str(linked[1])) if linked else (HUF, huf_id, f"{name} HUF")
     people = conn.execute("SELECT pan, pan_id, label FROM pans").fetchall()
     for pan, pan_id, label in people:
         if statement.holder_pan and pan == statement.holder_pan:
             return PERSON, str(pan_id), str(label)
     words = set(holder.split())
-    matches = [p for p in people if set(str(p[2]).upper().split()) <= words]
+    matches = [p for p in people if not is_huf_pan(p[0]) and set(str(p[2]).upper().split()) <= words]
     if len(matches) == 1:
         return PERSON, str(matches[0][1]), str(matches[0][2])
     return OTHER, f"other:{holder.casefold()}", holder.title()

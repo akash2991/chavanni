@@ -889,11 +889,48 @@ export interface paths {
         };
         /**
          * List Other Bank Owners
-         * @description Account holders without a PAN here, such as a HUF: each an owner of its own.
+         * @description Account holders without a PAN here, such as a HUF, and the HUFs whose PAN is linked.
          */
         get: operations["list_other_bank_owners_api_bank_other_owners_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bank/huf-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Link Bank Huf
+         * @description Give a HUF's bank accounts to the PAN the person says is its own.
+         */
+        post: operations["link_bank_huf_api_bank_huf_links_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bank/huf-links/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo Bank Huf Link */
+        post: operations["undo_bank_huf_link_api_bank_huf_links_undo_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3824,13 +3861,6 @@ export interface components {
             /** Closes */
             closes: boolean;
         };
-        /** BankAccountOwnerDto */
-        BankAccountOwnerDto: {
-            /** Id */
-            id: string;
-            /** Label */
-            label: string;
-        };
         /** BankBrokerFundsDto */
         BankBrokerFundsDto: {
             /** Owner Label */
@@ -4024,6 +4054,25 @@ export interface components {
             /** Txn Id */
             txn_id: number;
         };
+        /** BankHufLinkRequest */
+        BankHufLinkRequest: {
+            /** Huf Id */
+            huf_id: string;
+            /** Pan Id */
+            pan_id: string;
+        };
+        /** BankHufPanDto */
+        BankHufPanDto: {
+            /** Pan Id */
+            pan_id: string;
+            /** Label */
+            label: string;
+        };
+        /** BankHufUndoRequest */
+        BankHufUndoRequest: {
+            /** Pan Id */
+            pan_id: string;
+        };
         /** BankImportChoice */
         BankImportChoice: {
             /** Token */
@@ -4205,6 +4254,24 @@ export interface components {
             amount: string;
             /** Usd */
             usd: string | null;
+        };
+        /** BankOtherOwnerDto */
+        BankOtherOwnerDto: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Is Huf */
+            is_huf: boolean;
+            /** Matches */
+            matches: components["schemas"]["BankHufPanDto"][];
+        };
+        /** BankOtherOwnersResponse */
+        BankOtherOwnersResponse: {
+            /** Others */
+            others: components["schemas"]["BankOtherOwnerDto"][];
+            /** Linked */
+            linked: components["schemas"]["BankHufPanDto"][];
         };
         /** BankOverviewResponse */
         BankOverviewResponse: {
@@ -15095,7 +15162,73 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BankAccountOwnerDto"][];
+                    "application/json": components["schemas"]["BankOtherOwnersResponse"];
+                };
+            };
+        };
+    };
+    link_bank_huf_api_bank_huf_links_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BankHufLinkRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankDoneResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_bank_huf_link_api_bank_huf_links_undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BankHufUndoRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankDoneResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

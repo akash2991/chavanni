@@ -15,6 +15,7 @@ import { Button, Callout, Card, Spinner, TooltipProvider } from "./components/ui
 import { hasOpenFocusTrap } from "./hooks/useFocusTrap";
 import { useCurrencyChoice } from "./hooks/useCurrencyChoice";
 import { useAuthStatus } from "./hooks/useAuthStatus";
+import { HufPanNote } from "./components/bank/HufPanNote";
 import { useBankScope } from "./hooks/useBankScope";
 import { useHoldingDetail } from "./hooks/useHoldingDetail";
 import { useLedgerData } from "./hooks/useLedgerData";
@@ -291,6 +292,8 @@ const AppRoot: React.FC = () => {
   const [bankImport, setBankImport] = useState(false);
   // What to look for on Bank, from the quick search. Never in the URL: it can be a payment reference.
   const [bankFind, setBankFind] = useState("");
+  const [newPanLabel, setNewPanLabel] = useState("");
+  const [bankLinks, setBankLinks] = useState(0);
   // Set by the Inbox while files wait in Import; it keeps the page mounted on other tabs.
   const [inboxUnfinished, setInboxUnfinished] = useState(false);
   useEffect(() => {
@@ -1447,6 +1450,7 @@ const AppRoot: React.FC = () => {
           setReconcileView("bank");
           setBankImport(false);
           setBankFind("");
+          setNewPanLabel("");
           setTab(t);
           if (t !== "holdings") {
             setSelectedInstrumentId(null);
@@ -1504,6 +1508,21 @@ const AppRoot: React.FC = () => {
         </Callout>
       )}
 
+      <HufPanNote
+        scope={bankScope}
+        onAddPan={(label) =>
+          leavePanel(() => {
+            setNewPanLabel(label);
+            setSettingsSubTabRequest("family");
+            setTab("settings");
+          })
+        }
+        onLinked={(panId) => {
+          bankScope.refreshOwners();
+          setBankLinks((n) => n + 1);
+          setSelectedPan(panId);
+        }}
+      />
       <PageLoadErrorBoundary resetKey={tab}>
         <React.Suspense fallback={<LoadingCard message={TAB_LOADING_LABELS[tab]} />}>
           {!loadedTabs[tab] ? (
@@ -1756,6 +1775,7 @@ const AppRoot: React.FC = () => {
           {tab === "reconcile" && (
             <KeepsCurrency note="Statement values are always in rupees.">
               <ReconcileViewsPage
+                key={bankLinks}
                 view={reconcileView}
                 onView={setReconcileView}
                 unitMismatches={
@@ -1789,6 +1809,7 @@ const AppRoot: React.FC = () => {
           {tab === "bank" && (
             <KeepsCurrency note="Bank amounts are always in rupees.">
               <BankPage
+                key={bankLinks}
                 privacy={privacy}
                 themeKey={themeKey}
                 owner={bankScope.owner}
@@ -1841,6 +1862,7 @@ const AppRoot: React.FC = () => {
                 if (next !== "system") setInboxJob(null);
               }}
               initialAccountId={settingsAccountRequest}
+              newPanLabel={newPanLabel}
               initialInstrumentId={settingsInstrumentRequest}
               initialFxDate={settingsFxDateRequest}
               onUpdatePreferences={async (prefs, confirmBackupSecondDir = false) => {
@@ -1896,6 +1918,7 @@ const AppRoot: React.FC = () => {
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({ pan, label, is_primary: isPrimary }),
                 });
+                setNewPanLabel("");
                 await refreshData();
               }}
               onReassignAccountPan={async (accountId, ownerPan) => {

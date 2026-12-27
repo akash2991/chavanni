@@ -20,6 +20,13 @@ from chavanni.core.bank.book import FriendBalance, Txn, friend_balances, rule_pa
 from chavanni.core.bank.broker_funds import BrokerFunds
 from chavanni.core.bank.display import masked
 from chavanni.core.bank.explain import Explainer, method
+from chavanni.core.bank.huf_links import (
+    HufLinkError,
+    link_huf,
+    linked_hufs,
+    unlink_huf,
+    unlinked_owners,
+)
 from chavanni.core.bank.schema import (
     bank_schema_version,
     ensure_bank_schema,
@@ -45,7 +52,6 @@ from chavanni.web.auth import require_full_session
 from chavanni.web.bank_schemas import (
     BankAccountDto,
     BankAccountLoopDto,
-    BankAccountOwnerDto,
     BankBrokerFundsDto,
     BankCategoryDto,
     BankCategoryRequest,
@@ -58,6 +64,9 @@ from chavanni.web.bank_schemas import (
     BankFlowDto,
     BankFoundDto,
     BankFriendDto,
+    BankHufLinkRequest,
+    BankHufPanDto,
+    BankHufUndoRequest,
     BankImportCommitRequest,
     BankImportCommitResponse,
     BankImportFileDto,
@@ -68,6 +77,8 @@ from chavanni.web.bank_schemas import (
     BankMissingStatementDto,
     BankMonthDto,
     BankMovementDto,
+    BankOtherOwnerDto,
+    BankOtherOwnersResponse,
     BankOverviewResponse,
     BankOwnerDto,
     BankPaidForDto,
@@ -182,19 +193,41 @@ def _period(fy: str | None, month: str | None) -> str | None:
     return f"{month}@month" if month else fy
 
 
-@router.get("/api/bank/other-owners", response_model=list[BankAccountOwnerDto])
-def list_other_bank_owners(request: Request, conn: DbDep) -> list[BankAccountOwnerDto]:
-    """Account holders without a PAN here, such as a HUF: each an owner of its own."""
+@router.get("/api/bank/other-owners", response_model=BankOtherOwnersResponse)
+def list_other_bank_owners(request: Request, conn: DbDep) -> BankOtherOwnersResponse:
+    """Account holders without a PAN here, such as a HUF, and the HUFs whose PAN is linked."""
     require_full_session(request, conn, get_config(request))
-    if bank_schema_version(conn) == 0:
-        return []
-    return [
-        BankAccountOwnerDto(id=r[0], label=masked(r[1]))
-        for r in conn.execute(
-            "SELECT owner_id, min(owner_label) FROM bank_accounts WHERE owner_kind != ? "
-            "GROUP BY owner_id ORDER BY 2", (store.PERSON,)
-        )
-    ]
+    return BankOtherOwnersResponse(
+        others=[
+            BankOtherOwnerDto(
+                id=o.id, label=masked(o.label), is_huf=o.is_huf,
+                matches=[BankHufPanDto(pan_id=p.pan_id, label=masked(p.label)) for p in o.matches],
+            )
+            for o in unlinked_owners(conn)
+        ],
+        linked=[BankHufPanDto(pan_id=p, label=masked(n)) for p, n in linked_hufs(conn).items()],
+    )
+
+
+@router.post("/api/bank/huf-links", response_model=BankDoneResponse)
+def link_bank_huf(body: BankHufLinkRequest, request: Request, conn: DbDep) -> BankDoneResponse:
+    """Give a HUF's bank accounts to the PAN the person says is its own."""
+    require_full_session(request, conn, get_config(request))
+    try:
+        link_huf(conn, body.huf_id, body.pan_id)
+    except HufLinkError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return BankDoneResponse(changed=1)
+
+
+@router.post("/api/bank/huf-links/undo", response_model=BankDoneResponse)
+def undo_bank_huf_link(body: BankHufUndoRequest, request: Request, conn: DbDep) -> BankDoneResponse:
+    require_full_session(request, conn, get_config(request))
+    try:
+        unlink_huf(conn, body.pan_id)
+    except HufLinkError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return BankDoneResponse(changed=1)
 
 
 @router.get("/api/bank/overview", response_model=BankOverviewResponse)
@@ -220,7 +253,7 @@ def get_bank_overview(
         for i, n in people
     ] + [
         BankOwnerDto(id=a.owner_id, label=masked(a.owner_label), kind=a.owner_kind, has_account=True)
-        for a in with_account.values() if a.owner_kind != store.PERSON
+        for a in with_account.values() if a.owner_id not in dict(people)
     ]
     summary = summarize(_scoped(book.txns, owner, account_id, _period(fy, month)))
     return BankOverviewResponse(

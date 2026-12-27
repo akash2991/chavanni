@@ -130,12 +130,11 @@ def test_a_brokers_file_needs_an_owner(client: TestClient, world: World) -> None
 
 
 def test_a_huf_is_an_owner_of_its_own_in_the_header_list(client: TestClient) -> None:
-    assert client.get("/api/bank/other-owners").json() == []
     save(client, preview(client, hdfc_cells(ROWS)))
-    assert client.get("/api/bank/other-owners").json() == []
+    assert client.get("/api/bank/other-owners").json() == {"others": [], "linked": []}
     save(client, preview(client, axis_cells([("2025-05-01", "INTEREST PAID", "", "", "40")])))
-    huf, = client.get("/api/bank/other-owners").json()
-    assert huf["label"].endswith("HUF")
+    huf, = client.get("/api/bank/other-owners").json()["others"]
+    assert (huf["label"], huf["is_huf"], huf["matches"]) == ("Ravi Sharma HUF", True, [])
     rows = client.get("/api/bank/transactions", params={"owner": huf["id"]}).json()
     assert (rows["total"], rows["amount_in"]) == (1, "40.00")
     everyone = client.post("/api/bank/find", json={"text": "interest paid", "owner": huf["id"]}).json()
@@ -147,6 +146,6 @@ def test_every_route_needs_a_session(world: World) -> None:
         stranger.headers["Origin"] = "https://localhost"
         for path in ("overview", "transactions", "reconcile", "other-owners"):
             assert stranger.get(f"/api/bank/{path}").status_code == 401
-        for path in ("find", "links", "loans", "family-names", "settings", "import/commit", "import/preview",
+        for path in ("find", "huf-links", "huf-links/undo", "links", "loans", "family-names", "settings", "import/commit", "import/preview",
                      "transactions/1/category"):
             assert stranger.post(f"/api/bank/{path}", json={}).status_code == 401

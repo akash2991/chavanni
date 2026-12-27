@@ -16,7 +16,7 @@ import { TaxPanPicker } from "../components/tax/TaxPanPicker";
 import { TaxRealizedTab } from "../components/tax/TaxRealizedTab";
 import { Badge, buttonClass, Callout, Card, Select, Tabs } from "../components/ui";
 import type { EventEditPayload } from "../lib/eventEdit";
-import { maskPanText, panById } from "../lib/pan";
+import { isHufPan, maskPanText, panById } from "../lib/pan";
 import { qualityBrief } from "../lib/quality";
 import { plainTaxNote } from "../lib/tax";
 
@@ -313,6 +313,13 @@ export const TaxPage: React.FC<TaxPageProps> = ({
           privacy={privacy}
           onAnswer={(answer) => onSaveResidency(selectedPan, gains.fy, answer)}
         />
+      )}
+
+      {scopedPan && isHufPan(scopedPan.pan) && (
+        <Callout tone="warning" title="HUF tax isn't supported">
+          Chavanni&apos;s tax rules are written for individuals. Exemptions, rebates and rates here can be
+          wrong for a HUF, so don&apos;t file from these figures without checking them.
+        </Callout>
       )}
 
       {selectedPan && showsGains && gains && gains.tax_quality.state !== "exact" && (
