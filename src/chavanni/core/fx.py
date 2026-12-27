@@ -380,7 +380,7 @@ def _transfer_rates(conn: sqlite3.Connection) -> dict[str, dict[date, Decimal]]:
     pans = {str(r["pan_id"]): str(r["pan"]) for r in conn.execute("SELECT pan_id, pan FROM pans")}
     sums: dict[tuple[str, date], tuple[Decimal, Decimal]] = {}
     for d in deposits:
-        if d.rate is None or d.usd is None:
+        if d.is_withdrawal or d.rate is None or d.usd is None:
             continue
         key = (pans[d.owner_id], d.paid_on)
         inr, usd = sums.get(key, (Decimal("0"), Decimal("0")))

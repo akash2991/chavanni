@@ -188,8 +188,13 @@ def fund_contributions(
 def deposit_contributions(
     deposits: Iterable[BrokerDeposit], *, owner_id: str | None = None
 ) -> dict[str, DepositSplit]:
-    """Transfers to a US broker by the owner's opaque id: rupees paid, GST included, and dollars."""
-    rows = [d for d in deposits if owner_id is None or d.owner_id == owner_id]
+    """Deposits to a US broker by the owner's opaque id: rupees paid, GST included, and dollars.
+
+    Withdrawals are left out: they are money taken back, not less money put in.
+    """
+    rows = [
+        d for d in deposits if not d.is_withdrawal and (owner_id is None or d.owner_id == owner_id)
+    ]
     payments = [
         _Payment(
             paid_on=d.paid_on,

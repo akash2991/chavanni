@@ -106,6 +106,7 @@ from chavanni.core.ledger.quality import (
     statement_balance_note,
     statement_display_amount,
 )
+from chavanni.core.ledger.us_wallet import us_wallet_reasons, wallets_in_scope
 from chavanni.core.log_redaction import redact_text, redact_text_keep_example, uvicorn_log_config
 from chavanni.core.nps import nps_details_payload as _nps_payload
 from chavanni.core.number_format import plain_decimal, plain_detail_decimal
@@ -252,6 +253,13 @@ def restrict_ledger(ledger: Ledger, allowed_pans: set[str]) -> Ledger:
         accounts=accounts,
         events=[e for e in ledger.events if e.account_id in accounts],
         benefit_histories=tuple(b for b in ledger.benefit_histories if b.account_id in accounts),
+        us_wallets=tuple(w for w in ledger.us_wallets if w.owner_pan in allowed_pans),
+        # The messages can name other people.
+        us_wallet_errors=(
+            ("The saved list of transfers to a US broker can't be read.",)
+            if ledger.us_wallet_errors
+            else ()
+        ),
         moved_rows={i: e for i, e in ledger.moved_rows.items() if e.account_id in accounts},
         statement_action_records=tuple(
             record for record in ledger.statement_action_records if record[0] in accounts
@@ -676,6 +684,7 @@ def _require_instrument(ledger: Ledger, instrument_id: int | None) -> None:
         visible.update(ev.instrument_id for ev in ledger.moved_rows.values())
         visible.update(ev.instrument_id for ev in ledger.settlement_remainders.values())
         visible.update(snap.instrument_id for snap in ledger.snapshots)
+        visible.update(w.instrument_id for w in ledger.us_wallets)
         for record in ledger.statement_action_records:
             if len(record) > 1 and isinstance(record[1], int):
                 visible.add(record[1])
@@ -1271,7 +1280,11 @@ def create_ext_read_service(
         has_events = has_scope_events(ledger, pan=eff_pan, bucket=bucket)
         scope_mismatches = mismatch_reasons(ledger, rec_rows, pan=eff_pan)
         is_empty = not hs and not has_events and not scope_mismatches
-        total_parts = reasons_except(hq.values(), {UNITS_MISMATCH}) + scope_mismatches
+        total_parts = (
+            reasons_except(hq.values(), {UNITS_MISMATCH})
+            + scope_mismatches
+            + us_wallet_reasons(ledger, pan=eff_pan, bucket=bucket)
+        )
         net_quality = figure_quality(
             "net_worth",
             total_parts,
@@ -1351,6 +1364,24 @@ def create_ext_read_service(
                 if totals.fd_snapshot_value is not None
                 else None
             ),
+            # Dollar cash at US brokers: in net worth, not in invested, gain, XIRR or TWR.
+            "us_wallet_value": (
+                f"{to_paisa(totals.us_wallet_value):.2f}"
+                if totals.us_wallet_value is not None
+                else None
+            ),
+            "us_wallets": [
+                {
+                    "person": redact_text(ledger.pans[w.owner_pan].label),
+                    "broker": redact_text(w.broker),
+                    "balance_usd": f"{to_paisa(w.balance):.2f}",
+                    "last_entry": w.last_day.isoformat(),
+                    "in_net_worth": w.counted,
+                    "problems": list(w.problems),
+                }
+                for w in wallets_in_scope(ledger, pan=eff_pan, bucket=bucket)
+            ],
+            "us_wallet_errors": list(ledger.us_wallet_errors),
             "unpriced_count": totals.unpriced_count,
             # Those of unpriced_count left without a value by a missing exchange rate.
             "rate_missing_count": totals.rate_missing_count,

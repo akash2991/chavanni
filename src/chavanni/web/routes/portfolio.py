@@ -119,6 +119,7 @@ from chavanni.core.ledger.save_keys import (
     require_event_rows_active,
     with_save_meta,
 )
+from chavanni.core.ledger.us_wallet import us_wallet_reasons
 from chavanni.core.log_redaction import redact_text
 from chavanni.core.pans import pan_id_for as _pan_id_for
 from chavanni.core.secrets import mask_pran
@@ -652,7 +653,11 @@ def get_holdings_summary(
         mismatches = mismatch_reasons(ledger, rec_rows, pan=pan or None)
         has_events = has_scope_events(ledger, pan=pan or None, bucket=bucket)
         is_empty = not rows and not has_events and not mismatches
-        parts = reasons_except(hq.values(), {UNITS_MISMATCH}) + mismatches
+        parts = (
+            reasons_except(hq.values(), {UNITS_MISMATCH})
+            + mismatches
+            + us_wallet_reasons(ledger, pan=pan or None, bucket=bucket)
+        )
         return HoldingsSummaryResponse(
             ledger_event_count=len(_events_in_scope(ledger, pan, bucket)),
             invested_quality=_quality_dto(

@@ -71,6 +71,7 @@ from chavanni.core.ledger.quality import (
     reasons_except,
     returns_quality,
 )
+from chavanni.core.ledger.us_wallet import us_wallet_reasons
 from chavanni.core.log_redaction import redact_text
 from chavanni.core.pans import pan_ids
 from chavanni.core.rounding import to_paisa
@@ -204,6 +205,7 @@ class OverviewData:
     cost_unknown_count: int
     cost_unknown_value: str | None
     fd_snapshot_value: str | None
+    us_wallet_value: str | None
     unpriced_count: int
     rate_missing_count: int
     xirr_excluded_count: int
@@ -528,7 +530,11 @@ def compute_overview(
     has_events_ov = has_scope_events(ledger, pan=pan or None, bucket=bucket)
     scope_mismatches = mismatch_reasons(ledger, reconcile_rows_ov, pan=pan or None)
     is_empty_ov = not holdings_list and not has_events_ov and not scope_mismatches
-    total_parts = reasons_except(hq_by_inst.values(), {UNITS_MISMATCH}) + scope_mismatches
+    total_parts = (
+        reasons_except(hq_by_inst.values(), {UNITS_MISMATCH})
+        + scope_mismatches
+        + us_wallet_reasons(ledger, pan=pan or None, bucket=bucket)
+    )
     net_quality = figure_quality(
         "net_worth",
         total_parts,
@@ -617,7 +623,11 @@ def compute_overview(
         elif total_gain is not None:
             cost_txt = f"gain is {format_inr_lead(total_gain)}"
         elif holdings_list and all(h.balance_only for h in holdings_list):
-            cost_txt = "gain is unavailable for FD snapshots"
+            cost_txt = (
+                "with no gain or loss on cash"
+                if all(h.us_wallet for h in holdings_list)
+                else "gain is unavailable for FD snapshots"
+            )
         else:
             from chavanni.core.ledger.quality import FX_RATE_MISSING
 
@@ -764,8 +774,10 @@ def compute_overview(
             f" XIRR and TWR also leave out {n_price_missing} instrument"
             f"{'s' if n_price_missing != 1 else ''} with no price."
         )
-    if any(h.balance_only for h in holdings_list):
+    if any(h.balance_only and not h.us_wallet for h in holdings_list):
         lead += " FD snapshot balances count toward net worth. Invested, gain, XIRR and TWR omit them."
+    if any(h.us_wallet for h in holdings_list):
+        lead += " Cash at US brokers counts toward net worth. Invested, gain, XIRR and TWR omit it."
 
     chips = freshness_chips(ledger, conn, today=today, staleness=staleness)
 
@@ -1063,7 +1075,7 @@ def compute_overview(
         for d in deposits:
             mk = f"{d.paid_on.year:04d}-{d.paid_on.month:02d}"
             if mk in cf_map:
-                cf_map[mk]["in"] += to_paisa(d.amount_inr)
+                cf_map[mk]["out" if d.is_withdrawal else "in"] += to_paisa(d.amount_inr)
 
     monthly_cfs = [
         MonthlyCashflowData(
@@ -1166,6 +1178,7 @@ def compute_overview(
         cost_unknown_count=totals.cost_unknown_count,
         cost_unknown_value=_s(totals.cost_unknown_value) if totals.cost_unknown_count else None,
         fd_snapshot_value=_s(totals.fd_snapshot_value),
+        us_wallet_value=_s(totals.us_wallet_value),
         unpriced_count=totals.unpriced_count,
         rate_missing_count=totals.rate_missing_count,
         xirr_excluded_count=totals.xirr_excluded_count,

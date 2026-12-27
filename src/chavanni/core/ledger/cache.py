@@ -5,7 +5,7 @@ income and gains requests all need the same ledger, and MCP inside the web app u
 
 Invalidation is table-aware (issue #29). SQLite `PRAGMA data_version` changes when ANY connection,
 in this process or another (for example the scheduler), commits to the database. Writes to tables
-that cannot change a cached ledger result (sessions, job_runs, app_settings, dismissed_notes,
+that cannot change a cached ledger result (sessions, job_runs, other app_settings, dismissed_notes,
 secrets, tokens, passkeys, recovery keys, bootstrap tokens) therefore do not clear the entries.
 When `data_version` changes, a fingerprint of exactly the tables `load_ledger` reads is compared:
 the entries are cleared only when that content changed. `derived()` keeps report results beside a
@@ -15,7 +15,7 @@ Tables whose content can change a cached ledger result (all read by `load_ledger
 `pans`, `accounts`, `account_links`, `instruments`, `ledger_events`, `corporate_actions`,
 `prices`, `scheme_classification`, `nav_2018_01_31`, `statement_snapshots`, `import_files`,
 `import_file_coverage`, `skipped_conflicts`, `mf_portfolio_holdings`, `statement_account_lists`,
-`instrument_links`, `fund_expense_ratios`, `import_commits` for the sales E*TRADE's Benefit
+`instrument_links`, `fund_expense_ratios`, the `broker_deposits` row of `app_settings`, `import_commits` for the sales E*TRADE's Benefit
 History lists, and `corporate_action_feed` and rejected `review_items` for listed splits.
 """
 
@@ -30,6 +30,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, TypeVar
 
+from chavanni.core.broker_deposits import BROKER_DEPOSITS_KEY
 from chavanni.core.clock import today_ist
 from chavanni.core.db.connect import connect_rw
 from chavanni.core.ledger.engine import load_ledger, replay_lots
@@ -174,6 +175,13 @@ def _fingerprint_and_foreign(conn: sqlite3.Connection) -> tuple[bytes, bool]:
         "SELECT key, value FROM app_settings WHERE key = 'per_holding_lookups_enabled'",
         (),
     )
+    # Transfers to a US broker set the cost rates and the dollar cash there.
+    transfers = conn.execute(
+        "SELECT value FROM app_settings WHERE key = ?", (BROKER_DEPOSITS_KEY,)
+    ).fetchone()
+    if transfers is not None:
+        h.update(str(transfers[0]).encode("utf-8", "backslashreplace"))
+        foreign_bases.add("USD")
     if foreign_bases:
         sorted_bases = sorted(foreign_bases)
         marks = ",".join("?" for _ in sorted_bases)

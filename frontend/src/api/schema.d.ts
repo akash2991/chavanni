@@ -534,6 +534,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/us-wallet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Us Wallets
+         * @description Dollar cash at US brokers, worked out from saved transfers and the ledger's trades.
+         */
+        get: operations["get_us_wallets_api_us_wallet_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/us-wallet/statement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Us Wallet Statement
+         * @description What moved one wallet's dollars, latest first, with the balance after each entry.
+         */
+        get: operations["get_us_wallet_statement_api_us_wallet_statement_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/nps/summary": {
         parameters: {
             query?: never;
@@ -6667,6 +6707,12 @@ export interface components {
             currency: string;
             /** Fd Reference Masked */
             fd_reference_masked?: string | null;
+            /**
+             * Us Wallet
+             * @description Dollar cash at a US broker, worked out from saved transfers and trades. It has no transactions, lots, price or cost. See `/api/us-wallet`.
+             * @default false
+             */
+            us_wallet: boolean;
             /** Amc */
             amc: string | null;
             /** Category */
@@ -8824,6 +8870,11 @@ export interface components {
              * @description Fixed-deposit balances from statements with no transactions: in net worth, but not in invested, gain, XIRR or TWR. None without any.
              */
             fd_snapshot_value?: string | null;
+            /**
+             * Us Wallet Value
+             * @description Dollar cash at US brokers, in rupees: in net worth, but not in invested, gain, XIRR or TWR. None without any. See `/api/us-wallet`.
+             */
+            us_wallet_value?: string | null;
             /**
              * Unpriced Count
              * @description Holdings with no current value, whatever their cost (they are not also counted in cost_unknown_count). Invested and gain leave them out; net worth has no value for them.
@@ -11902,6 +11953,145 @@ export interface components {
             /** Gst Unknown Count */
             gst_unknown_count: number;
         };
+        /**
+         * UsWalletCashDto
+         * @description Dollar cash entered by hand at this broker, which no longer counts beside the wallet.
+         */
+        UsWalletCashDto: {
+            /** Instrument Id */
+            instrument_id: number;
+            /** Name */
+            name: string;
+        };
+        /**
+         * UsWalletDto
+         * @description One person's dollar cash at one US broker. Amounts are in dollars unless named `_inr`.
+         *
+         *     `balance` is deposited + sold + dividends + interest - bought - fees - withdrawn.
+         */
+        UsWalletDto: {
+            /** Pan Id */
+            pan_id: string | null;
+            /** Label */
+            label: string;
+            /** Broker */
+            broker: string;
+            /**
+             * Instrument Id
+             * @description The holding it shows as.
+             */
+            instrument_id: number;
+            /** Balance */
+            balance: string;
+            /**
+             * Balance Inr
+             * @description Null without an exchange rate.
+             */
+            balance_inr: string | null;
+            /**
+             * Last Entry
+             * @description Date of the latest transfer or trade it counts.
+             */
+            last_entry: string;
+            /**
+             * Counted
+             * @description In net worth. False when `problems` lists any.
+             */
+            counted: boolean;
+            /** Problems */
+            problems: string[];
+            /** Replaced */
+            replaced: components["schemas"]["UsWalletCashDto"][];
+            /** Deposited */
+            deposited: string;
+            /** Sold */
+            sold: string;
+            /**
+             * Dividends
+             * @description After the tax withheld.
+             */
+            dividends: string;
+            /** Tax Withheld */
+            tax_withheld: string;
+            /** Interest */
+            interest: string;
+            /** Bought */
+            bought: string;
+            /** Fees */
+            fees: string;
+            /** Withdrawn */
+            withdrawn: string;
+            /** Entry Count */
+            entry_count: number;
+        };
+        /** UsWalletEntryDto */
+        UsWalletEntryDto: {
+            /** Day */
+            day: string;
+            /**
+             * Kind
+             * @description deposit, withdrawal, buy, sell, dividend or interest.
+             */
+            kind: string;
+            /**
+             * Name
+             * @description The share or fund; null for a transfer.
+             */
+            name: string | null;
+            /** Money In */
+            money_in: string | null;
+            /**
+             * Money Out
+             * @description Both are null when the amount isn't known.
+             */
+            money_out: string | null;
+            /**
+             * Fees
+             * @description Already taken off `money_in` or added to `money_out`.
+             */
+            fees: string;
+            /**
+             * Tax Withheld
+             * @description Already taken off `money_in`.
+             */
+            tax_withheld: string;
+            /** Balance */
+            balance: string;
+        };
+        /** UsWalletStatementResponse */
+        UsWalletStatementResponse: {
+            /**
+             * Entries
+             * @description Latest first.
+             */
+            entries: components["schemas"]["UsWalletEntryDto"][];
+            /** Total Count */
+            total_count: number;
+        };
+        /**
+         * UsWalletsResponse
+         * @description Dollar cash at US brokers, for people with saved transfers to one.
+         */
+        UsWalletsResponse: {
+            /** Wallets */
+            wallets: components["schemas"]["UsWalletDto"][];
+            /**
+             * Total
+             * @description Dollars in the wallets that count toward net worth; null when none does.
+             */
+            total: string | null;
+            /** Total Inr */
+            total_inr: string | null;
+            /** Fx Rate */
+            fx_rate: string | null;
+            /** Fx Rate Date */
+            fx_rate_date: string | null;
+            /**
+             * Errors
+             * @description What is wrong with the saved transfers. Then there are no wallets.
+             */
+            errors: string[];
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -13071,6 +13261,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RealizedProfitResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_us_wallets_api_us_wallet_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+                bucket?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsWalletsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_us_wallet_statement_api_us_wallet_statement_get: {
+        parameters: {
+            query: {
+                pan_id: string;
+                instrument_id: number;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsWalletStatementResponse"];
                 };
             };
             /** @description Validation Error */

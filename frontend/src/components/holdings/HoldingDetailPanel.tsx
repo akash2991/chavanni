@@ -4,6 +4,7 @@ import type { Shortfall } from "../../lib/api";
 import { eventFormValues, type EventEditPayload, type EventFormValues } from "../../lib/eventEdit";
 import type { QualityLike } from "../../lib/quality";
 import { QualityUiContext } from "../common/QualityBadge";
+import { OverviewUsWallet } from "../overview/OverviewUsWallet";
 import { RightPanel } from "../shell/RightPanel";
 import { CorporateActions } from "./CorporateActions";
 import { CostEntryForm } from "./CostEntryForm";
@@ -328,15 +329,26 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
       title={detail?.holding.name || ""}
       subtitle={
         detail
-          ? `${instrumentKindLabel(detail.holding.kind)} · ${
-              detail.holding.isin || detail.holding.ticker || "Manual"
-            }`
+          ? detail.holding.us_wallet
+            ? "Dollar cash at your broker"
+            : `${instrumentKindLabel(detail.holding.kind)} · ${
+                detail.holding.isin || detail.holding.ticker || "Manual"
+              }`
           : undefined
       }
       onClose={onClose}
       returnFocusKey={returnFocusKey}
     >
-      {detail && (
+      {detail?.holding.us_wallet && (
+        <OverviewUsWallet
+          panId={selectedPan ?? ""}
+          bucket="all"
+          refreshToken={detail}
+          privacy={privacy}
+          instrumentId={detail.holding.instrument_id}
+        />
+      )}
+      {detail && !detail.holding.us_wallet && (
         <div className="space-y-4 text-base">
           <HoldingDetailSummary
             detail={detail}

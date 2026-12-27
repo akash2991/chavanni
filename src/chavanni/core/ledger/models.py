@@ -26,6 +26,7 @@ from chavanni.core.tax.fund_class import is_fof_heading
 
 if TYPE_CHECKING:
     from chavanni.core.ledger.reported_sales import BenefitHistory
+    from chavanni.core.ledger.us_wallet import UsWallet
 
 ZERO = Decimal("0")
 ONE = Decimal("1")
@@ -1134,6 +1135,10 @@ class Ledger:
     per_holding_lookups_enabled: bool = True
     # Per share, oldest first. Splits whose Inbox suggestion was rejected aren't listed.
     listed_splits: dict[int, tuple[ListedSplit, ...]] = field(default_factory=dict)
+    # Dollar cash at each person's US broker, worked out while loading, in dollars on every basis.
+    us_wallets: tuple[UsWallet, ...] = ()
+    # What is wrong with the saved list of transfers. Then there are no wallets.
+    us_wallet_errors: tuple[str, ...] = ()
 
     @property
     def listed_events(self) -> list[LedgerEvent]:
@@ -1279,6 +1284,8 @@ class HoldingSummary:
     cost_known: bool = True
     acquired_known: bool = True
     balance_only: bool = False
+    # Dollar cash worked out in `core/ledger/us_wallet.py`: no ledger rows, lots or price of its own.
+    us_wallet: bool = False
     cost_unknown_units: Decimal = ZERO
     quality_note: str | None = None
     unmatched_sales: tuple[UnmatchedSale, ...] = ()

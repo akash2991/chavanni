@@ -185,7 +185,7 @@ def build_holdings_view(
         else:
             unpriced_count += 1
         cost_known = h.cost_basis is not None
-        if not cost_known:
+        if not cost_known and not h.us_wallet:
             cost_unknown_count += 1
 
         asset_class, asset_class_source = classify_holding_asset_class(ledger, h)
@@ -287,10 +287,10 @@ def build_overview_view(ledger: Ledger, holdings: list[HoldingSummary]) -> dict[
             entry["priced_count"] += 1
             total_priced += h.market_value
             entry["market_value"] += h.market_value
-            if h.cost_basis is None:
+            if h.cost_basis is None and not h.us_wallet:
                 cost_unknown_count += 1
                 cost_unknown_value += h.market_value
-        if h.market_value is None and h.cost_basis is None:
+        if h.market_value is None and h.cost_basis is None and not h.us_wallet:
             cost_unknown_count += 1
 
     if len(holdings) == 0:
