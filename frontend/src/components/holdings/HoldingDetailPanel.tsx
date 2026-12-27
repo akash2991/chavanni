@@ -6,7 +6,7 @@ import { eventFormValues, type EventEditPayload, type EventFormValues } from "..
 import { KeepsCurrency } from "../money/CurrencySwitch";
 import type { QualityLike } from "../../lib/quality";
 import { QualityUiContext } from "../common/QualityBadge";
-import { OverviewUsWallet } from "../overview/OverviewUsWallet";
+import { UsWallet } from "../../v2/components/UsWallet";
 import { RightPanel } from "../shell/RightPanel";
 import { CorporateActions } from "./CorporateActions";
 import { CostEntryForm } from "./CostEntryForm";
@@ -342,7 +342,7 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
       returnFocusKey={returnFocusKey}
     >
       {detail?.holding.us_wallet && (
-        <OverviewUsWallet
+        <UsWallet
           panId={selectedPan ?? ""}
           bucket="all"
           refreshToken={detail}

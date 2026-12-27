@@ -2,11 +2,11 @@ import React, { useState } from "react";
 import type { components } from "../../api/schema";
 import { useLoaded } from "../../hooks/useLoaded";
 import { formatDayMonth } from "../../lib/istDate";
-import { LoadError } from "../common/LoadError";
-import { DualMoney, FxRateNote } from "../money/DualMoney";
-import { Money } from "../money/Money";
-import { Badge, Button, Callout, Card } from "../ui";
-import { ChevronDown, ChevronRight } from "../ui/icons";
+import { LoadError } from "../../components/common/LoadError";
+import { DualMoney, FxRateNote } from "../../components/money/DualMoney";
+import { Money } from "../../components/money/Money";
+import { Badge, Button, Callout, Card } from "../../components/ui";
+import { ChevronDown, ChevronRight } from "../../components/ui/icons";
 
 type Wallets = components["schemas"]["UsWalletsResponse"];
 type Wallet = components["schemas"]["UsWalletDto"];
@@ -220,7 +220,7 @@ const WalletRow: React.FC<{
 };
 
 /** Dollar cash at a US broker: each person's balance, what it is made of, and the statement. */
-export const OverviewUsWallet: React.FC<{
+export const UsWallet: React.FC<{
   panId: string;
   bucket: string;
   /** Changes when the page's own data is loaded again, so this follows an import or an edit. */

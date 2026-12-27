@@ -1,11 +1,10 @@
 import React from "react";
 import type { components } from "../../api/schema";
 import type { ScopedReport } from "../../hooks/useScopedReport";
-import { useCurrency } from "../../lib/currency";
-import { DualMoney } from "../money/DualMoney";
-import { Money } from "../money/Money";
-import { Button, Callout, Card } from "../ui";
-import { CONTRIBUTIONS_CARD_ID } from "./OverviewMoneyStrip";
+import { DualMoney } from "../../components/money/DualMoney";
+import { Money } from "../../components/money/Money";
+import { Button, Callout, Card } from "../../components/ui";
+import { CONTRIBUTIONS_CARD_ID } from "./cards";
 import { SplitParts } from "./SplitParts";
 
 type ContributionsResponse = components["schemas"]["ContributionsResponse"];
@@ -23,40 +22,20 @@ interface Row {
 const FigureCells: React.FC<{ row: Omit<Row, "key" | "label">; privacy: boolean }> = ({
   row,
   privacy,
-}) => {
-  const inDollars = useCurrency().choice === "USD";
-  return (
-    <>
-      {FIGURES.map((figure) => (
-        <td key={figure} className="num">
-          {row.usd && inDollars ? (
-            <DualMoney
-              value={row.inr[figure]}
-              native={row.usd[figure]}
-              nativeCurrency="USD"
-              privacy={privacy}
-            />
-          ) : (
-            <>
-              <Money value={row.inr[figure]} privacy={privacy} />
-              {row.usd && (
-                <div className="text-sm font-normal text-ink-muted">
-                  <Money
-                    value={row.usd[figure]}
-                    privacy={privacy}
-                    currency="USD"
-                    decimals={2}
-                    keepCurrency
-                  />
-                </div>
-              )}
-            </>
-          )}
-        </td>
-      ))}
-    </>
-  );
-};
+}) => (
+  <>
+    {FIGURES.map((figure) => (
+      <td key={figure} className="num">
+        <DualMoney
+          value={row.inr[figure]}
+          native={row.usd?.[figure]}
+          nativeCurrency={row.usd ? "USD" : null}
+          privacy={privacy}
+        />
+      </td>
+    ))}
+  </>
+);
 
 const SplitTable: React.FC<{
   title: string;
@@ -99,7 +78,7 @@ const SplitTable: React.FC<{
 const rowKey = (row: { pan_id: string | null; label: string }) => row.pan_id ?? row.label;
 
 /** How much new money went in as SIPs and as lump sums: into funds, and to a US broker. */
-export const OverviewContributions: React.FC<{
+export const Contributions: React.FC<{
   report: ScopedReport<ContributionsResponse>;
   privacy: boolean;
 }> = ({ report, privacy }) => {
@@ -172,13 +151,14 @@ export const OverviewContributions: React.FC<{
             </p>
           )}
           <p>
-            Rupees paid, including <Money value={deposits.gst_inr} privacy={privacy} keepCurrency /> GST
+            In dollars, this is what the broker received
+            {deposits.total_usd.unknown_count > 0 &&
+              ` (not known for ${deposits.total_usd.unknown_count} of them)`}
+            . In rupees, it's what was paid, including{" "}
+            <Money value={deposits.gst_inr} privacy={privacy} keepCurrency /> GST
             {deposits.gst_inr !== null &&
               deposits.gst_unknown_count > 0 &&
               ` (not known for ${deposits.gst_unknown_count} of them)`}
-            , and the dollars received
-            {deposits.total_usd.unknown_count > 0 &&
-              ` (not known for ${deposits.total_usd.unknown_count} of them)`}
             .
           </p>
         </SplitTable>

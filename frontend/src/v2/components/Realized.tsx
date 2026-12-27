@@ -4,10 +4,10 @@ import type { ScopedReport } from "../../hooks/useScopedReport";
 import { formatDayMonth } from "../../lib/istDate";
 import type { OverviewNavigate } from "../../lib/overview";
 import { unitsText } from "../../lib/units";
-import { Money } from "../money/Money";
-import { Button, Callout, Card, SegmentedControl, Select } from "../ui";
-import { ChevronDown, ChevronRight } from "../ui/icons";
-import { REALIZED_CARD_ID } from "./OverviewMoneyStrip";
+import { Money } from "../../components/money/Money";
+import { Button, Callout, Card, SegmentedControl, Select } from "../../components/ui";
+import { ChevronDown, ChevronRight } from "../../components/ui/icons";
+import { REALIZED_CARD_ID } from "./cards";
 import { RealizedMoney } from "./RealizedMoney";
 
 type RealizedProfitResponse = components["schemas"]["RealizedProfitResponse"];
@@ -167,7 +167,7 @@ const Headline: React.FC<{ data: RealizedProfitResponse; total: Row; privacy: bo
 };
 
 /** What sales made or lost before tax, by asset class and year, down to each sale. */
-export const OverviewRealized: React.FC<{
+export const Realized: React.FC<{
   report: ScopedReport<RealizedProfitResponse>;
   privacy: boolean;
   onNavigate: OverviewNavigate;

@@ -1,0 +1,41 @@
+{
+  "reviewed": "0de31a13b65cfee4e354e792333d67e5ccdbfa4d",
+  "beside": {
+    "v2/pages/SummaryV2.tsx": ["pages/OverviewPage.tsx", "components/overview/"],
+    "v2/components/Headline.tsx": ["components/overview/OverviewHero.tsx"],
+    "v2/components/AssetTypes.tsx": [
+      "components/overview/OverviewAllocation.tsx",
+      "components/overview/OverviewAllocationTable.tsx"
+    ],
+    "v2/components/EquityMix.tsx": ["components/overview/OverviewAllocation.tsx"],
+    "v2/components/Charts.tsx": [
+      "components/overview/OverviewPerformanceChart.tsx",
+      "components/overview/OverviewTopHoldings.tsx"
+    ],
+    "v2/components/HoldingList.tsx": [
+      "components/overview/OverviewTopHoldings.tsx",
+      "components/overview/OverviewMovers.tsx"
+    ]
+  },
+  "shared": [
+    "App.tsx",
+    "api/",
+    "charts/",
+    "components/common/",
+    "components/money/",
+    "components/overview/OverviewFreshness.tsx",
+    "components/overview/OverviewMarginNotes.tsx",
+    "components/overview/OverviewOnboarding.tsx",
+    "components/overview/OverviewPluginCards.tsx",
+    "components/overview/OverviewRecentActivity.tsx",
+    "components/overview/UpdateNotice.tsx",
+    "components/shell/",
+    "components/ui/",
+    "hooks/",
+    "lib/",
+    "styles/",
+    "systems/",
+    "theme/"
+  ],
+  "decisions": {}
+}

@@ -1,6 +1,6 @@
 import React from "react";
 import type { components } from "../../api/schema";
-import { Money } from "../money/Money";
+import { Money } from "../../components/money/Money";
 
 type NewMoney = components["schemas"]["NewMoneyDto"];
 

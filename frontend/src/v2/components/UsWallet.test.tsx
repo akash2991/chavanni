@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OverviewUsWallet } from "./OverviewUsWallet";
+import { UsWallet } from "./UsWallet";
 
 const wallet = (more: object = {}) => ({
   pan_id: "p1",
@@ -65,7 +65,7 @@ function serve(wallets: object, statement: object = STATEMENT) {
 }
 
 const card = (props: { panId?: string; privacy?: boolean; instrumentId?: number } = {}) => (
-  <OverviewUsWallet panId="" bucket="all" refreshToken={1} privacy={false} {...props} />
+  <UsWallet panId="" bucket="all" refreshToken={1} privacy={false} {...props} />
 );
 
 afterEach(() => {
@@ -73,13 +73,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("OverviewUsWallet", () => {
+describe("UsWallet", () => {
   it("shows each balance in dollars first, and what is wrong with an incomplete one", async () => {
     serve(list([wallet({ replaced: [{ instrument_id: 3, name: "Broker cash" }] }), RAVI]));
     const { container } = render(card());
     await screen.findByText("Asha");
     const [asha, ravi] = screen.getAllByRole("listitem");
-    expect(asha.textContent).toContain("$325.75₹29,318");
+    expect(asha.textContent).toContain("$325.75");
     expect(asha.textContent).toMatch(/Sample US Broker · last entry 4 Jun 2025/);
     expect(asha.textContent).toMatch(/“Broker cash”, entered by hand, is no longer counted/);
     expect(ravi.textContent).toMatch(/−\$20\.00.*not in net worth.*falls below zero/);

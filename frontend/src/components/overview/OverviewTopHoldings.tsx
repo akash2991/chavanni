@@ -1,12 +1,11 @@
 import React, { useMemo, useState } from "react";
 import type { components } from "../../api/schema";
 import { LedgerChart } from "../../charts/LedgerChart";
-import { DualMoney } from "../money/DualMoney";
+import { Money } from "../money/Money";
 import type { OverviewNavigate } from "../../lib/overview";
-import { pastAmountsNote, rupeeSymbol, tableRupees, useCurrency } from "../../lib/currency";
 import { fmtCompactInr } from "../../lib/overview";
 import { buildMonthlyCashflowOption } from "../../lib/overviewCharts";
-import { Button, Callout, Card } from "../ui";
+import { Button, Card } from "../ui";
 
 type OverviewResponse = components["schemas"]["OverviewResponse"];
 
@@ -16,8 +15,6 @@ export const OverviewTopHoldings: React.FC<{
   themeKey: string;
   onNavigate: OverviewNavigate;
 }> = ({ data, privacy, themeKey, onNavigate }) => {
-  const view = useCurrency();
-  const symbol = rupeeSymbol(view);
   const [topHoldingsShowTable, setTopHoldingsShowTable] = useState(false);
   const topHoldings = useMemo(() => data.top_holdings || [], [data.top_holdings]);
   const monthlyCfs = useMemo(() => data.monthly_cashflows || [], [data.monthly_cashflows]);
@@ -27,8 +24,8 @@ export const OverviewTopHoldings: React.FC<{
   );
   const maxTopWeight = Math.max(1, ...topHoldings.map((h) => Number(h.weight_pct || 0)));
   const monthlyCashflowOption = useMemo(
-    () => buildMonthlyCashflowOption(monthlyCfs, privacy, view),
-    [monthlyCfs, privacy, view]
+    () => buildMonthlyCashflowOption(monthlyCfs, privacy),
+    [monthlyCfs, privacy]
   );
   const unclearMonths = useMemo(
     () => monthlyCfs.filter((m) => m.unclear),
@@ -91,12 +88,7 @@ export const OverviewTopHoldings: React.FC<{
                           </td>
                           <td className="num">{h.weight_pct}%</td>
                           <td className="num">
-                            <DualMoney
-                              value={h.market_value}
-                              native={h.native_market_value}
-                              nativeCurrency={h.native_currency}
-                              privacy={privacy}
-                            />
+                            <Money value={h.market_value} privacy={privacy} />
                           </td>
                           <td className="num">
                             {h.unrealized_gain_pct !== null ? `${h.unrealized_gain_pct}%` : "—"}
@@ -127,14 +119,8 @@ export const OverviewTopHoldings: React.FC<{
                             {h.name}
                           </span>
                           <div className="flex items-center gap-2 shrink-0">
-                            <span className="text-xs text-ink-muted text-right">
-                              <DualMoney
-                                value={h.market_value}
-                                native={h.native_market_value}
-                                nativeCurrency={h.native_currency}
-                                privacy={privacy}
-                                compact
-                              />
+                            <span className="text-xs text-ink-muted">
+                              <Money value={h.market_value} privacy={privacy} compact />
                             </span>
                             <span className="font-semibold w-11 text-right">{h.weight_pct}%</span>
                           </div>
@@ -172,46 +158,20 @@ export const OverviewTopHoldings: React.FC<{
             <div>
               <LedgerChart
                 title="Monthly Cashflows (Last 12M)"
-                subtitle={`Net 12M flow: ${fmtCompactInr(net12mInflow, privacy, view)}${pastAmountsNote(view)}`}
+                subtitle={`Net 12M flow: ${fmtCompactInr(net12mInflow, privacy)}`}
                 ariaSummary="Bar chart of monthly inflows and outflows over the past 12 months."
                 height={236}
                 headingLevel={2}
                 themeKey={`${themeKey}-cf-${privacy}`}
                 buildOption={monthlyCashflowOption}
-                tableHeaders={["Month", `Inflows (${symbol})`, `Outflows (${symbol})`, `Net (${symbol})`]}
+                tableHeaders={["Month", "Inflows (₹)", "Outflows (₹)", "Net (₹)"]}
                 tableRows={monthlyCfs.map((m) => [
                   m.unclear ? `${m.label} (unclear)` : m.label,
-                  tableRupees(m.inflow, privacy, view),
-                  tableRupees(m.outflow, privacy, view),
-                  tableRupees(m.net, privacy, view),
+                  privacy ? "₹ •••••" : Number(m.inflow).toLocaleString("en-IN"),
+                  privacy ? "₹ •••••" : Number(m.outflow).toLocaleString("en-IN"),
+                  privacy ? "₹ •••••" : Number(m.net).toLocaleString("en-IN"),
                 ])}
               />
-              {data.us_cashflow_basis === "deposits" && (
-                <p role="note" className="mt-1.5 text-xs text-ink-muted leading-snug">
-                  US figures are bank deposits to the broker, for everyone whose deposits are saved.
-                  Their US trades and dividends aren&apos;t counted, as that money stays at the broker.
-                  Saved withdrawals to the bank count as money out.
-                </p>
-              )}
-              {data.us_cashflow_basis === "left_out" && (
-                <p role="note" className="mt-1.5 text-xs text-ink-muted leading-snug">
-                  US figures are bank deposits, shown under All and US stocks. US trades aren&apos;t
-                  counted here either.
-                </p>
-              )}
-              {data.us_cashflow_basis === "unknown" && (
-                <Callout
-                  tone="error"
-                  className="mt-1.5"
-                  title="US money is missing from this chart: the saved deposit list has a problem"
-                >
-                  <ul className="list-disc pl-5">
-                    {(data.us_cashflow_errors ?? []).map((message) => (
-                      <li key={message}>{message}</li>
-                    ))}
-                  </ul>
-                </Callout>
-              )}
               {unclearMonths.length > 0 && (
                 <p
                   role="note"

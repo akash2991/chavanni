@@ -3,30 +3,21 @@ import type { components } from "../api/schema";
 import type { OverviewNavigate } from "../lib/overview";
 import { OverviewAllocation } from "../components/overview/OverviewAllocation";
 import { OverviewAllocationTable } from "../components/overview/OverviewAllocationTable";
-import { OverviewContributions } from "../components/overview/OverviewContributions";
 import { OverviewFreshness } from "../components/overview/OverviewFreshness";
 import { OverviewHero } from "../components/overview/OverviewHero";
 import { OverviewMarginNotes } from "../components/overview/OverviewMarginNotes";
-import { OverviewMoneyStrip } from "../components/overview/OverviewMoneyStrip";
 import { OverviewMovers } from "../components/overview/OverviewMovers";
 import { OverviewOnboarding } from "../components/overview/OverviewOnboarding";
 import { OverviewPerformanceChart } from "../components/overview/OverviewPerformanceChart";
 import { OverviewPluginCards, type PluginsRefresh } from "../components/overview/OverviewPluginCards";
-import { OverviewRealized } from "../components/overview/OverviewRealized";
 import { OverviewRecentActivity } from "../components/overview/OverviewRecentActivity";
 import { OverviewTopHoldings } from "../components/overview/OverviewTopHoldings";
-import { OverviewUsWallet } from "../components/overview/OverviewUsWallet";
 import { UpdateNotice } from "../components/overview/UpdateNotice";
-import { useScopedReport } from "../hooks/useScopedReport";
 
 type OverviewResponse = components["schemas"]["OverviewResponse"];
-type ContributionsResponse = components["schemas"]["ContributionsResponse"];
-type RealizedProfitResponse = components["schemas"]["RealizedProfitResponse"];
 
 export interface OverviewPageProps {
   data: OverviewResponse;
-  panId: string;
-  bucket: string;
   privacy: boolean;
   themeKey: string;
   selectedPeriod: string;
@@ -45,8 +36,6 @@ export interface OverviewPageProps {
 
 export const OverviewPage: React.FC<OverviewPageProps> = ({
   data,
-  panId,
-  bucket,
   privacy,
   themeKey,
   selectedPeriod,
@@ -62,12 +51,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   onSyncAll,
   syncing,
 }) => {
-  const empty = data.holdings_count === 0 && data.recent_events.length === 0;
-  const scope = { panId, bucket, refreshToken: data, wanted: !empty };
-  const contributions = useScopedReport<ContributionsResponse>({ path: "/api/contributions", ...scope });
-  const realized = useScopedReport<RealizedProfitResponse>({ path: "/api/realized-profit", ...scope });
-
-  if (empty) {
+  if (data.holdings_count === 0 && data.recent_events.length === 0) {
     return (
       <div className="space-y-5">
         <OverviewOnboarding
@@ -98,11 +82,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         sampleMode={sampleMode}
         onNavigate={onNavigate}
         onSyncAll={onSyncAll}
-      >
-        <OverviewMoneyStrip contributions={contributions} realized={realized} privacy={privacy} />
-      </OverviewHero>
+      />
       <OverviewFreshness data={data} onNavigate={onNavigate} />
-      <OverviewUsWallet panId={panId} bucket={bucket} refreshToken={data} privacy={privacy} />
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_264px] gap-7 items-start">
         <div className="space-y-5 min-w-0">
           <OverviewPerformanceChart
@@ -113,8 +94,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             themeKey={themeKey}
             privacy={privacy}
           />
-          <OverviewRealized report={realized} privacy={privacy} onNavigate={onNavigate} />
-          <OverviewContributions report={contributions} privacy={privacy} />
           <OverviewAllocation
             data={data}
             privacy={privacy}

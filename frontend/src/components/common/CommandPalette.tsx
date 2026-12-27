@@ -30,6 +30,7 @@ import { setTheme, setThemeMode, useTheme } from "../../theme/store";
 import { MODES, THEMES } from "../../theme/themes";
 import { IconButton } from "../ui";
 import { cx } from "../ui/cx";
+import { screenSwitchItems } from "../../v2/screens";
 import { instrumentKindLabel } from "../../lib/labels";
 
 type HoldingDto = components["schemas"]["HoldingDto"];
@@ -340,6 +341,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         icon: Eye,
         onSelect: onTogglePrivacy,
       },
+      ...screenSwitchItems(onNavigate).map((item) => ({ ...item, icon: LayoutDashboard })),
       ...THEMES.map((t) => ({
         id: `theme-${t.id}`,
         section: "Theme",
@@ -430,6 +432,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     const rest = [...exact, ...found.filter((item) => !exact.includes(item)), ...remoteItems];
     return [...rest, payment];
   }, [
+    open,
     query,
     holdings,
     remoteHits,
