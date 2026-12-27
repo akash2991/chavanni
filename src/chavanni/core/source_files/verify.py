@@ -24,6 +24,11 @@ from chavanni.core.broker_deposits import (
 from chavanni.core.config import Config
 from chavanni.core.db.connect import write_tx
 from chavanni.core.source_files.bank_files import check_bank_files, check_broker_files
+from chavanni.core.source_files.deposit_files import (
+    DEPOSIT_ORIGINALS_KEY,
+    deposit_key,
+    kept_deposit_files,
+)
 from chavanni.core.source_files.ledger_files import check_ledger_files
 from chavanni.core.source_files.model import (
     DEPOSITS,
@@ -35,6 +40,7 @@ from chavanni.core.source_files.model import (
     TypedEntry,
     plain,
 )
+from chavanni.core.source_files.originals import original_state
 
 _LAST_REPORT_KEY = "last_source_check"
 
@@ -53,7 +59,7 @@ def verify(conn: sqlite3.Connection, config: Config) -> SourceReport:
         files = check_ledger_files(conn, config)
         if bank_schema_version(conn):
             files += check_bank_files(conn, config) + check_broker_files(conn, config, owners)
-        deposits, typed = _deposits(conn)
+        deposits, typed = _deposits(conn, config)
         return SourceReport(now_text(), data_state(conn), files + deposits, _typed_by_hand(conn) + typed)
     finally:
         conn.execute("ROLLBACK")
@@ -73,10 +79,11 @@ def data_state(conn: sqlite3.Connection) -> str:
         parts += conn.execute("SELECT count(*), max(id) FROM bank_transactions").fetchone()
         parts += conn.execute("SELECT count(*), max(id) FROM bank_statements").fetchone()
         parts += conn.execute("SELECT count(*), max(id) FROM bank_broker_transfers").fetchone()
+        parts.append(get_meta(conn, DEPOSIT_ORIGINALS_KEY) or "")
     return "|".join(str(p) for p in parts)
 
 
-def _deposits(conn: sqlite3.Connection) -> tuple[list[FileCheck], list[TypedEntry]]:
+def _deposits(conn: sqlite3.Connection, config: Config) -> tuple[list[FileCheck], list[TypedEntry]]:
     """Deposits to a US broker name their file, but nothing here can read that file."""
     try:
         saved = load_broker_deposits(conn)
@@ -88,19 +95,26 @@ def _deposits(conn: sqlite3.Connection) -> tuple[list[FileCheck], list[TypedEntr
     typed = []
     for d in saved:
         if d.source_file:
-            groups[(d.owner_label, d.broker, d.source_file)].append(d)
+            groups[(d.owner_id, d.broker, d.source_file)].append(d)
         else:
             what = f"{d.broker} {'withdrawal' if d.is_withdrawal else 'deposit'}"
             typed.append(TypedEntry(d.paid_on.isoformat(), masked(d.owner_label), what, plain(d.amount_inr)))
-    return [
-        FileCheck(
-            DEPOSITS, masked(file), masked(owner), f"{broker} deposits", status=NOT_RECHECKED,
+    has_ids = bank_schema_version(conn) > 0
+    kept = kept_deposit_files(conn)
+    checks = []
+    for group, rows in groups.items():
+        check = FileCheck(
+            DEPOSITS, masked(group[2]), masked(rows[0].owner_label), f"{group[1]} deposits", status=NOT_RECHECKED,
             why="Chavanni has no reader for this file, so its deposits weren't compared with it.",
             period_from=rows[0].paid_on.isoformat(), period_to=rows[-1].paid_on.isoformat(),
             rows_saved=len(rows),
         )
-        for (owner, broker, file), rows in groups.items()
-    ], typed
+        if has_ids:
+            key = deposit_key(conn, group)
+            check.file_id = f"deposits-{key}"
+            check.original_kept = key in kept and original_state(config, kept[key])[0] is not None
+        checks.append(check)
+    return checks, typed
 
 
 def _typed_by_hand(conn: sqlite3.Connection) -> list[TypedEntry]:

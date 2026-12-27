@@ -16,6 +16,7 @@ import { ShortfallNotice } from "../common/ShortfallNotice";
 import { Money } from "../money/Money";
 import { accountNameWithOwner } from "../../lib/pan";
 import { HoldingEventEditForm } from "./HoldingEventEditForm";
+import { OriginalFileButton } from "../sources/OriginalFile";
 import { Button, Callout, IconButton } from "../ui";
 import { formatUnits } from "../../lib/units";
 import { eventTypeLabel } from "../../lib/labels";
@@ -232,6 +233,7 @@ export const HoldingDetailTransactions: React.FC<{
                             {ev.quality_reasons?.includes("fx_rate_missing") && (
                               <EnterRateButton quality={ev.quality} />
                             )}
+                            {ev.source_kind !== "manual" && <OriginalFileButton fileId={`event-${ev.id}`} compact />}
                             <IconButton
                               size="sm"
                               label={`Edit transaction ${ev.id}`}

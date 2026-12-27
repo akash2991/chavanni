@@ -398,6 +398,8 @@ class BankSourceDto(BaseModel):
     period_to: str | None
     # The row's number in that file; null when it isn't known.
     row: int | None
+    # Opens the original.
+    file_id: str | None
 
 
 class BankFoundDto(BaseModel):
@@ -465,6 +467,8 @@ class SourceFileDto(BaseModel):
     differences: list[SourceFindingDto]
     explained: list[SourceFindingDto]
     notes: list[str]
+    # Opens the original; null in a report saved before this was kept.
+    file_id: str | None
 
 
 class SourceTypedDto(BaseModel):

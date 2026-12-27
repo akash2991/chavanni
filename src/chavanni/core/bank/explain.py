@@ -20,6 +20,7 @@ from chavanni.core.broker_deposits import BrokerDepositsError, load_broker_depos
 from chavanni.core.ledger.models import Ledger, LedgerEvent
 from chavanni.core.number_format import format_inr
 from chavanni.core.rounding import to_paisa
+from chavanni.core.source_files.deposit_files import deposit_key
 
 # What a person can do next, and the screen that does it.
 CHOOSE_CATEGORY = "category"
@@ -67,6 +68,8 @@ class Source:
     period_from: str | None = None
     period_to: str | None = None
     row: int | None = None
+    # Opens the original (`source_files/refs.py`).
+    file_id: str | None = None
 
 
 def method(t: Txn) -> str | None:
@@ -259,7 +262,7 @@ class Explainer:
                 "JOIN bank_statements s ON s.id = t.statement_id WHERE t.id = ?",
                 (hit.txn.id,),
             ).fetchone()
-            return Source(*row) if row else None
+            return Source(*row, file_id=f"txn-{hit.txn.id}") if row else None
         m = hit.movement
         if m is None:
             return None
@@ -267,16 +270,18 @@ class Explainer:
             return self._broker_source(m)
         if m.channel == cat.US:
             return self._deposit_source(m)
-        files = {e.import_file_id for e in self._events_of(m)}
+        events = self._events_of(m)
+        files = {e.import_file_id for e in events}
         if len(files) != 1 or (file_id := files.pop()) is None:
             return None
         row = self.conn.execute("SELECT filename FROM import_files WHERE id = ?", (file_id,)).fetchone()
-        return Source(row[0]) if row else None
+        opens = f"event-{events[0].id}" if len(events) == 1 else f"import-{file_id}"
+        return Source(row[0], file_id=opens) if row else None
 
     def _broker_source(self, m: rec.Movement) -> Source | None:
         rows = [
             r for r in self.conn.execute(
-                "SELECT source_file, source_row, amount FROM bank_broker_transfers "
+                "SELECT id, source_file, source_row, amount FROM bank_broker_transfers "
                 "WHERE owner_id = ? AND broker = ? AND paid_on = ? AND direction = ?",
                 (m.owner_id, m.provider, m.day.isoformat(), "in" if m.direction == cat.OUT else "out"),
             )
@@ -284,7 +289,10 @@ class Explainer:
         ]
         if len({r["source_file"] for r in rows}) != 1:
             return None
-        return Source(rows[0]["source_file"], row=rows[0]["source_row"] if len(rows) == 1 else None)
+        one = rows[0]
+        return Source(
+            one["source_file"], row=one["source_row"] if len(rows) == 1 else None, file_id=f"transfer-{one['id']}"
+        )
 
     def _deposit_source(self, m: rec.Movement) -> Source | None:
         try:
@@ -292,8 +300,11 @@ class Explainer:
         except BrokerDepositsError:
             return None
         files = {
-            d.source_file for d in deposits
-            if (d.owner_id, d.paid_on, to_paisa(d.amount_inr), d.usd) == (m.owner_id, m.day, m.amount, m.usd)
+            (d.owner_id, d.broker, d.source_file) for d in deposits
+            if d.source_file and (d.owner_id, d.paid_on, to_paisa(d.amount_inr), d.usd) == (m.owner_id, m.day, m.amount, m.usd)
         }
-        return Source(name) if len(files) == 1 and (name := files.pop()) else None
+        if len(files) != 1:
+            return None
+        group = files.pop()
+        return Source(group[2], file_id=f"deposits-{deposit_key(self.conn, group)}")
 

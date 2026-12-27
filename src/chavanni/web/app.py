@@ -57,6 +57,7 @@ from chavanni.web.routes import (
     imports,
     jobs,
     nps,
+    originals,
     portfolio,
     realized,
     reconcile,
@@ -500,6 +501,7 @@ def create_app(
     app.include_router(reconcile.router)
     app.include_router(bank.router)
     app.include_router(source_files.router)
+    app.include_router(originals.router)
     app.include_router(tax.router)
     app.include_router(analytics.router)
     app.include_router(imports.router)

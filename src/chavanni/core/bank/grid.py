@@ -44,7 +44,7 @@ def _number_text(value: float | int) -> str:
     return text.removesuffix(".0")
 
 
-def _cell_text(value: object) -> str | None:
+def cell_text(value: object) -> str | None:
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, (datetime, date)):
@@ -71,7 +71,7 @@ def _read_xlsx(raw: bytes) -> Grid:
         # Some exports declare a size of one cell; the real size was checked above.
         sheet.reset_dimensions()
         for row in sheet.iter_rows():
-            rows.append([FORMULA if c.data_type == "f" else _cell_text(c.value) for c in row])
+            rows.append([FORMULA if c.data_type == "f" else cell_text(c.value) for c in row])
         return rows
     finally:
         book.close()
@@ -97,9 +97,9 @@ def _read_xls(raw: bytes) -> Grid:
         cells: list[str | None] = []
         for cell in sheet.row(i):
             if cell.ctype == xlrd.XL_CELL_DATE:
-                cells.append(_cell_text(xlrd.xldate_as_datetime(cell.value, book.datemode)))
+                cells.append(cell_text(xlrd.xldate_as_datetime(cell.value, book.datemode)))
             elif cell.ctype in (xlrd.XL_CELL_TEXT, xlrd.XL_CELL_NUMBER):
-                cells.append(_cell_text(cell.value))
+                cells.append(cell_text(cell.value))
             else:
                 cells.append(None)
         rows.append(cells)

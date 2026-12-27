@@ -280,6 +280,16 @@ def run_child_job(header: dict[str, Any], data: bytes) -> dict[str, Any]:
             rows = read_workbook_in_child(data)
             _refuse_oversized_cells(rows)
             return {"ok": True, "value": rows}
+        if job == "view_sheets":
+            from chavanni.core.source_files.sheets import sheets_in_child
+
+            book = sheets_in_child(data)
+            _refuse_oversized_cells(row for sheet in book["sheets"] for row in sheet["rows"])
+            return {"ok": True, "value": book}
+        if job == "view_pdf":
+            from chavanni.core.source_files.pdf_pages import page_in_child
+
+            return {"ok": True, "value": page_in_child(data, password, options)}
         if job == "inspect_file":
             from chavanni.core.ingest.file_guidance import inspect_in_child
 

@@ -155,7 +155,9 @@ This view compares statement balances with the replayed ledger at the statement 
 
 Rows you edited, deleted or skipped are listed with that reason and don't count as differences. Entries you typed by hand are listed apart, as no file backs them. The check can't tell that a statement you never imported is missing; **Bank and investments** lists those.
 
-Bank and broker statements imported before Chavanni kept their files show **Original missing**. Import the same file again, or run `chavanni source-files repair --from <folder>` and then the same with `--apply` (see [CLI](cli-and-mcp.md)). The automatic backups hold the database only; an [encrypted full backup](operations.md#encrypted-full-backup-and-recovery) also holds the original files.
+**View original** opens the file as you imported it, inside Chavanni. It is also on each import in **Inbox → History**, and as an icon on each transaction in a holding's panel, where it opens at the transaction's row or page. Excel and CSV files show as plain text with sheet tabs, row numbers and a search; formulas show with the result Excel saved, and macros never run. PDFs show page by page, and a locked PDF asks for its password each time, without saving it. **Download original** gives you the same file, byte for byte. In privacy mode the contents stay hidden until you choose **Show anyway**, because originals show PANs and amounts in full.
+
+Bank and broker statements imported before Chavanni kept their files show **Original missing**. Import the same file again, or run `chavanni source-files repair --from <folder>` and then the same with `--apply` (see [CLI](cli-and-mcp.md)). That command also keeps the files of saved deposits to a US broker, if the folder has a file with the same name and every deposit in it. The automatic backups hold the database only; an [encrypted full backup](operations.md#encrypted-full-backup-and-recovery) also holds the original files.
 
 ## Bank
 

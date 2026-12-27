@@ -385,7 +385,7 @@ def _found_dto(h: Hit, explainer: Explainer, payees: Counter[tuple[str, str]]) -
         "todo": [BankTodoDto(action=x.action, text=masked(x.text)) for x in answer.todo],
         "source": None if source is None else BankSourceDto(
             file_name=masked(source.file_name), period_from=source.period_from,
-            period_to=source.period_to, row=source.row,
+            period_to=source.period_to, row=source.row, file_id=source.file_id,
         ),
     }
     if t is not None:
