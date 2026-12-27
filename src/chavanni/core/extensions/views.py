@@ -22,7 +22,7 @@ from chavanni.core.ledger.engine import (
     load_ledger,
     scheme_class_on,
 )
-from chavanni.core.ledger.models import classify_asset_label, is_government_bond_saved_as_share
+from chavanni.core.ledger.models import is_government_bond_saved_as_share
 from chavanni.core.log_redaction import mask_pans_in_text, redact_prans, redact_text
 from chavanni.core.nps import nps_details_for_instrument
 
@@ -189,16 +189,8 @@ def build_holdings_view(
             cost_unknown_count += 1
 
         asset_class, asset_class_source = classify_holding_asset_class(ledger, h)
-        alloc_label = classify_asset_label(
-            h.kind,
-            h.scheme_basis,
-            isin=h.isin,
-            name=h.name,
-            category=h.category,
-            sub_category=h.sub_category,
-            ticker=h.ticker,
-            guessed=h.scheme_basis_source == "guess",
-            currency=ledger.instruments[h.instrument_id].currency,
+        alloc_label = ledger.instruments[h.instrument_id].allocation_label(
+            h.scheme_basis, guessed=h.scheme_basis_source == "guess"
         )
         items.append(
             {
@@ -257,16 +249,8 @@ def build_overview_view(ledger: Ledger, holdings: list[HoldingSummary]) -> dict[
     alloc_map: dict[str, dict[str, Any]] = {}
 
     for h in holdings:
-        lbl = classify_asset_label(
-            h.kind,
-            h.scheme_basis,
-            isin=h.isin,
-            name=h.name,
-            category=h.category,
-            sub_category=h.sub_category,
-            ticker=h.ticker,
-            guessed=h.scheme_basis_source == "guess",
-            currency=ledger.instruments[h.instrument_id].currency,
+        lbl = ledger.instruments[h.instrument_id].allocation_label(
+            h.scheme_basis, guessed=h.scheme_basis_source == "guess"
         )
         entry = alloc_map.setdefault(
             lbl,
@@ -427,7 +411,7 @@ def build_sample_plugin_views(
                     "name": "Sovereign Gold Bond 2028",
                     "kind": "sgb",
                     "bucket": "fixed_gold",
-                    "allocation_label": "Gold & SGB",
+                    "allocation_label": "Gold",
                     "asset_class": "gold",
                     "asset_class_source": "kind",
                     "category": None,
@@ -510,7 +494,7 @@ def build_sample_plugin_views(
                     "market_value": "340000",
                 },
                 {
-                    "label": "Gold & SGB",
+                    "label": "Gold",
                     "count": 1,
                     "priced_count": 1,
                     "unpriced_count": 0,

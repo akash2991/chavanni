@@ -805,48 +805,19 @@ def compute_overview(
     for r in reconcile_rows_ov:
         if r.status != "mismatch":
             continue
-        hm = next((h for h in holdings_list if h.instrument_id == r.instrument_id), None)
-        if hm is not None:
-            lbl = classify_asset_label(
-                hm.kind,
-                hm.scheme_basis,
-                isin=hm.isin,
-                name=hm.name,
-                category=hm.category,
-                sub_category=hm.sub_category,
-                ticker=hm.ticker,
-                currency=ledger.instruments[hm.instrument_id].currency,
-            )
-        else:
-            inst = ledger.instruments.get(r.instrument_id)
-            if inst is None:
-                continue
-            lbl = classify_asset_label(
-                inst.effective_kind,
-                scheme_class_on(ledger, inst.id, ledger.as_of).basis,
-                isin=inst.isin,
-                name=inst.name,
-                category=inst.category,
-                sub_category=inst.sub_category,
-                ticker=inst.ticker,
-                currency=inst.currency,
-            )
+        inst = ledger.instruments.get(r.instrument_id)
+        if inst is None:
+            continue
+        fund_class = scheme_class_on(ledger, inst.id, ledger.as_of)
+        lbl = inst.allocation_label(fund_class.basis, guessed=fund_class.guessed)
         scope_mismatches_by_label.setdefault(lbl, []).extend(
             mismatch_reasons(ledger, [r], pan=pan or None)
         )
     alloc_map: dict[str, dict[str, Decimal]] = {}
     alloc_holdings: dict[str, list] = {}
     for h in holdings_list:
-        lbl = classify_asset_label(
-            h.kind,
-            h.scheme_basis,
-            isin=h.isin,
-            name=h.name,
-            category=h.category,
-            sub_category=h.sub_category,
-            ticker=h.ticker,
-            guessed=h.scheme_basis_source == "guess",
-            currency=ledger.instruments[h.instrument_id].currency,
+        lbl = ledger.instruments[h.instrument_id].allocation_label(
+            h.scheme_basis, guessed=h.scheme_basis_source == "guess"
         )
         alloc_holdings.setdefault(lbl, []).append(h)
         entry = alloc_map.setdefault(

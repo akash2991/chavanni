@@ -947,13 +947,26 @@ test("prefetches a bucket on hover and keyboard focus", async ({ page, appServer
   await page.waitForTimeout(200);
   expect(requestsFor("nps")).toBe(beforeNpsClick);
 
-  const fixed = bucketGroup.getByRole("button", { name: "Fixed/Gold", exact: true });
+  const fixed = bucketGroup.getByRole("button", { name: "Fixed", exact: true });
   await fixed.focus();
-  await expect.poll(() => requestsFor("fixed_gold"), { timeout: 5000 }).toBeGreaterThan(0);
-  const beforeFixedClick = requestsFor("fixed_gold");
+  await expect.poll(() => requestsFor("fixed"), { timeout: 5000 }).toBeGreaterThan(0);
+  const beforeFixedClick = requestsFor("fixed");
   await fixed.click();
   await expect(page.getByText("No holdings yet")).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "Showing" })).toHaveCount(0);
   await page.waitForTimeout(200);
-  expect(requestsFor("fixed_gold")).toBe(beforeFixedClick);
+  expect(requestsFor("fixed")).toBe(beforeFixedClick);
+
+  // Gold and Silver are a second choice, there only while Metals is on.
+  const metal = page.getByRole("group", { name: "Metal" });
+  await expect(metal).toHaveCount(0);
+  await bucketGroup.getByRole("button", { name: "Metals", exact: true }).click();
+  await metal.getByRole("button", { name: "Silver", exact: true }).click();
+  await expect.poll(() => requestsFor("silver"), { timeout: 5000 }).toBeGreaterThan(0);
+  await expect(bucketGroup.getByRole("button", { name: "Metals", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  );
+  await fixed.click();
+  await expect(metal).toHaveCount(0);
 });

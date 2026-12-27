@@ -456,7 +456,7 @@ test("adds a fixed deposit, updates its details, records interest, and imports a
   await expect(page.getByText(/Current Value includes fixed-deposit snapshot balances/)).toHaveCount(0);
 });
 
-test("imports an FD snapshot from the shared template and opens it in Fixed/Gold", async ({ page }) => {
+test("imports an FD snapshot from the shared template and opens it in Fixed", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openApp(page, "/#inbox?tab=upload");
   await choose(page.getByLabel("Format override"), "Chavanni Universal CSV");
@@ -486,7 +486,7 @@ test("imports an FD snapshot from the shared template and opens it in Fixed/Gold
   await expect(page.getByText(/Committed 1 file: 1 transaction inserted/)).toBeVisible();
 
   await page.goto(`${server.url}/#holdings`);
-  await page.getByRole("banner").getByRole("button", { name: "Fixed/Gold", exact: true }).click();
+  await page.getByRole("banner").getByRole("button", { name: "Fixed", exact: true }).click();
   await expect(page.getByText(/Current Value includes fixed-deposit snapshot balances/)).toContainText(
     "Invested and Unrealized P&L exclude them"
   );

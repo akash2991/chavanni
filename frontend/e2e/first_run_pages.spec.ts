@@ -182,7 +182,7 @@ test("one PAN: every page loads and Tax selects the only person automatically", 
   await expect(page.getByLabel("PAN scope")).not.toHaveText("Family (All PANs)");
   await expectNoTechnicalTerms(page);
   // The asset-type filter narrows the rows for the whole PAN.
-  await page.getByRole("button", { name: "Fixed/Gold", exact: true }).first().click();
+  await page.getByRole("button", { name: "Fixed", exact: true }).first().click();
   await expect(saleRow).toHaveCount(0);
   await page.getByRole("button", { name: "All", exact: true }).first().click();
   await expect(saleRow).toBeVisible();

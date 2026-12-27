@@ -408,17 +408,18 @@ def test_every_holding_is_under_one_asset_filter(tmp_path: Path) -> None:
             1, kind, isin, None, None, None, "Sample", None, None, None, None, None, None, None,
             None, currency, {},
         )
-        ids = ("mutual_funds", "india_stocks", "us_stocks", "etfs", "nps", "fixed_gold", "stocks", "equity")
+        ids = ("mutual_funds", "india_stocks", "us_stocks", "etfs", "nps", "fixed", "fixed_gold", "stocks", "equity")
         return {b for b in ids if inst.matches_bucket(b)}
 
-    # The last two are the older, broader ids.
+    # The last three are the older, broader ids.
     assert matches("equity", "INR") == {"india_stocks", "stocks", "equity"}
     assert matches("equity", "usd") == {"us_stocks", "stocks", "equity"}
     assert matches("etf", "INR") == {"india_stocks", "etfs", "equity"}
     assert matches("etf", "USD") == {"us_stocks", "etfs", "equity"}
     assert matches("mutual_fund", "INR") == {"mutual_funds"}
     assert matches("nps", "INR") == {"nps"}
-    assert matches("custom", "USD") == matches("sgb", "INR") == {"fixed_gold"}
+    assert matches("custom", "USD") == {"fixed", "fixed_gold"}
+    assert matches("sgb", "INR") == {"fixed_gold"}
 
 
 def _insert_event(

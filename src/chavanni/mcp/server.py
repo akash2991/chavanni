@@ -509,7 +509,8 @@ _FEED_CATEGORIES = (
     "other_unparsed",
 )
 
-# The app's filters, then `stocks` and `equity`: shares, and shares with ETFs, in any currency.
+# The app's filters, then the older ids: `fixed_gold` (everything but shares, funds and NPS), `stocks`
+# and `equity` (shares, and shares with ETFs, in any currency).
 BucketFilter = Literal[
     "all",
     "mutual_funds",
@@ -517,6 +518,10 @@ BucketFilter = Literal[
     "us_stocks",
     "etfs",
     "nps",
+    "fixed",
+    "metals",
+    "gold",
+    "silver",
     "fixed_gold",
     "stocks",
     "equity",

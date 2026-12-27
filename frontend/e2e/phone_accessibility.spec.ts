@@ -339,7 +339,7 @@ test("header controls never cover each other, and the title and menu name the pa
       );
     });
     if (covered.length > 0) failures.push(`${width}px: ${covered.join(", ")}`);
-    await expect(page.getByRole("button", { name: "Fixed/Gold" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Metals", exact: true })).toBeVisible();
   }
   expect(failures).toEqual([]);
   await page.setViewportSize({ width: 390, height: 844 });
