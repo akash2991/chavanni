@@ -5,12 +5,13 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 ## [Unreleased]
 
 ### Added
-- Bank transfer rates can set the rupee cost of US transactions; tax and current values keep using SBI's rates.
+- **Your bank's exchange rate:** each US deposit's bank rate now sets the rupee cost of that person's dollar transactions; tax and current values keep using SBI's rates.
 - **INDmoney US stocks import:** upload the US Stocks Transaction Report as downloaded; a bundled broker recipe reads it in dollars. Recipes can now say `currency = "USD"`, by [shikharvaish28](https://github.com/shikharvaish28) (#478).
 - **Exit-load terms in Tax harvesting:** each mutual fund suggestion shows the fund's published exit-load terms word for word, with their source and date, or why they aren't shown. The estimate still doesn't include exit load. Suggested by [pveleneni](https://github.com/pveleneni) (#484).
 - **Missed splits:** after you import a share sale with no matching purchase, Chavanni looks through NSE's files for a split that changed the share's ISIN and puts it in your **Inbox** to approve. It stops looking if you turn off corporate-action sync (#464).
 - **Summary:** overnight, liquid and money market funds now have their own row in the asset allocation, apart from other debt funds.
 - **US and Indian stocks:** the asset allocation now lists US stocks and ETFs, Indian stocks and cash separately, and **Summary** and **Holdings** show US holdings in dollars first, with rupees at the latest exchange rate underneath.
+- **SIP and lump sum:** **Summary** now shows how much each person put into mutual funds as SIPs and as lump sums, and the same for saved deposits to a US broker, in rupees and dollars.
 
 ### Fixed
 - **Missing exchange rates:** a holding with a saved price but no exchange rate is no longer reported as having no price, rows waiting only on a rate link to it instead of **Enter cost** (only for currencies whose rate you can enter), and quality notes give one instruction instead of two (#450).

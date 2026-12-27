@@ -16,6 +16,7 @@ import chavanni.core.clock as clock_mod
 import chavanni.core.feeds.sbi_fx as sbi_fx_mod
 import chavanni.core.fx as fx_mod
 from chavanni.core.analytics.data_health import build_data_health
+from chavanni.core.broker_deposits import save_broker_deposits
 from chavanni.core.config import Config
 from chavanni.core.db.backup import write_checked_backup
 from chavanni.core.db.connect import connect_rw, write_tx
@@ -34,7 +35,6 @@ from chavanni.core.fx import (
     parse_sbi_usd_csv,
     previous_month_end,
     set_manual_fx_rate,
-    set_transfer_fx_rate,
 )
 from chavanni.core.ingest.models import IngestionError
 from chavanni.core.ingest.pipeline import commit_import, preview_import
@@ -235,28 +235,44 @@ def test_tax_takes_an_older_rate_only_once_sbi_rates_reach_the_day(tmp_path: Pat
     conn.close()
 
 
-def test_a_bank_transfer_rate_sets_cost_until_the_next_transfer_only(tmp_path: Path) -> None:
+def test_a_bank_transfer_rate_sets_only_its_owners_cost_until_their_next_one(tmp_path: Path) -> None:
     _cfg, conn, _acc = _setup(tmp_path)
+    pan, label = conn.execute("SELECT pan, label FROM pans").fetchone()
     before = load_fx_store(conn)
-    for sent, rate in ((date(2024, 1, 10), "90.00"), (date(2024, 3, 1), "91.50")):
-        set_transfer_fx_rate(conn, base="USD", as_of=sent, rate=Decimal(rate))
+    row = dict.fromkeys(("bank", "gst_inr", "tcs_inr", "bank_fee_inr", "kind", "source_file"))
+    row |= {"owner_label": label, "broker": "Sample Broker"}
+    save_broker_deposits(
+        conn,
+        [
+            row | {"date": "2024-01-10", "amount_inr": "9000", "usd": "100", "rate": "90"},
+            row | {"date": "2024-01-10", "amount_inr": "27600", "usd": "300", "rate": "92"},
+            row | {"date": "2024-03-01", "amount_inr": "9350", "usd": "100", "rate": "93.5"},
+            row | {"date": "2024-03-04", "amount_inr": "9350", "usd": None, "rate": None},
+        ],
+    )
     store = load_fx_store(conn)
 
-    def cost(day: date) -> tuple[Decimal, str]:
-        found = store.cost_lookup("USD", day)
+    def cost(day: date, owner: str | None = pan) -> tuple[Decimal, str]:
+        found = store.cost_lookup("USD", day, owner)
         assert found is not None
         return found.rate, found.source
 
-    assert cost(date(2024, 1, 10)) == (Decimal("90.00"), SOURCE_BANK_TRANSFER)
-    assert cost(date(2024, 2, 29)) == (Decimal("90.00"), SOURCE_BANK_TRANSFER)
-    assert cost(date(2024, 3, 5)) == (Decimal("91.50"), SOURCE_BANK_TRANSFER)
-    # Money sent later didn't pay for this one.
+    assert cost(date(2024, 1, 10)) == (Decimal("91.5"), SOURCE_BANK_TRANSFER)
+    assert cost(date(2024, 2, 29)) == (Decimal("91.5"), SOURCE_BANK_TRANSFER)
+    assert cost(date(2024, 3, 5)) == (Decimal("93.5"), SOURCE_BANK_TRANSFER)
+    # Money sent later, or by someone else, didn't pay for this one.
     assert cost(date(2024, 1, 9))[1] == SOURCE_SBI_BUNDLED
+    assert cost(date(2024, 3, 5), "PQRST6789K")[1] == SOURCE_SBI_BUNDLED
+    assert cost(date(2024, 3, 5), None)[1] == SOURCE_SBI_BUNDLED
     for day in (date(2024, 1, 10), date(2024, 1, 31)):
         assert store.lookup("USD", day) == before.lookup("USD", day)
         assert store.tax_lookup("USD", day) == before.tax_lookup("USD", day)
-    with pytest.raises(ValueError):
-        set_transfer_fx_rate(conn, base="USD", as_of=date(2024, 1, 10), rate=Decimal("0"))
+
+    # A damaged list leaves the ledger readable, at SBI's rates.
+    with write_tx(conn):
+        conn.execute("UPDATE app_settings SET value = '{' WHERE key = 'broker_deposits'")
+    store = load_fx_store(conn)
+    assert cost(date(2024, 3, 5))[1] == SOURCE_SBI_BUNDLED
     conn.close()
 
 

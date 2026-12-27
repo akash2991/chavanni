@@ -1,0 +1,125 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { OverviewContributions } from "./OverviewContributions";
+
+const split = (sip: string | null, lump: string | null, total: string | null, more: object = {}) => ({
+  sip,
+  lump_sum: lump,
+  total,
+  sip_by_pattern: "0.00",
+  sip_count: 1,
+  sip_by_pattern_count: 0,
+  lump_sum_count: 1,
+  unknown_count: 0,
+  ...more,
+});
+const FUNDS = {
+  rows: [
+    { pan_id: "p1", label: "Asha", split: split("6000.00", "75000.00", "81000.00") },
+    { pan_id: "p2", label: "Ravi", split: split(null, null, null, { unknown_count: 2 }) },
+  ],
+  total: split("6000.00", "75000.00", "81000.00", {
+    sip_by_pattern: "4000.00",
+    sip_by_pattern_count: 2,
+    unknown_count: 2,
+  }),
+};
+const DEPOSITS = {
+  rows: [
+    {
+      pan_id: "p1",
+      label: "Asha",
+      inr: split("15000.00", "5000.00", "20000.00"),
+      usd: split("165.93", "55.31", "221.24"),
+    },
+  ],
+  total_inr: split("15000.00", "5000.00", "20000.00"),
+  total_usd: split("165.93", "55.31", "221.24"),
+  gst_inr: "90.00",
+  gst_unknown_count: 1,
+};
+const NONE = { mutual_funds: null, us_deposits: null, us_deposits_errors: [] as string[] };
+
+const response = (body: object) => new Response(JSON.stringify({ ...NONE, ...body }));
+
+function answer(body: object) {
+  const mock = vi.fn().mockResolvedValueOnce(response(body));
+  vi.stubGlobal("fetch", mock);
+  return mock;
+}
+
+const card = (props: { panId?: string; privacy?: boolean } = {}) => (
+  <OverviewContributions
+    panId={props.panId ?? ""}
+    bucket="all"
+    refreshToken={1}
+    privacy={props.privacy ?? false}
+  />
+);
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("OverviewContributions", () => {
+  it("shows funds and US deposits apart, with the estimated part and what is unknown", async () => {
+    answer({ mutual_funds: FUNDS, us_deposits: DEPOSITS });
+    const { container } = render(card());
+    const funds = await screen.findByRole("table", { name: "Mutual funds" });
+    const cells = (name: RegExp) =>
+      within(within(funds).getByRole("row", { name })).getAllByRole("cell").map((c) => c.textContent);
+    expect(cells(/^Asha/)).toEqual(["Asha", "₹6,000", "₹75,000", "₹81,000"]);
+    expect(cells(/^Ravi/)).toEqual(["Ravi", "—", "—", "—"]);
+    expect(cells(/^Total/)).toEqual(["Total", "₹6,000", "₹75,000", "₹81,000"]);
+    expect(container.textContent).toMatch(/₹4,000 of the SIP total is an estimate/);
+    expect(container.textContent).toMatch(/2 purchases have no known amount/);
+    const deposits = screen.getByRole("table", { name: "US deposits" });
+    expect(within(deposits).getByRole("row", { name: /^Asha/ }).textContent).toContain("₹15,000$165.93");
+    expect(container.textContent).toMatch(/₹90 GST \(not known for 1 of them\), and/);
+    expect(container.textContent).not.toMatch(/₹0 of the SIP total/);
+  });
+
+  it("hides every amount in privacy mode", async () => {
+    answer({ mutual_funds: FUNDS, us_deposits: DEPOSITS });
+    const { container } = render(card({ privacy: true }));
+    await screen.findByRole("table", { name: "US deposits" });
+    expect(container.textContent).not.toMatch(/[₹$]\s?\d/);
+  });
+
+  it("shows nothing when there is nothing to show", async () => {
+    const mock = answer({});
+    const { container } = render(card());
+    await waitFor(() => expect(mock).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(container.textContent).toBe("");
+  });
+
+  it("asks for the chosen person and never shows the last one's figures meanwhile", async () => {
+    const mock = answer({ mutual_funds: FUNDS });
+    const { rerender, container } = render(card());
+    await screen.findByRole("table", { name: "Mutual funds" });
+    mock.mockReturnValueOnce(new Promise(() => {}));
+    rerender(card({ panId: "p2" }));
+    expect(container.textContent).toBe("");
+    expect(String(mock.mock.calls[1][0])).toContain("pan_id=p2");
+  });
+
+  it("says what is wrong with the saved deposits and keeps the funds", async () => {
+    answer({ mutual_funds: FUNDS, us_deposits_errors: ["Deposit 3: date is in the future."] });
+    render(card());
+    expect((await screen.findByRole("alert")).textContent).toContain("Deposit 3");
+    expect(screen.getByRole("table", { name: "Mutual funds" })).toBeTruthy();
+  });
+
+  it("shows a load error and recovers", async () => {
+    const mock = vi.fn().mockRejectedValueOnce(new TypeError("offline"));
+    mock.mockResolvedValueOnce(response({ mutual_funds: FUNDS }));
+    vi.stubGlobal("fetch", mock);
+    render(card());
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("table", { name: "Mutual funds" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});

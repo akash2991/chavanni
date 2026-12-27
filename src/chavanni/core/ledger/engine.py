@@ -524,6 +524,7 @@ def _convert_event_to_inr(
     *,
     basis: str,
     fx_store: FxRateStore | None,
+    owner_pan: str | None = None,
 ) -> LedgerEvent:
     """Convert one foreign-currency LedgerEvent to INR for `book` or `tax` basis."""
     orig_ccy = normalize_currency(ev.currency)
@@ -592,7 +593,7 @@ def _convert_event_to_inr(
         base_date if basis == LEDGER_BASIS_BOOK else previous_month_end(base_date)
     )
     if basis == LEDGER_BASIS_BOOK and fx_store is not None:
-        fx = fx_store.cost_lookup(orig_ccy, fx_target)
+        fx = fx_store.cost_lookup(orig_ccy, fx_target, owner_pan)
     else:
         fx = _basis_fx_rate(fx_store, basis, orig_ccy, fx_target)
     if fx is None:
@@ -1577,16 +1578,23 @@ def load_ledger(
     final_remainders = settled.remainders
     if has_foreign_currency and effective_basis != LEDGER_BASIS_NATIVE:
         fx_store = load_fx_store(conn, bases=foreign_bases)
+
+        def _to_inr(ev: LedgerEvent) -> LedgerEvent:
+            owner = accounts[ev.account_id].owner_pan
+            return _convert_event_to_inr(
+                ev, basis=effective_basis, fx_store=fx_store, owner_pan=owner
+            )
+
         final_events = [
-            _convert_event_to_inr(ev, basis=effective_basis, fx_store=fx_store)
+            _to_inr(ev)
             for ev in events
         ]
         final_source_events = {
-            eid: _convert_event_to_inr(ev, basis=effective_basis, fx_store=fx_store)
+            eid: _to_inr(ev)
             for eid, ev in final_source_events.items()
         }
         final_remainders = {
-            eid: _convert_event_to_inr(ev, basis=effective_basis, fx_store=fx_store)
+            eid: _to_inr(ev)
             for eid, ev in settled.remainders.items()
         }
     from chavanni.core.feeds.lookups import per_holding_lookups_enabled

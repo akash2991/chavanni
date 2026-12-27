@@ -18,8 +18,8 @@ Lookup rules:
   date does not beat a newer published SBI rate).
 - Tax (`tax_lookup`) carries an earlier rate back only to a day between the first and last that
   SBI's own rates (synced or bundled) cover. Outside them a missing rate may still exist.
-- `bank_transfer` rates are what the owner paid to send money abroad. They set the rupee amount of
-  transactions only (`cost_lookup`), each until the next transfer. Tax and valuation ignore them.
+- A saved broker deposit has the rate its owner's bank gave. It sets the rupee amount of that person's
+  transactions only (`cost_lookup`), until their next deposit. Tax and valuation ignore it.
 - "Previous month-end" is a pure Python date helper (`previous_month_end`), not a stored rate type.
 """
 
@@ -53,9 +53,7 @@ SOURCE_SBI_BUNDLED = "sbi_tt_buy_bundled"
 SOURCE_MANUAL = "manual"
 SOURCE_BANK_TRANSFER = "bank_transfer"
 SOURCE_IDENTITY = "identity"
-ALLOWED_DB_FX_SOURCES: frozenset[str] = frozenset(
-    {SOURCE_SBI_TT_BUY, SOURCE_MANUAL, SOURCE_BANK_TRANSFER}
-)
+ALLOWED_DB_FX_SOURCES: frozenset[str] = frozenset({SOURCE_SBI_TT_BUY, SOURCE_MANUAL})
 
 BUNDLED_SBI_USD_FILE = "sbi_tt_buy_usd.csv"
 BUNDLED_SBI_USD_SHA256 = "0702988e0982f95493d4aaee5cbf12be14f8e86b0d987c3d9c096ef38b5629cc"
@@ -240,6 +238,7 @@ class FxRateStore:
     sbi: Mapping[str, Mapping[date, tuple[Decimal, str | None]]]
     bundled: Mapping[str, Mapping[date, tuple[Decimal, str | None]]]
     # The first and last day of SBI's own rates, synced or bundled.
+    # Bank rates by owner PAN and day, from saved broker deposits. All are USD.
     transfers: Mapping[str, Mapping[date, Decimal]] = field(default_factory=dict)
     _published: Mapping[str, tuple[date, date]] = field(init=False, repr=False, compare=False)
 
@@ -273,13 +272,13 @@ class FxRateStore:
         span = self._published.get(found.base)
         return found if span is not None and span[0] <= target_date <= span[1] else None
 
-    def cost_lookup(self, base: str, target_date: date) -> FxRateLookup | None:
+    def cost_lookup(self, base: str, target_date: date, owner_pan: str | None) -> FxRateLookup | None:
         """The rate for a transaction's rupee amount: the owner's latest transfer, else `lookup`.
 
         Money sent before the day paid for it, however long ago, so there is no 7-day limit.
         """
         clean_base = base.strip().upper()
-        transfers = self.transfers.get(clean_base, {})
+        transfers = self.transfers.get(owner_pan or "", {}) if clean_base == "USD" else {}
         sent = max((day for day in transfers if day <= target_date), default=None)
         if sent is None:
             return self.lookup(base, target_date)
@@ -368,6 +367,30 @@ class FxRateStore:
         return None
 
 
+def _transfer_rates(conn: sqlite3.Connection) -> dict[str, dict[date, Decimal]]:
+    """Each owner's bank rate on each day they sent dollars, weighted when there were several."""
+    from chavanni.core.broker_deposits import BrokerDepositsError, load_broker_deposits
+
+    try:
+        deposits = load_broker_deposits(conn)
+    except BrokerDepositsError as exc:
+        # Summary shows this error too. The ledger still opens, at SBI's rates.
+        logger.warning("Bank transfer rates left out: %s", exc)
+        return {}
+    pans = {str(r["pan_id"]): str(r["pan"]) for r in conn.execute("SELECT pan_id, pan FROM pans")}
+    sums: dict[tuple[str, date], tuple[Decimal, Decimal]] = {}
+    for d in deposits:
+        if d.rate is None or d.usd is None:
+            continue
+        key = (pans[d.owner_id], d.paid_on)
+        inr, usd = sums.get(key, (Decimal("0"), Decimal("0")))
+        sums[key] = (inr + d.rate * d.usd, usd + d.usd)
+    out: dict[str, dict[date, Decimal]] = {}
+    for (pan, day), (inr, usd) in sums.items():
+        out.setdefault(pan, {})[day] = inr / usd
+    return out
+
+
 def load_fx_store(
     conn: sqlite3.Connection,
     *,
@@ -380,7 +403,6 @@ def load_fx_store(
     manual: dict[str, dict[date, tuple[Decimal, str | None]]] = {b: {} for b in clean_bases}
     sbi: dict[str, dict[date, tuple[Decimal, str | None]]] = {b: {} for b in clean_bases}
     bundled: dict[str, Mapping[date, tuple[Decimal, str | None]]] = {}
-    transfers: dict[str, dict[date, Decimal]] = {b: {} for b in clean_bases}
     if clean_bases:
         marks = ",".join("?" for _ in clean_bases)
         rows = conn.execute(
@@ -404,13 +426,11 @@ def load_fx_store(
             ref = safe_sbi_source_ref(r["source_ref"]) if src == SOURCE_SBI_TT_BUY else None
             if src == SOURCE_MANUAL:
                 manual[b][as_of_d] = (rate_val, ref)
-            elif src == SOURCE_BANK_TRANSFER:
-                transfers[b][as_of_d] = rate_val
             elif src == SOURCE_SBI_TT_BUY:
                 sbi[b][as_of_d] = (rate_val, ref)
         if clean_quote == DEFAULT_QUOTE and "USD" in clean_bases:
             bundled["USD"] = load_bundled_sbi_usd_rates()
-    return FxRateStore(quote=clean_quote, manual=manual, sbi=sbi, bundled=bundled, transfers=transfers)
+    return FxRateStore(quote=clean_quote, manual=manual, sbi=sbi, bundled=bundled, transfers=_transfer_rates(conn) if "USD" in clean_bases else {})
 
 
 def has_foreign_trades(
@@ -505,24 +525,6 @@ def set_manual_fx_rate(
         "rate": rate_str,
         "source_ref": None,
     }
-
-
-def set_transfer_fx_rate(conn: sqlite3.Connection, *, base: str, as_of: date, rate: Decimal) -> None:
-    """Save the rate the owner's bank gave for money sent abroad on `as_of`."""
-    clean_base, quote = validate_fx_currency(base, DEFAULT_QUOTE)
-    if as_of < MIN_FX_DATE or as_of > today_ist():
-        raise ValueError(f"Transfer date must be from {MIN_FX_DATE.isoformat()} to today.")
-    if not rate.is_finite() or rate <= 0:
-        raise ValueError("Rate must be greater than zero.")
-    with write_tx(conn):
-        conn.execute(
-            """
-            INSERT INTO fx_rates (base, quote, as_of, source, rate, source_ref)
-            VALUES (?, ?, ?, ?, ?, NULL)
-            ON CONFLICT(base, quote, as_of, source) DO UPDATE SET rate = excluded.rate
-            """,
-            (clean_base, quote, as_of.isoformat(), SOURCE_BANK_TRANSFER, format(rate, "f")),
-        )
 
 
 def delete_manual_fx_rate(

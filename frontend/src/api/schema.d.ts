@@ -494,6 +494,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/contributions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Contributions
+         * @description SIP and lump sum totals. Deposits belong to no asset class, so a bucket leaves them out.
+         */
+        get: operations["get_contributions_api_contributions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/nps/summary": {
         parameters: {
             query?: never;
@@ -4135,6 +4155,47 @@ export interface components {
             /** Issue Url */
             issue_url: string;
         };
+        /**
+         * ContributionSplitDto
+         * @description `sip` and `lump_sum` add up to `total`. A figure is null when only unknown amounts are left.
+         */
+        ContributionSplitDto: {
+            /** Sip */
+            sip: string | null;
+            /**
+             * Sip By Pattern
+             * @description Part of `sip` worked out from repeated amounts, not marked as a SIP: an estimate.
+             */
+            sip_by_pattern: string;
+            /** Lump Sum */
+            lump_sum: string | null;
+            /** Total */
+            total: string | null;
+            /** Sip Count */
+            sip_count: number;
+            /** Sip By Pattern Count */
+            sip_by_pattern_count: number;
+            /** Lump Sum Count */
+            lump_sum_count: number;
+            /**
+             * Unknown Count
+             * @description Payments with no known amount, in none of the figures.
+             */
+            unknown_count: number;
+        };
+        /**
+         * ContributionsResponse
+         * @description New money put in. The two parts are never added together, nor into invested or net worth.
+         */
+        ContributionsResponse: {
+            mutual_funds: components["schemas"]["FundContributionsDto"] | null;
+            us_deposits: components["schemas"]["UsDepositsDto"] | null;
+            /**
+             * Us Deposits Errors
+             * @description What is wrong with the saved deposits. Then none of them are counted.
+             */
+            us_deposits_errors: string[];
+        };
         /** CorporateActionBackfillRequest */
         CorporateActionBackfillRequest: {
             /**
@@ -5921,6 +5982,20 @@ export interface components {
             stale: boolean;
             /** Last Checked At */
             last_checked_at?: string | null;
+        };
+        /** FundContributionRowDto */
+        FundContributionRowDto: {
+            /** Pan Id */
+            pan_id: string | null;
+            /** Label */
+            label: string;
+            split: components["schemas"]["ContributionSplitDto"];
+        };
+        /** FundContributionsDto */
+        FundContributionsDto: {
+            /** Rows */
+            rows: components["schemas"]["FundContributionRowDto"][];
+            total: components["schemas"]["ContributionSplitDto"];
         };
         /** FundLookThroughDto */
         FundLookThroughDto: {
@@ -11645,6 +11720,30 @@ export interface components {
             /** @description The newer version, or null when there is none or it isn't known. */
             update?: components["schemas"]["UpdateDto"] | null;
         };
+        /** UsDepositRowDto */
+        UsDepositRowDto: {
+            /** Pan Id */
+            pan_id: string | null;
+            /** Label */
+            label: string;
+            /** @description Rupees paid, GST included. */
+            inr: components["schemas"]["ContributionSplitDto"];
+            usd: components["schemas"]["ContributionSplitDto"];
+        };
+        /** UsDepositsDto */
+        UsDepositsDto: {
+            /** Rows */
+            rows: components["schemas"]["UsDepositRowDto"][];
+            total_inr: components["schemas"]["ContributionSplitDto"];
+            total_usd: components["schemas"]["ContributionSplitDto"];
+            /**
+             * Gst Inr
+             * @description GST inside `total_inr`, as far as known.
+             */
+            gst_inr: string | null;
+            /** Gst Unknown Count */
+            gst_unknown_count: number;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -12750,6 +12849,38 @@ export interface operations {
                     "application/json": {
                         [key: string]: boolean;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_contributions_api_contributions_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+                bucket?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContributionsResponse"];
                 };
             };
             /** @description Validation Error */

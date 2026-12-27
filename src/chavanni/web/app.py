@@ -46,6 +46,7 @@ from chavanni.web.routes import (
     alerts,
     analytics,
     auth,
+    contributions,
     exports,
     ext,
     extensions,
@@ -483,6 +484,7 @@ def create_app(
     app.include_router(auth.router)
     app.include_router(sample.router)
     app.include_router(portfolio.router)
+    app.include_router(contributions.router)
     app.include_router(nps.router)
     app.include_router(tax.instrument_router)
     app.include_router(reconcile.router)

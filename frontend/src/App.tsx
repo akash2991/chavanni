@@ -1552,6 +1552,8 @@ const AppRoot: React.FC = () => {
           {tab === "overview" && overview && (
             <OverviewPage
               data={overview}
+              panId={selectedPan}
+              bucket={selectedBucket}
               pluginsRefresh={pluginsRefresh}
               privacy={privacy}
               themeKey={themeKey}
