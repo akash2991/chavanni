@@ -880,6 +880,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bank/other-owners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Other Bank Owners
+         * @description Account holders without a PAN here, such as a HUF, and the HUFs whose PAN is linked.
+         */
+        get: operations["list_other_bank_owners_api_bank_other_owners_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bank/huf-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Link Bank Huf
+         * @description Give a HUF's bank accounts to the PAN the person says is its own.
+         */
+        post: operations["link_bank_huf_api_bank_huf_links_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bank/huf-links/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo Bank Huf Link */
+        post: operations["undo_bank_huf_link_api_bank_huf_links_undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bank/overview": {
         parameters: {
             query?: never;
@@ -911,6 +968,26 @@ export interface paths {
         get: operations["get_bank_transactions_api_bank_transactions_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bank/find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Find Bank Transaction
+         * @description Find a payment by reference, text, amount or date, and say why it was made.
+         */
+        post: operations["find_bank_transaction_api_bank_find_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1068,6 +1145,46 @@ export interface paths {
          * @description Save previewed files, oldest first, each in one transaction.
          */
         post: operations["commit_bank_import_api_bank_import_commit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/source-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Source Files
+         * @description What the last check found. Reads no file.
+         */
+        get: operations["get_source_files_api_source_files_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/source-files/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify Source Files
+         * @description Read every saved original again and compare it with the database. Repairs nothing.
+         */
+        post: operations["verify_source_files_api_source_files_verify_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3836,6 +3953,22 @@ export interface components {
             /** Owner Id */
             owner_id: string;
         };
+        /** BankFindRequest */
+        BankFindRequest: {
+            /** Text */
+            text: string;
+            /** Owner */
+            owner?: string | null;
+        };
+        /** BankFindResponse */
+        BankFindResponse: {
+            /** Results */
+            results: components["schemas"]["BankFoundDto"][];
+            /** Total */
+            total: number;
+            /** Elsewhere */
+            elsewhere: number;
+        };
         /** BankFlowDto */
         BankFlowDto: {
             /** Money In */
@@ -3863,6 +3996,47 @@ export interface components {
             /** Count */
             count: number;
         };
+        /** BankFoundDto */
+        BankFoundDto: {
+            /**
+             * How
+             * @enum {string}
+             */
+            how: "exact" | "all" | "closest";
+            /** Day */
+            day: string;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "in" | "out";
+            /** Amount */
+            amount: string;
+            /** Owner Label */
+            owner_label: string;
+            /** Account */
+            account: string;
+            /** Payee */
+            payee: string;
+            /** Method */
+            method: string | null;
+            /** Narration */
+            narration: string | null;
+            /** Reference */
+            reference: string | null;
+            /** Explained */
+            explained: boolean;
+            /** Title */
+            title: string;
+            /** Detail */
+            detail: string;
+            /** Paid For */
+            paid_for: components["schemas"]["BankPaidForDto"][];
+            /** Todo */
+            todo: components["schemas"]["BankTodoDto"][];
+            source: components["schemas"]["BankSourceDto"] | null;
+            transaction: components["schemas"]["BankTransactionDto"] | null;
+        };
         /** BankFriendDto */
         BankFriendDto: {
             /** Name */
@@ -3879,6 +4053,25 @@ export interface components {
             confirmed: boolean;
             /** Txn Id */
             txn_id: number;
+        };
+        /** BankHufLinkRequest */
+        BankHufLinkRequest: {
+            /** Huf Id */
+            huf_id: string;
+            /** Pan Id */
+            pan_id: string;
+        };
+        /** BankHufPanDto */
+        BankHufPanDto: {
+            /** Pan Id */
+            pan_id: string;
+            /** Label */
+            label: string;
+        };
+        /** BankHufUndoRequest */
+        BankHufUndoRequest: {
+            /** Pan Id */
+            pan_id: string;
         };
         /** BankImportChoice */
         BankImportChoice: {
@@ -4062,6 +4255,24 @@ export interface components {
             /** Usd */
             usd: string | null;
         };
+        /** BankOtherOwnerDto */
+        BankOtherOwnerDto: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Is Huf */
+            is_huf: boolean;
+            /** Matches */
+            matches: components["schemas"]["BankHufPanDto"][];
+        };
+        /** BankOtherOwnersResponse */
+        BankOtherOwnersResponse: {
+            /** Others */
+            others: components["schemas"]["BankOtherOwnerDto"][];
+            /** Linked */
+            linked: components["schemas"]["BankHufPanDto"][];
+        };
         /** BankOverviewResponse */
         BankOverviewResponse: {
             /** Owners */
@@ -4094,6 +4305,21 @@ export interface components {
             kind: string;
             /** Has Account */
             has_account: boolean;
+        };
+        /** BankPaidForDto */
+        BankPaidForDto: {
+            /** Name */
+            name: string;
+            /** Day */
+            day: string;
+            /** Amount */
+            amount: string;
+            /** Units */
+            units: string | null;
+            /** Usd */
+            usd: string | null;
+            /** Instrument Id */
+            instrument_id: number | null;
         };
         /** BankPaymentDto */
         BankPaymentDto: {
@@ -4195,6 +4421,27 @@ export interface components {
         BankSettingsRequest: {
             /** Small Amount Limit */
             small_amount_limit: number | string;
+        };
+        /** BankSourceDto */
+        BankSourceDto: {
+            /** File Name */
+            file_name: string;
+            /** Period From */
+            period_from: string | null;
+            /** Period To */
+            period_to: string | null;
+            /** Row */
+            row: number | null;
+        };
+        /** BankTodoDto */
+        BankTodoDto: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "category" | "link" | "statement";
+            /** Text */
+            text: string;
         };
         /** BankTransactionDto */
         BankTransactionDto: {
@@ -12094,6 +12341,92 @@ export interface components {
             /** Signed Out */
             signed_out: number;
         };
+        /** SourceComparedDto */
+        SourceComparedDto: {
+            /** Field */
+            field: string;
+            /** File */
+            file: string | null;
+            /** Database */
+            database: string | null;
+            /**
+             * Show
+             * @enum {string}
+             */
+            show: "money" | "text" | "private";
+        };
+        /** SourceFileDto */
+        SourceFileDto: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "bank" | "broker" | "ledger" | "deposits";
+            /** File Name */
+            file_name: string;
+            /** Owner */
+            owner: string;
+            /** Source */
+            source: string;
+            /** Imported At */
+            imported_at: string | null;
+            /** Period From */
+            period_from: string | null;
+            /** Period To */
+            period_to: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "verified" | "differs" | "original_missing" | "original_changed" | "unreadable" | "not_rechecked";
+            /** Why */
+            why: string;
+            /** Original Kept */
+            original_kept: boolean;
+            /** Rows In File */
+            rows_in_file: number | null;
+            /** Rows Saved */
+            rows_saved: number;
+            /** Differences */
+            differences: components["schemas"]["SourceFindingDto"][];
+            /** Explained */
+            explained: components["schemas"]["SourceFindingDto"][];
+            /** Notes */
+            notes: string[];
+        };
+        /** SourceFilesResponse */
+        SourceFilesResponse: {
+            /** Checked At */
+            checked_at: string | null;
+            /** Changed Since */
+            changed_since: boolean;
+            /** Keeps Originals */
+            keeps_originals: boolean;
+            /** Files */
+            files: components["schemas"]["SourceFileDto"][];
+            /** Typed By Hand */
+            typed_by_hand: components["schemas"]["SourceTypedDto"][];
+        };
+        /** SourceFindingDto */
+        SourceFindingDto: {
+            /** Text */
+            text: string;
+            /** Row */
+            row: number | null;
+            /** Values */
+            values: components["schemas"]["SourceComparedDto"][];
+        };
+        /** SourceTypedDto */
+        SourceTypedDto: {
+            /** Day */
+            day: string | null;
+            /** Owner */
+            owner: string;
+            /** Text */
+            text: string;
+            /** Amount */
+            amount: string | null;
+        };
         /**
          * SpeculativeGainRowDto
          * @description One same-day speculative/intraday match (issue #16, not verified).
@@ -14824,6 +15157,92 @@ export interface operations {
             };
         };
     };
+    list_other_bank_owners_api_bank_other_owners_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankOtherOwnersResponse"];
+                };
+            };
+        };
+    };
+    link_bank_huf_api_bank_huf_links_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BankHufLinkRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankDoneResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_bank_huf_link_api_bank_huf_links_undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BankHufUndoRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankDoneResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_bank_overview_api_bank_overview_get: {
         parameters: {
             query?: {
@@ -14884,6 +15303,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BankTransactionsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    find_bank_transaction_api_bank_find_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BankFindRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankFindResponse"];
                 };
             };
             /** @description Validation Error */
@@ -15160,6 +15612,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_source_files_api_source_files_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceFilesResponse"];
+                };
+            };
+        };
+    };
+    verify_source_files_api_source_files_verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceFilesResponse"];
                 };
             };
         };

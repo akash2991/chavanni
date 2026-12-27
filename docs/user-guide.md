@@ -117,7 +117,7 @@ If an entry, edit, or delete would leave a sale larger than the recorded holding
 
 - **Quality** collects everything that makes a figure estimated, unknown, or incomplete: missing or stale prices, unknown cost or purchase date, statement mismatches, unverified demat/folio links, damaged or stale statements, feed problems, and backup issues. Each item states how many items and how much value are affected and links to the fix.
 - Figures share four quality states: `exact`, `estimated`, `unknown`, and `incomplete`. Unavailable values show `—`, never `₹0`. A statement value or date is never presented as a known cost or purchase date.
-- **Reconcile** has two views. **Bank and investments**, the first, checks your providers' records against your [bank statements](#bank). **Units** checks the units on fund and demat statements against your ledger.
+- **Reconcile** has three views. **Bank and investments**, the first, checks your providers' records against your [bank statements](#bank). **Units** checks the units on fund and demat statements against your ledger. **Source files** checks your data against the files it came from.
 
 ### Bank and investments
 
@@ -138,16 +138,33 @@ A year is **Closed** only when every item is matched and the difference is ₹0.
 
 This view compares statement balances with the replayed ledger at the statement date. Rows show `match`, `mismatch`, or `can't compare` (for example two demats with different dates or missing purchases). Before any statements exist it shows a neutral "Nothing checked yet". A note appears when a broker marked as settling in a demat that isn't in Chavanni holds units that your only demat's statement may already include.
 
+### Source files
+
+**Check all files** reads the saved original of every import again and compares it with the database. It changes nothing.
+
+| Status | What it means |
+| --- | --- |
+| Verified | The file is unchanged, every row in it is in your data with the same figures and text, and your data has no extra row. For a bank statement, the opening balance plus money in less money out is also the closing balance. |
+| Differs | Each row that isn't the same is listed, with what the file says and what the database says. |
+| Original missing, Original changed | There is no saved copy, or it is no longer the file you imported. |
+| Can't be re-read | The file needs its password, or today's reader refuses it. The reason is shown. |
+| Not re-checked | Chavanni has no reader for the file, as with saved deposits to a US broker. |
+
+Rows you edited, deleted or skipped are listed with that reason and don't count as differences. Entries you typed by hand are listed apart, as no file backs them. The check can't tell that a statement you never imported is missing; **Bank and investments** lists those.
+
+Bank and broker statements imported before Chavanni kept their files show **Original missing**. Import the same file again, or run `chavanni source-files repair --from <folder>` and then the same with `--apply` (see [CLI](cli-and-mcp.md)). The automatic backups hold the database only; an [encrypted full backup](operations.md#encrypted-full-backup-and-recovery) also holds the original files.
+
 ## Bank
 
 **Bank** reads bank statements to show where money came from and where it went. [Reconcile](#quality-and-reconcile) uses them to check that every investment has its bank payment. It never changes your ledger, net worth, returns or tax.
 
+- **Find a transaction**, at the top of every view, answers "why was this payment made?". Paste a reference number (part of it, spaces and leading zeros are fine) or a whole line from a statement, or type a name, an amount (`1,50,000`, `1.5 lakh`), a date (`05/08/25`, `5 Aug 2025`), or a mix such as `sample fund 2000 19 sep`. An exact reference comes first, then what fits every word, then the closest. Each result shows what the payment was for, the matched investment or the other side of a transfer, why it has its category, and its file and row; or **No reason found yet** with what to do. Investments with no bank payment are found too, with the statement that is missing. If a person is chosen, only their accounts are searched, with a button to search everyone. The quick search (`⌘/Ctrl+K`) can start the same search.
 - **Import:** drop Excel (`.xlsx`, `.xls`) or CSV statements from HDFC Bank, SBI or Axis Bank, or a Zerodha equity funds statement. Every row's balance must follow from the one before it, the bank's own totals must match, and the opening balance must carry on from the last saved statement. If one check fails, nothing from that file is saved and the message names the row. Columns you added yourself are ignored. Importing the same or an overlapping file adds only new rows.
 - **Categories** are worked out in this order: your choice, your rule for the payee, a payment that came back, a transfer within the family, a matched investment, then well-known merchants and banking terms. Anything else under ₹1,000 is **Miscellaneous**; ₹1,000 or more goes to **Needs review**. Change a category on its row, for that one or for everything to or from the same payee.
-- **Family transfers** aren't money in or out. Both sides cancel out for the whole family, and show when you choose one person. If the other person's statement isn't imported, the row says the other side isn't seen. If the bank spells a relative's name differently, choose **Change category** and say who it is.
+- **Family transfers** aren't money in or out. Both sides cancel out for the whole family, and show when you choose one person. Choose the person at the top of the page, as elsewhere; on **Bank** and **Reconcile** that list also has each HUF with a bank account, which is a taxpayer of its own. Until you add its PAN it shows **PAN not added** and is listed only there. Choose it, then **Add PAN**; Chavanni then asks whether that PAN is this HUF's, and moves its bank accounts to it only if you say yes. You can undo that. Tax figures aren't right for a HUF, as the rules are written for individuals. If the other person's statement isn't imported, the row says the other side isn't seen. If the bank spells a relative's name differently, choose **Change category** and say who it is.
 - **Lent to friends:** money that went to someone and came back is suggested as a loan, and counts as one only after you confirm it.
 
-Bank data is in the same database, so its backups include it; the ledger CSV export doesn't. Account numbers are saved only as a keyed hash and the last four digits. The bank's text for each payment is saved as printed, and long numbers in it are masked on screen.
+Bank data is in the same database, so its backups include it; the ledger CSV export doesn't. Account numbers are saved only as a keyed hash and the last four digits. The bank's text for each payment is saved as printed, and long numbers in it are masked on screen, except in **Find a transaction**, which shows them in full, for you to compare, unless privacy mode is on.
 
 ## Summary and look-through
 

@@ -52,8 +52,8 @@ export interface NavBadge {
 export interface AppShellProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
-  /** The open view has its own person filter. */
-  hideScope?: boolean;
+  /** On views that only filter by person: owners listed after the PANs. No asset filter there. */
+  extraOwners?: { value: string; label: string }[];
   pans: PanOption[];
   selectedPan: string;
   onSelectPan: (pan: string) => void;
@@ -127,7 +127,7 @@ const SCOPE_TABS = new Set<NavTab>(["overview", "holdings", "health", "tax", "re
 export const AppShell: React.FC<AppShellProps> = ({
   activeTab,
   onSelectTab,
-  hideScope = false,
+  extraOwners,
   pans,
   selectedPan,
   onSelectPan,
@@ -294,7 +294,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     return () => observer.disconnect();
   }, []);
 
-  const showScopeBar = SCOPE_TABS.has(activeTab) && !hideScope;
+  const showScopeBar = SCOPE_TABS.has(activeTab) || extraOwners !== undefined;
 
   const mobilePrimaryTabs: NavTab[] = ["overview", "holdings", "health", "tax", "inbox"];
   const mobileMoreTabs: NavTab[] = ["reconcile", "bank", "overlap", "settings"];
@@ -456,13 +456,14 @@ export const AppShell: React.FC<AppShellProps> = ({
                   options={[
                     { value: "", label: "Family (All PANs)" },
                     ...pans.map((p) => ({ value: p.pan_id, label: panOptionLabel(p) })),
+                    ...(extraOwners ?? []),
                   ]}
                   className="max-w-full"
                 />
                 </span>
 
                 <div
-                  className="hidden lg:block shrink-0"
+                  className={extraOwners ? "hidden" : "hidden lg:block shrink-0"}
                   aria-busy={loading && showScopeBar ? true : undefined}
                   {...bucketIntentProps}
                 >
@@ -577,7 +578,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         </header>
 
         {/* Asset filter below the header, where the header has no room for it (<1024px) */}
-        {showScopeBar && (
+        {showScopeBar && !extraOwners && (
           <section
             aria-label="Asset type filter"
             aria-busy={loading ? true : undefined}

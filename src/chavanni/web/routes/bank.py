@@ -19,11 +19,20 @@ from chavanni.core.bank import reconcile as rec
 from chavanni.core.bank.book import FriendBalance, Txn, friend_balances, rule_payee
 from chavanni.core.bank.broker_funds import BrokerFunds
 from chavanni.core.bank.display import masked
+from chavanni.core.bank.explain import Explainer, method
+from chavanni.core.bank.huf_links import (
+    HufLinkError,
+    link_huf,
+    linked_hufs,
+    unlink_huf,
+    unlinked_owners,
+)
 from chavanni.core.bank.schema import (
     bank_schema_version,
     ensure_bank_schema,
     get_meta,
 )
+from chavanni.core.bank.search import Hit, search
 from chavanni.core.bank.statement import BankStatementError
 from chavanni.core.bank.summary import (
     BankSnapshot,
@@ -36,7 +45,8 @@ from chavanni.core.bank.summary import (
     summarize,
 )
 from chavanni.core.ledger.models import ZERO
-from chavanni.core.log_redaction import mask_pans_in_filename
+from chavanni.core.log_redaction import mask_pans_in_filename, redact_text
+from chavanni.core.number_format import format_units
 from chavanni.core.rounding import to_paisa
 from chavanni.web.auth import require_full_session
 from chavanni.web.bank_schemas import (
@@ -49,8 +59,14 @@ from chavanni.web.bank_schemas import (
     BankDoneResponse,
     BankFamilyLoopDto,
     BankFamilyNameRequest,
+    BankFindRequest,
+    BankFindResponse,
     BankFlowDto,
+    BankFoundDto,
     BankFriendDto,
+    BankHufLinkRequest,
+    BankHufPanDto,
+    BankHufUndoRequest,
     BankImportCommitRequest,
     BankImportCommitResponse,
     BankImportFileDto,
@@ -61,13 +77,18 @@ from chavanni.web.bank_schemas import (
     BankMissingStatementDto,
     BankMonthDto,
     BankMovementDto,
+    BankOtherOwnerDto,
+    BankOtherOwnersResponse,
     BankOverviewResponse,
     BankOwnerDto,
+    BankPaidForDto,
     BankPaymentDto,
     BankProviderDto,
     BankProviderLoopDto,
     BankReconcileResponse,
     BankSettingsRequest,
+    BankSourceDto,
+    BankTodoDto,
     BankTransactionDto,
     BankTransactionsResponse,
 )
@@ -172,6 +193,43 @@ def _period(fy: str | None, month: str | None) -> str | None:
     return f"{month}@month" if month else fy
 
 
+@router.get("/api/bank/other-owners", response_model=BankOtherOwnersResponse)
+def list_other_bank_owners(request: Request, conn: DbDep) -> BankOtherOwnersResponse:
+    """Account holders without a PAN here, such as a HUF, and the HUFs whose PAN is linked."""
+    require_full_session(request, conn, get_config(request))
+    return BankOtherOwnersResponse(
+        others=[
+            BankOtherOwnerDto(
+                id=o.id, label=masked(o.label), is_huf=o.is_huf,
+                matches=[BankHufPanDto(pan_id=p.pan_id, label=masked(p.label)) for p in o.matches],
+            )
+            for o in unlinked_owners(conn)
+        ],
+        linked=[BankHufPanDto(pan_id=p, label=masked(n)) for p, n in linked_hufs(conn).items()],
+    )
+
+
+@router.post("/api/bank/huf-links", response_model=BankDoneResponse)
+def link_bank_huf(body: BankHufLinkRequest, request: Request, conn: DbDep) -> BankDoneResponse:
+    """Give a HUF's bank accounts to the PAN the person says is its own."""
+    require_full_session(request, conn, get_config(request))
+    try:
+        link_huf(conn, body.huf_id, body.pan_id)
+    except HufLinkError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return BankDoneResponse(changed=1)
+
+
+@router.post("/api/bank/huf-links/undo", response_model=BankDoneResponse)
+def undo_bank_huf_link(body: BankHufUndoRequest, request: Request, conn: DbDep) -> BankDoneResponse:
+    require_full_session(request, conn, get_config(request))
+    try:
+        unlink_huf(conn, body.pan_id)
+    except HufLinkError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return BankDoneResponse(changed=1)
+
+
 @router.get("/api/bank/overview", response_model=BankOverviewResponse)
 def get_bank_overview(
     request: Request, conn: DbDep, owner: OwnerQuery = None, account_id: SqliteId | None = None,
@@ -195,7 +253,7 @@ def get_bank_overview(
         for i, n in people
     ] + [
         BankOwnerDto(id=a.owner_id, label=masked(a.owner_label), kind=a.owner_kind, has_account=True)
-        for a in with_account.values() if a.owner_kind != store.PERSON
+        for a in with_account.values() if a.owner_id not in dict(people)
     ]
     summary = summarize(_scoped(book.txns, owner, account_id, _period(fy, month)))
     return BankOverviewResponse(
@@ -241,6 +299,21 @@ def _payee_label(t: Txn) -> str:
     return masked(t.party.name or t.party.upi_id or t.narration)
 
 
+def _payee_counts(snapshot: BankSnapshot) -> Counter[tuple[str, str]]:
+    return Counter((rule_payee(t), t.direction) for t in snapshot.book.txns)
+
+
+def _transaction_dto(t: Txn, payees: Counter[tuple[str, str]]) -> BankTransactionDto:
+    return BankTransactionDto(
+        id=t.id, day=t.posted.isoformat(), account_id=t.account.id,
+        owner_label=masked(t.account.owner_label), payee=_payee_label(t),
+        narration=masked(t.narration), direction=t.direction, amount=_text(t.amount),
+        balance=_text(t.balance), category=t.category, source=t.source,
+        reason=masked(t.reason), has_payee=bool(rule_payee(t)),
+        payee_count=payees[(rule_payee(t), t.direction)],
+    )
+
+
 @router.get("/api/bank/transactions", response_model=BankTransactionsResponse)
 def get_bank_transactions(
     request: Request, conn: DbDep, owner: OwnerQuery = None, account_id: SqliteId | None = None,
@@ -266,22 +339,65 @@ def get_bank_transactions(
     rows = (
         sorted(rows, key=lambda t: (-t.amount, t.posted)) if largest_first else list(reversed(rows))
     )
-    payees = Counter((rule_payee(t), t.direction) for t in snapshot.book.txns)
+    payees = _payee_counts(snapshot)
     return BankTransactionsResponse(
-        rows=[
-            BankTransactionDto(
-                id=t.id, day=t.posted.isoformat(), account_id=t.account.id,
-                owner_label=masked(t.account.owner_label), payee=_payee_label(t),
-                narration=masked(t.narration), direction=t.direction, amount=_text(t.amount),
-                balance=_text(t.balance), category=t.category, source=t.source,
-                reason=masked(t.reason), has_payee=bool(rule_payee(t)),
-                payee_count=payees[(rule_payee(t), t.direction)],
-            )
-            for t in rows[offset:offset + limit]
-        ],
+        rows=[_transaction_dto(t, payees) for t in rows[offset:offset + limit]],
         total=len(rows),
         amount_in=_text(sum((t.credit for t in rows), ZERO)),
         amount_out=_text(sum((t.debit for t in rows), ZERO)),
+    )
+
+
+_MAX_FOUND = 30
+
+
+@router.post("/api/bank/find", response_model=BankFindResponse)
+def find_bank_transaction(
+    body: BankFindRequest, request: Request, conn: DbDep
+) -> BankFindResponse:
+    """Find a payment by reference, text, amount or date, and say why it was made."""
+    require_full_session(request, conn, get_config(request))
+    snapshot = _need_snapshot(request, conn)
+    every = search(snapshot, body.text)
+    hits = [h for h in every if not body.owner or h.owner_id == body.owner]
+    explainer = Explainer(conn, get_ledger_cache(request).get(), snapshot)
+    payees = _payee_counts(snapshot)
+    return BankFindResponse(
+        results=[_found_dto(h, explainer, payees) for h in hits[:_MAX_FOUND]],
+        total=len(hits),
+        elsewhere=len(every) - len(hits),
+    )
+
+
+def _found_dto(h: Hit, explainer: Explainer, payees: Counter[tuple[str, str]]) -> BankFoundDto:
+    answer, source, t, m = explainer.answer(h), explainer.source(h), h.txn, h.movement
+    common = {
+        "how": h.how, "day": h.day.isoformat(), "owner_label": masked(explainer.owner(h.owner_id)),
+        "explained": answer.found, "title": masked(answer.title), "detail": masked(answer.detail),
+        "paid_for": [
+            BankPaidForDto(
+                name=masked(p.name), day=p.day.isoformat(), amount=_text(p.amount),
+                units=None if p.units is None else format_units(p.units),
+                usd=None if p.usd is None else f"{p.usd:.2f}", instrument_id=p.instrument_id,
+            )
+            for p in answer.paid_for
+        ],
+        "todo": [BankTodoDto(action=x.action, text=masked(x.text)) for x in answer.todo],
+        "source": None if source is None else BankSourceDto(
+            file_name=masked(source.file_name), period_from=source.period_from,
+            period_to=source.period_to, row=source.row,
+        ),
+    }
+    if t is not None:
+        return BankFoundDto(
+            direction=t.direction, amount=_text(t.amount), account=t.account.label,
+            payee=_payee_label(t), method=method(t), narration=redact_text(t.narration),
+            reference=redact_text(t.reference) or None, transaction=_transaction_dto(t, payees),
+            **common,
+        )
+    return BankFoundDto(
+        direction=m.direction, amount=_text(m.amount), account=masked(m.provider),
+        payee=masked(m.name), method=None, narration=None, reference=None, transaction=None, **common,
     )
 
 
@@ -632,8 +748,14 @@ def commit_bank_import(
             try:
                 saved = intake.save(
                     conn, preview.parsed, raw=preview.raw, filename=preview.filename,
-                    owner_id=choice.owner_id,
+                    owner_id=choice.owner_id, config=cfg,
                 )
+            except OSError:
+                problems.append(
+                    f"{mask_pans_in_filename(preview.filename)}: its transactions were saved, but a "
+                    "copy of the file couldn't be kept. Check the free disk space and import it again."
+                )
+                continue
             except BankStatementError as exc:
                 problems += [
                     f"{mask_pans_in_filename(preview.filename)}: {masked(p)}" for p in exc.problems

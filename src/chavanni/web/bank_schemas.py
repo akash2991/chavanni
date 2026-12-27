@@ -24,6 +24,38 @@ class BankOwnerDto(BaseModel):
     has_account: bool
 
 
+class BankHufPanDto(BaseModel):
+    pan_id: str
+    label: str
+
+
+class BankOtherOwnerDto(BaseModel):
+    id: str
+    label: str
+    is_huf: bool
+    # PANs that may be this HUF's, for the person to confirm.
+    matches: list[BankHufPanDto]
+
+
+class BankOtherOwnersResponse(BaseModel):
+    others: list[BankOtherOwnerDto]
+    # PANs linked to a HUF's accounts, with the HUF's name on its statements.
+    linked: list[BankHufPanDto]
+
+
+class BankHufLinkRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    huf_id: str = Field(max_length=200)
+    pan_id: str = Field(max_length=32)
+
+
+class BankHufUndoRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    pan_id: str = Field(max_length=32)
+
+
 class BankAccountDto(BaseModel):
     id: int
     bank: str
@@ -332,3 +364,121 @@ class BankImportCommitResponse(BaseModel):
     added: int
     already_saved: int
     problems: list[str]
+
+
+# --- Find a transaction ----------------------------------------------------------------------
+
+
+class BankFindRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Sent in the body, never the URL: a payment reference is personal.
+    text: str = Field(max_length=1000)
+    owner: str | None = Field(default=None, max_length=200)
+
+
+class BankPaidForDto(BaseModel):
+    name: str
+    day: str
+    amount: str
+    units: str | None
+    usd: str | None
+    # Opens the holding.
+    instrument_id: int | None
+
+
+class BankTodoDto(BaseModel):
+    action: Literal["category", "link", "statement"]
+    text: str
+
+
+class BankSourceDto(BaseModel):
+    file_name: str
+    period_from: str | None
+    period_to: str | None
+    # The row's number in that file; null when it isn't known.
+    row: int | None
+
+
+class BankFoundDto(BaseModel):
+    how: Literal["exact", "all", "closest"]
+    day: str
+    direction: Direction
+    amount: str
+    owner_label: str
+    # The bank account, or the provider of a record that has no bank row.
+    account: str
+    payee: str
+    method: str | None
+    # The bank's text and reference in full, but for PANs. Null for a record without a bank row.
+    narration: str | None
+    reference: str | None
+    explained: bool
+    title: str
+    detail: str
+    paid_for: list[BankPaidForDto]
+    todo: list[BankTodoDto]
+    source: BankSourceDto | None
+    # Null for a record without a bank row: it has no category to change.
+    transaction: BankTransactionDto | None
+
+
+class BankFindResponse(BaseModel):
+    results: list[BankFoundDto]
+    # How many fit for the chosen person, and how many more for everyone else.
+    total: int
+    elsewhere: int
+
+
+# --- Source files ----------------------------------------------------------------------------
+
+
+class SourceComparedDto(BaseModel):
+    field: str
+    file: str | None
+    database: str | None
+    # money is masked in privacy mode, private is hidden.
+    show: Literal["money", "text", "private"]
+
+
+class SourceFindingDto(BaseModel):
+    text: str
+    row: int | None
+    values: list[SourceComparedDto]
+
+
+class SourceFileDto(BaseModel):
+    kind: Literal["bank", "broker", "ledger", "deposits"]
+    file_name: str
+    owner: str
+    source: str
+    imported_at: str | None
+    period_from: str | None
+    period_to: str | None
+    status: Literal[
+        "verified", "differs", "original_missing", "original_changed", "unreadable", "not_rechecked"
+    ]
+    why: str
+    original_kept: bool
+    rows_in_file: int | None
+    rows_saved: int
+    differences: list[SourceFindingDto]
+    explained: list[SourceFindingDto]
+    notes: list[str]
+
+
+class SourceTypedDto(BaseModel):
+    day: str | None
+    owner: str
+    text: str
+    amount: str | None
+
+
+class SourceFilesResponse(BaseModel):
+    # Null when no check was ever run.
+    checked_at: str | None
+    # Data was added or changed after that check.
+    changed_since: bool
+    keeps_originals: bool
+    files: list[SourceFileDto]
+    typed_by_hand: list[SourceTypedDto]

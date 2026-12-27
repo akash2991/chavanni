@@ -22,6 +22,7 @@ import httpx
 import uvicorn
 
 from chavanni import __version__
+from chavanni.cli import source_files
 from chavanni.core.clock import now_utc, to_ist_date
 from chavanni.core.config import Config, ConfigError
 from chavanni.core.data_mode import DataModeError
@@ -424,6 +425,8 @@ def _main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="Replace an earlier encrypted backup at that path",
     )
+
+    source_files.add_parser(sub)
 
     p_ext = sub.add_parser("ext", help="Test local WASM plugins offline in the sandbox")
     ext_sub = p_ext.add_subparsers(dest="ext_command", required=True)
@@ -1397,6 +1400,20 @@ def _run_command(
             for part in failed:
                 print(f"Not updated: {part['label']}: {part['error']}", file=sys.stderr)
             raise SystemExit(1)
+        return
+
+    if args.command == "source-files":
+        _prepare_nonservice_database(cfg, state=db_state)
+        conn = connect_rw(cfg.db_path)
+        try:
+            code = source_files.run(args, cfg, conn)
+        except (OSError, sqlite3.Error, IngestionError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            raise SystemExit(1) from exc
+        finally:
+            conn.close()
+        if code:
+            raise SystemExit(code)
         return
 
     if args.command == "backfill-corporate-actions":

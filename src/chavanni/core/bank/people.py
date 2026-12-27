@@ -13,7 +13,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from chavanni.core.bank.narration import Party, payee_key
-from chavanni.core.bank.store import HUF, PERSON, BankAccount
+from chavanni.core.bank.store import HUF, PERSON, BankAccount, is_huf_pan
 
 
 def _sound(word: str) -> str:
@@ -29,6 +29,8 @@ class FamilyNames:
     # Last words of account holders' names; a person's own label is often a first name only.
     surnames: set[str] = field(default_factory=set)
     accounts: list[BankAccount] = field(default_factory=list)
+    # The owner ids that are HUFs, with a PAN or without: never matched as the person they're named for.
+    hufs: set[str] = field(default_factory=set)
 
     def account_for(self, party: Party) -> BankAccount | None:
         """The saved account behind the visible digits, when the name agrees with its holder."""
@@ -55,7 +57,7 @@ class FamilyNames:
         found = {
             owner
             for owner, names in self.names.items()
-            if owner.startswith("huf:") == is_huf
+            if (owner in self.hufs) == is_huf
             and any(self._same(key, party, full) for full in names)
         }
         return found.pop() if len(found) == 1 else None
@@ -83,7 +85,7 @@ class FamilyNames:
                 continue
             for owner, label in self.labels.items():
                 first = re.sub(r"[^a-z]", "", label.lower())
-                if owner.startswith("huf:") or len(first) < 4 or first not in address:
+                if owner in self.hufs or len(first) < 4 or first not in address:
                     continue
                 rest = _sound(address.replace(first, "", 1))
                 if rest and rest in {_sound(s) for s in self.surnames}:
@@ -97,16 +99,32 @@ def _starts_alike(key: str, holder: str) -> bool:
     )
 
 
+def _add_huf(family: FamilyNames, pan_id: str, label: str, banked: set[str]) -> None:
+    """A HUF's PAN. Its bank accounts say its name; the label is used only when none can be its own."""
+    family.hufs.add(pan_id)
+    family.labels[pan_id] = label
+    names = family.names.setdefault(pan_id, set())
+    words = [w for w in payee_key(label).split() if w != "HUF"]
+    if len(words) > 1 and _sound(words[0]) not in banked:
+        names.add(" ".join(words))
+
+
 def load_family(conn: sqlite3.Connection, accounts: list[BankAccount]) -> FamilyNames:
     family = FamilyNames(accounts=accounts)
     for a in accounts:
         if a.owner_kind in (PERSON, HUF):
+            if a.owner_kind == HUF:
+                family.hufs.add(a.owner_id)
             words = [w for w in payee_key(a.holder).split() if w != "HUF"]
             family.names.setdefault(a.owner_id, set()).add(" ".join(words))
             family.labels[a.owner_id] = a.owner_label
             if len(words) > 1:
                 family.surnames.add(words[-1])
-    for pan_id, label in conn.execute("SELECT pan_id, label FROM pans"):
+    banked = {_sound(n.split()[0]) for h in family.hufs for n in family.names[h] if n}
+    for pan, pan_id, label in conn.execute("SELECT pan, pan_id, label FROM pans"):
+        if is_huf_pan(pan) or str(pan_id) in family.hufs:
+            _add_huf(family, str(pan_id), str(label), banked)
+            continue
         names = family.names.setdefault(str(pan_id), set())
         family.labels[str(pan_id)] = str(label)
         key = payee_key(str(label))

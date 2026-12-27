@@ -46,6 +46,8 @@ export interface CommandPaletteProps {
   holdings: HoldingDto[];
   /** Opens a screen by its path, such as `/inbox?tab=alerts`. */
   onNavigate: (path: string) => void;
+  /** Looks for a payment on Bank. */
+  onFindPayment: (text: string) => void;
   onSelectPan: (pan: string) => void;
   onOpenManual: () => void;
   onSyncAll: () => void;
@@ -72,6 +74,12 @@ const DEEPER: Array<{ path: string; label: string; sub: string; keywords: string
     label: "Import a statement",
     sub: "Inbox → Import: CAS PDF, broker CSV or Excel",
     keywords: "imports upload file cams kfintech mfcentral nsdl cdsl zerodha groww tradebook template",
+  },
+  {
+    path: "/reconcile?view=files",
+    label: "Source files",
+    sub: "Reconcile: check your data against the files it came from",
+    keywords: "verify original ground truth statement check",
   },
   {
     path: "/inbox?tab=review",
@@ -129,6 +137,10 @@ const DEEPER: Array<{ path: string; label: string; sub: string; keywords: string
   },
 ];
 
+/** A long number that isn't an ISIN, or a whole line of a statement. */
+const looksLikePayment = (text: string) =>
+  text.length > 60 || (/\d(?:[\s-]?\d){8}/.test(text) && !/^[A-Z]{2}[A-Z0-9]{9}\d$/i.test(text));
+
 const NO_HITS = { query: "", rows: [] as InstrumentSearchDto[] };
 
 const SHORTCUTS_LIST: Array<{ keys: string[]; label: string }> = [
@@ -169,6 +181,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   privacy,
   holdings,
   onNavigate,
+  onFindPayment,
   onSelectPan,
   onOpenManual,
   onSyncAll,
@@ -196,7 +209,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   useEffect(() => {
     if (!open) return;
     const q = query.trim();
-    if (q.length < 2) return;
+    // This search puts the text in a URL, and URLs are logged: never a payment reference.
+    if (q.length < 2 || looksLikePayment(q)) return;
     const timer = setTimeout(async () => {
       try {
         const res = await apiFetch(`/api/instruments/search?q=${encodeURIComponent(q)}`);
@@ -405,7 +419,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     const found = [...holdingItems, ...deeper, ...all].filter(matches);
     const exact = found.filter((item) => item.label.toLowerCase() === q);
     // The server already matched its results, also by codes that aren't shown.
-    return [...exact, ...found.filter((item) => !exact.includes(item)), ...remoteItems];
+    const payment: PaletteItem = {
+      id: "find-payment",
+      section: "Bank",
+      label: "Find this in bank transactions",
+      sub: "By reference, text, amount or date, with why it was made",
+      icon: Landmark,
+      onSelect: () => onFindPayment(query.trim()),
+    };
+    const rest = [...exact, ...found.filter((item) => !exact.includes(item)), ...remoteItems];
+    return [...rest, payment];
   }, [
     query,
     holdings,
@@ -416,6 +439,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     theme,
     mode,
       onNavigate,
+    onFindPayment,
     onOpenManual,
     onSyncAll,
     onTogglePrivacy,

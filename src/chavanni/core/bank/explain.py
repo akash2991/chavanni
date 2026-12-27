@@ -1,0 +1,299 @@
+"""Why was this payment made? The answer in plain words, and where the row came from.
+
+It only words what the book and the reconciliation already decided; it never matches anything
+itself. When nothing explains a payment it says so, and what would.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from decimal import Decimal
+
+from chavanni.core.bank import categories as cat
+from chavanni.core.bank import reconcile as rec
+from chavanni.core.bank.book import Txn, friend_balances
+from chavanni.core.bank.search import Hit
+from chavanni.core.bank.summary import BankSnapshot
+from chavanni.core.broker_deposits import BrokerDepositsError, load_broker_deposits
+from chavanni.core.ledger.models import Ledger, LedgerEvent
+from chavanni.core.number_format import format_inr
+from chavanni.core.rounding import to_paisa
+
+# What a person can do next, and the screen that does it.
+CHOOSE_CATEGORY = "category"
+LINK = "link"
+ADD_STATEMENT = "statement"
+
+_METHODS = {
+    "upi": "UPI", "neft": "NEFT", "imps": "IMPS", "rtgs": "RTGS", "transfer": "Bank transfer",
+    "ach": "Automatic debit or credit (NACH)",
+}
+_UNRECOGNISED = "Not recognised"
+
+
+@dataclass(frozen=True, slots=True)
+class PaidFor:
+    """One investment record on the other side of a payment."""
+
+    name: str
+    day: date
+    amount: Decimal
+    units: Decimal | None = None
+    usd: Decimal | None = None
+    instrument_id: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Todo:
+    action: str
+    text: str
+
+
+@dataclass(slots=True)
+class Answer:
+    # False when nothing explains it yet.
+    found: bool
+    title: str
+    detail: str = ""
+    paid_for: list[PaidFor] = field(default_factory=list)
+    todo: list[Todo] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class Source:
+    file_name: str
+    period_from: str | None = None
+    period_to: str | None = None
+    row: int | None = None
+
+
+def method(t: Txn) -> str | None:
+    """How it was paid, when the bank's text says so."""
+    if "CHQ" in t.narration.upper() or "CHEQUE" in t.narration.upper():
+        return "Cheque"
+    return _METHODS.get(t.party.how)
+
+
+class Explainer:
+    def __init__(self, conn: sqlite3.Connection, ledger: Ledger, snapshot: BankSnapshot) -> None:
+        self.conn = conn
+        self.ledger = ledger
+        self.snapshot = snapshot
+        self.by_id = snapshot.book.by_id()
+        self.items: dict[int, rec.Item] = {
+            t.id: i for i in snapshot.reconciliation.items for p in i.payments for t in p.txns
+        }
+        self.labels = {c.key: c.label for c in cat.CATEGORIES}
+
+    def owner(self, owner_id: str | None) -> str:
+        names = {a.owner_id: a.owner_label for a in self.snapshot.book.accounts}
+        names.update(self.snapshot.book.family.labels)
+        return names.get(owner_id or "", "a family member")
+
+    # --- Why ---
+
+    def answer(self, hit: Hit) -> Answer:
+        if hit.txn is not None:
+            return self._payment(hit.txn)
+        assert hit.item is not None and hit.movement is not None
+        return self._record(hit.item, hit.movement)
+
+    def _payment(self, t: Txn) -> Answer:
+        item = self.items.get(t.id)
+        if item is not None and item.status in (rec.MATCHED, rec.MATCHED_FAMILY):
+            return self._investment(t, item)
+        if t.category == cat.FAMILY:
+            return self._family(t)
+        if t.category == cat.REVERSED:
+            return self._reversed(t)
+        if t.category in (cat.LENT, cat.LOAN_RETURNED):
+            return self._loan(t)
+        if item is not None:
+            return self._unmatched(t, item)
+        if t.category == cat.NEEDS_REVIEW or (t.source == "auto" and t.reason.startswith(_UNRECOGNISED)):
+            return self._unknown(t)
+        return Answer(True, self.labels.get(t.category, t.category), t.reason + ".")
+
+    def _investment(self, t: Txn, item: rec.Item) -> Answer:
+        owner = self.owner(item.owner_id)
+        what = "Paid for this investment" if t.debit else "Money from this investment"
+        if item.channel == cat.BROKER:
+            what = f"Money added to {item.provider}" if t.debit else f"Money withdrawn from {item.provider}"
+        elif item.channel == cat.US:
+            what = f"Deposit to {item.provider}" if t.debit else f"Withdrawal from {item.provider}"
+        elif item.channel == cat.DIVIDENDS:
+            what = "Dividend"
+        elif item.channel == cat.DEPOSITS:
+            what = "Put into this deposit" if t.debit else "Money from this deposit"
+        detail = [
+            "You linked them." if item.source == "user" else "The amount and dates agree with your records."
+        ]
+        if item.status == rec.MATCHED_FAMILY:
+            detail.append(f"It is {owner}'s investment, paid from another member's account.")
+        if sum(len(p.txns) for p in item.payments) > 1:
+            detail.append("Several bank payments belong to it.")
+        return Answer(True, what, " ".join(detail), [self._paid_for(m) for m in item.movements])
+
+    def _paid_for(self, m: rec.Movement) -> PaidFor:
+        events = self._events_of(m)
+        units = {e.quantity for e in events}
+        # Money held as an amount has no units to show.
+        plain = m.channel == cat.MUTUAL_FUNDS and len(units) == 1
+        ids = {e.instrument_id for e in events}
+        return PaidFor(
+            m.name, m.day, m.amount, units.pop() if plain else None, m.usd,
+            ids.pop() if len(ids) == 1 else None,
+        )
+
+    def _events_of(self, m: rec.Movement) -> list[LedgerEvent]:
+        """The transactions behind a record; equal ones on one day can't be told apart."""
+        if m.channel in (cat.US, cat.BROKER):
+            return []
+        kinds = {
+            cat.DIVIDENDS: ("DIVIDEND",),
+        }.get(m.channel, ("BUY",) if m.direction == cat.OUT else ("SELL",))
+        found = []
+        for ev in self.ledger.events:
+            if ev.trade_date != m.day or ev.event_type not in kinds:
+                continue
+            inst = self.ledger.instruments.get(ev.instrument_id)
+            account = self.ledger.accounts.get(ev.account_id)
+            pan = self.ledger.pans.get(account.owner_pan) if account and account.owner_pan else None
+            if inst is None or inst.name != m.name or pan is None or str(pan.pan_id) != m.owner_id:
+                continue
+            if m.amount in {to_paisa(ev.amount), to_paisa(ev.amount + ev.fees), to_paisa(ev.amount - ev.fees)}:
+                found.append(ev)
+        return found
+
+    def _family(self, t: Txn) -> Answer:
+        who = self.owner(t.other_owner)
+        title = f"Moved to {who}" if t.debit else f"Moved from {who}"
+        pair = self.by_id.get(t.pair_id or 0)
+        if pair is not None:
+            verb = "It reached" if t.debit else "It left"
+            return Answer(
+                True, title,
+                f"{verb} {self.owner(pair.account.owner_id)}'s {pair.account.label} on "
+                f"{pair.posted:%d %b %Y}. It isn't spending or income for the family.",
+            )
+        if t.other_owner is None:
+            return Answer(True, "Transfer within the family", t.reason + ".")
+        return Answer(
+            True, title, f"{t.reason}.",
+            todo=[Todo(ADD_STATEMENT, f"Add {who}'s bank statement for {t.posted:%b %Y} to see the other side.")],
+        )
+
+    def _reversed(self, t: Txn) -> Answer:
+        pair = self.by_id.get(t.pair_id or 0)
+        if pair is None:
+            return Answer(True, self.labels[cat.REVERSED], t.reason + ".")
+        if t.debit:
+            return Answer(True, "This payment came back", f"The same amount returned on {pair.posted:%d %b %Y}.")
+        return Answer(True, "A payment that came back", f"It was first paid on {pair.posted:%d %b %Y}.")
+
+    def _loan(self, t: Txn) -> Answer:
+        title = self.labels.get(t.category, t.category)
+        for f in friend_balances(self.snapshot.book):
+            if t.id in f.txn_ids:
+                open_now = f.open_balance
+                state = (
+                    "Nothing is left to return." if not open_now
+                    else f"{format_inr(open_now, 2)} is still to come back." if open_now > 0
+                    else f"You owe {format_inr(-open_now, 2)}."
+                )
+                return Answer(
+                    True, title,
+                    f"{t.reason}. In all, {format_inr(f.lent, 2)} was lent and "
+                    f"{format_inr(f.returned, 2)} came back. {state}",
+                )
+        return Answer(True, title, t.reason + ".")
+
+    def _unmatched(self, t: Txn, item: rec.Item) -> Answer:
+        todo = [Todo(LINK, "Link it to an investment, or see what is open, in Reconcile.")]
+        if item.status == rec.NOT_CHECKABLE:
+            todo = [
+                Todo(ADD_STATEMENT, f"Add {self.owner(item.owner_id)}'s {item.provider} funds statement for {t.posted:%b %Y}.")
+            ]
+        return Answer(
+            False, "It looks like an investment, but no record is matched with it",
+            f"{t.reason}. {item.why}".strip(), todo=todo,
+        )
+
+    def _unknown(self, t: Txn) -> Answer:
+        todo = [Todo(CHOOSE_CATEGORY, "Choose a category if you know what it was for.")]
+        linkable = any(
+            t.id in i.candidate_txns for i in self.snapshot.reconciliation.items
+        )
+        todo.append(
+            Todo(
+                LINK, "An investment record has this amount near this date. Link it in Reconcile."
+                if linkable else "If it paid for an investment, link it in Reconcile.",
+            )
+        )
+        todo.append(
+            Todo(ADD_STATEMENT, "If it went to or came from another account of yours, add that account's statement.")
+        )
+        return Answer(False, "No reason found yet", f"{t.reason}.", todo=todo)
+
+    def _record(self, item: rec.Item, m: rec.Movement) -> Answer:
+        who = self.owner(m.owner_id)
+        title = "No bank payment is matched with this record"
+        paid = [self._paid_for(m)]
+        if item.status != rec.NOT_CHECKABLE:
+            return Answer(False, title, item.why, paid, [Todo(LINK, "Link its bank payment in Reconcile.")])
+        before, after = rec.WINDOWS.get((m.channel, m.direction), (5, 5))
+        start, end = m.day - timedelta(days=before), m.day + timedelta(days=after)
+        return Answer(
+            False, title, item.why, paid,
+            [Todo(ADD_STATEMENT, f"Missing: {who}'s bank statement for {start:%d %b %Y} to {end:%d %b %Y}.")],
+        )
+
+    # --- Where from ---
+
+    def source(self, hit: Hit) -> Source | None:
+        if hit.txn is not None:
+            row = self.conn.execute(
+                "SELECT s.file_name, s.period_from, s.period_to, t.source_row FROM bank_transactions t "
+                "JOIN bank_statements s ON s.id = t.statement_id WHERE t.id = ?",
+                (hit.txn.id,),
+            ).fetchone()
+            return Source(*row) if row else None
+        m = hit.movement
+        if m is None:
+            return None
+        if m.channel == cat.BROKER:
+            return self._broker_source(m)
+        if m.channel == cat.US:
+            return self._deposit_source(m)
+        files = {e.import_file_id for e in self._events_of(m)}
+        if len(files) != 1 or (file_id := files.pop()) is None:
+            return None
+        row = self.conn.execute("SELECT filename FROM import_files WHERE id = ?", (file_id,)).fetchone()
+        return Source(row[0]) if row else None
+
+    def _broker_source(self, m: rec.Movement) -> Source | None:
+        rows = [
+            r for r in self.conn.execute(
+                "SELECT source_file, source_row, amount FROM bank_broker_transfers "
+                "WHERE owner_id = ? AND broker = ? AND paid_on = ? AND direction = ?",
+                (m.owner_id, m.provider, m.day.isoformat(), "in" if m.direction == cat.OUT else "out"),
+            )
+            if Decimal(r["amount"]) == m.amount
+        ]
+        if len({r["source_file"] for r in rows}) != 1:
+            return None
+        return Source(rows[0]["source_file"], row=rows[0]["source_row"] if len(rows) == 1 else None)
+
+    def _deposit_source(self, m: rec.Movement) -> Source | None:
+        try:
+            deposits = load_broker_deposits(self.conn)
+        except BrokerDepositsError:
+            return None
+        files = {
+            d.source_file for d in deposits
+            if (d.owner_id, d.paid_on, to_paisa(d.amount_inr), d.usd) == (m.owner_id, m.day, m.amount, m.usd)
+        }
+        return Source(name) if len(files) == 1 and (name := files.pop()) else None
+

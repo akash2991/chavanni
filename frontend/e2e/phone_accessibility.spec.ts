@@ -135,7 +135,7 @@ function groups(server: AppServer, taxPerson?: string): Array<GroupDef & { base:
         { label: "history", button: /^History \(/ },
       ],
     },
-    { base, path: "/reconcile", tabId: "reconcile", label: "Reconcile", tabs: [{ label: "bank", button: /^Bank and investments/ }, { label: "units", button: /^Units/ }] },
+    { base, path: "/reconcile", tabId: "reconcile", label: "Reconcile", tabs: [{ label: "bank", button: /^Bank and investments/ }, { label: "units", button: /^Units/ }, { label: "files", button: /^Source files/ }] },
     {
       base,
       path: "/tax",

@@ -68,6 +68,8 @@ class BrokerFunds:
     rounding: Decimal = ZERO
     # (date, amount, direction, reference)
     transfers: tuple[tuple[date, Decimal, str, str], ...] = ()
+    # Each transfer's row number in the file.
+    lines: tuple[int, ...] = ()
 
     @property
     def worked_out_closing(self) -> Decimal:
@@ -112,6 +114,7 @@ def parse_broker_funds(grid: Grid) -> BrokerFunds:
     before = rounding = ZERO
     totals: dict[str, Decimal] = defaultdict(Decimal)
     transfers: list[tuple[date, Decimal, str, str]] = []
+    transfer_lines: list[int] = []
     for line, cells in enumerate(grid[start + 1:], start + 2):
         row = {f: (cells[i] or "").strip() if i < len(cells) else "" for f, i in columns.items()}
         if not any(row.values()):
@@ -150,6 +153,7 @@ def parse_broker_funds(grid: Grid) -> BrokerFunds:
             if net < ZERO:
                 direction = FROM_BROKER if direction == TO_BROKER else TO_BROKER
             transfers.append((day, abs(net), direction, found[1] if found else ""))
+            transfer_lines.append(line)
         elif row["text"].startswith("Net settlement"):
             totals["purchases"] += debit
             totals["sales"] += credit
@@ -174,6 +178,7 @@ def parse_broker_funds(grid: Grid) -> BrokerFunds:
         closing=closing,
         rounding=rounding,
         transfers=tuple(transfers),
+        lines=tuple(transfer_lines),
     )
 
 
@@ -192,20 +197,23 @@ def save_broker_transfers(
     transfers: Sequence[tuple[date, Decimal, str, str]],
     *,
     source_file: str,
+    lines: Sequence[int] = (),
 ) -> int:
     """Add transfers that aren't saved yet; equal ones in one file are separate payments."""
     ensure_bank_schema(conn)
     seen: Counter[tuple[date, Decimal, str, str]] = Counter()
     added = 0
     with write_tx(conn):
-        for transfer in transfers:
+        for i, transfer in enumerate(transfers):
             day, amount, direction, reference = transfer
             added += conn.execute(
                 "INSERT OR IGNORE INTO bank_broker_transfers (owner_id, broker, paid_on, amount, "
-                "direction, reference, source_file, occurrence) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "direction, reference, source_file, occurrence, source_row) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     owner_id, broker, day.isoformat(), f"{amount.quantize(Decimal('0.01')):f}",
                     direction, reference, mask_pans_in_filename(source_file), seen[transfer],
+                    lines[i] if lines else None,
                 ),
             ).rowcount
             seen[transfer] += 1
@@ -219,17 +227,23 @@ def save_broker_funds(
 ) -> int:
     """Save a checked funds statement and its transfers; returns how many transfers were new."""
     ensure_bank_schema(conn)
+    digest = hashlib.sha256(raw).hexdigest()
     with write_tx(conn):
         added = save_broker_transfers(
-            conn, owner_id, funds.broker, funds.transfers, source_file=filename
+            conn, owner_id, funds.broker, funds.transfers, source_file=filename, lines=funds.lines
         )
+        if known := conn.execute(
+            "SELECT file_name FROM bank_broker_statements WHERE owner_id = ? AND file_sha256 = ?",
+            (owner_id, digest),
+        ).fetchone():
+            fill_transfer_rows(conn, owner_id, funds, source_file=known[0])
         conn.execute(
             "INSERT OR IGNORE INTO bank_broker_statements (owner_id, broker, file_sha256, "
             "file_name, period_from, period_to, opening, paid_in, paid_out, purchases, sales, "
             "charges, closing, rounding, imported_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
-                owner_id, funds.broker, hashlib.sha256(raw).hexdigest(),
+                owner_id, funds.broker, digest,
                 mask_pans_in_filename(filename), funds.period_from.isoformat(),
                 funds.period_to.isoformat(),
                 *(
@@ -244,6 +258,35 @@ def save_broker_funds(
         )
         bump_revision(conn)
     return added
+
+
+def fill_transfer_rows(
+    conn: sqlite3.Connection, owner_id: str, funds: BrokerFunds, *, source_file: str
+) -> int:
+    """Give transfers saved before row numbers were kept their number in this file.
+
+    Inside the caller's transaction. Returns how many were found.
+    """
+    seen: Counter[tuple[date, Decimal, str, str]] = Counter()
+    found = 0
+    for transfer, line in zip(funds.transfers, funds.lines, strict=True):
+        day, amount, direction, reference = transfer
+        row = conn.execute(
+            "SELECT id FROM bank_broker_transfers WHERE owner_id = ? AND broker = ? AND paid_on = ? "
+            "AND amount = ? AND direction = ? AND reference = ? AND occurrence = ? "
+            "AND source_file = ? AND source_row IS NULL",
+            (
+                owner_id, funds.broker, day.isoformat(), f"{amount.quantize(Decimal('0.01')):f}",
+                direction, reference, seen[transfer], source_file,
+            ),
+        ).fetchone()
+        seen[transfer] += 1
+        if row is not None:
+            found += 1
+            conn.execute(
+                "UPDATE bank_broker_transfers SET source_row = ? WHERE id = ?", (line, row[0])
+            )
+    return found
 
 
 def load_broker_transfers(conn: sqlite3.Connection) -> list[BrokerTransfer]:

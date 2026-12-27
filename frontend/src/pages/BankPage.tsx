@@ -1,7 +1,8 @@
-import React, { useState } from "react";
+import React, { useCallback, useState } from "react";
 import { BankImportTab } from "../components/bank/BankImportTab";
 import { BankOverviewTab } from "../components/bank/BankOverviewTab";
 import { BankTransactionsTab } from "../components/bank/BankTransactionsTab";
+import { FindTransaction } from "../components/bank/FindTransaction";
 import { monthLabel, scopeQuery, type BankOverview, type BankScope } from "../components/bank/bankShared";
 import { EmptyState } from "../components/common/EmptyState";
 import { LoadError } from "../components/common/LoadError";
@@ -22,23 +23,11 @@ function monthsOf(fy: string): string[] {
 const Filters: React.FC<{
   data: BankOverview;
   scope: BankScope;
-  onScope: (scope: BankScope) => void;
+  onScope: (scope: Omit<BankScope, "owner">) => void;
 }> = ({ data, scope, onScope }) => {
   const accounts = data.accounts.filter((a) => !scope.owner || a.owner_id === scope.owner);
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Select
-        label="Person"
-        className="sm:w-48"
-        value={scope.owner}
-        onValueChange={(owner) => onScope({ ...scope, owner, accountId: "" })}
-        options={[
-          { value: "", label: "Whole family" },
-          ...data.owners
-            .filter((o) => o.has_account || o.id === scope.owner)
-            .map((o) => ({ value: o.id, label: o.label })),
-        ]}
-      />
       <Select
           label="Account"
           className="sm:w-48"
@@ -82,29 +71,36 @@ const Filters: React.FC<{
 export interface BankPageProps {
   privacy: boolean;
   themeKey: string;
-  /** The person chosen in the header when the page opens. */
-  initialOwner: string;
+  /** The person or HUF chosen in the header, or "" for the family. */
+  owner: string;
   /** Open on Import, as when Reconcile asks for statements. */
   startOnImport: boolean;
+  /** Typed in the quick search, to look for as the page opens. */
+  findText?: string;
+  /** Statements were saved, perhaps for an account holder not seen before. */
+  onImported: () => void;
   onOpenReconcile: () => void;
+  onOpenHolding: (instrumentId: number) => void;
 }
 
 export const BankPage: React.FC<BankPageProps> = ({
   privacy,
   themeKey,
-  initialOwner,
+  owner,
   startOnImport,
+  findText = "",
+  onImported,
   onOpenReconcile,
+  onOpenHolding,
 }) => {
-  const [scope, setScope] = useState<BankScope>({
-    owner: initialOwner,
-    accountId: "",
-    fy: "",
-    month: "",
-  });
+  const [filters, setFilters] = useState({ owner, accountId: "", fy: "", month: "" });
+  // An account belongs to one person, so another choice in the header drops it.
+  const scope: BankScope = { ...filters, owner, accountId: filters.owner === owner ? filters.accountId : "" };
   const [chosenView, setView] = useState<View>(startOnImport ? "import" : "overview");
   const [category, setCategory] = useState("");
   const [refreshToken, setRefreshToken] = useState(0);
+  const [searching, setSearching] = useState(findText !== "");
+  const onSearching = useCallback((now: boolean) => setSearching(now), []);
   const changed = () => setRefreshToken((n) => n + 1);
   const { data, failed, retry } = useLoaded<BankOverview>(
     `/api/bank/overview?${scopeQuery(scope)}`,
@@ -143,6 +139,22 @@ export const BankPage: React.FC<BankPageProps> = ({
         </EmptyState>
       )}
       {shell && !empty && (
+        <FindTransaction
+          key={findText}
+          data={shell}
+          owner={scope.owner}
+          initialText={findText}
+          privacy={privacy}
+          onSearching={onSearching}
+          onChanged={changed}
+          onOpenReconcile={onOpenReconcile}
+          onAddStatement={() => setView("import")}
+          onOpenHolding={onOpenHolding}
+        />
+      )}
+      {/* Kept in place while results show, so its filters and page are as they were. */}
+      <div className="space-y-4" hidden={searching && !empty}>
+      {shell && !empty && (
         <>
           <Tabs<View>
             label="Bank views"
@@ -156,7 +168,7 @@ export const BankPage: React.FC<BankPageProps> = ({
             ]}
           />
           {view !== "import" && (
-            <Filters data={shell} scope={scope} onScope={setScope} />
+            <Filters data={shell} scope={scope} onScope={(next) => setFilters({ ...next, owner })} />
           )}
         </>
       )}
@@ -189,8 +201,16 @@ export const BankPage: React.FC<BankPageProps> = ({
         />
       )}
       {shell && view === "import" && (
-        <BankImportTab data={shell} privacy={privacy} onImported={changed} />
+        <BankImportTab
+          data={shell}
+          privacy={privacy}
+          onImported={() => {
+            changed();
+            onImported();
+          }}
+        />
       )}
+      </div>
     </div>
   );
 };
