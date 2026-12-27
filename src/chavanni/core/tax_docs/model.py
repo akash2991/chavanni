@@ -21,7 +21,6 @@ KIND_LABELS = {
     FORM_26AS: "Form 26AS",
 }
 OFFICIAL_KINDS = (FORM_26AS, AIS, TIS)
-FILED_KINDS = (COMPUTATION, ACKNOWLEDGMENT)
 
 PAN = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")
 _AMOUNT = re.compile(r"^(?:\((?P<sign>[+-])\)\s*)?(?P<minus>-)?(?P<digits>\d[\d,]*(?:\.\d+)?)$")

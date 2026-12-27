@@ -97,7 +97,7 @@ class Flow:
     def spending(self) -> Decimal:
         return self.money_out - self.invested
 
-    @property
+    @property  # noqa: V106 -- the Bank route reads it by name
     def left_over(self) -> Decimal:
         """Money in less money out, without your own investments."""
         return self.income - self.spending
@@ -110,7 +110,7 @@ class Flow:
     def family_net(self) -> Decimal:
         return self.family_in - self.family_out
 
-    @property
+    @property  # noqa: V106 -- the Bank route reads it by name
     def balance_change(self) -> Decimal:
         """What the bank balances changed by: equal to closing less opening."""
         return (
