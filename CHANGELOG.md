@@ -5,6 +5,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 ## [Unreleased]
 
 ### Added
+- Bank transfer rates can set the rupee cost of US transactions; tax and current values keep using SBI's rates.
 - **INDmoney US stocks import:** upload the US Stocks Transaction Report as downloaded; a bundled broker recipe reads it in dollars. Recipes can now say `currency = "USD"`, by [shikharvaish28](https://github.com/shikharvaish28) (#478).
 - **Missed splits:** after you import a share sale with no matching purchase, Chavanni looks through NSE's files for a split that changed the share's ISIN and puts it in your **Inbox** to approve. It stops looking if you turn off corporate-action sync (#464).
 - **Summary:** overnight, liquid and money market funds now have their own row in the asset allocation, apart from other debt funds.

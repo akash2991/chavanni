@@ -586,7 +586,10 @@ def _convert_event_to_inr(
     fx_target = (
         base_date if basis == LEDGER_BASIS_BOOK else previous_month_end(base_date)
     )
-    fx = _basis_fx_rate(fx_store, basis, orig_ccy, fx_target)
+    if basis == LEDGER_BASIS_BOOK and fx_store is not None:
+        fx = fx_store.cost_lookup(orig_ccy, fx_target)
+    else:
+        fx = _basis_fx_rate(fx_store, basis, orig_ccy, fx_target)
     if fx is None:
         cleaned_detail = {
             k: v for k, v in raw_detail.items() if k not in CONVERTED_DETAIL_MONEY_KEYS
