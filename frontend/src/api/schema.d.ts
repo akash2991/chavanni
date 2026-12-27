@@ -1231,6 +1231,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tax-returns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Tax Returns
+         * @description Every person's years, newest first.
+         */
+        get: operations["get_tax_returns_api_tax_returns_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tax-returns/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Tax Return
+         * @description The year a document belongs to: the department, the return and Chavanni side by side.
+         */
+        get: operations["get_tax_return_api_tax_returns__document_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tax/residency": {
         parameters: {
             query?: never;
@@ -12720,6 +12760,73 @@ export interface components {
             /** From Fy2025 26 */
             from_fy2025_26: string;
         };
+        /** TaxComparisonLineDto */
+        TaxComparisonLineDto: {
+            /** Code */
+            code: string;
+            /** Label */
+            label: string;
+            official: components["schemas"]["TaxFigureDto"];
+            filed: components["schemas"]["TaxFigureDto"];
+            /**
+             * Ledger
+             * @description From investments in Chavanni; None without any record.
+             */
+            ledger: string | null;
+            /**
+             * Bank
+             * @description From the bank statements; None without any record.
+             */
+            bank: string | null;
+            /**
+             * Difference
+             * @description Filed less official, when both are known and differ.
+             */
+            difference: string | null;
+            /** Filed Lower */
+            filed_lower: boolean;
+            /** Notes */
+            notes: string[];
+        };
+        /** TaxDocumentDto */
+        TaxDocumentDto: {
+            /**
+             * File Id
+             * @description For looking at the original: `tax-<id>`.
+             */
+            file_id: string;
+            /** Kind */
+            kind: string;
+            /** Kind Label */
+            kind_label: string;
+            /** File Name */
+            file_name: string;
+            /** Printed On */
+            printed_on: string | null;
+            /** Filed On */
+            filed_on: string | null;
+            /** Ack Number */
+            ack_number: string | null;
+            /** Revised */
+            revised: boolean;
+            /**
+             * Shown
+             * @description Its figures are the ones in the comparison.
+             */
+            shown: boolean;
+            /** Problems */
+            problems: components["schemas"]["TaxProblemDto"][];
+        };
+        /** TaxFigureDto */
+        TaxFigureDto: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "listed" | "not_listed" | "no_paper" | "not_reported";
+            /** Amount */
+            amount: string | null;
+        };
         /** TaxHarvestResponse */
         TaxHarvestResponse: {
             /** Fy */
@@ -12866,6 +12973,17 @@ export interface components {
             /** Debt 50Aa Note */
             debt_50aa_note: string;
         };
+        /** TaxProblemDto */
+        TaxProblemDto: {
+            /** Line */
+            line: string;
+            /** Page */
+            page: number;
+            /** Adds To */
+            adds_to: string | null;
+            /** Printed */
+            printed: string | null;
+        };
         /** TaxResidencyRequest */
         TaxResidencyRequest: {
             /** Pan Id */
@@ -12886,6 +13004,95 @@ export interface components {
             fy: string;
             /** Resident Ordinarily */
             resident_ordinarily: boolean | null;
+        };
+        /** TaxReturnDetailResponse */
+        TaxReturnDetailResponse: {
+            /** Owner Label */
+            owner_label: string;
+            row: components["schemas"]["TaxReturnRowDto"];
+            /** Disagreements */
+            disagreements: string[];
+            /** Notes */
+            notes: string[];
+            /** Lines */
+            lines: components["schemas"]["TaxComparisonLineDto"][];
+            /** Return Lines */
+            return_lines: components["schemas"]["TaxReturnLineDto"][];
+            /** Documents */
+            documents: components["schemas"]["TaxDocumentDto"][];
+        };
+        /** TaxReturnLineDto */
+        TaxReturnLineDto: {
+            /** Code */
+            code: string;
+            /** Label */
+            label: string;
+            /** Amount */
+            amount: string | null;
+        };
+        /** TaxReturnOwnerDto */
+        TaxReturnOwnerDto: {
+            /**
+             * Pan Id
+             * @description None for someone whose PAN isn't in Chavanni.
+             */
+            pan_id: string | null;
+            /** Label */
+            label: string;
+            /** Years */
+            years: components["schemas"]["TaxReturnRowDto"][];
+        };
+        /** TaxReturnRowDto */
+        TaxReturnRowDto: {
+            /**
+             * Id
+             * @description A document of the year, which opens it.
+             */
+            id: number;
+            /** Financial Year */
+            financial_year: string;
+            /** Assessment Year */
+            assessment_year: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "matched" | "named" | "differs" | "no_computation" | "not_known";
+            /** Filed On */
+            filed_on: string | null;
+            /** Revised */
+            revised: boolean;
+            /** Form */
+            form: string | null;
+            /** Regime */
+            regime: ("old" | "new") | null;
+            /** Total Income */
+            total_income: string | null;
+            /** Tax */
+            tax: string | null;
+            /** Refund */
+            refund: string | null;
+            /** Payable */
+            payable: string | null;
+            /** Held */
+            held: string[];
+            /** Missing */
+            missing: string[];
+            /**
+             * Lower Lines
+             * @description Income lines where the return has less than the department.
+             */
+            lower_lines: number;
+            /**
+             * Not Adding Up
+             * @description Documents with a line that doesn't add up.
+             */
+            not_adding_up: number;
+        };
+        /** TaxReturnsResponse */
+        TaxReturnsResponse: {
+            /** Owners */
+            owners: components["schemas"]["TaxReturnOwnerDto"][];
         };
         /**
          * TaxRuleDto
@@ -15916,6 +16123,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SourceFilesResponse"];
+                };
+            };
+        };
+    };
+    get_tax_returns_api_tax_returns_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxReturnsResponse"];
+                };
+            };
+        };
+    };
+    get_tax_return_api_tax_returns__document_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxReturnDetailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -22,7 +22,7 @@ import httpx
 import uvicorn
 
 from chavanni import __version__
-from chavanni.cli import source_files
+from chavanni.cli import source_files, tax_documents
 from chavanni.core.clock import now_utc, to_ist_date
 from chavanni.core.config import Config, ConfigError
 from chavanni.core.data_mode import DataModeError
@@ -427,6 +427,7 @@ def _main(argv: list[str] | None = None) -> None:
     )
 
     source_files.add_parser(sub)
+    tax_documents.add_parser(sub)
 
     p_ext = sub.add_parser("ext", help="Test local WASM plugins offline in the sandbox")
     ext_sub = p_ext.add_subparsers(dest="ext_command", required=True)
@@ -1402,11 +1403,12 @@ def _run_command(
             raise SystemExit(1)
         return
 
-    if args.command == "source-files":
+    if args.command in ("source-files", "tax-documents"):
         _prepare_nonservice_database(cfg, state=db_state)
         conn = connect_rw(cfg.db_path)
         try:
-            code = source_files.run(args, cfg, conn)
+            command = source_files if args.command == "source-files" else tax_documents
+            code = command.run(args, cfg, conn)
         except (OSError, sqlite3.Error, IngestionError) as exc:
             print(f"Error: {exc}", file=sys.stderr)
             raise SystemExit(1) from exc

@@ -193,7 +193,7 @@ Bank data is in the same database, so its backups include it; the ledger CSV exp
 
 ## Tax
 
-The **Tax** screen is per person and financial year, with three tabs, and a fourth for foreign shares:
+The **Tax** screen is per person and financial year, with three tabs, a fourth for foreign shares, and [Tax returns](#tax-returns):
 
 - **Realized gains:** FIFO gains by section and rate (equity LTCG/STCG, specified funds, other assets) with grandfathering at 31 Jan 2018 and the 23 July 2024 rate split. Incomplete sales are listed separately with what is missing. The Schedule 112A CSV is downloadable from this tab.
 - **Tax harvesting:** gain and loss options to discuss, with offsetting and exemption headroom. Restricted or unverified items say why. Mutual fund options show the fund's published exit-load terms, which the estimate doesn't include. Nothing is written to the ledger until you record a sale.
@@ -207,6 +207,17 @@ With foreign shares, the screen asks whether the person was resident and ordinar
 The screen permanently shows the rules-checked date and: *"Estimate, not tax advice. Rules checked against published sources on <date>. Not reviewed by a tax professional."* The estimate leaves out surcharge, cess, slab-dependent gains, loss carry-forward, and some other adjustments unless stated. Chavanni does not file returns, connect to brokers, or execute trades.
 
 See [Tax rules](tax-rules.md) and [Tax examples](tax-examples.md).
+
+### Tax returns
+
+**Tax returns** in **Tax** shows, for each person and year, what was filed and what the tax department has. To add documents, run `chavanni tax-documents import <folder>` to see what it finds, then the same with `--apply` to save it. It reads every PDF in the folder: Form 26AS, AIS, TIS, ITR acknowledgments (ITR-V) and the tax computations CompuTax prints. The person and the year come from the document, not its name, and running it again adds nothing twice. These documents never change your holdings, net worth or tax estimate.
+
+- **Which version was filed:** the computation with the same total income, tax and refund as the acknowledgment. Without an acknowledgment, the next year's computation can still name the return. If nothing does, it says **Not known if filed**.
+- **Side by side:** open a year to see the tax department's figure, the return's, and Chavanni's own from investments and bank statements. **Return is lower** marks income the department lists that the return has less of. Chavanni gives a reason only when another figure explains the amount; ask your CA about the rest.
+- **Doesn't add up:** each document is added up again as it is read, and a line that doesn't come to what is printed is named with its page.
+- **A HUF, or anyone whose PAN isn't in Chavanni,** is listed under the name on the document until you add the PAN. Its PAN isn't saved anywhere but in the original file.
+
+A PDF that needs a password, or is a scan without text, is listed as not read.
 
 ## Settings
 

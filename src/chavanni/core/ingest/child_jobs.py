@@ -274,6 +274,10 @@ def run_child_job(header: dict[str, Any], data: bytes) -> dict[str, Any]:
             if isinstance(outcome, dict) and outcome.get("unknown_file_kind"):
                 return {"ok": True, "value": outcome}
             return {"ok": True, "value": statement_to_jsonable(outcome)}
+        if job == "tax_pdf":
+            from chavanni.core.tax_docs.pdf_text import read_in_child
+
+            return {"ok": True, "value": read_in_child(data)}
         if job == "bank_grid":
             from chavanni.core.bank.grid import read_workbook_in_child
 
