@@ -361,7 +361,7 @@ def test_custom_returns_and_cashflows_for_buy_part_sell_full_sell_and_gift(tmp_p
     assert overview["total_gain"] == "15000.00"
     assert overview["xirr_pct"] is not None
     assert overview["twr_pct"] is not None
-    assert any(r["label"] == "Other Assets" and r["market_value"] == "40000.00" for r in overview["allocation_rows"])
+    assert any(r["label"] == "Gold" and r["market_value"] == "40000.00" for r in overview["allocation_rows"])
 
     # Monthly cashflows show the purchase and the sale in their own months (use the core series).
     conn = connect_rw(cfg.db_path)
