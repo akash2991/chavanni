@@ -1,6 +1,7 @@
 // Our own Holdings. Upstream's specs run against the original (see signInWithCreateSession).
 
 import { expect, signInWithCreateSession, test } from "./fixtures";
+import { expectPrivacyHidesAmounts } from "./privacyChecks";
 import { addAxeFailures, addOverflowFailures } from "./uiChecks";
 
 test("our Holdings works on a phone and a desktop, and gives way to the original", async ({
@@ -19,6 +20,7 @@ test("our Holdings works on a phone and a desktop, and gives way to the original
     await addAxeFailures(page, `Holdings at ${width}`, failures);
   }
   expect(failures).toEqual([]);
+  await expectPrivacyHidesAmounts(page);
 
   await page.getByRole("tab", { name: /^Open lots/ }).click();
   await expect(page.getByRole("tab", { name: /^Open lots/ })).toHaveAttribute("aria-selected", "true");

@@ -57,7 +57,7 @@ export const AssetTypes: React.FC<{
             {rows.map((row, i) => (
               <tr key={row.label}>
                 <td>
-                  <span className="flex flex-wrap items-center gap-x-2">
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="flex min-w-0 items-center gap-2">
                       <span aria-hidden className={`size-2 shrink-0 rounded-full ${swatch(i)}`} />
                       {filters[row.label] ? (

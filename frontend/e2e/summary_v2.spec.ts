@@ -1,6 +1,7 @@
 // Our own Summary. Upstream's specs run against the original (see signInWithCreateSession).
 
 import { expect, signInWithCreateSession, test } from "./fixtures";
+import { expectPrivacyHidesAmounts } from "./privacyChecks";
 import { addAxeFailures, addOverflowFailures } from "./uiChecks";
 
 test("our Summary works on a phone and a desktop, and gives way to the original", async ({
@@ -23,6 +24,7 @@ test("our Summary works on a phone and a desktop, and gives way to the original"
     await addAxeFailures(page, `Summary at ${width}`, failures);
   }
   expect(failures).toEqual([]);
+  await expectPrivacyHidesAmounts(page);
 
   await page.getByRole("button", { name: "Show original screen" }).click();
   await expect(page.getByText("Invested Capital")).toBeVisible();

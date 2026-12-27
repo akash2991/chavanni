@@ -49,11 +49,8 @@ test("sample US holding shows dollar figures, gain split, and manual price in da
   await page.locator("table").getByText("Apple Inc").first().click();
   const foreignSummary = page.getByTestId("foreign-price-summary");
   await expect(foreignSummary).toBeVisible();
-  await expect(page.getByTestId("foreign-gain-split")).toBeVisible();
   await expect(foreignSummary).toContainText("$");
   await expect(foreignSummary).toContainText("FX rate:");
-  await expect(page.getByTestId("foreign-gain-split")).toContainText("Share price:");
-  await expect(page.getByTestId("foreign-gain-split")).toContainText("Rupee (FX):");
 
   const desktopIssues: string[] = [];
   await addOverflowFailures(page, "US holding detail desktop dark", desktopIssues);
@@ -64,6 +61,23 @@ test("sample US holding shows dollar figures, gain split, and manual price in da
   const privacyBtn = page.getByRole("button", { name: /^(Privacy|Masked)/ }).first();
   await privacyBtn.click();
   await expect(foreignSummary).toContainText("$ •••••");
+  await privacyBtn.click();
+
+  // One currency shows at a time; the split of the rupee gain comes with rupees.
+  await page.getByRole("button", { name: /^Currency:/ }).click();
+  await page.getByRole("dialog", { name: "Show amounts in" }).getByRole("button", { name: "Rupees" }).click();
+  await page.keyboard.press("Escape");
+  const gainSplit = page.getByTestId("foreign-gain-split");
+  await expect(gainSplit).toContainText("Share price:");
+  await expect(gainSplit).toContainText("Rupee (FX):");
+  await addOverflowFailures(page, "US holding detail desktop dark, rupees", desktopIssues);
+  await addAxeFailures(page, "US holding detail desktop dark, rupees", desktopIssues);
+  expect(desktopIssues).toEqual([]);
+  await privacyBtn.click();
+  await expect(foreignSummary).toContainText("₹ •••••");
+  // The exchange rate is public and stays in view.
+  expect(((await foreignSummary.textContent()) ?? "").replace(/1 USD = ₹\d+\.\d{2}/, "")).not.toMatch(/₹\s*\d/);
+  await expect(gainSplit).not.toContainText(/₹\s*\d/);
   await privacyBtn.click();
 
   // Phone width (390px) in dark mode: zero horizontal overflow and all foreign figures visible.

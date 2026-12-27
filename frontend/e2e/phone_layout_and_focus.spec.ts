@@ -223,7 +223,7 @@ for (const width of [390, 1280]) test(`Transactions fit at ${width}px for every 
   await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
   const holdings = (await page.evaluate(async () => {
     const res = await fetch("/api/holdings");
-    return (await res.json()) as Array<{ instrument_id: number; name: string }>;
+    return (await res.json()) as Array<{ instrument_id: number; name: string; display_name?: string | null }>;
   })).slice(0, 30);
   expect(holdings.length).toBeGreaterThanOrEqual(5);
   for (const h of holdings) {
@@ -237,7 +237,8 @@ for (const width of [390, 1280]) test(`Transactions fit at ${width}px for every 
       await row.focus();
       await page.keyboard.press("Enter");
     }
-    const panel = page.getByRole("complementary", { name: h.name });
+    // An ETF's panel is titled with its exchange symbol.
+    const panel = page.getByRole("complementary", { name: h.display_name || h.name });
     await expect(panel).toBeVisible();
     const table = panel.locator('table:has(thead th:has-text("Action"))').first();
     if (await table.count()) {

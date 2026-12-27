@@ -294,24 +294,26 @@ export class AppServer {
 /** The pages in src/v2/screens.ts. */
 const NEW_SCREENS = ["overview", "holdings"];
 
+/** Upstream's specs check upstream's screens; ours have their own spec (*_v2.spec.ts). */
+export async function showOriginalScreens(context: BrowserContext): Promise<void> {
+  await context.addInitScript((pages) => {
+    try {
+      for (const page of pages) {
+        const key = `chavanni_screen_${page}`;
+        if (localStorage.getItem(key) === null) localStorage.setItem(key, "original");
+      }
+    } catch {
+      // A page without storage, such as about:blank.
+    }
+  }, NEW_SCREENS);
+}
+
 export async function signInWithCreateSession(
   server: AppServer,
   context: BrowserContext,
   options: { fresh?: boolean; newScreens?: boolean } = {}
 ): Promise<void> {
-  if (!options.newScreens) {
-    // Upstream's specs check upstream's screens; ours have their own spec (*_v2.spec.ts).
-    await context.addInitScript((pages) => {
-      try {
-        for (const page of pages) {
-          const key = `chavanni_screen_${page}`;
-          if (localStorage.getItem(key) === null) localStorage.setItem(key, "original");
-        }
-      } catch {
-        // A page without storage, such as about:blank.
-      }
-    }, NEW_SCREENS);
-  }
+  if (!options.newScreens) await showOriginalScreens(context);
   const cookieName = "chavanni_session";
   const sessionId =
     options.fresh || !server.initialSessionId

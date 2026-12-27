@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, signInWithCreateSession, test } from "./fixtures";
+import { expect, showOriginalScreens, signInWithCreateSession, test } from "./fixtures";
 import {
   ADD_BUY_CSV,
   HOLDING,
@@ -84,8 +84,10 @@ async function uploadCsv(page: Page, name: string, csv: string): Promise<void> {
 }
 
 async function expectNoRupeeAmounts(page: Page) {
-  const text = await page.locator("body").textContent();
-  expect(text ?? "").not.toMatch(/₹\s*[\d,]/);
+  const body = (await page.locator("body").textContent()) ?? "";
+  // The currency switch gives the public exchange rate, which stays in view: "$1 = ₹92.48 · SBI".
+  const text = body.replace(/\$1 = ₹\d+\.\d{2} · /g, "");
+  expect(text).not.toMatch(/₹\s*[\d,]/);
 }
 
 test("signs in with a CLI session and shows Overview", async ({ page, appServer }) => {
@@ -568,6 +570,7 @@ test("registers a passkey, signs in with it and recovers with the recovery key",
     options: virtualAuthenticator,
   });
 
+  await showOriginalScreens(page.context());
   const bootstrapToken = appServer.createBootstrapToken();
   await page.goto(appServer.url);
   await expect(

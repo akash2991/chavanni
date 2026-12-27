@@ -147,7 +147,7 @@ test("Open lots table scrolls inside its box with an opaque sticky first column 
 
 test("Reconcile Action column is not fixed over account numbers at 800 px", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 844 });
-  await openApp(page, "/reconcile");
+  await openApp(page, "/#reconcile?view=units");
   await expect(
     page.getByRole("heading", { name: "Reconcile statements vs computed ledger" })
   ).toBeVisible();
@@ -193,7 +193,7 @@ test("Reconcile on a phone shows a mismatch's figures and its fix without scroll
       ],
     });
   });
-  await openApp(page, "/reconcile");
+  await openApp(page, "/#reconcile?view=units");
   const card = page.getByTestId("reconcile-cards").getByRole("article");
   await expect(card).toHaveCount(1);
   await card.scrollIntoViewIfNeeded();

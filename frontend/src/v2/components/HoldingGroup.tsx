@@ -115,7 +115,8 @@ const Holders: React.FC<{ row: Row; open: boolean; onToggle: () => void }> = ({ 
       size="sm"
       className="-ml-2 h-auto! min-h-7 max-w-full whitespace-normal! text-left"
       aria-expanded={open}
-      aria-label={`${holdingName(row.holding)}, held by ${names.join(", ") || "nobody named"}: each person's part`}
+      // Starts with the words on the button, so voice control finds it by them.
+      aria-label={`${[count, names.join(", ")].filter(Boolean).join(": ")}, each person's part of ${holdingName(row.holding)}`}
       icon={open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
       onClick={(e) => {
         e.stopPropagation();
