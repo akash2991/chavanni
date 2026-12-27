@@ -21,6 +21,7 @@ from chavanni.core.db.migrate import migrate
 from chavanni.core.feeds.amfi import sync_amfi_nav
 from chavanni.core.ledger.engine import automatic_fund_class, load_ledger
 from chavanni.core.ledger.isin_history import valid_isin_check_digit
+from chavanni.core.ledger.models import classify_asset_label
 from chavanni.core.tax.fund_class import SOURCE_GUESS
 from chavanni.core.tax.gains import export_schedule_112a_csv, realized_gains
 from chavanni.mcp.server import create_mcp_server
@@ -520,7 +521,29 @@ def test_asset_allocation_never_calls_a_guessed_fund_debt(env: Env) -> None:
     res = env.client.get(f"/api/overview?pan_id={env.pan_id()}")
     assert res.status_code == 200, res.text
     labels = {r["label"] for r in res.json()["allocation_rows"]}
-    assert labels and "Debt & Liquid MFs" not in labels
+    assert labels and not labels & {"Debt MFs", "Liquid & Money Market MFs"}
+
+
+@pytest.mark.parametrize(
+    ("sub_category", "name", "label"),
+    [
+        ("Overnight Fund", "Test Fund", "Liquid & Money Market MFs"),
+        ("Liquid Fund", "Test Fund", "Liquid & Money Market MFs"),
+        ("Money Market Fund", "Test Fund", "Liquid & Money Market MFs"),
+        (None, "Test Liquid Fund - Direct Growth", "Liquid & Money Market MFs"),
+        ("Corporate Bond Fund", "Test Fund", "Debt MFs"),
+        ("Banking and PSU Debt Fund", "Test Fund", "Debt MFs"),
+        ("Ultra Short Duration Fund", "Test Fund", "Debt MFs"),
+        ("Corporate Bond Fund", "Test Liquid Plus Bond Fund", "Debt MFs"),
+    ],
+)
+def test_cash_like_funds_are_shown_apart_from_other_debt_funds(
+    sub_category: str | None, name: str, label: str
+) -> None:
+    assert (
+        classify_asset_label("mutual_fund", "specified_mf", name=name, sub_category=sub_category)
+        == label
+    )
 
 
 def test_demo_data_funds_all_have_a_real_amfi_category(env: Env, tmp_path: Path) -> None:

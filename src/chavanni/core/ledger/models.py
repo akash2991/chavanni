@@ -293,6 +293,10 @@ def is_government_bond_saved_as_share(kind: str, isin: str | None) -> bool:
     return kind == "equity" and is_government_security_isin(isin)
 
 
+# AMFI sub-categories held like cash. Every other debt category carries more rate or credit risk.
+_CASH_LIKE_FUND_RE = re.compile(r"\b(?:overnight|liquid|money market)\b", re.IGNORECASE)
+
+
 def classify_asset_label(
     kind: str,
     scheme_basis: str,
@@ -330,7 +334,10 @@ def classify_asset_label(
         if scheme_basis == "equity_oriented":
             return "Equity Mutual Funds"
         if scheme_basis == "specified_mf" and not guessed:
-            return "Debt & Liquid MFs"
+            # The AMFI sub-category decides; the name only when there is none.
+            if _CASH_LIKE_FUND_RE.search(sub_category or name):
+                return "Liquid & Money Market MFs"
+            return "Debt MFs"
         return "Hybrid & Other MFs"
     return "Other Assets"
 
