@@ -145,7 +145,6 @@ const CompanyShareControl: React.FC<{
   );
 };
 
-const MANUAL_PRICE_KINDS = new Set(["equity", "etf", "mutual_fund", "sgb"]);
 const MIN_PRICE_DATE = [1900, "01", "01"].join("-");
 
 const ManualPricePanel: React.FC<{
@@ -158,7 +157,11 @@ const ManualPricePanel: React.FC<{
   const currency = (holding.currency || "INR").toUpperCase();
   const isForeign = currency !== "INR";
   const isManualPrice = holding.price_source === "manual";
-  const canManualPrice = MANUAL_PRICE_KINDS.has(holding.kind);
+  const canManualPrice = holding.takes_manual_price;
+  // The price is saved; only the rate to turn it into rupees is missing.
+  const rateMissing = Boolean(holding.fx_missing_date);
+  const priceMissing =
+    canManualPrice && !rateMissing && holding.market_value === null && Number(holding.units) > 0;
   const defaultDate = isManualPrice && holding.price_date ? holding.price_date : todayIst();
   const defaultPrice = isManualPrice
     ? (isForeign ? holding.native_latest_price : holding.latest_price) || ""
@@ -185,7 +188,7 @@ const ManualPricePanel: React.FC<{
     }
   }, [openSignal, canManualPrice, defaultDate, defaultPrice]);
 
-  if (!isForeign && !editing && !isManualPrice) return null;
+  if (!isForeign && !editing && !isManualPrice && !priceMissing) return null;
 
   const sym = currencySymbol(currency);
   const sourceLabel = holding.price_source
@@ -262,8 +265,15 @@ const ManualPricePanel: React.FC<{
                   Price date: <span className="font-mono-code">{holding.price_date}</span>
                   {sourceLabel ? ` · ${sourceLabel}` : ""}
                 </div>
-              ) : (
+              ) : rateMissing ? null : (
                 <div>No price stored</div>
+              )}
+              {rateMissing && (
+                <div>
+                  No {currency} exchange rate for{" "}
+                  <span className="font-mono-code">{holding.fx_missing_date}</span>, so there is no
+                  rupee value.
+                </div>
               )}
               {holding.fx_rate_date && (
                 <div>
@@ -317,6 +327,10 @@ const ManualPricePanel: React.FC<{
         </div>
       )}
 
+      {!isForeign && priceMissing && !editing && (
+        <div className="text-xs text-ink-muted">No price stored</div>
+      )}
+
       {canManualPrice && !editing && (
         <div className="flex flex-wrap items-center gap-2 pt-0.5">
           <Button
@@ -327,7 +341,7 @@ const ManualPricePanel: React.FC<{
               setEditing(true);
             }}
           >
-            {holding.price_date ? "Enter price by hand" : "Set price"}
+            {holding.price_date || rateMissing ? "Enter price by hand" : "Set price"}
           </Button>
           {holding.price_source === "manual" && holding.price_date && (
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => void deleteManual()}>

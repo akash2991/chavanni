@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import io
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
@@ -15,16 +15,20 @@ from chavanni.core.clock import today_ist
 from chavanni.core.labels import join_notes as _join_notes
 from chavanni.core.ledger.account_links import account_links, account_role
 from chavanni.core.ledger.engine import (
+    accounts_straddling_splits,
     connected_shares,
     fy_bounds,
     indian_fy,
     isin_for_sale,
     latest_price,
+    priced_per_account,
     replay_lots,
     scheme_class_on,
+    splits_over_held_units,
     tax_basis_ledger,
     tax_basis_replay,
 )
+from chavanni.core.ledger.exit_loads import ExitLoadTerms, exit_load_terms
 from chavanni.core.ledger.fmv_2018 import (
     DUAL_LISTING_VALUE_NOTE,
     USER_VALUE_NOTE,
@@ -63,6 +67,7 @@ from chavanni.core.ledger.quality import (
     USER_ENTERED_COST_KEY,
     effective_fmv_2018_per_unit,
     fmv_2018_value_for_instrument,
+    fx_missing_reason,
     is_bonus_credit,
 )
 from chavanni.core.ledger.reported_sales import (
@@ -693,6 +698,8 @@ class HarvestSuggestion:
     rule_evidence: str | None = None
     assumptions: tuple[str, ...] = ()
     section_labels: tuple[str, ...] = ()
+    # Published terms of a mutual fund, never deducted from the figures. None for other holdings.
+    exit_load: ExitLoadTerms | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -2065,10 +2072,7 @@ def realized_gains(
                     "The sale is left out of every total, the estimated tax and Schedule 112A.",
                 )
             if row_fx_missing is not None:
-                fx_note = (
-                    f"No {inst.currency} to INR exchange rate is available for "
-                    f"{row_fx_missing.isoformat()}. Enter a rate in Settings."
-                )
+                fx_note = fx_missing_reason(inst.currency, row_fx_missing).detail
                 custom_note = _join_notes(fx_note, custom_note)
             incomplete.append(
                 _incomplete_row(
@@ -3107,11 +3111,27 @@ def _floor_to_step(units: Decimal, step: Decimal) -> Decimal:
 
 
 
+def _splits_text(days: Sequence[date]) -> str:
+    dates = ", ".join(d.isoformat() for d in days)
+    if len(days) == 1:
+        return f"the split or bonus on {dates} is"
+    return f"the splits or bonuses on {dates} are"
+
+
 def _harvest_price(
-    ledger: Ledger, instrument_id: int, eval_date: date
+    ledger: Ledger, instrument_id: int, eval_date: date, account_id: int
 ) -> tuple[PricePoint | None, str | None, str | None]:
-    """The latest price on or before the evaluation date, however old, or why it is missing."""
-    pt = latest_price(ledger, instrument_id, eval_date, max_step_back_days=None)
+    """The latest price on or before the evaluation date, however old, or why it is missing.
+
+    A share with an unrecorded split is priced for the account that holds it.
+    """
+    pt = latest_price(
+        ledger,
+        instrument_id,
+        eval_date,
+        max_step_back_days=None,
+        account_id=account_id if priced_per_account(ledger, instrument_id) else None,
+    )
     if pt is not None and pt.price > ZERO:
         return pt, None, None
     if pt is not None:
@@ -3120,6 +3140,14 @@ def _harvest_price(
             "price_unknown",
             f"The latest price on {pt.as_of.isoformat()} is not greater than zero, so a sale "
             "value and gain cannot be worked out.",
+        )
+    splits = splits_over_held_units(ledger, instrument_id)
+    if splits and account_id in accounts_straddling_splits(ledger, instrument_id, eval_date):
+        return (
+            None,
+            "price_unknown",
+            f"No price fits these shares until {_splits_text(splits)} recorded, so a sale value "
+            "and gain cannot be worked out.",
         )
     return (
         None,
@@ -3325,18 +3353,18 @@ def _trial_metrics_from_rows(
 
 
 def _make_warnings(
-    instrument,
+    exit_load: ExitLoadTerms | None,
     rows: tuple[RealizedGainRow, ...],
     *,
     has_short_term: bool,
 ) -> tuple[HarvestWarning, ...]:
     warnings: list[HarvestWarning] = []
-    if instrument.effective_kind == "mutual_fund":
+    if exit_load is not None:
         warnings.append(
             HarvestWarning(
                 "exit_load_unknown",
-                "Exit load is not known: Chavanni has no exit-load data for this fund, so the "
-                "result does not include any exit load.",
+                "The estimate doesn't include any exit load."
+                + (" Check the published terms below." if exit_load.text else ""),
             )
         )
     if has_short_term:
@@ -4593,7 +4621,9 @@ def tax_harvesting(
                 acc_units[key] = max(acc_units.get(key, ZERO), blocked_units)
             continue
 
-        pt, price_code, price_reason = _harvest_price(ledger, instrument_id, eval_date)
+        pt, price_code, price_reason = _harvest_price(
+            ledger, instrument_id, eval_date, account_id
+        )
         if pt is None:
             add_reason(key, price_code or "price_unknown", price_reason or "The price is unknown.")
             acc_units[key] = total_units
@@ -4871,6 +4901,7 @@ def tax_harvesting(
     def make_suggestion(
         opt: _ChosenOption,
         warnings: tuple[HarvestWarning, ...],
+        exit_load: ExitLoadTerms | None,
     ) -> HarvestSuggestion:
         pos = opt.position
         rows = opt.rows
@@ -4946,6 +4977,7 @@ def tax_harvesting(
             ),
             assumptions=tuple(assumptions),
             section_labels=tuple(section_labels),
+            exit_load=exit_load,
         )
 
     def build_list(
@@ -4956,13 +4988,34 @@ def tax_harvesting(
         for opt in chosen:
             rows = opt.rows
             has_short = any(r.term == "STCG" for r in rows)
+            exit_load = (
+                exit_load_terms(ledger.fund_exit_loads.get(opt.position.instrument_id), eval_date)
+                if opt.position.instrument.effective_kind == "mutual_fund"
+                else None
+            )
             warnings = list(
                 _make_warnings(
-                    opt.position.instrument,
+                    exit_load,
                     rows,
                     has_short_term=has_short,
                 )
             )
+            older_count = [
+                d
+                for d in splits_over_held_units(ledger, opt.position.instrument_id, pan=pan)
+                if opt.position.price.as_of < d
+            ]
+            if older_count:
+                warnings.append(
+                    HarvestWarning(
+                        code="split_not_recorded",
+                        message=(
+                            "These units and this price are from before a split or bonus, so you "
+                            "hold a different number now. This option is right only once "
+                            f"{_splits_text(older_count)} recorded."
+                        ),
+                    )
+                )
             if add_room_warning and gains.totals_complete:
                 room_before = ltcg_112a_headroom(room_rows, limit, rate_pct)
                 room_after = ltcg_112a_headroom([*room_rows, *rows], limit, rate_pct)
@@ -4980,7 +5033,7 @@ def tax_harvesting(
                             ),
                         )
                     )
-            out.append(make_suggestion(opt, tuple(warnings)))
+            out.append(make_suggestion(opt, tuple(warnings), exit_load))
             room_rows.extend(rows)
         return out
 
@@ -5268,7 +5321,14 @@ def has_approaching_ltcg_lot(
         if cls.basis != "equity_oriented" or cls.guessed:
             continue
         pt = (
-            latest_price(ledger, lot.instrument_id, max_step_back_days=None)
+            latest_price(
+                ledger,
+                lot.instrument_id,
+                max_step_back_days=None,
+                account_id=lot.account_id
+                if priced_per_account(ledger, lot.instrument_id)
+                else None,
+            )
             if lot.split_date is not None
             else None
         )

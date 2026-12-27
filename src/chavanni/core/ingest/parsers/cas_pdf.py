@@ -238,6 +238,33 @@ def _infer_plan_option(name: str) -> tuple[str, str]:
     return plan, option
 
 
+def _drop_reprinted_stamp_duty(txns: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Remove stamp duty rows that KFintech printed twice, at the end of a page and the top of the next.
+
+    casparser doesn't say which page a row was on. So a row counts as a reprint only when it equals
+    the row just before it and its day has more duty rows than rows that added units: two equal
+    purchases on one day keep both of theirs.
+    """
+
+    def is_stamp(txn: dict[str, Any]) -> bool:
+        return _enum_name(txn.get("type")) == "STAMP_DUTY_TAX"
+
+    surplus: dict[object, int] = defaultdict(int)
+    for txn in txns:
+        if is_stamp(txn):
+            surplus[txn.get("date")] += 1
+        elif _dec(txn.get("units")) > Decimal("0"):
+            surplus[txn.get("date")] -= 1
+
+    kept: list[dict[str, Any]] = []
+    for txn in txns:
+        if is_stamp(txn) and kept and kept[-1] == txn and surplus[txn.get("date")] > 0:
+            surplus[txn.get("date")] -= 1
+            continue
+        kept.append(txn)
+    return kept
+
+
 def _allocate_proportional(total: Decimal, weights: list[Decimal]) -> list[Decimal]:
     """Allocate `total` across `weights` quantized to 0.01 with exact remainder conservation."""
     n = len(weights)
@@ -1026,6 +1053,8 @@ def _parse_mf_cas(
                     )
 
                 txns = scheme.get("transactions") or []
+                if source_kind == "cas_kfintech":
+                    txns = _drop_reprinted_stamp_duty(txns)
                 stamp_by_date: dict[date, Decimal] = defaultdict(Decimal)
                 stt_by_date: dict[date, Decimal] = defaultdict(Decimal)
                 # Entries: [txn_dict, mapped_event_type, raw_type, trade_date, signed_units, signed_amt, cancelled]

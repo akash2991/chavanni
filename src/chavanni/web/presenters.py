@@ -22,6 +22,7 @@ from chavanni.core.ledger.engine import (
     fy_bounds,
     latest_price,
     open_lot_tax_context,
+    priced_per_account,
     provident_valuation_note,
     scheme_class_on,
 )
@@ -37,6 +38,7 @@ from chavanni.core.ledger.models import (
     UnmatchedSale,
 )
 from chavanni.core.ledger.mutations import (
+    MANUAL_PRICE_KINDS,
     format_event_decimal,
 )
 from chavanni.core.ledger.quality import (
@@ -519,7 +521,7 @@ def _lot_figures(
     An unknown cost shows no cost or gain, an unknown date no purchase date or term: never a guess.
     """
     inst_lot = ledger.instruments.get(lot.instrument_id)
-    if inst_lot is not None and inst_lot.kind == "custom":
+    if priced_per_account(ledger, lot.instrument_id):
         pt = latest_price(
             ledger,
             lot.instrument_id,
@@ -721,6 +723,8 @@ def _holding_dto(
         fx_rate=_s(getattr(h, "fx_rate", None), 4),
         fx_rate_date=h.fx_rate_date.isoformat() if getattr(h, "fx_rate_date", None) else None,
         price_source=h.price_source,
+        takes_manual_price=inst is not None and inst.kind in MANUAL_PRICE_KINDS,
+        fx_missing_date=h.fx_missing_date.isoformat() if h.fx_missing_date else None,
         market_value=_s(h.market_value),
         day_change=_s(h.day_change),
         day_change_pct=_s(h.day_change_pct, 1),
@@ -922,6 +926,7 @@ def overview_response(data, ledger: Ledger, *, replay=None) -> OverviewResponse:
                 cost_unknown_count=r.cost_unknown_count,
                 cost_unknown_value=r.cost_unknown_value,
                 unpriced_count=r.unpriced_count,
+                rate_missing_count=r.rate_missing_count,
                 quality=_quality_dto(r.quality),
                 native_currency=r.native_currency,
                 native_cost_basis=r.native_cost_basis,
@@ -964,6 +969,7 @@ def overview_response(data, ledger: Ledger, *, replay=None) -> OverviewResponse:
         ],
         market_cap_eligible_count=data.market_cap_eligible_count,
         market_cap_unpriced_count=data.market_cap_unpriced_count,
+        market_cap_rate_missing_count=data.market_cap_rate_missing_count,
         sector_mix=[
             BreakdownSliceDto(label=s.label, value=s.value, pct=s.pct)
             for s in data.sector_mix
@@ -987,6 +993,7 @@ def overview_response(data, ledger: Ledger, *, replay=None) -> OverviewResponse:
         cost_unknown_value=data.cost_unknown_value,
         fd_snapshot_value=data.fd_snapshot_value,
         unpriced_count=data.unpriced_count,
+        rate_missing_count=data.rate_missing_count,
         xirr_excluded_count=data.xirr_excluded_count,
         pending_bonus_note=data.pending_bonus_note,
         twr_excluded_count=data.twr_excluded_count,

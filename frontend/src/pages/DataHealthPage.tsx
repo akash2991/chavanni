@@ -557,7 +557,9 @@ const HealthFacts: React.FC<{
                   )}
                 </div>
                 <div className="text-sm text-ink">
-                  <span className="text-ink-muted">Data date: </span>
+                  <span className="text-ink-muted">
+                    {feed.job_name === "sync-fund-costs" ? "Downloaded: " : "Data date: "}
+                  </span>
                   {feed.data_date ? formatDayMonth(feed.data_date) : "No data yet"}
                   {feed.age_days !== null && (
                     <span className="text-ink-muted">
@@ -750,11 +752,11 @@ export const DataHealthPage: React.FC<DataHealthPageProps> = ({
               </div>
             ) : (
               <div className="font-serif-lead text-xl sm:text-xl text-ink">
-                No priced holdings yet — there is no completeness percentage.
+                No holding has a value yet — there is no completeness percentage.
               </div>
             )}
             <p className="text-base text-ink-muted">
-              {unpricedHoldingsLabel(data.summary.unpriced_count)}
+              {unpricedHoldingsLabel(data.summary.unpriced_count, data.summary.rate_missing_count)}
             </p>
             {data.summary.priced_value !== null && data.summary.complete_value !== null && (
               <p className="text-base text-ink-muted">

@@ -134,7 +134,11 @@ FEED_LABELS: dict[str, str] = {
     "sync-benchmark": "Nifty 50",
     "sync-fx-rates": "SBI Exchange Rates",
     "sync-us-prices": "US Share Prices",
+    "sync-fund-costs": "Fund expense ratios",
 }
+
+# Downloaded weekly; its age is counted from the last good download.
+_FUND_COSTS_STALE_DAYS = 10
 
 # Look-through coverage reasons shown on Data Health. `not_equity` is deliberately omitted: a
 # gold/debt fund or REIT not being a company share is normal, not a problem to fix.
@@ -176,10 +180,8 @@ _DISPOSAL_REASONS = frozenset(
     {UNMATCHED_DISPOSAL, SALE_PRICE_UNKNOWN, DISPOSAL_VALUE_UNKNOWN}
 )
 _VEST_REQUESTS_SHOWN = 5
-_VESTS_TO_FIX = (
-    "Schwab stock-award sales or dividends don't match the vests recorded. Add or correct the vests "
-    "in Holdings."
-)
+# No instruction: each item's requests say what to do.
+_VESTS_TO_FIX = "Schwab stock-award sales or dividends don't match the vests recorded."
 _BACKUP_CACHE_LOCK = threading.Lock()
 _BACKUP_CHECK_CACHE: dict[tuple[str, int, int], bool] = {}
 
@@ -470,6 +472,8 @@ def _feed_stale_limit(job_name: str, limits: Mapping[str, int]) -> int:
         from chavanni.core.fx import MAX_FX_LOOKBACK_DAYS
 
         return MAX_FX_LOOKBACK_DAYS
+    if job_name == "sync-fund-costs":
+        return _FUND_COSTS_STALE_DAYS
     return max(int(limits["amfi_nav"]), 5)
 
 
@@ -493,6 +497,7 @@ def _feed_facts(
     fx_sync_enabled = settings.get("sched_sync_fx_rates_enabled", "true") == "true"
     us_prices_needed = has_us_equity_holdings(conn, open_only=True, as_of=today)
     us_prices_enabled = us_price_feed_enabled(conn)
+    fund_costs_enabled = settings.get("sched_sync_fund_costs_enabled", "true") == "true"
     feeds: list[dict[str, Any]] = []
     items: list[dict[str, Any]] = []
     for job_name, label in FEED_LABELS.items():
@@ -508,6 +513,8 @@ def _feed_facts(
         elif job_name == "sync-fx-rates" and not fx_sync_enabled:
             stale = False
         elif job_name == "sync-us-prices" and not us_prices_enabled:
+            stale = False
+        elif job_name == "sync-fund-costs" and not fund_costs_enabled:
             stale = False
         else:
             stale = age is None or age > limit
@@ -562,6 +569,20 @@ def _feed_facts(
                 stale_explanation = (
                     "Exchange rates are missing or older than the 7-day carry-back window. "
                     "Run the SBI exchange-rate sync in Settings → Sync & Backups."
+                )
+            elif job_name == "sync-fund-costs":
+                stale_label = (
+                    "No expense ratios yet" if data_date is None else "Expense ratios not refreshed"
+                )
+                stale_explanation = (
+                    "The plan audit needs a recent download of published expense ratios. Run the "
+                    "sync in Settings → Sync & Backups."
+                )
+                detail = (
+                    f"Last good download was {data_date.isoformat()} ({age} days ago); "
+                    f"the limit is {limit} days."
+                    if data_date and age is not None
+                    else f"No good download is recorded; the limit is {limit} days."
                 )
             else:
                 stale_label = "No price data yet" if data_date is None else "Price data is old"
@@ -1752,6 +1773,7 @@ def build_data_health(
             {
                 "code": reason.code,
                 "detail": None,
+                "complete_detail": False,
                 "link_path": None,
                 "link_label": None,
                 "subject": subject,
@@ -1771,6 +1793,7 @@ def build_data_health(
             data["link_label"] = reason.link_label
         if not data["detail"] and reason.detail:
             data["detail"] = reason.detail
+            data["complete_detail"] = reason.complete
         elif (
             reason.code == RESIDENCY_NOT_KNOWN
             and reason.detail
@@ -2077,6 +2100,13 @@ def build_data_health(
                 )
 
         asked_vests = vest_requests(ledger, rep, pan)
+        # Codes where some item has its own whole message, so their shared heading gives none.
+        own_messages = {
+            str(b["code"])
+            for b in reason_buckets.values()
+            if b["detail"]
+            and (b["complete_detail"] or reason_spec(str(b["code"])).detail_complete)
+        }
 
         for bucket_data in reason_buckets.values():
             code = str(bucket_data["code"])
@@ -2096,6 +2126,13 @@ def build_data_health(
             category = str(bucket_data["category"])
             explanation = spec.explanation
             bucket_detail = bucket_data["detail"]
+            if spec.statement and code in own_messages:
+                # The page groups by explanation, so the heading only states the problem and each
+                # item's detail carries its instruction: its own, or the general one.
+                explanation = spec.statement
+                whole = bucket_detail and (spec.detail_complete or bucket_data["complete_detail"])
+                if not whole:
+                    bucket_detail = f"{spec.explanation} {bucket_detail or ''}".rstrip()
             if code == DEMAT_LINK_UNVERIFIED and bucket_data["sales"]:
                 sale_events = {ev.id: ev for ev in ledger.events}
                 dates = sorted(
@@ -2141,12 +2178,6 @@ def build_data_health(
                         f"{bucket_detail.replace(f' {WHERE_SCHWAB_VESTS_ARE}', '')} "
                         f"{WHERE_SCHWAB_VESTS_ARE}"
                     )
-            if (
-                code == SALE_PRICE_UNKNOWN
-                and bucket_detail
-                and "fraction" in str(bucket_detail).lower()
-            ):
-                explanation = str(bucket_detail)
             items.append(
                 _item(
                     key=f"{category}:{code}:{person_part}:{inst_id}",
@@ -2496,6 +2527,9 @@ def build_data_health(
         "priced_holdings_count": len(priced_holdings),
         "complete_holdings_count": complete_holdings_count,
         "unpriced_count": len(holdings) - len(priced_holdings),
+        "rate_missing_count": sum(
+            h.market_value is None and h.fx_missing_date is not None for h in holdings
+        ),
         "priced_value": _s(priced_value) if priced_holdings else None,
         "complete_value": _s(complete_value) if priced_holdings else None,
         "complete_pct": complete_pct,

@@ -504,6 +504,12 @@ class AllocationRowDto(BaseModel):
             "cost_unknown_count and are left out of invested, gain and day change."
         ),
     )
+    rate_missing_count: int = Field(
+        default=0,
+        description=(
+            "Those of unpriced_count left without a value because an exchange rate is missing."
+        ),
+    )
     quality: QualityDto
     native_currency: str | None = Field(
         default=None,
@@ -930,6 +936,13 @@ class OverviewResponse(BaseModel):
             "valued for equity market-cap mix yet."
         ),
     )
+    market_cap_rate_missing_count: int = Field(
+        default=0,
+        description=(
+            "Those of market_cap_unpriced_count left without a value because an exchange rate "
+            "is missing."
+        ),
+    )
     sector_mix: list[BreakdownSliceDto] = Field(default_factory=list)
     top_holdings: list[OverviewHoldingDto] = Field(default_factory=list)
     top_gainers: list[OverviewHoldingDto] = Field(default_factory=list)
@@ -959,21 +972,28 @@ class OverviewResponse(BaseModel):
     unpriced_count: int = Field(
         default=0,
         description=(
-            "Holdings with no current price, whatever their cost (they are not also counted in "
+            "Holdings with no current value, whatever their cost (they are not also counted in "
             "cost_unknown_count). Invested and gain leave them out; net worth has no value for them."
+        ),
+    )
+    rate_missing_count: int = Field(
+        default=0,
+        description=(
+            "Those of unpriced_count left without a value because an exchange rate is missing."
         ),
     )
     xirr_excluded_count: int = Field(
         default=0,
         description=(
             "Instruments XIRR leaves out in this scope: those with an unknown cost or purchase date, "
-            "a sale with no known price, a transfer out with no value, a holding with no price, or a sale "
-            "with no matching earlier purchase. The reasons are in `returns_left_out`."
+            "a sale with no known price, a transfer out with no value, a holding with no price, a split "
+            "that isn't recorded, or a sale with no matching earlier purchase. The reasons are in "
+            "`returns_left_out`."
         ),
     )
     twr_excluded_count: int = Field(
         default=0,
-        description="Instruments TWR leaves out: those with a sale or transfer out that has no known price or value, a holding with no price, or a sale with no matching earlier purchase.",
+        description="Instruments TWR leaves out: those with a sale or transfer out that has no known price or value, a holding with no price, a sale with no matching earlier purchase, or no usable value in the period because a split isn't recorded.",
     )
     returns_left_out: list[ReturnsLeftOutDto] = Field(
         default_factory=list, description="Why instruments are left out of XIRR and TWR, with counts."
@@ -1107,6 +1127,13 @@ class HoldingDto(BaseModel):
         description="Date of the exchange rate used to convert a foreign holding's value to rupees.",
     )
     price_source: str | None
+    takes_manual_price: bool = Field(
+        description="True when a closing price can be typed in for this kind of holding."
+    )
+    fx_missing_date: str | None = Field(
+        default=None,
+        description="Date with no exchange rate, when that leaves a foreign holding without a value.",
+    )
     market_value: str | None = Field(
         description="Market value in INR when a price is available; None for a holding with no price."
     )
@@ -1608,6 +1635,12 @@ class DataHealthSummaryDto(BaseModel):
     priced_holdings_count: int
     complete_holdings_count: int
     unpriced_count: int = Field(description="Holdings with no price; not counted in the percentage.")
+    rate_missing_count: int = Field(
+        default=0,
+        description=(
+            "Those of unpriced_count left without a value because an exchange rate is missing."
+        ),
+    )
     priced_value: str | None = Field(description="Market value of all priced holdings, or null when none have a price.")
     complete_value: str | None = Field(description="Market value of priced holdings without any quality reason.")
     complete_pct: str | None = Field(
@@ -2361,10 +2394,30 @@ class GainsResponse(BaseModel):
 class HarvestWarningDto(BaseModel):
     code: str = Field(
         description=(
-            "Warning code: exit_load_unknown, short_term_part or uses_tax_free_room."
+            "Warning code: exit_load_unknown, short_term_part, split_not_recorded "
+            "or uses_tax_free_room."
         )
     )
     message: str
+
+
+class HarvestExitLoadDto(BaseModel):
+    status: str = Field(
+        description=(
+            "published, or why no terms are shown: not_downloaded, not_published, withheld, "
+            "unclear, states_nothing, undated, later or old."
+        )
+    )
+    note: str = Field(description="What the terms are and their limits, or why there are none.")
+    text: str | None = Field(
+        description=(
+            "The published terms word for word, as plain text with line breaks. Quoted from an "
+            "outside file; nothing is worked out or deducted from it."
+        )
+    )
+    document_date: str | None = Field(description="Date of the scheme document.")
+    source: str
+    source_url: str
 
 
 class HarvestSuggestionDto(BaseModel):
@@ -2405,6 +2458,10 @@ class HarvestSuggestionDto(BaseModel):
         ),
     )
     warnings: list[HarvestWarningDto]
+    exit_load: HarvestExitLoadDto | None = Field(
+        default=None,
+        description="Published exit-load terms of a mutual fund; null for other holdings.",
+    )
     rule_notes: list[str] = Field(
         default_factory=list,
         description=(
@@ -2634,10 +2691,23 @@ class PlanAuditRowDto(BaseModel):
     isin: str | None
     plan_type: str = Field(description="direct, regular or unknown.")
     market_value: str | None = Field(description="Market value, or null when the fund has no price.")
-    ter: str | None
-    estimated_annual_drag: str | None = Field(
-        description="Yearly extra cost of a Regular plan; null while it isn't known."
+    ter: str | None = Field(
+        description="Published yearly expense ratio of the fund's own plan, in percent; null when unknown."
     )
+    regular_ter: str | None = Field(description="Published ratio of the Regular plan, in percent.")
+    direct_ter: str | None = Field(description="Published ratio of the Direct plan, in percent.")
+    ter_date: str | None = Field(description="Date the published ratios took effect.")
+    estimated_annual_drag: str | None = Field(
+        description="Yearly extra cost of a Regular plan at the published ratios; null when it isn't shown, with the reason in cost_note."
+    )
+    cost_note: str | None = Field(description="Why no yearly extra cost is shown; show it as it is.")
+
+
+class ExpenseRatioSourceDto(BaseModel):
+    name: str
+    url: str
+    oldest_date: str
+    newest_date: str
 
 
 class LookThroughResponse(BaseModel):
@@ -2670,13 +2740,16 @@ class LookThroughResponse(BaseModel):
         description="Value of priced funds known to be in Regular plans; null when none of them has a price."
     )
     estimated_annual_commission_drag: str | None = Field(
-        description="Yearly extra cost of Regular plans: 0 only when every fund is known to be Direct, otherwise null while it isn't known."
+        description="Yearly extra cost of Regular plans at published ratios: the sum of the funds where it is known (plan_audit_notes says how many are left out), 0 when every fund is Direct, null when none is known. Use all_direct, not 0, to say All Direct."
     )
     all_direct: bool = Field(
         description="True when there is at least one mutual fund and every one is known to be Direct."
     )
     plan_audit_notes: list[str] = Field(
         description="Plain sentences on what the plan audit can't tell; show them as they are."
+    )
+    expense_ratio_source: ExpenseRatioSourceDto | None = Field(
+        description="Where the ratios shown in plan_audit come from, and their oldest and newest dates; null when none is shown."
     )
 
 
@@ -2725,6 +2798,7 @@ class DiffEventDto(BaseModel):
     account_label: str
     instrument_key: str
     instrument_name: str
+    instrument_kind: str
     fd_reference_masked: str | None = None
     isin: str | None
     event_type: str
@@ -3235,6 +3309,7 @@ class HoldingChangeDto(BaseModel):
     person: str = Field(description="Person label and masked PAN, or No PAN.")
     account: str
     name: str
+    instrument_kind: str
     units_before: str
     units_after: str
 
@@ -4147,6 +4222,7 @@ class ReviewStatementDiffEventDto(BaseModel):
     account_key: str
     account_label: str
     instrument_name: str
+    instrument_kind: str
     isin: str | None = None
     event_type: str
     trade_date: str

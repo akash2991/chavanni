@@ -21,7 +21,7 @@ from chavanni.core.analytics.returns import (
     family_gift_match,
     gift_cashflow_outside,
     internal_return_event_ids,
-    merge_twr_fx_exclusions,
+    merge_twr_period_exclusions,
     own_moves_with_uncounted_money,
     portfolio_totals,
     returns_left_out,
@@ -59,6 +59,7 @@ from chavanni.core.ledger.quality import (
     RETURN_LEFT_OUT_LABELS,
     TWR_LEFT_OUT_REASONS,
     UNITS_MISMATCH,
+    UNRECORDED_US_SPLIT,
     figure_quality,
     holding_quality,
     mismatch_reasons,
@@ -97,6 +98,7 @@ class AllocationRowData:
     cost_unknown_count: int
     cost_unknown_value: str | None
     unpriced_count: int
+    rate_missing_count: int
     quality: Any
     # Set only when every holding in the row is in this one foreign currency.
     native_currency: str | None = None
@@ -181,6 +183,7 @@ class OverviewData:
     market_cap_mix: list[BreakdownSliceData]
     market_cap_eligible_count: int
     market_cap_unpriced_count: int
+    market_cap_rate_missing_count: int
     sector_mix: list[BreakdownSliceData]
     top_holdings: list[OverviewHoldingData]
     top_gainers: list[OverviewHoldingData]
@@ -190,6 +193,7 @@ class OverviewData:
     cost_unknown_value: str | None
     fd_snapshot_value: str | None
     unpriced_count: int
+    rate_missing_count: int
     xirr_excluded_count: int
     pending_bonus_note: str | None
     twr_excluded_count: int
@@ -545,6 +549,7 @@ def compute_overview(
         empty=is_empty_ov,
         old_price_ids=twr_res.old_price_ids,
         extra_fx_excluded_dates=twr_res.fx_missing_dates,
+        extra_split_excluded_ids=twr_res.split_excluded_ids,
     )
     provenance = provenance_dates(ledger, holdings_list, pan=pan or None)
 
@@ -556,6 +561,16 @@ def compute_overview(
 
     if is_empty_ov:
         lead = f"{scope_label} has no holdings yet."
+    elif net_worth_opt is None and totals.unpriced_count == totals.rate_missing_count:
+        lead = (
+            f"{scope_label} has no holdings with a value yet. Enter the missing exchange rates in "
+            "Settings to value positions."
+        )
+    elif net_worth_opt is None and totals.rate_missing_count:
+        lead = (
+            f"{scope_label} has no holdings with a value yet. Sync prices, and enter the missing "
+            "exchange rates in Settings, to value positions."
+        )
     elif net_worth_opt is None:
         lead = f"{scope_label} has no priced holdings yet. Sync AMFI NAVs or NSE Bhavcopy to value positions."
     else:
@@ -619,12 +634,15 @@ def compute_overview(
                 f"gain and XIRR; {included_unknown} more "
                 f"{'are' if included_unknown != 1 else 'is'} left out of invested and gain."
             )
-    if totals.unpriced_count:
-        n_unpriced = totals.unpriced_count
-        lead += (
-            f" {n_unpriced} holding{'s' if n_unpriced != 1 else ''} with no price "
-            f"{'are' if n_unpriced != 1 else 'is'} left out of invested and gain."
-        )
+    for n_unvalued, missing in (
+        (totals.unpriced_count - totals.rate_missing_count, "price"),
+        (totals.rate_missing_count, "exchange rate"),
+    ):
+        if n_unvalued:
+            lead += (
+                f" {n_unvalued} holding{'s' if n_unvalued != 1 else ''} with no {missing} "
+                f"{'are' if n_unvalued != 1 else 'is'} left out of invested and gain."
+            )
     # Holdings whose open lots have a known cost but whose history does not (issue #84 review).
     # Count what the family/person return actually leaves out, not a holding's own return: a linked
     # merger's single-fund return is left out, while the portfolio return includes it.
@@ -668,6 +686,11 @@ def compute_overview(
         FD_SNAPSHOT_ONLY in codes or FD_BALANCE_ESTIMATED in codes
         for codes in ov_left_out.twr_reasons.values()
     )
+    xirr_split = {i for i, codes in portfolio_left.items() if UNRECORDED_US_SPLIT in codes}
+    all_periods_split = {
+        i for i, codes in ov_left_out.twr_reasons.items() if UNRECORDED_US_SPLIT in codes
+    }
+    twr_split = all_periods_split | twr_res.split_excluded_ids
     n_sales = max(
         0,
         totals.twr_excluded_count
@@ -675,7 +698,8 @@ def compute_overview(
         - n_provident
         - n_gift_ambiguous
         - n_fd_excluded
-        - n_fx_excluded,
+        - n_fx_excluded
+        - len(all_periods_split),
     )
     if n_sales > 0:
         lead += (
@@ -687,6 +711,16 @@ def compute_overview(
             f" XIRR and TWR also leave out {n_fx_excluded} instrument"
             f"{'s' if n_fx_excluded != 1 else ''} with a missing exchange rate."
         )
+    for who, split_ids in (
+        ("XIRR and TWR also leave", xirr_split & twr_split),
+        ("XIRR also leaves", xirr_split - twr_split),
+        ("TWR also leaves", twr_split - xirr_split),
+    ):
+        if split_ids:
+            lead += (
+                f" {who} out {len(split_ids)} instrument{'s' if len(split_ids) != 1 else ''} "
+                "with a split that isn't recorded."
+            )
     if n_provident > 0:
         lead += (
             f" XIRR and TWR also leave out {n_provident} provident fund holding"
@@ -777,6 +811,7 @@ def compute_overview(
                 "unknown": ZERO,
                 "unknown_val": ZERO,
                 "unpriced": ZERO,
+                "rate_missing": ZERO,
                 "priced": ZERO,
                 "day_has": ZERO,
             },
@@ -784,6 +819,8 @@ def compute_overview(
         if h.market_value is None:
             # A holding with no price counts only as unpriced, whatever its cost.
             entry["unpriced"] += Decimal("1")
+            if h.fx_missing_date is not None:
+                entry["rate_missing"] += Decimal("1")
         else:
             entry["priced"] += Decimal("1")
             entry["val"] += h.market_value
@@ -833,6 +870,7 @@ def compute_overview(
                 cost_unknown_count=int(d["unknown"]),
                 cost_unknown_value=_s(d["unknown_val"]) if d["unknown"] > ZERO else None,
                 unpriced_count=int(d["unpriced"]),
+                rate_missing_count=int(d["rate_missing"]),
                 quality=row_quality,
                 **_native_row_figures(alloc_holdings.get(lbl, []), foreign_map),
             )
@@ -1004,11 +1042,11 @@ def compute_overview(
             if r.market_value is not None and r.pct is not None
         ]
 
-    market_cap_eligible_count, market_cap_unpriced_count = equity_market_cap_eligibility(
-        ledger, holdings_list
+    market_cap_eligible_count, market_cap_unpriced_count, market_cap_rate_missing_count = (
+        equity_market_cap_eligibility(ledger, holdings_list)
     )
 
-    combined_twr_excluded_count, combined_left_out_counts = merge_twr_fx_exclusions(
+    combined_twr_excluded_count, combined_left_out_counts = merge_twr_period_exclusions(
         ov_left_out,
         totals.left_out_counts,
         twr_res,
@@ -1056,6 +1094,7 @@ def compute_overview(
         ],
         market_cap_eligible_count=market_cap_eligible_count,
         market_cap_unpriced_count=market_cap_unpriced_count,
+        market_cap_rate_missing_count=market_cap_rate_missing_count,
         sector_mix=[
             BreakdownSliceData(label=s.label, value=_s(s.value) or "0.00", pct=f"{s.pct:.1f}")
             for s in lt.sector_allocation[:8]
@@ -1068,6 +1107,7 @@ def compute_overview(
         cost_unknown_value=_s(totals.cost_unknown_value) if totals.cost_unknown_count else None,
         fd_snapshot_value=_s(totals.fd_snapshot_value),
         unpriced_count=totals.unpriced_count,
+        rate_missing_count=totals.rate_missing_count,
         xirr_excluded_count=totals.xirr_excluded_count,
         pending_bonus_note=(
             " ".join(h.pending_bonus_note for h in holdings_list if h.pending_bonus_note) or None

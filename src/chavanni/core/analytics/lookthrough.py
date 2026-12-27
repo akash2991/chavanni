@@ -22,7 +22,7 @@ import calendar
 import re
 from collections import defaultdict
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 
@@ -37,9 +37,14 @@ from chavanni.core.ledger.engine import (
     replay_lots,
     scheme_class_on,
 )
+from chavanni.core.ledger.expense_ratios import (
+    EXPENSE_RATIO_SOURCE,
+    EXPENSE_RATIO_SOURCE_URL,
+)
 from chavanni.core.ledger.models import (
     HUNDRED,
     ZERO,
+    FundExpenseRatio,
     HoldingSummary,
     Ledger,
     MfHoldingRow,
@@ -53,7 +58,6 @@ from chavanni.core.ledger.quality import (
     NO_DISCLOSURE,
     NOT_EQUITY,
     PARTIAL_DISCLOSURE,
-    PRICE_MISSING,
     PRICE_STALE,
     UNKNOWN_CLASS,
     Quality,
@@ -63,6 +67,8 @@ from chavanni.core.ledger.quality import (
     price_is_stale,
     quality_payload,
     reason_label,
+    reason_spec,
+    unvalued_reason,
 )
 from chavanni.core.rounding import to_paisa
 
@@ -98,6 +104,9 @@ _PLAN_WORD_RES = {
     "regular": re.compile(r"\b(?:regular|reg)\b", re.IGNORECASE),
 }
 _PLAN_ORDER = {"regular": 0, "unknown": 1, "direct": 2}
+# An older published ratio isn't used: the fund may have changed it since.
+_TER_MAX_AGE_DAYS = 45
+_NO_PUBLISHED_RATIO = "No published expense ratio."
 _DEBT_WORDS = (
     "debt",
     "gilt",
@@ -206,8 +215,20 @@ class PlanAuditRow:
     isin: str | None
     plan_type: str  # direct | regular | unknown
     market_value: Decimal | None
-    ter: Decimal | None
+    ter: Decimal | None  # the published ratio of the fund's own plan
     estimated_annual_drag: Decimal | None
+    regular_ter: Decimal | None = None
+    direct_ter: Decimal | None = None
+    ter_date: date | None = None
+    cost_note: str | None = None  # why no yearly extra cost is shown
+
+
+@dataclass(frozen=True, slots=True)
+class ExpenseRatioSource:
+    name: str
+    url: str
+    oldest_date: date
+    newest_date: date
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,6 +256,7 @@ class LookThroughReport:
     estimated_annual_commission_drag: Decimal | None
     all_direct: bool
     plan_audit_notes: list[str]
+    expense_ratio_source: ExpenseRatioSource | None = None
 
 
 @dataclass(slots=True)
@@ -262,6 +284,8 @@ class _BaseAnalysis:
     uncovered: list[UncoveredHolding]
     exposures: dict[tuple[object, ...], _ExposureAcc]
     stale_reasons: list[QualityReason] = field(default_factory=list)
+    # Instrument -> why it has no value, with the link that fixes it.
+    unvalued: dict[int, QualityReason] = field(default_factory=dict)
 
 
 def overlap(
@@ -506,10 +530,12 @@ def _fund_opens_lookthrough(asset_class: str) -> bool:
 
 def equity_market_cap_eligibility(
     ledger: Ledger, holdings_list: list[HoldingSummary]
-) -> tuple[int, int]:
-    """Return (eligible_count, unpriced_count) for holdings eligible for equity market-cap mix."""
+) -> tuple[int, int, int]:
+    """(eligible, unpriced, rate_missing) counts for the equity market-cap mix; the last is the
+    unpriced ones that only an exchange rate leaves without a value."""
     eligible = 0
     unpriced = 0
+    rate_missing = 0
     for h in holdings_list:
         if h.kind == "equity":
             if not _is_company_share(h):
@@ -523,7 +549,8 @@ def equity_market_cap_eligibility(
         eligible += 1
         if h.market_value is None:
             unpriced += 1
-    return eligible, unpriced
+            rate_missing += h.fx_missing_date is not None
+    return eligible, unpriced, rate_missing
 
 
 def _classify_disclosure_row(row: MfHoldingRow) -> str:
@@ -652,6 +679,7 @@ def _analyze_base(
     uncovered: list[UncoveredHolding] = []
     exposures: dict[tuple[object, ...], _ExposureAcc] = {}
     stale_reasons: list[QualityReason] = []
+    unvalued: dict[int, QualityReason] = {}
     base_count = 0
     priced_total = ZERO
     has_priced = False
@@ -738,24 +766,13 @@ def _analyze_base(
             continue
         base_count += 1
         if h.market_value is None:
-            from chavanni.core.ledger.quality import FX_RATE_MISSING
-
-            fx_missing_d = getattr(h, "fx_missing_date", None)
-            if fx_missing_d is not None:
-                inst_obj = ledger.instruments.get(h.instrument_id)
-                inst_ccy = getattr(inst_obj, "currency", "USD") if inst_obj is not None else "USD"
-                unpriced_reason = FX_RATE_MISSING
-                unpriced_detail = (
-                    f"No {inst_ccy} to INR exchange rate is available for "
-                    f"{fx_missing_d.isoformat()}, so its market value is unknown and it "
-                    "is not counted in the base total."
-                )
-            else:
-                unpriced_reason = PRICE_MISSING
-                unpriced_detail = (
-                    "No price is stored for this holding, so its market value is unknown and it "
-                    "is not counted in the base total."
-                )
+            why = unvalued_reason(ledger, h)
+            unpriced_reason = why.code
+            unpriced_detail = (
+                f"{why.detail or reason_spec(why.code).explanation} "
+                "It is not counted in the base total."
+            )
+            unvalued[h.instrument_id] = replace(why, detail=unpriced_detail)
             if h.kind in ("etf", "mutual_fund"):
                 asset_class, source, _detail = _fund_asset_class(ledger, h)
                 funds.append(
@@ -1123,6 +1140,7 @@ def _analyze_base(
         uncovered=uncovered,
         exposures=exposures,
         stale_reasons=stale_reasons,
+        unvalued=unvalued,
     )
 
 
@@ -1257,20 +1275,17 @@ def _merge_analyses(analyses: list[_BaseAnalysis]) -> _BaseAnalysis:
         uncovered=uncovered,
         exposures=exposures,
         stale_reasons=[r for a in analyses for r in a.stale_reasons],
+        unvalued={i: r for a in analyses for i, r in a.unvalued.items()},
     )
 
 
 def _coverage_quality(base: _BaseAnalysis) -> Quality:
     reasons: list[QualityReason] = []
     for u in base.uncovered:
-        reasons.append(
-            make_reason(
-                u.reason_code,
-                count=1,
-                value=u.value,
-                detail=u.reason_detail,
-            )
-        )
+        why = base.unvalued.get(u.instrument_id)
+        if why is None or why.code != u.reason_code:
+            why = make_reason(u.reason_code, count=1, value=u.value, detail=u.reason_detail)
+        reasons.append(why)
     reasons.extend(base.stale_reasons)
     if base.base_holding_count == 0:
         return figure_quality(
@@ -1301,11 +1316,76 @@ def _plan_type(name: str, isin: str | None, metadata: Mapping[str, object]) -> s
     return plan if plan in ("direct", "regular") else "unknown"
 
 
+def _plan_audit_row(
+    h: HoldingSummary, plan_type: str, published: FundExpenseRatio | None, as_of: date
+) -> PlanAuditRow:
+    """One fund's plan, the ratios that can be used on `as_of`, and its yearly extra cost."""
+    regular = direct = on = drag = None
+    note: str | None = None
+    value = _money(h.market_value) if h.market_value is not None else None
+    if published is None:
+        note = _NO_PUBLISHED_RATIO
+    elif published.disagree:
+        note = "Published ratios for this ISIN disagree."
+    elif published.ter_date is None:
+        note = "The published ratio has no date."
+    else:
+        said = f"{published.ter_date.day} {published.ter_date:%b %Y}"
+        age = (as_of - published.ter_date).days
+        if age < 0:
+            note = f"The published ratio is from {said}, after this report's date."
+        elif age > _TER_MAX_AGE_DAYS:
+            note = f"The published ratio is from {said}, over {_TER_MAX_AGE_DAYS} days old."
+        else:
+            regular, direct, on = published.regular, published.direct, published.ter_date
+            if plan_type == "direct":
+                note = "Already a Direct plan."
+            elif regular is None:
+                note = "Only the Direct ratio is published."
+            elif direct is None:
+                note = "Only the Regular ratio is published."
+            elif regular < direct:
+                note = "The published Regular ratio is below the Direct ratio."
+            elif plan_type == "unknown":
+                note = "The fund's plan isn't known."
+            elif value is None:
+                note = "No price."
+            else:
+                drag = to_paisa(value * (regular - direct) / HUNDRED)
+    return PlanAuditRow(
+        instrument_id=h.instrument_id,
+        scheme_name=h.name,
+        isin=h.isin,
+        plan_type=plan_type,
+        market_value=value,
+        ter={"regular": regular, "direct": direct}.get(plan_type),
+        estimated_annual_drag=drag,
+        regular_ter=regular,
+        direct_ter=direct,
+        ter_date=on,
+        cost_note=note,
+    )
+
+
+def expense_ratios_missing(rows: list[PlanAuditRow]) -> bool:
+    """Whether none of these funds has any published ratio, rather than one that can't be used."""
+    return all(p.cost_note == _NO_PUBLISHED_RATIO for p in rows)
+
+
 def _plan_audit_notes(rows: list[PlanAuditRow]) -> list[str]:
     notes: list[str] = []
     regular = [p for p in rows if p.plan_type == "regular"]
-    if regular:
-        notes.append("Expense ratios are missing, so the yearly extra cost isn't known.")
+    left_out = sum(1 for p in regular if p.estimated_annual_drag is None)
+    if regular and left_out == len(regular):
+        if expense_ratios_missing(regular):
+            notes.append("Expense ratios are missing, so the yearly extra cost isn't known.")
+        else:
+            notes.append("The yearly extra cost isn't known. The table says why.")
+    elif left_out:
+        funds = "fund" if left_out == 1 else "funds"
+        notes.append(
+            f"The yearly extra cost leaves out {left_out} Regular {funds}. The table says why."
+        )
     unpriced = sum(1 for p in regular if p.market_value is None)
     if unpriced:
         notes.append(
@@ -1490,28 +1570,23 @@ def _compute_look_through(
     ]
 
     # 3. Plan audit (all mutual funds, including debt/regular plans and unpriced ones).
-    plan_audit: list[PlanAuditRow] = []
-    for h in holdings_list:
-        if h.kind != "mutual_fund":
-            continue
-        plan_audit.append(
-            PlanAuditRow(
-                instrument_id=h.instrument_id,
-                scheme_name=h.name,
-                isin=h.isin,
-                plan_type=_plan_type(
-                    h.name, h.isin, ledger.instruments[h.instrument_id].metadata
-                ),
-                market_value=_money(h.market_value) if h.market_value is not None else None,
-                ter=h.ter,
-                # No feed gives the gap between a fund's two plans, so it is never assumed.
-                estimated_annual_drag=None,
-            )
+    plan_audit = [
+        _plan_audit_row(
+            h,
+            _plan_type(h.name, h.isin, ledger.instruments[h.instrument_id].metadata),
+            ledger.fund_expense_ratios.get(h.instrument_id),
+            ledger.as_of,
         )
+        for h in holdings_list
+        if h.kind == "mutual_fund"
+    ]
     regular = [p for p in plan_audit if p.plan_type == "regular"]
     regular_priced = [p.market_value for p in regular if p.market_value is not None]
     regular_val = sum(regular_priced, ZERO) if regular_priced or not regular else None
     all_direct = bool(plan_audit) and all(p.plan_type == "direct" for p in plan_audit)
+    costs = [p.estimated_annual_drag for p in regular if p.estimated_annual_drag is not None]
+    total_cost = ZERO if all_direct else (sum(costs, ZERO) if costs else None)
+    ratio_dates = [p.ter_date for p in plan_audit if p.ter_date is not None]
 
     # 4. Pairwise MF overlap matrix (opened mutual funds with listed company shares).
     covered_mf = [
@@ -1576,9 +1651,17 @@ def _compute_look_through(
             ),
         ),
         regular_plan_value=regular_val,
-        estimated_annual_commission_drag=ZERO if all_direct else None,
+        estimated_annual_commission_drag=total_cost,
         all_direct=all_direct,
         plan_audit_notes=_plan_audit_notes(plan_audit),
+        expense_ratio_source=ExpenseRatioSource(
+            EXPENSE_RATIO_SOURCE,
+            EXPENSE_RATIO_SOURCE_URL,
+            min(ratio_dates),
+            max(ratio_dates),
+        )
+        if ratio_dates
+        else None,
     )
 
 
@@ -1588,6 +1671,10 @@ def _money_text(value: Decimal | None) -> str | None:
 
 def _pct_text(value: Decimal | None) -> str | None:
     return f"{value:.1f}" if value is not None else None
+
+
+def _ter_text(value: Decimal | None) -> str | None:
+    return format(value, "f") if value is not None else None
 
 
 def lookthrough_payload(lt: LookThroughReport) -> dict[str, object]:
@@ -1694,8 +1781,12 @@ def lookthrough_payload(lt: LookThroughReport) -> dict[str, object]:
                 "isin": p.isin,
                 "plan_type": p.plan_type,
                 "market_value": _money_text(p.market_value),
-                "ter": str(p.ter) if p.ter is not None else None,
+                "ter": _ter_text(p.ter),
+                "regular_ter": _ter_text(p.regular_ter),
+                "direct_ter": _ter_text(p.direct_ter),
+                "ter_date": p.ter_date.isoformat() if p.ter_date else None,
                 "estimated_annual_drag": _money_text(p.estimated_annual_drag),
+                "cost_note": p.cost_note,
             }
             for p in lt.plan_audit
         ],
@@ -1703,4 +1794,12 @@ def lookthrough_payload(lt: LookThroughReport) -> dict[str, object]:
         "estimated_annual_commission_drag": _money_text(lt.estimated_annual_commission_drag),
         "all_direct": lt.all_direct,
         "plan_audit_notes": lt.plan_audit_notes,
+        "expense_ratio_source": {
+            "name": source.name,
+            "url": source.url,
+            "oldest_date": source.oldest_date.isoformat(),
+            "newest_date": source.newest_date.isoformat(),
+        }
+        if (source := lt.expense_ratio_source)
+        else None,
     }

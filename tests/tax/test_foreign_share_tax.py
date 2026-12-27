@@ -45,6 +45,10 @@ from chavanni.core.ledger.quality import (
     MISSING_SPLIT_HINT,
     UNMATCHED_FOREIGN_SALE_NOTE,
     UNMATCHED_INDIAN_SHARE_SALE_NOTE,
+    event_quality,
+    incomplete_row_quality,
+    quality_payload,
+    reason_spec,
 )
 from chavanni.core.pans import pan_ids
 from chavanni.core.rsu import RSU_EMPLOYER_TAX_INR_KEY
@@ -456,6 +460,11 @@ def test_espp_with_no_market_value_is_left_out_until_the_employers_value(
     assert rep.rows == [] and left_out.status == "needs_cost"
     assert left_out.needs_employer_value and left_out.edit_event_id == lot
     assert "salary tax" in book.pack().missing[0].what_to_enter
+    # The request is the whole instruction: nothing about typing a cost comes before it.
+    (reason,) = quality_payload(
+        incomplete_row_quality(left_out)
+    )["reasons"]
+    assert reason["note"].startswith(f"{left_out.employer_value_request} 1 item affected")
 
     edit_event(book.conn, lot, employer_tax_inr_per_share="8620")
     rep = book.gains()
@@ -942,6 +951,13 @@ def test_a_short_foreign_sale_says_a_split_may_be_missing(book: Book) -> None:
         if i["code"] == "unmatched_disposal"
     }
     assert details == {foreign: "A split may also not be recorded.", indian: MISSING_SPLIT_HINT}
+    # A hint follows the instruction for a sale with no purchase; it doesn't replace it.
+    general = reason_spec("unmatched_disposal").explanation
+    for ev in (ev for ev in ledger.events if ev.instrument_id == foreign):
+        said = quality_payload(event_quality(ledger, ev))
+        (reason,) = [r for r in said["reasons"] if r["code"] == "unmatched_disposal"]
+        assert reason["note"].startswith(f"{general} {details[ev.instrument_id]} 1 item")
+        assert f"{general} {details[ev.instrument_id]}" in said["note"]
 
 
 def test_the_residency_request_names_each_person_and_opens_their_tax_page(book: Book) -> None:

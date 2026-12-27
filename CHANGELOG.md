@@ -7,19 +7,34 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 ### Added
 - Bank transfer rates can set the rupee cost of US transactions; tax and current values keep using SBI's rates.
 - **INDmoney US stocks import:** upload the US Stocks Transaction Report as downloaded; a bundled broker recipe reads it in dollars. Recipes can now say `currency = "USD"`, by [shikharvaish28](https://github.com/shikharvaish28) (#478).
+- **Exit-load terms in Tax harvesting:** each mutual fund suggestion shows the fund's published exit-load terms word for word, with their source and date, or why they aren't shown. The estimate still doesn't include exit load. Suggested by [pveleneni](https://github.com/pveleneni) (#484).
 - **Missed splits:** after you import a share sale with no matching purchase, Chavanni looks through NSE's files for a split that changed the share's ISIN and puts it in your **Inbox** to approve. It stops looking if you turn off corporate-action sync (#464).
 - **Summary:** overnight, liquid and money market funds now have their own row in the asset allocation, apart from other debt funds.
 - **US and Indian stocks:** the asset allocation now lists US stocks and ETFs, Indian stocks and cash separately, and **Summary** and **Holdings** show US holdings in dollars first, with rupees at the latest exchange rate underneath.
 
 ### Fixed
+- **Missing exchange rates:** a holding with a saved price but no exchange rate is no longer reported as having no price, rows waiting only on a rate link to it instead of **Enter cost** (only for currencies whose rate you can enter), and quality notes give one instruction instead of two (#450).
+- **Look-through:** ETFs imported before the first **Sync feeds** are now matched by their AMFI name instead of showing **No portfolio disclosure**. Takes effect at the next sync. Reported by [Prateek Sharma](https://github.com/pratts) (#492).
+- **US shares:** when the split ratio you recorded differs from Yahoo Finance's on the same day or a few days apart, Holdings shows both ratios so you can check the existing split, by [Steven](https://github.com/zhishuo0406-coder) (#496).
+- **Column matching by keyboard:** a key typed as soon as a dropdown gets focus is no longer ignored when matching a file's columns. These dropdowns now open as your browser's own list (#466).
 - **Damaged UTF-8 files:** a CSV marked as UTF-8 that has a damaged character is now refused, naming the line, instead of being read with other names garbled (#454).
 - **NPS withdrawal fees:** `/api/gains` and the tax pack's `sales_left_out.csv` now show the fee you recorded instead of 0.00, or say it's unknown when none is recorded (#460).
-- **Plan audit:** the yearly extra cost of Regular plans shows `—` instead of an assumed 0.75%, and the 10-year figure is gone. **All Direct** shows only when every fund is known to be Direct; other funds show as Unknown, and Regular funds with no price are listed.
+- **Plan audit:** the yearly extra cost of Regular plans now comes from published Regular and Direct expense ratios, downloaded weekly, instead of an assumed 0.75%, and the 10-year figure is gone. A cost that isn't known shows `—` with the reason. **All Direct** shows only when every fund is known to be Direct; other funds show as Unknown, and Regular funds with no price are listed. Proposed by [pveleneni](https://github.com/pveleneni) (#476).
 - **On phones,** Recent activity no longer cuts off the units and amount, and Reconcile no longer cuts off the units it compares, the difference and **Inspect / fix**. By [Vijay Singh](https://github.com/vijayksingh) (#473).
 - **Holdings:** a share's price chart no longer shows a false crash after a split or bonus. Earlier prices are shown per share as shares are today, by [AjanRaj](https://github.com/ajanraj) (#469).
 - **Splits that change the ISIN:** **Backfill history** now finds the split and the ISIN change together whichever day you start from, also when an earlier backfill missed one, and says when an NSE file couldn't be read. An Indian share sale with no matching purchase now says a split may be missing and where to look. Reported by [Rishi Chhabra](https://github.com/rishichhabra08) (#464).
 - **Prices:** filling a gap in a share's price history no longer replaces right prices with wrong ones when Yahoo Finance leaves out a consolidation (a reverse split). **Sync feeds** tries again next time, by [AjanRaj](https://github.com/ajanraj) (#467).
+- **Indian shares with an unrecorded split or bonus:** shares held before it keep their price from before it, with a note to record it, instead of the new price on the old number of units. With more bought since, their value shows — until you record it. Statements that already count the new shares need nothing (#482).
 - **Imports with a blank ISIN:** a file with the same symbol on rows with and without an ISIN no longer saves them as two shares. It's now refused before anything is saved, naming the symbol and ISIN to fill in. Reported by [pratts](https://github.com/pratts) (#479).
+- **US shares with an unrecorded split:** after you buy, sell or receive more, their value shows — until you record the split, instead of a figure several times too high, and the chart and returns no longer use it. Reported by [shikharvaish28](https://github.com/shikharvaish28) (#477).
+- **EPF, PPF and FD amounts in privacy mode:** file previews, **Read this file again** and undo no longer show these balances' amounts as units, and the sample rows in column matching are masked too (#472).
+- **Tiny unit changes:** a change in the fifth decimal place or beyond now shows before and after in **Inbox → To review** instead of **No change** (#472).
+- **Proposed edits on phones:** long field changes, such as an RSU's employer value, now wrap instead of running off the screen (#472).
+- **Editing an RSU vest:** clearing **Vested shares** or **Withheld shares** no longer says it saved while changing nothing. It's cleared, or refused with the reason when the other figures wouldn't add up (#452).
+- **File errors about vests and cover sales:** CSV and `statement-v1` errors now name the row at fault instead of the first row (#452).
+- **Set price** now shows for a share, ETF, mutual fund or gold bond held in rupees that has no price (#452).
+- **Foreign dividends:** the **Tax date** you're adding is no longer cut off, on a phone or in the side panel on a wider screen (#452).
+- **KFintech CAS stamp duty:** a stamp duty row that the PDF prints again at the top of the next page is no longer counted twice. To correct an earlier import, choose **Read this file again**. By [Akash Agarwal](https://github.com/akash2991) (#501).
 
 ## [0.7.0] - 2026-12-27
 

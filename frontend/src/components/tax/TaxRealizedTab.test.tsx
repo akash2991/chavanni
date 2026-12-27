@@ -1,7 +1,8 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
 import { TaxIncompleteSection } from "./TaxIncompleteSection";
+import { QualityUiContext } from "../common/QualityBadge";
 import { TaxRealizedTab, realizedEmptyMessage } from "./TaxRealizedTab";
 
 type GainsResponse = components["schemas"]["GainsResponse"];
@@ -190,5 +191,74 @@ describe("TaxIncompleteSection privacy", () => {
     const text = container.textContent ?? "";
     expect(text.match(/You entered ₹•••• for 100 units/g)).toHaveLength(2);
     expect(text).not.toContain("5,000");
+  });
+});
+
+describe("TaxIncompleteSection sale waiting on an exchange rate", () => {
+  const path = "/settings?tab=system&fx_date=2019-03-01";
+
+  function renderRow(over: Record<string, unknown>) {
+    const navigate = vi.fn();
+    const row = {
+      sell_event_id: 9,
+      lot_id: 4,
+      lot_event: { id: 3 },
+      status: "needs_fx_rate",
+      instrument_name: "Sample Share",
+      sell_date: "2024-09-02",
+      account_label: "Test Broker",
+      units: "10",
+      rule_ids: [],
+      assumptions: [],
+      quality_reasons: ["fx_rate_missing"],
+      quality: {
+        state: "unknown",
+        label: "Unknown",
+        note: "",
+        reasons: [
+          { code: "fx_rate_missing", count: 1, link_path: path, link_label: "Enter exchange rate" },
+        ],
+      },
+      ...over,
+    } as unknown as IncompleteRow;
+    render(
+      <QualityUiContext.Provider value={{ navigate }}>
+        <TaxIncompleteSection
+          incompleteRows={[row]}
+          privacy={false}
+          costEntryKey={null}
+          setCostEntryKey={() => {}}
+          costEntryBusy={false}
+          setCostEntryBusy={() => {}}
+          onEditEvent={async () => {}}
+        />
+      </QualityUiContext.Provider>
+    );
+    return navigate;
+  }
+
+  it("links to the missing rate's date and offers no cost form", () => {
+    const navigate = renderRow({});
+    expect(screen.queryByRole("button", { name: /Enter cost/ })).toBeNull();
+    expect(screen.queryByText("Check this row")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Enter exchange rate" }));
+    expect(navigate).toHaveBeenCalledWith(path);
+  });
+
+  it("asks only for the rate on a row with no entry to edit", () => {
+    renderRow({ lot_id: null, lot_event: null });
+    expect(screen.getByRole("button", { name: "Enter exchange rate" })).toBeTruthy();
+    expect(screen.queryByText("Enter it in Holdings")).toBeNull();
+  });
+
+  it("also says how to fix a missing purchase", () => {
+    renderRow({
+      lot_id: null,
+      lot_event: null,
+      quality_reasons: ["unmatched_disposal", "fx_rate_missing"],
+    });
+    expect(screen.getByRole("button", { name: "Enter exchange rate" })).toBeTruthy();
+    expect(screen.getByText("Import the earlier statement or add the purchase in Holdings")).toBeTruthy();
+    expect(screen.queryByText("Enter it in Holdings")).toBeNull();
   });
 });

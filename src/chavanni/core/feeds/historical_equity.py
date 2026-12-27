@@ -9,6 +9,7 @@ import sqlite3
 from collections.abc import Collection, Mapping
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from decimal import Decimal
+from fractions import Fraction
 from itertools import pairwise
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -18,6 +19,7 @@ from chavanni.core.clock import IST, today_ist
 from chavanni.core.db.connect import write_tx
 from chavanni.core.feeds.lookups import PER_HOLDING_LOOKUPS_KEY, per_holding_lookups_enabled
 from chavanni.core.ledger.isin_history import instrument_group_ids
+from chavanni.core.ledger.listed_splits import YAHOO_LISTED_SPLITS_KEY
 from chavanni.core.ledger.scope import instruments_that_matter
 
 YAHOO_CHART_URL = (
@@ -169,6 +171,13 @@ def _yahoo_splits(entry: dict, *, tz: tzinfo = IST) -> dict[date, float]:
             ex_d = datetime.fromtimestamp(int(ts), tz=tz).date()
             splits[ex_d] = splits.get(ex_d, 1.0) * num_f / den_f
     return splits
+
+
+def _as_fraction(ratio: float) -> Fraction:
+    """The simple fraction behind a split ratio, also for one far below 1."""
+    if ratio < 1:
+        return 1 / Fraction(1 / ratio).limit_denominator(1000)
+    return Fraction(ratio).limit_denominator(1000)
 
 
 def iter_yahoo_chart_closes(entry: dict, *, tz: tzinfo = IST) -> list[tuple[date, float]]:
@@ -335,20 +344,18 @@ def _parse_yahoo_us_chart(
 
 def _parse_yahoo_chart(
     payload: dict, recorded_splits: Mapping[date, float]
-) -> tuple[list[tuple[date, Decimal]], list[date]]:
-    """Closes as they were traded, and the days of the splits that Yahoo adjusts them for.
+) -> tuple[list[tuple[date, Decimal]], dict[date, float]]:
+    """Closes as they were traded, and the splits Yahoo adjusts them for, as it lists them.
 
     Yahoo lists one event for a split and a bonus on the same day but adjusts for both, so the
     actions recorded for that day count when they give more units.
     """
     result = (payload.get("chart") or {}).get("result") or []
     if not result:
-        return [], []
+        return [], {}
     entry = result[0]
-    splits = {
-        day: max(factor, recorded_splits.get(day, 0.0))
-        for day, factor in _yahoo_splits(entry).items()
-    }
+    listed = _yahoo_splits(entry)
+    splits = {day: max(factor, recorded_splits.get(day, 0.0)) for day, factor in listed.items()}
 
     out_by_date: dict[date, Decimal] = {}
     for d, close_f in iter_yahoo_chart_closes(entry):
@@ -360,7 +367,7 @@ def _parse_yahoo_chart(
         if math.isfinite(unadj) and unadj > 0:
             out_by_date[d] = Decimal(str(round(unadj, 2)))
 
-    return sorted(out_by_date.items()), sorted(splits)
+    return sorted(out_by_date.items()), dict(sorted(listed.items()))
 
 
 def _recorded_splits(conn: sqlite3.Connection, ids: Collection[int]) -> dict[date, float]:
@@ -422,7 +429,7 @@ def _own_prices(conn: sqlite3.Connection, ids: Collection[int]) -> list[tuple[da
 
 def _believable_prices(
     prices: list[tuple[date, Decimal]],
-    yahoo_splits: list[date],
+    yahoo_splits: Collection[date],
     recorded_splits: Collection[date],
     own_prices: list[tuple[date, Decimal]],
     *,
@@ -743,7 +750,7 @@ def sync_historical_equity_prices(
             suffixes = (".BO", ".NS") if exch == "BSE" else (".NS", ".BO")
 
             parsed: list[tuple[date, Decimal]] = []
-            splits: list[date] = []
+            splits: dict[date, float] = {}
             had_network_error = False
             for suf in suffixes:
                 sym = ticker if ("." in ticker) else f"{ticker}{suf}"
@@ -801,8 +808,22 @@ def sync_historical_equity_prices(
                 for d, _px in parsed
                 if d not in kept and too_low_before is None
             ]
-            if batch or left_out:
+            # The ledger needs the ratios, for splits nobody has recorded.
+            listed = {
+                day.isoformat(): str(_as_fraction(ratio))
+                for day, ratio in splits.items()
+                if believable
+            }
+            if batch or left_out or listed:
                 with write_tx(conn):
+                    if listed:
+                        # Merged in: a later answer that leaves a split out doesn't undo it.
+                        conn.execute(
+                            "UPDATE instruments SET metadata = json_patch(CASE WHEN "
+                            "json_valid(coalesce(metadata, '')) THEN metadata ELSE '{}' END, ?) "
+                            "WHERE id = ?",
+                            (json.dumps({YAHOO_LISTED_SPLITS_KEY: listed}), inst_id),
+                        )
                     # A price stored before the split was known is wrong too.
                     conn.executemany(
                         "DELETE FROM prices WHERE instrument_id = ? AND as_of = ? "
@@ -1525,6 +1546,35 @@ def sync_us_equity_prices(
                         WHERE id = ?
                         """,
                         [(gid,) for gid in group],
+                    )
+                # Keep Yahoo's ratio even when it matches today: the user can edit the
+                # split after this date leaves the daily sync window. These observations
+                # are for advice only, separate from the dates that withhold prices.
+                meta = native_ledger.instruments[inst_id].metadata
+                previous = (
+                    meta.get("yahoo_us_split_ratio_checks") if isinstance(meta, dict) else None
+                )
+                checks = {
+                    day.isoformat(): factor
+                    for day, factor in yahoo_splits_map.items()
+                    if day in recorded_splits and day not in recorded_demergers
+                }
+                if is_incremental and isinstance(previous, dict):
+                    # An edit may have moved the recorded split since the full sync.
+                    checks.update({d: f for d, f in previous.items() if d < start_d.isoformat()})
+                if checks != (previous or {}):
+                    conn.executemany(
+                        """
+                        UPDATE instruments
+                        SET metadata = json_patch(
+                            json_remove(metadata, '$.yahoo_us_split_ratio_checks'), json(?)
+                        )
+                        WHERE id = ?
+                        """,
+                        [
+                            (json.dumps({"yahoo_us_split_ratio_checks": checks or None}), gid)
+                            for gid in group
+                        ],
                     )
             if believable:
                 max_d = max(d for d, _px in believable)

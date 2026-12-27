@@ -61,7 +61,7 @@ from chavanni.core.log_redaction import (
     redact_text,
     redact_text_keep_example,
 )
-from chavanni.core.number_format import plain_decimal
+from chavanni.core.number_format import plain_decimal, unit_change_texts
 from chavanni.core.permissions import (
     harden_permissions,
 )
@@ -381,10 +381,12 @@ def _reread_dto(
                 person=change.person,
                 account=change.account,
                 name=change.name,
-                units_before=plain_decimal(change.units_before),
-                units_after=plain_decimal(change.units_after),
+                instrument_kind=change.instrument_kind,
+                units_before=before,
+                units_after=after,
             )
             for change in (() if context.unanswered else context.holding_changes)
+            for before, after, _delta in [unit_change_texts(change.units_before, change.units_after)]
         ],
         nothing_changes=context.nothing_changes and not context.unanswered,
         unanswered=context.unanswered,
@@ -494,6 +496,7 @@ def _cache_preview_response(
                 instrument_key=fd_previews.get(d.instrument_key, (d.instrument_key, None))[0],
                 fd_reference_masked=fd_previews.get(d.instrument_key, (d.instrument_key, None))[1],
                 instrument_name=d.instrument_name,
+                instrument_kind=d.instrument_kind,
                 isin=d.isin,
                 event_type=d.event_type,
                 trade_date=d.trade_date.isoformat(),

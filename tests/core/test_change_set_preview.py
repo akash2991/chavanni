@@ -12,6 +12,7 @@ from tests.support.corporate_action_world import PAN_A, World
 
 from chavanni.core.ledger.corporate_actions import CorporateActionError
 from chavanni.core.ledger.engine import compute_holdings, load_ledger, replay_lots
+from chavanni.core.number_format import unit_change_texts
 from chavanni.core.review_queue import (
     ReviewConflictError,
     approve_review_item,
@@ -219,3 +220,64 @@ def test_the_title_names_the_option_that_was_approved(world: World) -> None:
     item_id = _propose(world, {**split, "ratio_num": "2"}, producer="mcp_token:2")
     approved = _approve(world, _preview(world, item_id, selected_option_id="option-2"))
     assert "2:1" in approved["title"] and "5:1" not in approved["title"]
+
+
+@pytest.mark.parametrize(
+    ("held", "edited", "moved"),
+    [
+        ("10", "10.00001", "0.00001"),
+        # Beyond what a JavaScript number holds, so the text has to be exact.
+        ("1000000000", "1000000000.00000001", "0.00000001"),
+    ],
+)
+def test_a_tiny_change_in_units_shows_every_digit(
+    world: World, held: str, edited: str, moved: str
+) -> None:
+    buy = world.buy(world.acc_a, world.instrument(isin=ALPHA), "2025-05-05", held, "1000")
+    fields = ("event_type", "trade_date", "quantity", "price", "amount", "fees")
+    row = world.conn.execute("SELECT * FROM ledger_events WHERE id = ?", (buy,)).fetchone()
+    op = {
+        "op": "transaction_edit",
+        "event_id": buy,
+        "expected": {f: row[f] for f in fields},
+        "changes": {"quantity": edited},
+    }
+    enqueue_transaction_change_set(
+        world.conn, changes=[op], producer="mcp_token:1", producer_label="Agent"
+    )
+    item_id = int(list_review_items(world.conn, state="pending")["items"][0]["id"])
+
+    [impact] = _preview(world, item_id)["change_set_preview"]["account_impacts"]
+
+    assert (impact["before_units"], impact["after_units"], impact["delta_units"]) == (
+        held,
+        edited,
+        moved,
+    )
+
+
+def test_a_fraction_left_by_a_consolidation_is_cut_to_four_places(world: World) -> None:
+    inst = world.instrument(isin=ALPHA)
+    world.buy(world.acc_a, inst, "2025-05-05", "10", "1000")
+    one_for_three = {"action_kind": "SPLIT", "isin": ALPHA, "ex_date": "2025-07-01"}
+    item_id = _propose(world, {**one_for_three, "ratio_num": "1", "ratio_den": "3"})
+
+    [impact] = _preview(world, item_id)["change_set_preview"]["account_impacts"]
+
+    assert (impact["before_units"], impact["after_units"], impact["delta_units"]) == (
+        "10",
+        "3.3333",
+        "-6.6667",
+    )
+
+
+def test_cutting_an_endless_fraction_never_hides_a_change() -> None:
+    third = D(10) / 3
+    assert unit_change_texts(third, third) == ("3.3333", "3.3333", "0")
+    assert unit_change_texts(third, third + D("0.00001")) == (
+        "3.33333333",
+        "3.33334333",
+        "0.00001",
+    )
+    smaller = unit_change_texts(third, third + D("1E-12"))
+    assert smaller[0] != smaller[1] and smaller[2] == "0.000000000001"

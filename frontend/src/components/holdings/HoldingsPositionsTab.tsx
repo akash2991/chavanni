@@ -8,6 +8,7 @@ import { Money, ReturnBadge } from "../money/Money";
 import React, { useMemo } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import type { components } from "../../api/schema";
+import { missingFigureNeed } from "../../lib/holdingsPanel";
 import { holdingTotals } from "../../lib/holdingsTotals";
 import { isBalanceAsset } from "../../lib/manualAccounts";
 import { unmatchedBadgeLabel, unmatchedSectionTitle, unmatchedUnitVerb } from "../../lib/unmatched";
@@ -133,7 +134,7 @@ export const HoldingsPositionsTab: React.FC<{
         cell: ({ row }) => {
           if (totalValue === null || totalValue <= 0 || row.original.market_value === null) {
             return (
-              <span className="text-ink-muted" title={row.original.market_value === null ? "Needs a price: share unavailable" : "The total value is ₹0"}>
+              <span className="text-ink-muted" title={row.original.market_value === null ? `Needs ${missingFigureNeed(row.original)}: share unavailable` : "The total value is ₹0"}>
                 —
               </span>
             );
@@ -266,11 +267,7 @@ export const HoldingsPositionsTab: React.FC<{
           row.original.native_unrealized_gain == null ? (
             <span
               className="text-ink-muted"
-              title={
-                row.original.market_value === null
-                  ? "Needs a price: not guessed"
-                  : "Needs the cost: not guessed"
-              }
+              title={`Needs ${missingFigureNeed(row.original)}: not guessed`}
             >
               —
             </span>
@@ -637,11 +634,7 @@ export const HoldingsPositionsTab: React.FC<{
                               {unknownGain ? (
                                 <span
                                   className="text-ink-muted"
-                                  title={
-                                    h.market_value === null
-                                      ? "Needs a price: not guessed"
-                                      : "Needs the cost: not guessed"
-                                  }
+                                  title={`Needs ${missingFigureNeed(h)}: not guessed`}
                                 >
                                   —
                                 </span>

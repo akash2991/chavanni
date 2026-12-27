@@ -194,6 +194,7 @@ describe("HoldingDetailSummary", () => {
         ...detail(null).holding,
         instrument_id: 7,
         kind: "equity",
+        takes_manual_price: true,
         currency: "INR",
         latest_price: "155.25",
         price_date: "2026-06-15",
@@ -226,6 +227,7 @@ describe("HoldingDetailSummary", () => {
         ...detail(null).holding,
         instrument_id: 8,
         kind: "equity",
+        takes_manual_price: true,
         currency: "USD",
         latest_price: "12000.00",
         native_latest_price: "140.00",
@@ -252,6 +254,54 @@ describe("HoldingDetailSummary", () => {
     );
     expect((screen.getByLabelText("Price date") as HTMLInputElement).value).not.toBe("2025-01-10");
     expect((screen.getByLabelText("Closing price ($)") as HTMLInputElement).value).toBe("");
+  });
+
+  it("offers Set price for a held holding with no price of a kind that takes one", () => {
+    const panel = (holding: Record<string, unknown>) => (
+      <HoldingDetailSummary
+        detail={
+          {
+            ...detail(null),
+            holding: {
+              ...detail(null).holding,
+              kind: "equity",
+              market_value: null,
+              takes_manual_price: true,
+              ...holding,
+            },
+          } as unknown as Detail
+        }
+        privacy={false}
+        isSoldOut={false}
+        unmatchedSales={[]}
+        fmvMissingDetail={false}
+        taxClassRef={{ current: null }}
+        fmvRef={{ current: null }}
+        fmvEditSignal={0}
+        onSgbDetailsChanged={vi.fn(async () => {})}
+        onTaxClassChanged={vi.fn(async () => {})}
+        onFmvChanged={vi.fn(async () => {})}
+        onQuickAddTransaction={vi.fn()}
+      />
+    );
+    const setPrice = () => screen.queryByRole("button", { name: "Set price" });
+
+    const { rerender } = render(panel({ currency: "INR" }));
+    expect(screen.getByText("No price stored")).toBeTruthy();
+    fireEvent.click(setPrice()!);
+    expect(screen.getByLabelText("Closing price (₹)")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    // With only the exchange rate missing there is a price, which can still be corrected.
+    rerender(panel({ instrument_id: 2, currency: "USD", fx_missing_date: "2025-01-10" }));
+    expect(setPrice()).toBeNull();
+    expect(screen.getByRole("button", { name: "Enter price by hand" })).toBeTruthy();
+    rerender(panel({ instrument_id: 3, currency: "USD" }));
+    expect(setPrice()).toBeTruthy();
+    rerender(panel({ instrument_id: 4, currency: "INR", takes_manual_price: false }));
+    expect(setPrice()).toBeNull();
+    rerender(panel({ instrument_id: 5, currency: "INR", units: "0.0000" }));
+    expect(setPrice()).toBeNull();
   });
 
   it("saves whether a foreign holding is a company share, and asks nothing for others", async () => {
@@ -293,5 +343,42 @@ describe("HoldingDetailSummary", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("HoldingDetailSummary with a price but no exchange rate", () => {
+  it("shows the saved price and says which rate is missing", () => {
+    const base = detail(null);
+    render(
+      <HoldingDetailSummary
+        detail={{
+          ...base,
+          holding: {
+            ...base.holding,
+            kind: "equity",
+            currency: "USD",
+            price_date: null,
+            market_value: null,
+            native_latest_price: "80.00",
+            fx_missing_date: "2019-07-01",
+          },
+        }}
+        privacy={false}
+        isSoldOut={false}
+        unmatchedSales={[]}
+        fmvMissingDetail={false}
+        taxClassRef={{ current: null }}
+        fmvRef={{ current: null }}
+        fmvEditSignal={0}
+        onSgbDetailsChanged={vi.fn(async () => {})}
+        onTaxClassChanged={vi.fn(async () => {})}
+        onFmvChanged={vi.fn(async () => {})}
+        onQuickAddTransaction={vi.fn()}
+      />
+    );
+    const panel = screen.getByTestId("foreign-price-summary");
+    expect(panel.textContent).toContain("$80.00");
+    expect(panel.textContent).toContain("No USD exchange rate for 2019-07-01");
+    expect(panel.textContent).not.toContain("No price stored");
   });
 });

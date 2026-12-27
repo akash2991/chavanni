@@ -113,7 +113,9 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
   const top10Num =
     data.top_10_concentration_pct !== null ? Number(data.top_10_concentration_pct) : null;
   const coverageKnown = data.total_value !== null && data.coverage_pct !== null;
-  const unpricedUncovered = data.uncovered_holdings.filter((u) => u.value === null).length;
+  const unvalued = data.uncovered_holdings.filter((u) => u.value === null);
+  const noRateUncovered = unvalued.filter((u) => u.reason_code === "fx_rate_missing").length;
+  const unpricedUncovered = unvalued.length - noRateUncovered;
   const mfNoDisclosure = data.uncovered_holdings.filter(
     (u) => u.kind === "mutual_fund" && u.reason_code === "no_disclosure"
   );
@@ -236,6 +238,11 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
                   {" "}+ {unpricedUncovered} with no price (value unknown)
                 </span>
               )}
+              {noRateUncovered > 0 && (
+                <span className="text-ink-muted">
+                  {" "}+ {noRateUncovered} with no exchange rate (value unknown)
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -311,6 +318,15 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
               </div>
               <div className="text-xs text-ink-muted">
                 No plan commission drag
+              </div>
+            </>
+          ) : data.estimated_annual_commission_drag !== null ? (
+            <>
+              <div className="text-xl font-semibold">
+                <Money value={data.estimated_annual_commission_drag} privacy={privacy} />
+              </div>
+              <div className="text-xs text-ink-muted">
+                {data.plan_audit_notes[0] ?? "Over Direct, at published expense ratios"}
               </div>
             </>
           ) : (

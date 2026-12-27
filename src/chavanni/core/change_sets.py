@@ -21,6 +21,7 @@ from urllib.parse import urlparse
 
 from chavanni.core.account_labels import account_label as format_account_label
 from chavanni.core.clock import today_ist
+from chavanni.core.feeds.ca_ratios import SAME_ACTION_DAYS
 from chavanni.core.ingest.models import IngestionError
 from chavanni.core.ingest.pipeline.common import _detail_dict
 from chavanni.core.ingest.pipeline.undo import (
@@ -70,7 +71,7 @@ from chavanni.core.ledger.user_actions import (
     recount_saved_actions,
 )
 from chavanni.core.log_redaction import redact_text, redact_text_keep_example
-from chavanni.core.number_format import plain_decimal, plain_detail_decimal
+from chavanni.core.number_format import plain_decimal, plain_detail_decimal, unit_change_texts
 from chavanni.core.rounding import to_paisa
 from chavanni.core.secrets import mask_pan
 from chavanni.core.tax.gains import realized_gains
@@ -1159,11 +1160,6 @@ def _resolve_op_instrument_id(conn: sqlite3.Connection, op: Mapping[str, Any]) -
     return None
 
 
-# People also enter a bonus or split by the day it was credited. A company never repeats one with
-# the same ratio this soon.
-_SAME_ACTION_DAYS = 45
-
-
 def all_ops_already_recorded(conn: sqlite3.Connection, ops: Sequence[Mapping[str, Any]]) -> bool:
     """Return True if every corporate action op in `ops` is already live in `corporate_actions`."""
     if not ops:
@@ -1186,7 +1182,7 @@ def all_ops_already_recorded(conn: sqlite3.Connection, ops: Sequence[Mapping[str
               AND abs(julianday(ex_date) - julianday(?)) <= ?
               AND instrument_id IN ({",".join("?" for _ in group_ids)})
             """,
-            (kind, ex_date, _SAME_ACTION_DAYS if kind in ("SPLIT", "BONUS") else 0, *group_ids),
+            (kind, ex_date, SAME_ACTION_DAYS if kind in ("SPLIT", "BONUS") else 0, *group_ids),
         ).fetchall()
         matched = False
         for row in rows:
@@ -1492,9 +1488,7 @@ def _build_account_impacts(
             a_u_txt = f"{to_paisa(a_units):.2f}"
             d_u_txt = f"{to_paisa(a_units - b_units):.2f}"
         else:
-            b_u_txt = corp_actions.units_text(b_units)
-            a_u_txt = corp_actions.units_text(a_units)
-            d_u_txt = corp_actions.units_text(a_units - b_units)
+            b_u_txt, a_u_txt, d_u_txt = unit_change_texts(b_units, a_units)
         b_v_txt = f"{to_paisa(b_val):.2f}" if b_val is not None else None
         a_v_txt = f"{to_paisa(a_val):.2f}" if a_val is not None else None
         d_v_txt = (
@@ -2141,7 +2135,7 @@ def preview_change_set(
                     if acc is not None
                     else f"Account #{acc_id}"
                 )
-                u_txt = corp_actions.units_text(entry["units"])
+                u_txt = unit_change_texts(entry["units"], entry["units"])[0]
                 c_txt = _paisa_text(entry["cost"])
                 account_impacts.append(
                     {
