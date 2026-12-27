@@ -14,6 +14,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **SIP and lump sum:** **Summary** now shows how much each person put into mutual funds as SIPs and as lump sums, and the same for saved deposits to a US broker, in rupees and dollars.
 - **Realized profit and loss:** **Summary** now shows what your sales made or lost before tax, by asset class, person and financial year, down to each sale. US stocks and ETFs show in dollars first.
 - **Monthly Cashflows:** for anyone with saved deposits to a US broker, the chart now counts those deposits instead of their US trades, so a US sale no longer looks like a withdrawal.
+- **Rupees or dollars:** a switch in the top bar shows amounts in their own currency, all in rupees, or all in dollars at the latest exchange rate. It changes only what you see; Tax and Inbox amounts stay as they are.
 
 ### Fixed
 - **Holdings total weight:** when you search or filter, the total row now shows how much of the total value those holdings make up, instead of always 100% for a search or `—` for a filter.

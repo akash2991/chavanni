@@ -5,6 +5,7 @@ import { InfoTip } from "../common/InfoTip";
 import { QualityBadge } from "../common/QualityBadge";
 import { Money, ReturnBadge } from "../money/Money";
 import { formatDayMonth } from "../../lib/istDate";
+import { useCurrency } from "../../lib/currency";
 import { fmtCompactInr, type OverviewNavigate } from "../../lib/overview";
 import { maskInrText } from "../../lib/privacy";
 import { Button } from "../ui";
@@ -19,6 +20,7 @@ export const OverviewHero: React.FC<{
   onNavigate: OverviewNavigate;
   onSyncAll: () => void;
 }> = ({ data, privacy, syncing, sampleMode = false, onNavigate, onSyncAll }) => {
+  const view = useCurrency();
   const dayChangeDates = data.day_change_dates ?? [];
   const benchmarkDiffPp =
     data.twr_pct !== null && data.benchmark_twr_pct !== null
@@ -27,11 +29,11 @@ export const OverviewHero: React.FC<{
   const holdingWord = data.holdings_count === 1 ? "holding" : "holdings";
   const unknownCostValue =
     data.cost_unknown_value !== null && data.cost_unknown_value !== undefined
-      ? fmtCompactInr(Number(data.cost_unknown_value), privacy)
+      ? fmtCompactInr(Number(data.cost_unknown_value), privacy, view)
       : null;
   // A statement gives only an FD's balance: it counts in net worth, but there is no cost.
   const fdSnapshotValue = data.fd_snapshot_value
-    ? fmtCompactInr(Number(data.fd_snapshot_value), privacy)
+    ? fmtCompactInr(Number(data.fd_snapshot_value), privacy, view)
     : null;
   const hasException = data.cost_unknown_count > 0 || data.unpriced_count > 0;
   const noPriceCount = data.unpriced_count - (data.rate_missing_count ?? 0);

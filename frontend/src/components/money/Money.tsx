@@ -1,4 +1,5 @@
 import React from "react";
+import { compactUsd, convertAmount, useCurrency, usdRateText } from "../../lib/currency";
 
 export function formatIndianNumber(
   num: number,
@@ -33,6 +34,8 @@ export interface MoneyProps {
   /** Let the percentage move to its own line when the amount is too wide for one line. */
   wrapPct?: boolean;
   currency?: string;
+  /** Never convert, whatever the header's currency switch says. */
+  keepCurrency?: boolean;
   neutralZero?: boolean;
   className?: string;
 }
@@ -47,9 +50,11 @@ export const Money: React.FC<MoneyProps> = ({
   pct,
   wrapPct = false,
   currency = "INR",
+  keepCurrency = false,
   neutralZero = false,
   className = "",
 }) => {
+  const view = useCurrency();
   if (value === null || value === undefined || value === "") {
     return (
       <span
@@ -61,12 +66,19 @@ export const Money: React.FC<MoneyProps> = ({
     );
   }
 
-  const num = typeof value === "string" ? Number(value) : value;
-  if (!Number.isFinite(num)) {
+  const own = typeof value === "string" ? Number(value) : value;
+  if (!Number.isFinite(own)) {
     return <span className={`text-ink-muted whitespace-nowrap ${className}`}>—</span>;
   }
 
-  const currencyCode = (currency || "INR").toUpperCase();
+  const ownCurrency = (currency || "INR").toUpperCase();
+  const {
+    amount: num,
+    currency: currencyCode,
+    converted,
+  } = keepCurrency
+    ? { amount: own, currency: ownCurrency, converted: false }
+    : convertAmount(own, ownCurrency, view);
   const isInr = currencyCode === "INR";
   const symbol = isInr ? "₹" : currencyCode === "USD" ? "$" : `${currencyCode} `;
   const isPos = num > 0.0001;
@@ -116,15 +128,22 @@ export const Money: React.FC<MoneyProps> = ({
   }
 
   const signPrefix = signed ? (isPos ? "+" : isNeg ? "−" : "") : isNeg ? "−" : "";
+  // Cents, as a US holding's own dollars have them.
+  const places = converted && !isInr ? Math.max(decimals, 2) : decimals;
   const formatted = isInr
     ? formatIndianNumber(num, { decimals, compact })
-    : Math.abs(num).toLocaleString("en-US", {
-        minimumFractionDigits: decimals,
-        maximumFractionDigits: decimals,
-      });
+    : compact && currencyCode === "USD" && Math.abs(num) >= 10_000
+      ? compactUsd(Math.abs(num))
+      : Math.abs(num).toLocaleString("en-US", {
+          minimumFractionDigits: places,
+          maximumFractionDigits: places,
+        });
+  const conversionNote = converted
+    ? `Approximate for past amounts: converted at today's rate, ${usdRateText(view.usdRate!)}`
+    : undefined;
 
   return (
-    <span className={`${lineClass} ${toneClass} ${className}`}>
+    <span className={`${lineClass} ${toneClass} ${className}`} title={conversionNote}>
       {join(`${arrow}${signPrefix}${symbol}${formatted}`)}
     </span>
   );

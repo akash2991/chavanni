@@ -884,6 +884,8 @@ def _overview_holding_dto(h) -> OverviewHoldingDto:
         pending_bonus_note=h.pending_bonus_note,
         native_currency=h.native_currency,
         native_market_value=h.native_market_value,
+        native_unrealized_gain=h.native_unrealized_gain,
+        native_unrealized_gain_pct=h.native_unrealized_gain_pct,
     )
 
 

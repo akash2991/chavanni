@@ -1,5 +1,6 @@
 import type { NavTab } from "../components/shell/AppShell";
 import type { SettingsSubTab } from "./settingsTabs";
+import { compactUsd, fromRupees, OWN_CURRENCIES, rupeesShownIn, type CurrencyView } from "./currency.ts";
 
 export const PERIODS = ["1M", "6M", "1Y", "5Y", "FY", "CY", "ALL"];
 
@@ -14,14 +15,25 @@ export type OverviewNavigate = (
   }
 ) => void;
 
-export function fmtCompactInr(val: number, privacy: boolean): string {
-  if (privacy) return "₹••••";
+/** An amount already in `currency`, short, such as a chart's axis label. */
+export function fmtCompact(val: number, privacy: boolean, currency: "INR" | "USD"): string {
+  if (privacy) return currency === "USD" ? "$••••" : "₹••••";
   const abs = Math.abs(val);
   const sign = val < 0 ? "−" : "";
+  if (currency === "USD") return `${sign}$${compactUsd(abs)}`;
   if (abs >= 1e7) return `${sign}₹${(abs / 1e7).toFixed(2)} Cr`;
   if (abs >= 1e5) return `${sign}₹${(abs / 1e5).toFixed(2)} L`;
   if (abs >= 1e3) return `${sign}₹${(abs / 1e3).toFixed(1)}K`;
   return `${sign}₹${abs.toFixed(0)}`;
+}
+
+/** A rupee amount, short, in the currency `view` shows rupees in. */
+export function fmtCompactInr(
+  val: number,
+  privacy: boolean,
+  view: CurrencyView = OWN_CURRENCIES
+): string {
+  return fmtCompact(fromRupees(val, view), privacy, rupeesShownIn(view));
 }
 
 export function truncLabel(s: string, max = 26): string {

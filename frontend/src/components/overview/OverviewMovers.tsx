@@ -1,7 +1,7 @@
 import { ShieldCheck, TrendingDown, TrendingUp } from "../ui/icons";
 import React, { useMemo } from "react";
 import type { components } from "../../api/schema";
-import { Money } from "../money/Money";
+import { DualMoney } from "../money/DualMoney";
 import type { OverviewNavigate } from "../../lib/overview";
 import { Button, Card } from "../ui";
 
@@ -21,12 +21,21 @@ const MoverRow: React.FC<{
     <div className="min-w-0">
       <div className="text-base font-semibold truncate">{h.name}</div>
       <div className="text-xs text-ink-muted">
-        <Money value={h.market_value} privacy={privacy} /> · {h.weight_pct}%
+        <DualMoney
+          value={h.market_value}
+          native={h.native_market_value}
+          nativeCurrency={h.native_currency}
+          privacy={privacy}
+        />{" "}
+        · {h.weight_pct}%
       </div>
     </div>
     <div className="text-right shrink-0 text-sm font-semibold">
-      <Money
+      <DualMoney
         value={h.unrealized_gain}
+        native={h.native_unrealized_gain}
+        nativePct={h.native_unrealized_gain_pct}
+        nativeCurrency={h.native_currency}
         privacy={privacy}
         signed
         showArrow

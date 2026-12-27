@@ -13,6 +13,7 @@ import { leavePanel, panelHasTypedText, RightPanel } from "./components/shell/Ri
 import { SessionEnded } from "./components/shell/SessionEnded";
 import { Button, Callout, Card, Spinner, TooltipProvider } from "./components/ui";
 import { hasOpenFocusTrap } from "./hooks/useFocusTrap";
+import { useCurrencyChoice } from "./hooks/useCurrencyChoice";
 import { useAuthStatus } from "./hooks/useAuthStatus";
 import { useHoldingDetail } from "./hooks/useHoldingDetail";
 import { useLedgerData } from "./hooks/useLedgerData";
@@ -23,6 +24,8 @@ import {
   parseSettingsSubTab,
   type SettingsSubTab,
 } from "./lib/settingsTabs";
+import { CurrencyContext } from "./lib/currency";
+import { KeepsCurrency } from "./components/money/CurrencySwitch";
 import { bucketLabel } from "./lib/buckets";
 import { panById, panOptionLabel, setKnownPans, splitPanFromHash, splitPanFromSearch } from "./lib/pan";
 import { signInCode, signInWithCode } from "./lib/signInLink";
@@ -497,6 +500,8 @@ const AppRoot: React.FC = () => {
     focusBeforeEndRef.current?.focus({ preventScroll: true });
     focusBeforeEndRef.current = null;
   }, [sessionEnded]);
+
+  const currency = useCurrencyChoice(signedIn, dataEpoch);
 
   const firstPageReady = signedIn && loadedTabs[tab];
   useEffect(() => {
@@ -1387,6 +1392,7 @@ const AppRoot: React.FC = () => {
   );
 
   return (
+    <CurrencyContext.Provider value={currency.view}>
     <QualityUiContext.Provider value={qualityUi}>
     <SessionEnded signIn={signInAgain || null}>
     <AppShell
@@ -1415,6 +1421,7 @@ const AppRoot: React.FC = () => {
       onReloadForUpdate={pageIsOld ? () => leavePanel(() => window.location.reload()) : undefined}
       privacy={privacy}
       onTogglePrivacy={() => setPrivacy((v) => !v)}
+      currency={currency}
       onOpenCommandPalette={() => {
         setShortcutsOpen(false);
         setPaletteOpen(true);
@@ -1663,6 +1670,7 @@ const AppRoot: React.FC = () => {
           )}
 
           {tab === "tax" && (
+            <KeepsCurrency note="Tax figures are always in rupees.">
             <TaxPage
               pans={pans}
               selectedPan={pagePan}
@@ -1693,9 +1701,11 @@ const AppRoot: React.FC = () => {
               }
               onError={(message) => setBannerError(message)}
             />
+            </KeepsCurrency>
           )}
 
           {tab === "reconcile" && (
+            <KeepsCurrency note="Statement values are always in rupees.">
             <ReconcilePage
               rows={reconcileRows}
               doubleCounts={doubleCounts}
@@ -1705,6 +1715,7 @@ const AppRoot: React.FC = () => {
                 setTab("holdings");
               }}
             />
+            </KeepsCurrency>
           )}
 
           {tab === "overlap" && lookThrough && (
@@ -1917,6 +1928,7 @@ const AppRoot: React.FC = () => {
             <React.Activity
               mode={tab === "inbox" && loadedTabs.inbox ? "visible" : "hidden"}
             >
+            <KeepsCurrency note="Amounts here stay in the currency your files give.">
             <InboxPage
               unfinishedRef={unfinishedImport}
               onUnfinishedChange={setInboxUnfinished}
@@ -2014,6 +2026,7 @@ const AppRoot: React.FC = () => {
                 setInboxJob(null);
               }}
             />
+            </KeepsCurrency>
             </React.Activity>
           )}
         </React.Suspense>
@@ -2045,5 +2058,6 @@ const AppRoot: React.FC = () => {
       sampleMode={dataMode === "sample"}
     />
     </QualityUiContext.Provider>
+    </CurrencyContext.Provider>
   );
 };
