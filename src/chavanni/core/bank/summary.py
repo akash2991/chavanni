@@ -68,7 +68,7 @@ def load_snapshot(conn: sqlite3.Connection, ledger: Ledger) -> BankSnapshot:
     """Everything the Bank page shows, worked out from what is saved. Needs the bank tables."""
     book = load_book(conn)
     reconciliation = rec.reconcile(conn, ledger, book)
-    categorize(book, reconciliation.matched_txn_ids())
+    categorize(book, reconciliation.matched_categories())
     return BankSnapshot(
         book, reconciliation, [_broker_check(ledger, s) for s in load_broker_funds(conn)]
     )

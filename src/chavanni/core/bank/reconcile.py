@@ -4,7 +4,8 @@ Investment movements come from the ledger (mutual funds, fixed deposits, dividen
 deposits to a US broker, and the saved transfers to a share broker. They are matched with bank
 payments by exact amount only, then by reference, owner and nearest date inside a window. One
 payment may cover several purchases and several payments one purchase, when the sum is exact. Equal
-candidates are never chosen between: they are Ambiguous until a person links them.
+candidates are never chosen between: they are Ambiguous until a person links them. Last, a payment
+the bank gives no reason for is matched by its amount and date alone, when that amount is unusual.
 
 Nothing here changes the ledger. It reads and reports.
 """
@@ -22,9 +23,9 @@ from decimal import Decimal
 
 from chavanni.core.analytics.contributions import _MOVED_RE, _is_new_money
 from chavanni.core.bank import categories as cat
-from chavanni.core.bank.book import BankBook, Txn
+from chavanni.core.bank.book import BankBook, Txn, unexplained
 from chavanni.core.bank.broker_funds import TO_BROKER, load_broker_transfers
-from chavanni.core.bank.narration import references
+from chavanni.core.bank.narration import deposit_numbers, references
 from chavanni.core.bank.pairing import exact_parts, pair_best
 from chavanni.core.bank.providers import (
     DEPOSIT_NAME,
@@ -36,6 +37,7 @@ from chavanni.core.broker_deposits import BrokerDepositsError, load_broker_depos
 from chavanni.core.clock import indian_fy
 from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND
 from chavanni.core.ledger.engine import event_facts
+from chavanni.core.ledger.fixed_deposits import deposit_terms
 from chavanni.core.ledger.models import ZERO, Ledger, LedgerEvent
 from chavanni.core.rounding import to_paisa
 
@@ -60,6 +62,9 @@ FAMILY_UNIQUE_DAYS = 45
 NEAR_MISS = Decimal("1")
 # Part payments of one investment are at most this far apart.
 PARTS_WITHIN_DAYS = 2
+# An amount in whole rupees is unusual enough to match by itself from here up. One with paise always is.
+LARGE_AMOUNT = Decimal("100000")
+BY_AMOUNT = "Matched by amount and date: the bank's text doesn't say what this payment is for."
 
 MATCHED = "matched"
 MATCHED_FAMILY = "matched_family"
@@ -173,9 +178,11 @@ class Reconciliation:
     items: list[Item] = field(default_factory=list)
     problems: tuple[str, ...] = ()
 
-    def matched_txn_ids(self) -> set[int]:
+    def matched_categories(self) -> dict[int, str]:
+        """The category of each bank payment that has its investment record."""
+        kinds = {cat.IN: cat.INVESTMENT_SOLD, cat.OUT: cat.INVESTMENTS}
         return {
-            t.id
+            t.id: "dividend" if i.channel == cat.DIVIDENDS else kinds[t.direction]
             for i in self.items if i.status in (MATCHED, MATCHED_FAMILY)
             for p in i.payments for t in p.txns
         }
@@ -218,9 +225,10 @@ def _event_movement(ledger: Ledger, ev: LedgerEvent) -> Movement | None:
         if ev.detail.get("merger") or _MOVED_RE.search(text):
             return None
         channel, direction, amount = cat.MUTUAL_FUNDS, cat.IN, ev.amount - ev.fees
-    elif ev.event_type in ("BUY", "SELL") and kind == FIXED_DEPOSIT_KIND:
+    elif ev.event_type in ("CONTRIBUTION", "WITHDRAWAL") and kind in (FIXED_DEPOSIT_KIND, "ppf"):
+        # INTEREST stays inside the deposit, so it has no bank payment.
         channel = cat.DEPOSITS
-        direction = cat.OUT if ev.event_type == "BUY" else cat.IN
+        direction = cat.OUT if ev.event_type == "CONTRIBUTION" else cat.IN
         amount = ev.amount
     elif ev.event_type == "DIVIDEND":
         channel, direction, amount = cat.DIVIDENDS, cat.IN, ev.amount
@@ -230,6 +238,9 @@ def _event_movement(ledger: Ledger, ev: LedgerEvent) -> Movement | None:
     if amount <= ZERO or owner is None:
         return None
     tds = ev.detail.get("tds")
+    refs = references(str(ev.detail.get("description") or ""), "")
+    if channel == cat.DEPOSITS:
+        refs = references(deposit_terms(inst.metadata).get("reference", ""), "")
     return Movement(
         key="ev:" + _key(ev.source_kind, account.institution, account.external_id, ev.dedup_key, ev.occurrence_index),
         channel=channel,
@@ -239,7 +250,7 @@ def _event_movement(ledger: Ledger, ev: LedgerEvent) -> Movement | None:
         direction=direction,
         amount=to_paisa(amount),
         name=inst.name,
-        refs=references(str(ev.detail.get("description") or ""), ""),
+        refs=refs,
         other_amounts=(to_paisa(amount - Decimal(str(tds))),) if tds else (),
     )
 
@@ -335,12 +346,20 @@ class _Matcher:
         self.movements = movements
         self.payments = payments
         self.rejected = rejected
+        # Only a number on both sides tells equal items apart. Banks number every payment, and
+        # records also hold others, such as an adviser's registration.
+        self.shared_refs = frozenset().union(*(p.refs for p in payments)) & frozenset().union(
+            *(m.refs for m in movements)
+        )
         self.days_by_amount: dict[tuple[str, Decimal], list[date]] = defaultdict(list)
         for m in movements:
             self.days_by_amount[("record", m.amount)].append(m.day)
         for p in payments:
             self.days_by_amount[("bank", p.amount)].append(p.first.posted)
         self.found: list[tuple[list[Movement], list[Payment]]] = []
+        self.all_movements = movements
+        # Payments matched by amount and date alone.
+        self.guessed: set[int] = set()
 
     def in_window(self, m: Movement, p: Payment) -> bool:
         if m.channel not in p.channels or m.direction != p.first.direction:
@@ -350,6 +369,10 @@ class _Matcher:
             return False
         if (p.first.id, m.key) in self.rejected:
             return False
+        if m.channel == cat.DEPOSITS and m.refs:
+            printed = deposit_numbers(p.first.narration)
+            if printed and not printed & m.refs:
+                return False  # The bank names another deposit.
         before, after = WINDOWS[(m.channel, m.direction)]
         return -before <= (p.first.posted - m.day).days <= after
 
@@ -415,7 +438,7 @@ class _Matcher:
 
         movements, payments = self.movements, self.payments
         pairs = pair_best(
-            movements, payments, rank, twin_left=_twin_movement, twin_right=_twin_payment, near=near
+            movements, payments, rank, twin_left=self.twin_movement, twin_right=self.twin_payment, near=near
         )
         for lefts, rights in pairs:
             self.take([movements[i] for i in lefts], [payments[j] for j in rights])
@@ -455,7 +478,7 @@ class _Matcher:
                 mine = [p for p in near if p.first.account.id == account]
                 parts = exact_parts(
                     mine, lambda ps, m=m: _close(ps) and sum((p.amount for p in ps), ZERO) == m.amount,
-                    _twin_payment,
+                    self.twin_payment,
                 )
                 if parts:
                     self.take([m], parts)
@@ -469,7 +492,7 @@ class _Matcher:
                 parts for ms in groups.values()
                 if (parts := exact_parts(
                     ms, lambda chosen, p=p: sum((m.amount for m in chosen), ZERO) == p.amount,
-                    _twin_movement,
+                    self.twin_movement,
                 ))
             ]
             if len(sets) == 1:
@@ -484,6 +507,93 @@ class _Matcher:
         self.sums()
         self.one_to_one(lambda _r: True)
         self.sums()
+        self.equal_groups()
+
+    def twin_movement(self, m: Movement) -> tuple[object, ...]:
+        # Two funds bought for the same amount on one day are paid by two equal debits: either way
+        # of pairing them gives the same figures.
+        return (
+            m.channel, m.provider, m.owner_id, m.day, m.direction, m.amount, m.usd,
+            m.refs & self.shared_refs,
+        )
+
+    def twin_payment(self, p: Payment) -> tuple[object, ...]:
+        return (
+            p.first.account.id, p.first.posted, p.first.direction, p.amount, p.extra, p.usd,
+            p.channels, p.provider, p.refs & self.shared_refs,
+        )
+
+    def equal_groups(self) -> None:
+        """As many equal payments as equal records, where each could be for any: all of them match.
+
+        Which paid for which stays unknown, and the figures are the same either way. One more or one
+        fewer on either side, or a pair that can't be, and the whole group stays Ambiguous.
+        """
+        groups: dict[tuple[object, ...], list[Movement]] = defaultdict(list)
+        for m in self.movements:
+            if m.usd is None and not m.other_amounts:
+                groups[(m.channel, m.provider, m.owner_id, m.direction, m.amount)].append(m)
+        for (*_, amount), wanted in groups.items():
+            equal = [p for p in self.payments if p.amount == amount and not p.extra]
+            left = list(wanted)
+            while left:
+                ms, ps = [left.pop(0)], []
+                # Everything that one of the group could pair with belongs to the group.
+                grew = True
+                while grew:
+                    more_p = [p for p in equal if p not in ps and any(self.may_pair(m, p) for m in ms)]
+                    ps += more_p
+                    more_m = [m for m in left if any(self.may_pair(m, p) for p in ps)]
+                    ms += more_m
+                    left = [m for m in left if m not in more_m]
+                    grew = bool(more_p or more_m)
+                if len(ms) == len(ps) > 1 and all(self.may_pair(m, p) for m in ms for p in ps):
+                    self.take(ms, ps)
+
+    def by_amount(self, rows: Sequence[Txn]) -> None:
+        """Pair a payment the bank doesn't explain with the one record of exactly that amount.
+
+        `rows` are the unexplained ones. An amount with paise must have no equal still open on
+        either side; one in whole rupees must be large, be the only one at all, and name nobody.
+        """
+        pairs: list[tuple[Movement, Payment]] = []
+        for m in self.movements:
+            start, end = _window(m)
+            mine = [
+                Payment([t], (m.channel,), m.provider, t.amount) for t in rows
+                if t.account.owner_id == m.owner_id and t.direction == m.direction
+                and start <= t.posted <= end and t.amount in (m.amount, *m.other_amounts)
+            ]
+            if len(mine) == 1 and self.in_window(m, mine[0]) and self.unusual(m, mine[0].first):
+                pairs.append((m, mine[0]))
+        times: dict[int, int] = defaultdict(int)
+        for _, p in pairs:
+            times[p.first.id] += 1
+        for m, p in pairs:
+            if times[p.first.id] == 1:
+                self.take([m], [p])
+                self.guessed.add(id(p))
+
+    def unusual(self, m: Movement, t: Txn) -> bool:
+        if m.channel == cat.DIVIDENDS and not _names(t.narration, m.name):
+            return False  # Small amounts that may arrive months later need the company's name too.
+        whole = t.amount == t.amount.to_integral_value()
+        if whole and (t.amount < LARGE_AMOUNT or t.party.name):
+            return False
+        before, after = WINDOWS[(m.channel, m.direction)]
+        reach = before + after
+        records = self.all_movements if whole else self.movements
+        paid = {id(x) for p in self.payments for x in p.txns}
+        return not any(
+            o is not m and o.direction == m.direction and t.amount in (o.amount, *o.other_amounts)
+            and (whole or o.owner_id == m.owner_id) and abs((o.day - m.day).days) <= reach
+            for o in records
+        ) and not any(
+            o is not t and o.direction == t.direction and o.amount == t.amount
+            and o.account.owner_id == m.owner_id and abs((o.posted - m.day).days) <= reach
+            and (whole or id(o) in paid)
+            for o in self.book.txns
+        )
 
     def sums_same_day(self) -> None:
         """Parts paid on the very day come before a single payment some days away."""
@@ -494,26 +604,21 @@ class _Matcher:
                 and p.first.account.owner_id == m.owner_id
             ]
             parts = exact_parts(
-                mine, lambda ps, m=m: sum((p.amount for p in ps), ZERO) == m.amount, _twin_payment
+                mine, lambda ps, m=m: sum((p.amount for p in ps), ZERO) == m.amount, self.twin_payment
             )
             if parts:
                 self.take([m], parts)
 
 
+def _names(narration: str, company: str) -> bool:
+    """Whether the bank's text holds the start of a company's name, spaced or not."""
+    key = re.sub(r"[^A-Z0-9]", "", re.sub(r"\b(?:LTD|LIMITED)\b", "", company.upper()))[:8]
+    return len(key) >= 3 and key in re.sub(r"[^A-Z0-9]", "", narration.upper())
+
+
 def _close(payments: Sequence[Payment]) -> bool:
     days = [p.first.posted for p in payments]
     return (max(days) - min(days)).days <= PARTS_WITHIN_DAYS
-
-
-def _twin_movement(m: Movement) -> tuple[object, ...]:
-    # Two funds bought for the same amount on one day are paid by two equal debits: either way of
-    # pairing them gives the same figures.
-    return (m.channel, m.provider, m.owner_id, m.day, m.direction, m.amount, m.usd, m.refs)
-
-
-def _twin_payment(p: Payment) -> tuple[object, ...]:
-    # References matter only when a record has one, and those are matched first.
-    return (p.first.account.id, p.first.posted, p.first.direction, p.amount, p.extra, p.usd, p.channels, p.provider)
 
 
 def reconcile(conn: sqlite3.Connection, ledger: Ledger, book: BankBook) -> Reconciliation:
@@ -527,8 +632,10 @@ def reconcile(conn: sqlite3.Connection, ledger: Ledger, book: BankBook) -> Recon
 
     matcher = _Matcher(book, movements, payments, rejected)
     matcher.run()
+    linked = {t.id for i in result.items for p in i.payments for t in p.txns}
+    matcher.by_amount([t for t in unexplained(book) if t.id not in linked])
     for ms, ps in matcher.found:
-        _add_match(result, ms, ps, "auto")
+        _add_match(result, ms, ps, "auto", BY_AMOUNT if id(ps[0]) in matcher.guessed else "")
     _add_open(result, book, matcher, conn)
     result.items.sort(key=lambda i: (-i.amount, i.day))
     return result
@@ -561,7 +668,9 @@ def _apply_links(
     )
 
 
-def _add_match(result: Reconciliation, ms: list[Movement], ps: list[Payment], source: str) -> None:
+def _add_match(
+    result: Reconciliation, ms: list[Movement], ps: list[Payment], source: str, why: str = ""
+) -> None:
     """One item per owner when each record has an equal payment, else one for the whole group."""
     owners = dict.fromkeys(m.owner_id for m in ms)
     if len(owners) > 1:
@@ -582,7 +691,7 @@ def _add_match(result: Reconciliation, ms: list[Movement], ps: list[Payment], so
         Item(
             status=MATCHED if payer <= {first.owner_id} else MATCHED_FAMILY,
             channel=first.channel, owner_id=first.owner_id, direction=first.direction, day=first.day,
-            movements=ms, payments=ps, source=source,
+            movements=ms, payments=ps, source=source, why=why,
         )
     )
 
@@ -603,6 +712,12 @@ def _why_ambiguous(matcher: _Matcher, pairs: list[tuple[Movement, Payment]]) -> 
     return "Another member may have paid for this. The amount and dates fit, but nothing proves it."
 
 
+def _why_near(channel: str) -> str:
+    if channel == cat.DIVIDENDS:
+        return "Some companies pay a dividend in whole rupees."
+    return "The record may count stamp duty twice."
+
+
 def _add_open(result: Reconciliation, book: BankBook, matcher: _Matcher, conn: sqlite3.Connection) -> None:
     unlabelled: dict[tuple[str, Decimal], list[Txn]] = defaultdict(list)
     for t in book.txns:
@@ -619,7 +734,8 @@ def _add_open(result: Reconciliation, book: BankBook, matcher: _Matcher, conn: s
             item.candidate_txns = [p.first.id for p in rivals]
         elif near:
             item.why = (
-                "The bank shows a slightly different amount. The record may count stamp duty twice."
+                "The bank shows a slightly different amount. "
+                + _why_near(m.channel)
             )
             item.candidate_txns = [p.first.id for p in near]
         elif not _covered(book, m.owner_id, start, end):
@@ -645,7 +761,7 @@ def _add_open(result: Reconciliation, book: BankBook, matcher: _Matcher, conn: s
             item.why = _why_ambiguous(matcher, [(m, p) for m in rivals_m])
             item.candidate_movements = [m.key for m in rivals_m]
         elif near_m := [m for m in matcher.movements if matcher.near_miss(m, p)]:
-            item.why = "A record has a slightly different amount. It may count stamp duty twice."
+            item.why = "A record has a slightly different amount. " + _why_near(near_m[0].channel)
             item.candidate_movements = [m.key for m in near_m]
         elif item.channel == cat.BROKER and not any(
             str(r[0]).casefold() == p.provider.casefold() and r[1] <= t.posted.isoformat() <= r[2]

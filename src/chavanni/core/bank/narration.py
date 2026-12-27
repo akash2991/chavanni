@@ -50,6 +50,11 @@ def references(narration: str, reference: str) -> frozenset[str]:
     return frozenset(r for r in found if len(r) >= 9)
 
 
+def deposit_numbers(narration: str) -> frozenset[str]:
+    """The deposit's own number, where the bank prints one; SBI also adds a number for the branch."""
+    return references(_SBI_BRANCH_RE.sub("", narration), "")
+
+
 def read_party(narration: str) -> Party:
     text = narration.strip()
     upper = text.upper()
@@ -121,8 +126,8 @@ def _sbi(text: str, full: str) -> Party:
         return Party("neft", m[2].strip(), bank=m[1].upper())
     if m := re.search(r"INB IMPS/?(?:P2A/)?\d+/([^ ]*) ?(.*)", text, re.IGNORECASE):
         return Party("imps", note=f"{m[1]} {m[2]}")
-    # "INB what you typed 0000000000000 OF Mrs. NAME"
-    if m := re.search(r"(?:INB |FROM )(.*?)\s*\b(\d{11,17}) OF (.*)", _own_words(full)):
+    # "INB what you typed 0000000000000 OF Mrs. NAME"; from the YONO app, "SBIYA00000-Rent 000 OF NAME"
+    if m := re.search(r"(?:INB |FROM |TFR SBI(?:LT|YA)\d+-)(.*?)\s*\b(\d{11,17}) OF (.*)", _own_words(full)):
         return Party("transfer", m[3], bank="SBIN", account_digits=m[2].lstrip("0"), note=m[1])
     if m := re.search(r"\bPURCH OTHPOS\d+\s*(.*)", full, re.IGNORECASE):
         return Party("other", m[1])

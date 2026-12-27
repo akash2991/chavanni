@@ -79,7 +79,12 @@ def exact_parts[T](
     items: Sequence[T], fits: Callable[[Sequence[T]], bool], twin: Callable[[T], Hashable]
 ) -> list[T] | None:
     """The one set of two or more items that `fits`; None when there is none, or a choice of sets."""
-    if not 2 <= len(items) <= _MAX_CANDIDATES:
+    if len(items) < 2:
+        return None
+    # All of them, when nothing tells them apart, is no choice: a UPI limit splits one payment in many.
+    if len({twin(item) for item in items}) == 1 and fits(items):
+        return list(items)
+    if len(items) > _MAX_CANDIDATES:
         return None
     totals: dict[Hashable, int] = defaultdict(int)
     for item in items:

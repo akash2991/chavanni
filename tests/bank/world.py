@@ -33,6 +33,7 @@ class World:
         self.seq = 0
         self.ids: dict[str, str] = {}
         self.accounts: dict[str, int] = {}
+        self.deposits: dict[str, int] = {}
         with write_tx(self.conn):
             for pan, label, primary in ((ASHA, "Asha", 1), (RAVI, "Ravi", 0)):
                 self.conn.execute(
@@ -52,7 +53,7 @@ class World:
 
     def event(
         self, day: str, amount: str, *, who: str = "Asha", event_type: str = "BUY",
-        words: str = "Purchase",
+        words: str = "Purchase", instrument: int | None = None,
     ) -> None:
         self.seq += 1
         with write_tx(self.conn):
@@ -62,7 +63,7 @@ class World:
                 "occurrence_index, detail, created_at) "
                 "VALUES (?, ?, ?, ?, '10', '1', ?, '0', 'INR', 'cas_cams', ?, 0, ?, ?)",
                 (
-                    event_type, self.accounts[who], self.fund, day, amount, f"k{self.seq}",
+                    event_type, self.accounts[who], instrument or self.fund, day, amount, f"k{self.seq}",
                     json.dumps({"description": words}), NOW,
                 ),
             )
@@ -87,3 +88,17 @@ class World:
 
     def statuses(self, channel: str = "mutual_funds") -> list[str]:
         return sorted(i.status for i in self.items(channel))
+
+    def deposit(
+        self, day: str, amount: str, number: str, *, event_type: str = "CONTRIBUTION",
+        kind: str = "fixed_deposit",
+    ) -> None:
+        """Money into, or out of, Asha's deposit with this number."""
+        with write_tx(self.conn):
+            if number not in self.deposits:
+                terms = json.dumps({"fixed_deposit": {"reference": number}})
+                self.deposits[number] = self.conn.execute(
+                    "INSERT INTO instruments (kind, name, metadata) VALUES (?, ?, ?)",
+                    (kind, f"Sample Bank FD ••{number[-4:]}", terms),
+                ).lastrowid
+        self.event(day, amount, event_type=event_type, instrument=self.deposits[number])

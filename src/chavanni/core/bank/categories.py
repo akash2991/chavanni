@@ -94,17 +94,18 @@ def _rule(category: str, direction: str, words: str, reason: str) -> _Rule:
 # What the bank itself did. Matched against the whole narration.
 _BANK_RULES = (
     _rule("tax", OUT, r"^TAX RECOVERY|\bTCS (?:CHARGES|RECOVERY)\b", "Tax the bank deducted"),
+    _rule("tax", OUT, r"^CBDT/", "Tax payment"),
     _rule(INVESTMENT_SOLD, IN, r"^MATURED [RF]D|AUTO[_ ]REDEEM|^[RF]D CLOSURE", "Deposit paid out"),
     _rule("interest", IN, r"\bINTEREST\b|\bINT\. ?PD\b|^INT\. AUTO", "Interest from the bank"),
-    _rule(INVESTMENTS, OUT, r"^[FR]D THROUGH|\b[RF]D INSTALL?MENT", "Fixed or recurring deposit"),
-    _rule("dividend", IN, r"\bDIV\b|DIVIDEND|FIN ?DIV|^ACH C-", "Paid by a company to its shareholders"),
+    _rule(INVESTMENTS, OUT, r"^[FR]D (?:THROUGH|BOOKED)|\b[RF]D INSTALL?MENT", "Fixed or recurring deposit"),
+    _rule("dividend", IN, r"\bDIV\b|DIVIDEND|FIN ?DIV|^ACH C-|^CEMTEX DEP ACHCR", "Paid by a company to its shareholders"),
     # The start of "Rent or Security Deposit", which banks offer as a payment purpose.
     _rule("rent_received", IN, r"/RENT\b", "The payment says rent"),
     _rule(OTHER_IN, IN, r"ASSURED RETURN", "The payment says assured return"),
     _rule("refund", IN, r"ITDTAX REFUND", "Income tax refund"),
     _rule(
         "bank_charges", OUT,
-        r"INSTAALERTCHG|\bAMC\b|ISSUANCE FEE|MARKUP|\b[CS]GST\b|\bCHARGES?\b|\bCHG\b",
+        r"INSTAALERTCHG|\bAMC\b|ISSUANCE FEE|MARKUP|\b[CS]GST\b|\bCHARGES?\b|\bCHG\b|\bANNUAL FEE\b",
         "Bank charge",
     ),
     _rule("cash", OUT, r"\bATM (?:WDL|CASH)|CASH WITHDRAWAL|^CAS PRES|^(?:NWD|ATW|EAW)-", "Cash"),
@@ -112,6 +113,7 @@ _BANK_RULES = (
     _rule("card_payment", OUT, r"^IB BILLPAY DR|CREDIT CA(?:RD)?\b|^AUTOPAY.*CARD", "Credit card bill"),
     _rule("refund", IN, r"^EXC PYMT", "Extra card payment sent back"),
     _rule("insurance", OUT, r"\bPMSBY\b|\bPMJJBY\b", "Government insurance scheme"),
+    _rule("insurance", OUT, r"\bINB LIFE INSURANCE CORPORAT", "Insurer"),
     _rule(MISC, OUT, r"^UPI-LITE-.*ADD MONEY", "UPI Lite top-up for small payments"),
 )
 
@@ -124,16 +126,17 @@ _MERCHANT_RULES = (
     _rule("transport", OUT, r"\bUBER\b|UBERRIDES|\bOLA\b|OLACABS|RAPIDO|METRO RAIL|\bDMRC\b|\bBMRCL\b|FASTAG|PARKIN|PETROL|\bOIL\b|\bBPCL\b|\bHPCL\b|FILLING|\bCAB\b|\bGMR\b|BLUSMART", "Rides, fuel or parking"),
     _rule("travel", OUT, r"INDIGO|INTERGLOBE|AIR INDIA|VISTARA|AKASA|MAKEMYTRIP|\bMMT\b|IRCTC|GOIBIBO|CLEARTRIP|IXIGO|REDBUS|AIRBNB|\bOYO\b|EASEMYTRIP|BOOKING\.COM|TRAVELS\b", "Travel company"),
     _rule("entertainment", OUT, r"BOOK ?MY ?SHOW|\bPVR\b|INOX|NETFLIX|HOTSTAR|SONYLIV|\bZEE5?\b|SPOTIFY|DISTRICT\b(?! DINING)|ORBGEN|APPLE MEDIA|GOOGLE PLAY|YOUTUBE", "Films, shows or streaming"),
-    _rule("food", OUT, r"SWIGGY|ZOMATO|ETERNAL LIMITED|ZEPTO|BLINKIT|GROFERS|BIGBASKET|COUNTRY DELIGHT|LICIOUS|INSTAMART|GROCER|DAIRY|DINING|RESTAURANT|SWEETS?\b|HALDIRAM|MCDONALD|DOMINO|\bKFC\b|STARBUCKS|\bMOMO\b|\bCHAAT\b|\bWOK\b|FRESH|FRUITS?|KULFI|\bCAFE\b|BAKERY", "Food or groceries"),
-    _rule("shopping", OUT, r"AMAZON|FLIPKART|MYNTRA|AJIO|NYKAA|MEESHO|DECATHLON|\bIKEA\b|CROMA|RELIANCE (?:DIGITAL|RETAIL)|JOYALUKKAS|TANISHQ|RELAXO|\bBATA\b|FOOTWEAR|HOME APPLIAN|ELECTRICALS", "Shop"),
+    _rule("food", OUT, r"SWIGGY|ZOMATO|ETERNAL LIMITED|ZEPTO|BLINKIT|GROFERS|BIGBASKET|COUNTRY DELIGHT|LICIOUS|INSTAMART|GROCER|DAIRY|DINING|RESTAURANT|SWEETS?\b|HALDIRAM|MILK ?BASKET|\bOTIPY\b|MCDONALD|DOMINO|\bKFC\b|STARBUCKS|\bMOMO\b|\bCHAAT\b|\bWOK\b|FRESH|FRUITS?|KULFI|\bCAFE\b|BAKERY", "Food or groceries"),
+    _rule("shopping", OUT, r"AMAZON|\bEMVANTAGE\b|\bTITAN WORLD\b|FLIPKART|MYNTRA|AJIO|NYKAA|MEESHO|DECATHLON|\bIKEA\b|CROMA|RELIANCE (?:DIGITAL|RETAIL)|JOYALUKKAS|TANISHQ|RELAXO|\bBATA\b|FOOTWEAR|HOME APPLIAN|ELECTRICALS", "Shop"),
     _rule("personal_care", OUT, r"SALON|SALOON|\bSPA\b|\bGYM\b|FITNESS|CULT\.?FIT|ATHLETE", "Salon or gym"),
     _rule("bills", OUT, r"AIRTEL|VODAFONE|\bVI\b|\bJIO|BSNL|BILLDESK|ELECTRICITY|\bBSES\b|\bBESCOM\b|TATA POWER|BROADBAND|\bGAS\b|GODADDY|GOOGLE INDIA|OPENAI", "Phone, power, internet or another bill"),
     _rule("education", OUT, r"SCHOOL|COLLEGE|UNIVERSITY|UDEMY|COURSERA|BYJU|UNACADEMY|ALUMNI", "School or course"),
     _rule("tax", OUT, r"\bCBDT\b|INCOME ?TAX|\bGSTN?\b", "Tax payment"),
     _rule("gifts", OUT, r"DONATION|TEMPLE|\bTRUST\b|FOUNDATION|\bNGO\b", "Donation"),
-    _rule("refund", IN, r"AMAZON|FLIPKART|SWIGGY|ZOMATO|DISTRICT|GOOGLE INDIA|MYNTRA|UBER", "Paid back by a shop or service"),
+    _rule("refund", IN, r"AMAZON|\bEMVANTAGE\b|FLIPKART|SWIGGY|ZOMATO|DISTRICT|GOOGLE INDIA|MYNTRA|UBER", "Paid back by a shop or service"),
 )
 _RENT_RE = re.compile(r"\bRENT", re.IGNORECASE)
+_RENT_NOTE_RE = re.compile(r"(?:HOUSE |FLAT |ROOM )?RENT", re.IGNORECASE)
 _SALARY_RE = re.compile(r"\bSALARY\b|\bSAL CREDIT\b", re.IGNORECASE)
 _COMPANY_RE = re.compile(r"\b(?:PVT|PRIVATE|PRIV|LTD|LIMITED|LLP|INC|LIM)\b", re.IGNORECASE)
 
@@ -152,6 +155,8 @@ def merchant_rule(name: str, upi_id: str, note: str, direction: str) -> tuple[st
         return "gifts", "You wrote “donation” on the payment"
     if direction == IN and _SALARY_RE.search(note):
         return SALARY, "The payment says salary"
+    if direction == IN and _RENT_NOTE_RE.fullmatch(note.strip()):
+        return "rent_received", "The payment says rent"
     return None
 
 

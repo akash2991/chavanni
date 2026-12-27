@@ -35,29 +35,40 @@ def _provider(name: str, channels: tuple[str, ...], pattern: str) -> Provider:
 
 # The names of kinds with no company of their own, and of anything a person marks by hand.
 MUTUAL_FUND_NAME = "Mutual funds"
-DEPOSIT_NAME = "Fixed and recurring deposits"
+DEPOSIT_NAME = "Deposits and savings schemes"
 DIVIDEND_NAME = "Dividends"
 OTHER_NAME = "Other investments"
 
 PROVIDERS = (
     _provider(
         DEPOSIT_NAME, (DEPOSITS,),
-        r"^[FR]D THROUGH|\b[RF]D INSTALL?MENT|^MATURED [RF]D|AUTO[_ ]REDEEM|^[RF]D CLOSURE",
+        r"^[FR]D THROUGH|^[FR]D BOOKED|\b[RF]D INSTALL?MENT|^MATURED [RF]D|AUTO[_ ]REDEEM"
+        r"|^[RF]D CLOSURE"
+        # Government savings schemes, but not in what someone typed on a transfer to a person.
+        r"|^(?!.*(?:\bUPI\b|\bIMPS|NEFT|RTGS|-TPT-|\d{11,} OF )|FT-)"
+        r".*\b(?:SCSS\d*|PPF|SSY|NSC|SUKANYA SAMRIDDHI)\b",
     ),
     _provider("US broker", (US,), r"\bRFX\b.*\bUSD|\d{6}BTT\d+"),
     _provider("Zerodha", (BROKER,), r"ZERODHA"),
     _provider(
         MUTUAL_FUND_NAME, (MUTUAL_FUNDS,),
         r"INDSTOCKS|INDIAN CLEARI|TP ACH INDIAN|NSE CLEARING|BSEINDIACOM|MUTUAL F|MFUTILITY"
-        r"|MF ?UTILIT|COMMON REDEMPTION|\bICCL|IND ?WEALTH|KUVERA",
+        r"|MF ?UTILIT|COMMON REDEMPTION|\bICCL|KUVERA"
+        # The clearing corporation's UPI address, for orders on BSE StAR MF.
+        r"|BSESTAR|/INDIANCL/"
+        # Fund houses as banks cut them short, and as they shorten themselves.
+        r"|\bMUTU(?:A|AL)?(?= \d|-|$)|\bNIPPON INDIA\b|\bBANK OF INDIA M\b|\bCANARA ROBECO\b"
+        r"|\bPARAG PARIKH\b|MF REDEMPTION",
     ),
+    # INDmoney was INDwealth before; both its funds and its US account are paid under either name.
+    _provider("INDmoney", (MUTUAL_FUNDS, US), r"IND ?WEALTH|INDMONEYMF"),
     _provider("INDmoney", (US, MUTUAL_FUNDS), r"IND ?MONEY"),
     _provider("Vested", (US,), r"\bVESTED\b"),
     _provider("Groww", (BROKER, MUTUAL_FUNDS), r"GROWW"),
     _provider("Upstox", (BROKER,), r"UPSTOX"),
     _provider("Angel One", (BROKER,), r"ANGEL ?ONE"),
     _provider("Portfolio management", (OTHER_INVESTMENT,), r"CAPITAL ?MIND|\bPMS\b"),
-    _provider(DIVIDEND_NAME, (DIVIDENDS,), r"^ACH C-|\bDIV\b|DIVIDEND|FIN ?DIV"),
+    _provider(DIVIDEND_NAME, (DIVIDENDS,), r"^ACH C-|^CEMTEX DEP ACHCR|\bDIV\b|DIVIDEND|FIN ?DIV"),
 )
 
 

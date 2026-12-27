@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections import defaultdict
-from collections.abc import Collection
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -170,17 +170,37 @@ def rule_payee(txn: Txn) -> str:
     return txn.party.payee or payee_key(txn.party.upi_id)
 
 
-def categorize(book: BankBook, matched: Collection[int] = ()) -> None:
-    """Fill in every transaction's category. `matched` are those paired with an investment."""
+def categorize(book: BankBook, matched: Mapping[int, str]) -> None:
+    """Fill in every transaction's category. `matched` has it for those paired with an investment."""
     employers = _employers(book)
     landlords = _landlords(book)
     for t in book.txns:
         t.category, t.source, t.reason = _category(book, t, matched, employers, landlords)
 
 
+def unexplained(book: BankBook) -> list[Txn]:
+    """Payments that no choice, rule, name or bank wording says anything about."""
+    employers, landlords = _employers(book), _landlords(book)
+    return [t for t in book.txns if _recognised(book, t, {}, employers, landlords) is None]
+
+
 def _category(
-    book: BankBook, t: Txn, matched: Collection[int], employers: set[str], landlords: set[str]
+    book: BankBook, t: Txn, matched: Mapping[int, str], employers: set[str], landlords: set[str]
 ) -> tuple[str, str, str]:
+    found = _recognised(book, t, matched, employers, landlords)
+    if found is not None:
+        return found
+    if t.amount < book.small_amount:
+        return (
+            cat.MISC if t.debit else cat.OTHER_IN, "auto",
+            f"Not recognised, and under ₹{book.small_amount:,f}",
+        )
+    return cat.NEEDS_REVIEW, "auto", "Not recognised"
+
+
+def _recognised(
+    book: BankBook, t: Txn, matched: Mapping[int, str], employers: set[str], landlords: set[str]
+) -> tuple[str, str, str] | None:
     chosen = book.choices.get(t.id)
     if chosen:
         return chosen, "user", "You chose this"
@@ -196,10 +216,7 @@ def _category(
             return cat.FAMILY, "auto", f"{verb} {who}: both sides found"
         return cat.FAMILY, "auto", f"{verb} {who}: other side not seen"
     if t.id in matched:
-        found = cat.INVESTMENTS if t.debit else cat.INVESTMENT_SOLD
-        if t.channels == (cat.DIVIDENDS,):
-            found = "dividend"
-        return found, "auto", "Matched with your investment records"
+        return matched[t.id], "auto", "Matched with your investment records"
     if t.amount <= cat.TEST_PAYMENT_MAX:
         return cat.REVERSED, "auto", "Test payment"
     bank = cat.bank_rule(t.narration, t.direction)
@@ -218,12 +235,7 @@ def _category(
         return merchant[0], "auto", merchant[1]
     if t.debit and t.party.payee in landlords:
         return "rent", "auto", "You pay this person rent"
-    if t.amount < book.small_amount:
-        return (
-            cat.MISC if t.debit else cat.OTHER_IN, "auto",
-            f"Not recognised, and under ₹{book.small_amount:,f}",
-        )
-    return cat.NEEDS_REVIEW, "auto", "Not recognised"
+    return None
 
 
 def _employers(book: BankBook) -> set[str]:
