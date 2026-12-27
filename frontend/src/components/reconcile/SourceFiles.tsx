@@ -8,6 +8,7 @@ import { sourceKindLabel } from "../../lib/sourceLabels";
 import { errorText, Rupees } from "../bank/bankShared";
 import { EmptyState } from "../common/EmptyState";
 import { LoadError } from "../common/LoadError";
+import { OriginalFileButton } from "../sources/OriginalFile";
 import { Badge, Button, Callout, Card } from "../ui";
 
 type Report = components["schemas"]["SourceFilesResponse"];
@@ -39,11 +40,14 @@ const Value: React.FC<{ value: string | null; show: Compared["show"]; privacy: b
   return <>{show === "private" && privacy ? "Hidden in privacy mode" : value}</>;
 };
 
-const FindingItem: React.FC<{ finding: Finding; privacy: boolean }> = ({ finding, privacy }) => (
+const FindingItem: React.FC<{ finding: Finding; fileId: string | null; privacy: boolean }> = ({
+  finding, fileId, privacy,
+}) => (
   <li className="space-y-1">
     <div>
       {finding.row !== null && <span className="font-semibold">Row {finding.row}: </span>}
-      {screenText(finding.text, privacy)}
+      {screenText(finding.text, privacy)}{" "}
+      {fileId && finding.row !== null && <OriginalFileButton fileId={fileId} row={finding.row} />}
     </div>
     {finding.values.length > 0 && (
       <dl className="space-y-1 text-xs">
@@ -81,6 +85,7 @@ const FileItem: React.FC<{ file: SourceFile; privacy: boolean }> = ({ file, priv
       {file.rows_saved} in the database
     </div>
     {file.why && <p>{screenText(file.why, privacy)}</p>}
+    {file.file_id && <OriginalFileButton fileId={file.file_id} />}
     {file.status === "original_missing" && (
       <p className="text-ink-muted">
         {file.kind === "ledger"
@@ -91,7 +96,7 @@ const FileItem: React.FC<{ file: SourceFile; privacy: boolean }> = ({ file, priv
     {file.differences.length > 0 && (
       <ul className="space-y-2 border-l-2 border-loss pl-3">
         {file.differences.map((d, i) => (
-          <FindingItem key={i} finding={d} privacy={privacy} />
+          <FindingItem key={i} finding={d} fileId={file.file_id} privacy={privacy} />
         ))}
       </ul>
     )}
@@ -103,7 +108,7 @@ const FileItem: React.FC<{ file: SourceFile; privacy: boolean }> = ({ file, priv
         </summary>
         <ul className="mt-1 space-y-1 pl-3">
           {file.explained.map((d, i) => (
-            <FindingItem key={i} finding={d} privacy={privacy} />
+            <FindingItem key={i} finding={d} fileId={file.file_id} privacy={privacy} />
           ))}
         </ul>
       </details>

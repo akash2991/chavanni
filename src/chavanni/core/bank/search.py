@@ -313,12 +313,12 @@ def matched_text(text: str, typed: str) -> list[tuple[str, bool]]:
     spans.sort()
     start = max(0, spans[0][0] - _AROUND)
     end = min(len(text), start + _LONGEST)
-    found = [("…", False)] if start else []
-    at = start
+    found: list[tuple[str, bool]] = []
+    at, dots = start, "…" if start else ""
     for first, last in spans:
         if first >= end:
             break
-        found += [(text[at:first], False), (text[first:min(last, end)], True)]
-        at = min(last, end)
+        found += [(dots + text[at:first], False), (text[first:min(last, end)], True)]
+        at, dots = min(last, end), ""
     found.append((text[at:end] + ("…" if end < len(text) else ""), False))
     return [(piece, hit) for piece, hit in found if piece]

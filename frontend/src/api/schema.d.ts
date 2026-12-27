@@ -1271,6 +1271,103 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/originals/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Original
+         * @description What the file is, and whether its saved copy is still the one that was imported.
+         */
+        get: operations["get_original_api_originals__file_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/originals/{file_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Original
+         * @description The file, byte for byte.
+         */
+        get: operations["download_original_api_originals__file_id__download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/originals/{file_id}/rows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Original Rows
+         * @description One page of a sheet's rows, as text.
+         */
+        post: operations["original_rows_api_originals__file_id__rows_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/originals/{file_id}/find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Find In Original */
+        post: operations["find_in_original_api_originals__file_id__find_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/originals/{file_id}/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Original Page
+         * @description One page of a PDF, as a picture.
+         */
+        post: operations["original_page_api_originals__file_id__page_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tax/residency": {
         parameters: {
             query?: never;
@@ -10094,6 +10191,83 @@ export interface components {
              */
             nav_feed_enabled: boolean;
         };
+        /** OriginalFindDto */
+        OriginalFindDto: {
+            /** Rows */
+            rows: number[];
+            /** Total */
+            total: number;
+        };
+        /** OriginalFindRequest */
+        OriginalFindRequest: {
+            /** Sheet */
+            sheet?: string | null;
+            /** Text */
+            text: string;
+        };
+        /** OriginalInfoDto */
+        OriginalInfoDto: {
+            /** File Name */
+            file_name: string | null;
+            /** Format */
+            format: ("pdf" | "sheet") | null;
+            /** Size Bytes */
+            size_bytes: number | null;
+            /** Problem */
+            problem: string;
+        };
+        /** OriginalPageDto */
+        OriginalPageDto: {
+            /** Needs Password */
+            needs_password: boolean;
+            /** Page */
+            page?: number | null;
+            /** Pages */
+            pages?: number | null;
+            /** Png Base64 */
+            png_base64?: string | null;
+            /** Found */
+            found: number[];
+        };
+        /** OriginalPageRequest */
+        OriginalPageRequest: {
+            /** Page */
+            page?: number | null;
+            /** Password */
+            password?: string | null;
+        };
+        /** OriginalRowsDto */
+        OriginalRowsDto: {
+            /** Sheets */
+            sheets: string[];
+            /** Sheet */
+            sheet: string;
+            /** Start */
+            start: number;
+            /** Rows */
+            rows: (string | null)[][];
+            /** Row Count */
+            row_count: number;
+            /** Column Count */
+            column_count: number;
+            /** Heading Row */
+            heading_row: number | null;
+            /** Heading */
+            heading: (string | null)[];
+            /** Found */
+            found: number[];
+            /** Has Macros */
+            has_macros: boolean;
+        };
+        /** OriginalRowsRequest */
+        OriginalRowsRequest: {
+            /** Sheet */
+            sheet?: string | null;
+            /** Start */
+            start?: number | null;
+            /** Row */
+            row?: number | null;
+        };
         /**
          * OtherMethodDto
          * @description Foreign share gains by the other common method. Not in the totals or the estimated tax.
@@ -12854,6 +13028,8 @@ export interface components {
             explained: components["schemas"]["SourceFindingDto"][];
             /** Notes */
             notes: string[];
+            /** File Id */
+            file_id: string | null;
         };
         /** SourceFilesResponse */
         SourceFilesResponse: {
@@ -16289,6 +16465,171 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SourceFilesResponse"];
+                };
+            };
+        };
+    };
+    get_original_api_originals__file_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OriginalInfoDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_original_api_originals__file_id__download_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    original_rows_api_originals__file_id__rows_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OriginalRowsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OriginalRowsDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    find_in_original_api_originals__file_id__find_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OriginalFindRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OriginalFindDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    original_page_api_originals__file_id__page_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OriginalPageRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OriginalPageDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

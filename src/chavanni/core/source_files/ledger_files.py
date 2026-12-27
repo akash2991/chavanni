@@ -95,6 +95,7 @@ def check_ledger_files(conn: sqlite3.Connection, config: Config) -> list[FileChe
     checks = []
     for f in conn.execute("SELECT * FROM import_files WHERE status = 'committed' ORDER BY id").fetchall():
         check = FileCheck(LEDGER, f["filename"], "", f["source_kind"], f["imported_at"])
+        check.file_id = f"import-{f['id']}"
         check.rows_saved = len(ledger.live(ledger.by_file[f["id"]]))
         checks.append(check)
         _check_file(conn, config, ledger, f, check)

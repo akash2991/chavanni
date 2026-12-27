@@ -11,7 +11,7 @@ const account = {
     },
   ],
   gaps: [{ start: "2025-07-01", end: "2025-08-31", latest: true }],
-  statements: [{ file_id: "f1", file_name: "asha.xlsx", start: "2025-04-01", end: "2025-06-30" }],
+  statements: [{ file_id: "bank-1", file_name: "asha.xlsx", start: "2025-04-01", end: "2025-06-30" }],
 };
 const overview = (more: object = {}) => ({
   owners: [
@@ -66,7 +66,7 @@ const EXPLAINED = {
     { name: "Sample Flexi Cap Fund", day: "2025-05-06", amount: "5000.00", units: "10", usd: null, instrument_id: 4 },
   ],
   todo: [],
-  source: { file_name: "bank.xlsx", period_from: "2025-04-01", period_to: "2026-03-31", row: 7, file_id: "f1" },
+  source: { file_name: "bank.xlsx", period_from: "2025-04-01", period_to: "2026-03-31", row: 7, file_id: "txn-5" },
   transaction: ROW, share: null,
 };
 const TYPED = [{ text: "…HOUSE-", hit: false }, { text: "500000000042", hit: true }];

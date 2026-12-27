@@ -101,10 +101,9 @@ def test_an_investment_is_named_with_its_units_and_source_row(client: TestClient
         {"name": "Sample Flexi Cap Fund", "day": "2025-05-05", "amount": "3000.00", "units": "10",
          "usd": None, "instrument_id": world.fund}
     ]
-    source = r["source"]
-    assert len(source.pop("file_id")) == 64
-    assert source == {
+    assert r["source"] == {
         "file_name": "asha.xlsx", "period_from": "2025-04-01", "period_to": "2026-03-31", "row": 7,
+        "file_id": f"txn-{r['transaction']['id']}",
     }
     assert r["transaction"]["category"] == "investments"
 

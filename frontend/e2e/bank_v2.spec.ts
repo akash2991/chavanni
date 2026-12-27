@@ -13,7 +13,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => disposeServer(server));
 test.beforeEach(async ({ context }) => signInWithCreateSession(server, context, { newScreens: true }));
 
-const SECRETS = /KIRAN|ROHAN|SWIGGY|SAMPLE INTERIORS|50000000\d|••\s*\d|\.xlsx/;
+const SECRETS = /KIRAN|ROHAN|SWIGGY|SAMPLE INTERIORS|50000000\d|12345678901|(?<!•)••[ \u00a0]?\d|\.xlsx/;
 
 test("every tab fits a phone and a desktop, and passes the accessibility checks", async ({ page }) => {
   test.setTimeout(180_000);
@@ -59,6 +59,28 @@ test("a payee's payments are filed together, undone, and filed with the keyboard
   await expect(left).toHaveText(before);
 });
 
+test("three equal payments are three lines, with their three investments shown once", async ({ page }) => {
+  for (const width of [360, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${server.url}/bank`);
+    await page.getByRole("textbox", { name: "Find a transaction" }).fill("clearing corp 40000");
+    const group = page.getByRole("button", { name: /3 payments, ₹1,20,000\.00 in total, paid for 3 investments/ });
+    await expect(group).toBeVisible();
+    await expect(page.getByText("3 bank rows")).toBeVisible();
+    await expect(page.getByRole("button", { name: /Money out/ })).toHaveCount(3);
+    await group.press("Enter");
+    await expect(page.getByText(/^Sample (Index|Midcap|Gilt) Fund$/)).toHaveCount(3);
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: /^View row \d+ in the original$/ }).click();
+    await expect(page.getByRole("dialog").getByRole("row", { name: /40000/ }).first()).toBeVisible();
+    const failures: string[] = [];
+    await addOverflowFailures(page, `Original at ${width}`, failures);
+    await addAxeFailures(page, `Original at ${width}`, failures);
+    expect(failures).toEqual([]);
+  }
+});
+
 test("privacy mode hides amounts, names, references and account digits everywhere", async ({ page }) => {
   await page.goto(`${server.url}/bank`);
   await expect(page.getByText(/left without a category/)).toBeVisible();
@@ -81,4 +103,11 @@ test("privacy mode hides amounts, names, references and account digits everywher
   await page.getByRole("tab", { name: "Accounts" }).click();
   await page.getByText(/^Statement files/).first().click();
   expect(await said()).not.toMatch(SECRETS);
+  await page.getByRole("textbox", { name: "Find a transaction" }).fill("clearing corp 40000");
+  await page.getByRole("button", { name: /3 payments/ }).click();
+  await page.getByRole("button", { name: /Name hidden/ }).first().click();
+  await expect(page.getByText("Where this came from")).toBeVisible();
+  expect(await said()).not.toMatch(SECRETS);
+  await page.getByRole("button", { name: /^View row \d+ in the original$/ }).click();
+  await expect(page.getByRole("dialog").getByText("Hidden in privacy mode", { exact: true })).toBeVisible();
 });

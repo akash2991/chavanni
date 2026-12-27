@@ -338,7 +338,7 @@ def _comparison_dto(c: Comparison, both: tuple[BankSummary, ...]) -> BankCompari
 def _account_dtos(conn: sqlite3.Connection, book: BankBook) -> list[BankAccountDto]:
     loops = account_loops(conn, book)
     statements = conn.execute(
-        "SELECT account_id, file_sha256, file_name, period_from, period_to FROM bank_statements "
+        "SELECT account_id, id, file_name, period_from, period_to FROM bank_statements "
         "ORDER BY period_from DESC, id DESC"
     ).fetchall()
     return [
@@ -359,7 +359,7 @@ def _account_dtos(conn: sqlite3.Connection, book: BankBook) -> list[BankAccountD
                 for g in gaps([c for c in book.coverage if c.account_id == a.id], today_ist())
             ],
             statements=[
-                BankStatementDto(file_id=r[1], file_name=masked(r[2]), start=r[3], end=r[4])
+                BankStatementDto(file_id=f"bank-{r[1]}", file_name=masked(r[2]), start=r[3], end=r[4])
                 for r in statements if r[0] == a.id
             ],
         )

@@ -42,6 +42,7 @@ def check_bank_files(conn: sqlite3.Connection, config: Config) -> list[FileCheck
             BANK, s["file_name"], s["owner_label"], f"{s['bank']} ••{s['last4']}",
             s["imported_at"], s["period_from"], s["period_to"],
         )
+        check.file_id = f"bank-{s['id']}"
         check.rows_saved = conn.execute(
             "SELECT count(*) FROM bank_transactions WHERE statement_id = ?", (s["id"],)
         ).fetchone()[0]
@@ -62,6 +63,7 @@ def check_broker_files(
             BROKER, s["file_name"], owners.get(s["owner_id"], ""), f"{s['broker']} funds statement",
             s["imported_at"], s["period_from"], s["period_to"],
         )
+        check.file_id = f"broker-{s['id']}"
         checks.append(check)
         funds = _read(config, s["file_sha256"], check, BrokerFunds)
         if funds is not None:

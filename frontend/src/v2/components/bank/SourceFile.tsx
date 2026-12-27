@@ -1,18 +1,19 @@
 import React from "react";
+import { OriginalFileButton } from "../../../components/sources/OriginalFile";
 import { HIDDEN } from "./bankText";
 
-export interface SourceFileProps {
+/** The file a payment, a record or an account came from, its row, and the way to open it. */
+export const SourceFile: React.FC<{
   name: string;
-  /** The original's SHA-256, which "View original" opens it by; null when it isn't known. */
+  /** What the original opens by; null when no single file is known. */
   fileId: string | null;
   row?: number | null;
   privacy: boolean;
-}
-
-/** The file a payment, a record or an account came from, and its row. The one place that shows it. */
-export const SourceFile: React.FC<SourceFileProps> = ({ name, row = null, privacy }) => (
+}> = ({ name, fileId, row = null, privacy }) => (
   <span className="break-words [overflow-wrap:anywhere]">
     {privacy ? HIDDEN : name}
-    {row !== null && `, row ${row}`}
+    {row !== null && `, row ${row}`}{" "}
+    {/* The viewer asks before it shows anything in privacy mode. */}
+    {fileId !== null && <OriginalFileButton fileId={fileId} row={row ?? undefined} />}
   </span>
 );

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import sqlite3
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -61,6 +63,21 @@ def meera(months: list[str]) -> list[Row]:
     ]
 
 
+def _three_equal_funds(conn: sqlite3.Connection, day: str) -> None:
+    """Three purchases of one amount on one day, so nothing tells their three payments apart."""
+    account = conn.execute(
+        "SELECT id FROM accounts WHERE kind = 'mf_folio' AND owner_pan = 'ABCDE1234F' ORDER BY id"
+    ).fetchone()[0]
+    for name in ("Sample Index Fund", "Sample Midcap Fund", "Sample Gilt Fund"):
+        fund = conn.execute("INSERT INTO instruments (kind, name) VALUES ('mutual_fund', ?)", (name,)).lastrowid
+        conn.execute(
+            "INSERT INTO ledger_events (event_type, account_id, instrument_id, trade_date, quantity, price, "
+            "amount, fees, currency, source_kind, dedup_key, occurrence_index, detail, created_at) "
+            "VALUES ('BUY', ?, ?, ?, '100', '400', '40000', '0', 'INR', 'cas_cams', ?, 0, '{}', ?)",
+            (account, fund, day, f"e2e-{name}", f"{day}T00:00:00+00:00"),
+        )
+
+
 def main() -> None:
     # The demo's own dates follow today's, so these do too: the last four whole months.
     firsts = [add_months(month_start(today_ist()), -n) for n in (4, 3, 2, 1)]
@@ -73,9 +90,10 @@ def main() -> None:
         # A bank prints a whole name, which has to have every word of the person's own.
         conn.execute("UPDATE pans SET label = 'Aarav' WHERE pan = 'ABCDE1234F'")
         conn.execute("UPDATE pans SET label = 'Meera' WHERE pan = 'FGHIJ5678K'")
+        _three_equal_funds(conn, f"{months[3]}-11")
         conn.commit()
         funds = conn.execute(
-            "SELECT e.trade_date, e.amount FROM ledger_events e "
+            "SELECT e.trade_date, e.amount, e.fees FROM ledger_events e "
             "JOIN instruments i ON i.id = e.instrument_id JOIN accounts a ON a.id = e.account_id "
             "WHERE i.kind = 'mutual_fund' AND e.event_type = 'BUY' AND a.owner_pan = 'ABCDE1234F' "
             "AND e.trade_date BETWEEN ? AND ? ORDER BY e.trade_date",
@@ -85,7 +103,7 @@ def main() -> None:
             (
                 "aarav-bank.xlsx",
                 hdfc_cells(
-                    aarav(months, [(r[0], r[1]) for r in funds]), opening="900000", start=start,
+                    aarav(months, [(r[0], str(Decimal(r[1]) + Decimal(r[2]))) for r in funds]), opening="900000", start=start,
                     end=month_end(firsts[3]).isoformat(), holder=AARAV,
                 ),
             ),

@@ -37,7 +37,10 @@ const Arrow: React.FC<{ open: boolean }> = ({ open }) => (
 const Typed: React.FC<{ pieces: Result["matched_text"] }> = ({ pieces }) => (
   <>
     {pieces.map((p, i) =>
-      p.hit ? <mark key={i} className="rounded-item bg-highlight-soft text-ink">{p.text}</mark> : p.text
+      p.hit ? <mark key={i} className="rounded-item bg-highlight-soft text-ink">{p.text}</mark> : (
+        // On a phone the line starts at what was typed, or it would be cut off before it.
+        <span key={i} className={i === 0 ? "hidden md:inline" : undefined}>{p.text}</span>
+      )
     )}
   </>
 );
@@ -59,7 +62,8 @@ const Row: React.FC<{ result: Result; startOpen: boolean; inGroup?: boolean } & 
         <span className="grid min-w-0 flex-1 md:grid-cols-2 md:gap-x-4">
           <span className="min-w-0">
             <span className="block truncate font-semibold">{name}</span>
-            <span className="block truncate text-sm text-ink-muted">
+            {/* On a phone this line runs on under the amount, so the matched text has room. */}
+            <span className="block truncate text-sm text-ink-muted max-sm:-mr-24">
               <span className="sm:hidden">{formatDayMonth(r.day)} · </span>
               <span className="md:hidden">{category ?? "No payment"}{typed && " · "}</span>
               {typed && <Typed pieces={r.matched_text} />}
@@ -72,7 +76,7 @@ const Row: React.FC<{ result: Result; startOpen: boolean; inGroup?: boolean } & 
             </span>
           </span>
         </span>
-        <span className="shrink-0 text-right font-semibold tabular-nums">
+        <span className="min-w-24 shrink-0 text-right font-semibold tabular-nums sm:w-36">
           <span className="sr-only">{r.direction === "in" ? "Money in " : "Money out "}</span>
           <span aria-hidden>{r.direction === "in" ? "+ " : "− "}</span>
           <Rupees value={r.amount} privacy={privacy} />

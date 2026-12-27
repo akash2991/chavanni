@@ -159,7 +159,9 @@ def test_one_payment_says_why_and_names_its_file(client: TestClient, world: Worl
     assert detail["paid_for"][0]["name"] == "Sample Flexi Cap Fund"
     source = detail["source"]
     statement, = client.get("/api/bank/overview").json()["accounts"][0]["statements"]
-    assert (source["row"], source["file_id"]) == (7, statement["file_id"])
+    assert source["row"] == 7
+    for opens in (source["file_id"], statement["file_id"]):
+        assert client.get(f"/api/originals/{opens}").json()["file_name"] == statement["file_name"]
     assert client.get("/api/bank/transactions/999").status_code == 404
 
 

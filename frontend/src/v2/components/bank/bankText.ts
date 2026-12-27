@@ -3,7 +3,6 @@ import { formatDayMonth } from "../../../lib/istDate";
 
 export type BankOverview = components["schemas"]["BankOverviewResponse"];
 export type BankAccount = BankOverview["accounts"][number];
-export type BankCategory = BankOverview["categories"][number];
 
 export const HIDDEN = "Hidden in privacy mode";
 const HIDDEN_NAME = "Name hidden";

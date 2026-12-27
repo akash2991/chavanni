@@ -65,6 +65,8 @@ class FileCheck:
     differences: list[Finding] = field(default_factory=list)
     explained: list[Finding] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    # Opens the original (`refs.py`). None in a report saved before this was kept.
+    file_id: str | None = None
 
     def differ(self, text: str, *values: Compared, row: int | None = None) -> None:
         self.differences.append(Finding(text, row, [v for v in values if v.file != v.database]))

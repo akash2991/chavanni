@@ -12,6 +12,7 @@ import type { InboxImportState } from "../../hooks/useInboxImport";
 import { sourceKindLabel } from "../../lib/sourceLabels";
 import { maskPanText } from "../../lib/pan";
 import { screenText } from "../../lib/privacy";
+import { OriginalFileButton } from "../sources/OriginalFile";
 import { Badge, Button, Callout, Card, Input } from "../ui";
 
 function isPasswordRequired(err: unknown): boolean {
@@ -235,6 +236,7 @@ export const InboxHistoryTab: React.FC<{
                         >
                           Read this file again
                         </Button>
+                        <OriginalFileButton fileId={`import-${imp.id}`} />
                       </div>
                       {replaceWaitingFor === imp.id && (
                         <div
