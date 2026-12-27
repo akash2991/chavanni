@@ -53,6 +53,7 @@ from chavanni.web.routes import (
     extensions,
     fx,
     health,
+    holdings_v2,
     imports,
     jobs,
     nps,
@@ -489,6 +490,7 @@ def create_app(
     app.include_router(sample.router)
     app.include_router(portfolio.router)
     app.include_router(contributions.router)
+    app.include_router(holdings_v2.router)
     app.include_router(realized.router)
     app.include_router(us_wallet.router)
     app.include_router(nps.router)

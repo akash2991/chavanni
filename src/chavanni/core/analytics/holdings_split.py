@@ -1,0 +1,225 @@
+"""Holdings grouped by asset type, and each family holding split into one line per person."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from datetime import date
+from decimal import Decimal
+
+from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND, is_summary_deposit
+from chavanni.core.ledger.fixed_deposits import deposit_terms
+from chavanni.core.ledger.models import (
+    HUNDRED,
+    ZERO,
+    ForeignHoldingBreakdown,
+    HoldingSummary,
+    Ledger,
+    ReplayResult,
+    classify_asset_label,
+)
+from chavanni.core.rounding import PAISE, to_paisa
+
+# Leftover dust that a person's own list drops still counts for the family. Anything above these is
+# a real difference and is reported, never spread over the lines.
+UNITS_TOLERANCE = Decimal("0.0000001")
+MONEY_TOLERANCE = PAISE
+
+# In the order they are shown.
+GROUP_LABELS = {
+    "us_stocks": "US stocks & ETFs",
+    "india_stocks": "Indian stocks & ETFs",
+    "mutual_funds": "Mutual funds",
+    "metals": "Gold & silver",
+    "nps": "NPS",
+    "provident": "Provident funds",
+    "fixed_deposits": "Fixed deposits",
+    "cash": "Cash",
+    "other": "Other assets",
+}
+_GROUP_OF_LABEL = {
+    "US Stocks & ETFs": "us_stocks",
+    "Indian Stocks": "india_stocks",
+    "ETFs": "india_stocks",
+    "Equity Mutual Funds": "mutual_funds",
+    "Debt MFs": "mutual_funds",
+    "Liquid & Money Market MFs": "mutual_funds",
+    "Hybrid & Other MFs": "mutual_funds",
+    "Gold": "metals",
+    "Silver": "metals",
+    "Gold & Silver": "metals",
+    "NPS (Retirement)": "nps",
+    "Provident & Fixed (EPF/PPF)": "provident",
+    "Fixed Deposits": "fixed_deposits",
+    "Cash": "cash",
+}
+# Prices that don't come from a market feed.
+_OWN_PRICES = frozenset({"manual", "trade", "statement"})
+_NO_UNITS_KINDS = frozenset({"epf", "ppf", FIXED_DEPOSIT_KIND})
+
+
+def holding_group(ledger: Ledger, h: HoldingSummary) -> str:
+    """The one group a holding is listed in. It follows the asset allocation's own label."""
+    inst = ledger.instruments[h.instrument_id]
+    label = classify_asset_label(
+        h.kind,
+        h.scheme_basis,
+        isin=h.isin,
+        name=h.name,
+        sub_category=h.sub_category,
+        guessed=h.scheme_basis_source == "guess",
+        currency=inst.currency,
+        metal=inst.metal,
+    )
+    return _GROUP_OF_LABEL.get(label, "other")
+
+
+def has_units(h: HoldingSummary) -> bool:
+    """False for a balance, whose stored "1 unit" means nothing."""
+    return not h.us_wallet and h.kind not in _NO_UNITS_KINDS
+
+
+def latest_price_day(holdings: Iterable[HoldingSummary]) -> date | None:
+    """The newest day these holdings have a price for: one typed in or read from a trade or
+    statement counts only when no feed has any."""
+    priced = [h for h in holdings if h.price_date is not None and h.price_source != "ledger"]
+    fed = [h.price_date for h in priced if h.price_source not in _OWN_PRICES]
+    return max((d for d in fed or [h.price_date for h in priced] if d is not None), default=None)
+
+
+@dataclass(frozen=True, slots=True)
+class DepositFigures:
+    rate_pct: str | None
+    maturity_date: str | None
+    principal: Decimal | None
+    # None when no interest is recorded, or the bank gave only a balance.
+    interest: Decimal | None
+
+
+def deposit_figures(
+    ledger: Ledger, replay: ReplayResult, instrument_id: int, *, pan: str | None = None
+) -> DepositFigures | None:
+    """Terms and recorded money of a fixed deposit; None for anything else."""
+    inst = ledger.instruments[instrument_id]
+    if inst.kind != FIXED_DEPOSIT_KIND:
+        return None
+    states = [
+        s
+        for (_account, iid), s in replay.cash_balances.items()
+        if iid == instrument_id and s.balance > ZERO and (pan is None or s.owner_pan == pan)
+    ]
+    summary = is_summary_deposit(inst.kind, inst.metadata)
+    terms = [s.fd_summary_terms if summary else deposit_terms(inst.metadata) for s in states]
+
+    def same(key: str) -> str | None:
+        found = {t.get(key) for t in terms}
+        return found.pop() if len(found) == 1 else None
+
+    principals = [
+        (Decimal(t["principal"]) if t.get("principal") else None)
+        if summary
+        else (s.total_contributions or None)
+        for s, t in zip(states, terms, strict=True)
+    ]
+    known = [p for p in principals if p is not None]
+    interest = ZERO if summary else sum((s.taxable_interest for s in states), ZERO)
+    return DepositFigures(
+        rate_pct=same("rate_pct"),
+        maturity_date=same("maturity_date"),
+        principal=sum(known, ZERO) if known and len(known) == len(principals) else None,
+        interest=interest or None,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class Figures:
+    """The amounts of one row that add up across people. None is not known."""
+
+    cost_basis: Decimal | None = None
+    market_value: Decimal | None = None
+    gain: Decimal | None = None
+    native_cost_basis: Decimal | None = None
+    native_market_value: Decimal | None = None
+    native_gain: Decimal | None = None
+
+
+ADDED_FIGURES = tuple(Figures.__dataclass_fields__)
+
+
+def figures_of(h: HoldingSummary, native: ForeignHoldingBreakdown | None) -> Figures:
+    return Figures(
+        cost_basis=h.cost_basis,
+        market_value=h.market_value,
+        gain=h.unrealized_gain,
+        native_cost_basis=native.native_cost_basis if native else None,
+        native_market_value=native.native_market_value if native else None,
+        native_gain=native.native_unrealized_gain if native else None,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class PersonLine:
+    owner_pan: str
+    holding: HoldingSummary
+    native: ForeignHoldingBreakdown | None
+    # Rounded so that the lines add up to the rounded total.
+    figures: Figures
+    share_pct: Decimal | None
+
+
+@dataclass(frozen=True, slots=True)
+class HoldingSplit:
+    lines: tuple[PersonLine, ...]
+    # Total less the lines, for each figure where that is more than the tolerance.
+    gaps: Mapping[str, Decimal]
+
+
+def round_to_total(parts: Sequence[Decimal], total: Decimal) -> list[Decimal] | None:
+    """The parts to the paisa, adding up to the rounded total. None when they really differ."""
+    if not parts or abs(sum(parts, ZERO) - total) > MONEY_TOLERANCE:
+        return None
+    rounded = [to_paisa(p) for p in parts]
+    left = to_paisa(total) - sum(rounded, ZERO)
+    step = PAISE if left > ZERO else -PAISE
+    # Those that lost the most by rounding get it back first.
+    order = sorted(range(len(parts)), key=lambda i: (rounded[i] - parts[i]) * step)
+    for n in range(int(abs(left) / PAISE)):
+        rounded[order[n % len(order)]] += step
+    return rounded
+
+
+def _share(part: Decimal | None, whole: Decimal | None) -> Decimal | None:
+    return part / whole * HUNDRED if part is not None and whole else None
+
+
+def split_by_person(
+    whole: HoldingSummary,
+    whole_native: ForeignHoldingBreakdown | None,
+    own: Sequence[tuple[str, HoldingSummary, ForeignHoldingBreakdown | None]],
+) -> HoldingSplit:
+    """One line per person who holds it, from each person's own holdings, checked against the total."""
+    total = figures_of(whole, whole_native)
+    figures = [figures_of(h, native) for _pan, h, native in own]
+    gaps: dict[str, Decimal] = {}
+    for name in ADDED_FIGURES:
+        want: Decimal | None = getattr(total, name)
+        parts: list[Decimal | None] = [getattr(f, name) for f in figures]
+        fitted = None
+        if want is not None:
+            fitted = round_to_total([p for p in parts if p is not None], want)
+            if fitted is None or None in parts:
+                fitted = None
+                gaps[name] = want - sum((p for p in parts if p is not None), ZERO)
+        values = fitted or [None if p is None else to_paisa(p) for p in parts]
+        figures = [replace(f, **{name: v}) for f, v in zip(figures, values, strict=True)]
+    if has_units(whole):
+        units_left = whole.units - sum((h.units for _pan, h, _n in own), ZERO)
+        if abs(units_left) > UNITS_TOLERANCE:
+            gaps["units"] = units_left
+    return HoldingSplit(
+        lines=tuple(
+            PersonLine(pan, h, native, f, _share(h.market_value, whole.market_value))
+            for (pan, h, native), f in zip(own, figures, strict=True)
+        ),
+        gaps=gaps,
+    )
