@@ -18,6 +18,7 @@ import { Badge, buttonClass, Callout, Card, Select, Tabs } from "../components/u
 import type { EventEditPayload } from "../lib/eventEdit";
 import { isHufPan, maskPanText, panById } from "../lib/pan";
 import { qualityBrief } from "../lib/quality";
+import { TaxReturns } from "../v2/components/TaxReturns";
 import { plainTaxNote } from "../lib/tax";
 
 type PanDto = components["schemas"]["PanDto"];
@@ -96,7 +97,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
 }) => {
   // Labels still loading for a newly picked year must not show the previous year's rates.
   const taxLabels = loadedTaxLabels?.fy === selectedFy ? loadedTaxLabels : null;
-  const [chosenTab, setTab] = useState<"realized" | "harvest" | "income" | "foreign">("realized");
+  const [chosenTab, setTab] = useState<"realized" | "harvest" | "income" | "foreign" | "returns">("realized");
   const hasForeign = !!selectedPan && !!gains?.foreign_worksheets;
   // The choice is kept while another person or year without foreign shares is on screen.
   const tab = chosenTab === "foreign" && !hasForeign ? "realized" : chosenTab;
@@ -198,6 +199,8 @@ export const TaxPage: React.FC<TaxPageProps> = ({
               ? "Dividends & Interest Income"
               : tab === "foreign"
               ? "Foreign Assets & Tax"
+              : tab === "returns"
+              ? "Tax returns"
               : "Tax & Schedule 112A"}
           </h1>
           <span className="inline-flex items-center gap-1.5 text-sm px-2 py-0.5 rounded-box border border-rule bg-surface-raised">
@@ -211,14 +214,16 @@ export const TaxPage: React.FC<TaxPageProps> = ({
               <span className="font-mono-figure">Family Scope</span>
             )}
           </span>
-          <div className="w-52">
-            <Select
-              label="Financial Year"
-              value={selectedFy}
-              onValueChange={onSelectFy}
-              options={availableFys.map((fy) => ({ value: fy, label: `FY ${fy} (Apr–Mar)` }))}
-            />
-          </div>
+          {tab !== "returns" && (
+            <div className="w-52">
+              <Select
+                label="Financial Year"
+                value={selectedFy}
+                onValueChange={onSelectFy}
+                options={availableFys.map((fy) => ({ value: fy, label: `FY ${fy} (Apr–Mar)` }))}
+              />
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-start gap-2">
@@ -300,6 +305,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
           { value: "harvest", label: "Tax harvesting" },
           { value: "income", label: `Dividends & Interest (${income?.events.length || 0})` },
           ...(hasForeign ? [{ value: "foreign" as const, label: "Foreign assets" }] : []),
+          { value: "returns", label: "Tax returns" },
         ]}
       />
 
@@ -603,6 +609,8 @@ export const TaxPage: React.FC<TaxPageProps> = ({
           selectedFy={selectedFy}
         />
       )}
+
+      {tab === "returns" && <TaxReturns panId={selectedPan} privacy={privacy} />}
 
       {tab === "foreign" && gains && (
         <ForeignAssetsTab
