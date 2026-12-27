@@ -9,7 +9,7 @@ from chavanni.core.bank.reconcile import BY_AMOUNT
 from chavanni.core.bank.store import save_links
 from chavanni.core.broker_deposits import save_broker_deposits
 from tests.bank.test_reconcile import paid, received, us_deposit
-from tests.bank.world import World
+from tests.bank.world import NOW, World
 
 NAMELESS = "DEP TFR RTGS UTR NO: SAMPR00000000000000001"
 STAR_MF = "WDL TFR UPI/DR/500000000001/IndianCl/ICIC/bsestarmfx/note"
@@ -28,6 +28,10 @@ STAR_MF = "WDL TFR UPI/DR/500000000001/IndianCl/ICIC/bsestarmfx/note"
         ("FD BOOKED - 50300000000001 : ASHA SHARMA", DEPOSIT_NAME),
         ("DR FOR SCSS SCHEME - SCSS00000000001", DEPOSIT_NAME),
         ("TRANSFER TO PPF 00000000001", DEPOSIT_NAME),
+        ("INT. AUTO_REDEMPTION 50300000000001", DEPOSIT_NAME),
+        ("DEP TFR NEFT*SAMP0000001*REF1*SHRIRAM FINANCE 0000000000001 AT 00001 TOWN", "Shriram Finance"),
+        ("ACH C- SHRIRAM FINANCE LTD-0000001", "Dividends"),
+        ("NEFT CR-SAMP0000001-SHRIRAM SHARMA-ASHA SHARMA-REF1", None),
         # A bank branch, a refund, and words typed on a transfer to a person.
         ("NEFT CR-SAMP0000001-BANK OF INDIA MUMBAI-ASHA SHARMA-REF1", None),
         ("CEMTEX DEP ITDTAX REFUND 2025-26", None),
@@ -206,3 +210,119 @@ def test_public_names_and_bank_wording_are_filed(world: World) -> None:
         paid("2025-05-09", "1500", "CBDT/BANK REFERENCE NO:X1/ONLINE"),
     ], who="Ravi")
     assert [t.category for t in world.book().txns] == ["rent_received", "needs_review", "insurance", "tax"]
+
+
+IND_WEALTH = "WDL TFR INB Ind Wealth 0000000000001 AT 00001 TOWN"
+FROM_LENDER = "NEFT CR-SAMP0000001-SHRIRAM FINANCE LIMITED-ASHA SHARMA-SAMPN00000000001"
+TO_LENDER = "NEFT DR-SAMP0000001-SHRIRAM FINANCE LIMITED-NETBANK, MUM-SAMPN00000000002-PAY"
+
+
+def filed(world: World) -> list[str]:
+    return [t.category for t in world.book().txns]
+
+
+def choose(world: World, txn_id: int, category: str) -> None:
+    with world.conn:
+        world.conn.execute("INSERT INTO bank_choices VALUES (?, ?, ?)", (txn_id, category, NOW))
+
+
+def pay_out(world: World, day: str, amount: str, number: str, bank: str = "Sample Bank") -> None:
+    """Interest that a deposit earns and pays out on one day."""
+    for event_type in ("INTEREST", "WITHDRAWAL"):
+        world.deposit(day, amount, number, event_type=event_type, bank=bank)
+
+
+def test_a_closed_deposit_pays_interest_and_principal_apart(world: World) -> None:
+    world.deposit("2025-05-06", "30000", NUMBERS[0])
+    pay_out(world, "2025-11-06", "1047", NUMBERS[0])
+    world.deposit("2025-11-06", "30000", NUMBERS[0], event_type="WITHDRAWAL")
+    world.bank([
+        paid("2025-05-06", "30000", f"FD BOOKED - {NUMBERS[0]} : ASHA SHARMA"),
+        received("2025-11-06", "1047", f"INT. AUTO_REDEMPTION {NUMBERS[0]}"),
+        received("2025-11-06", "30000", f"PRIN AND INT AUTO_REDEEM {NUMBERS[0]}"),
+    ])
+    assert world.statuses("deposits") == ["matched"] * 3
+    assert filed(world) == ["investments", "interest", "investment_sold"]
+
+
+def test_interest_of_another_deposit_is_interest_but_not_matched(world: World) -> None:
+    pay_out(world, "2025-11-06", "1047", NUMBERS[0])
+    world.bank([received("2025-11-06", "1047", f"INT. AUTO_REDEMPTION {NUMBERS[1]}")])
+    assert world.statuses("deposits") == ["no_investment", "no_payment"]
+    assert filed(world) == ["interest"]
+
+
+def test_a_deposit_with_a_company_that_also_lends(world: World) -> None:
+    bank = "Shriram Finance"
+    world.deposit("2025-05-06", "80000", "SF00000000001", bank=bank)
+    pay_out(world, "2025-08-06", "1743", "SF00000000001", bank)
+    world.deposit("2025-11-06", "80000", "SF00000000001", event_type="WITHDRAWAL", bank=bank)
+    world.bank([
+        paid("2025-05-06", "80000", TO_LENDER),
+        received("2025-08-06", "1743", FROM_LENDER),
+        # A loan's instalment on the day of a payout, and later one as large as the deposit.
+        paid("2025-08-06", "6137", TO_LENDER),
+        received("2025-11-07", "80000", FROM_LENDER),
+        paid("2026-01-06", "80000", TO_LENDER),
+    ])
+    assert world.statuses("deposits") == ["matched"] * 3
+    assert sorted(filed(world)) == [
+        "interest", "investment_sold", "investments", "needs_review", "needs_review",
+    ]
+
+
+def test_a_lenders_payment_never_matches_a_deposit_with_someone_else(world: World) -> None:
+    world.deposit("2025-05-06", "6137", NUMBERS[0])
+    world.bank([paid("2025-05-06", "6137", TO_LENDER)])
+    assert world.statuses("deposits") == ["no_payment"]
+    assert filed(world) == ["needs_review"]
+
+
+def test_calling_a_lenders_payment_an_investment_asks_for_its_record(world: World) -> None:
+    world.bank([paid("2025-05-06", "80000", TO_LENDER)])
+    assert world.items("deposits") == []
+    (txn,) = world.book().txns
+    choose(world, txn.id, "investments")
+    assert world.statuses("deposits") == ["no_investment"]
+
+
+def test_calling_a_payout_interest_keeps_its_match(world: World) -> None:
+    pay_out(world, "2025-08-06", "1743", "SF00000000001", "Shriram Finance")
+    world.bank([received("2025-08-06", "1743", FROM_LENDER)])
+    (txn,) = world.book().txns
+    choose(world, txn.id, "interest")
+    assert world.statuses("deposits") == ["matched"]
+
+
+def test_a_payment_to_indwealth_can_be_for_a_deposit(world: World) -> None:
+    world.deposit("2025-05-06", "80000", "SF00000000001", bank="Shriram Finance")
+    world.bank([paid("2025-05-06", "80000", IND_WEALTH)])
+    assert world.statuses("deposits") == ["matched"]
+    assert filed(world) == ["investments"]
+
+
+def test_a_fund_record_comes_before_a_deposit_even_when_it_is_further_away(world: World) -> None:
+    world.deposit("2025-05-06", "80000", NUMBERS[0])
+    world.event("2025-05-09", "80000")
+    world.bank([paid("2025-05-06", "80000", IND_WEALTH)])
+    assert (world.statuses(), world.statuses("deposits")) == (["matched"], ["no_payment"])
+
+
+def test_a_us_record_comes_before_a_deposit(world: World) -> None:
+    save_broker_deposits(world.conn, [us_deposit(amount_inr="80000", gst_inr=None)])
+    world.deposit("2025-05-06", "80000", NUMBERS[0])
+    world.bank([paid("2025-05-06", "80000", "UPI-INDMONEY-X@SAMPLE-SAMP0000001-500000000001-PAY")])
+    assert (world.statuses("us"), world.statuses("deposits")) == (["matched"], ["no_payment"])
+
+
+def test_a_deposit_is_not_chosen_while_a_fund_record_still_fits(world: World) -> None:
+    world.deposit("2025-05-06", "80000", NUMBERS[0])
+    world.event("2025-05-06", "80000")
+    world.bank([paid(day, "80000", IND_WEALTH) for day in ("2025-05-06", "2025-05-06")])
+    assert "matched" not in world.statuses() + world.statuses("deposits")
+
+
+def test_money_back_from_indwealth_is_not_a_deposits(world: World) -> None:
+    world.deposit("2025-05-06", "80000", NUMBERS[0], event_type="WITHDRAWAL")
+    world.bank([received("2025-05-06", "80000", "NEFT CR-SAMP0000001-IND WEALTH-ASHA SHARMA-REF1")])
+    assert world.statuses("deposits") == ["no_payment"]

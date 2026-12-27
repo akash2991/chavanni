@@ -91,7 +91,7 @@ class World:
 
     def deposit(
         self, day: str, amount: str, number: str, *, event_type: str = "CONTRIBUTION",
-        kind: str = "fixed_deposit",
+        kind: str = "fixed_deposit", bank: str = "Sample Bank",
     ) -> None:
         """Money into, or out of, Asha's deposit with this number."""
         with write_tx(self.conn):
@@ -99,6 +99,6 @@ class World:
                 terms = json.dumps({"fixed_deposit": {"reference": number}})
                 self.deposits[number] = self.conn.execute(
                     "INSERT INTO instruments (kind, name, metadata) VALUES (?, ?, ?)",
-                    (kind, f"Sample Bank FD ••{number[-4:]}", terms),
+                    (kind, f"{bank} FD ••{number[-4:]}", terms),
                 ).lastrowid
         self.event(day, amount, event_type=event_type, instrument=self.deposits[number])

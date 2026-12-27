@@ -15,8 +15,8 @@ from __future__ import annotations
 import hashlib
 import re
 import sqlite3
-from collections import defaultdict
-from collections.abc import Callable, Iterable, Sequence
+from collections import Counter, defaultdict
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -93,6 +93,8 @@ class Movement:
     usd: Decimal | None = None
     # What the bank may show instead: the amount with a tax it charged separately.
     other_amounts: tuple[Decimal, ...] = ()
+    # A deposit's interest paid out, rather than its principal coming back.
+    interest: bool = False
 
 
 @dataclass(slots=True, eq=False)
@@ -106,6 +108,8 @@ class Payment:
     # GST and TCS the bank took in rows of their own.
     extra: Decimal = ZERO
     usd: Decimal | None = None
+    # Set when this could be a loan's payment: only a deposit with this company makes it an investment.
+    lender: str = ""
 
     @property
     def first(self) -> Txn:
@@ -180,12 +184,21 @@ class Reconciliation:
 
     def matched_categories(self) -> dict[int, str]:
         """The category of each bank payment that has its investment record."""
-        kinds = {cat.IN: cat.INVESTMENT_SOLD, cat.OUT: cat.INVESTMENTS}
         return {
-            t.id: "dividend" if i.channel == cat.DIVIDENDS else kinds[t.direction]
+            t.id: _matched_category(i, p, t.direction)
             for i in self.items if i.status in (MATCHED, MATCHED_FAMILY)
             for p in i.payments for t in p.txns
         }
+
+
+def _matched_category(item: Item, payment: Payment, direction: str) -> str:
+    if item.channel == cat.DIVIDENDS:
+        return "dividend"
+    if direction == cat.OUT:
+        return cat.INVESTMENTS
+    # A group may hold both a deposit's interest and its principal: the amount says which this is.
+    paid_out = [m for m in item.movements if m.amount == payment.amount] or item.movements
+    return "interest" if all(m.interest for m in paid_out) else cat.INVESTMENT_SOLD
 
 
 # --- What was invested -----------------------------------------------------------------------
@@ -226,7 +239,7 @@ def _event_movement(ledger: Ledger, ev: LedgerEvent) -> Movement | None:
             return None
         channel, direction, amount = cat.MUTUAL_FUNDS, cat.IN, ev.amount - ev.fees
     elif ev.event_type in ("CONTRIBUTION", "WITHDRAWAL") and kind in (FIXED_DEPOSIT_KIND, "ppf"):
-        # INTEREST stays inside the deposit, so it has no bank payment.
+        # INTEREST stays inside the deposit. Paid out, it has a WITHDRAWAL of its own.
         channel = cat.DEPOSITS
         direction = cat.OUT if ev.event_type == "CONTRIBUTION" else cat.IN
         amount = ev.amount
@@ -257,7 +270,21 @@ def _event_movement(ledger: Ledger, ev: LedgerEvent) -> Movement | None:
 
 def load_movements(conn: sqlite3.Connection, ledger: Ledger) -> tuple[list[Movement], tuple[str, ...]]:
     """Every investment movement that has a bank side, and what kept some from being read."""
-    found = [m for ev in ledger.events if (m := _event_movement(ledger, ev)) is not None]
+    # Interest a deposit paid out is recorded as earned and withdrawn on one day.
+    earned = Counter(
+        (ev.account_id, ev.instrument_id, ev.trade_date, ev.amount)
+        for ev in ledger.events if ev.event_type == "INTEREST"
+    )
+    found: list[Movement] = []
+    for ev in ledger.events:
+        movement = _event_movement(ledger, ev)
+        if movement is None:
+            continue
+        payout = (ev.account_id, ev.instrument_id, ev.trade_date, ev.amount)
+        if ev.event_type == "WITHDRAWAL" and earned[payout]:
+            earned[payout] -= 1
+            movement.interest = True
+        found.append(movement)
     problems: tuple[str, ...] = ()
     try:
         deposits = load_broker_deposits(conn)
@@ -313,12 +340,20 @@ def investment_payments(book: BankBook) -> list[Payment]:
         chosen = book.choices.get(t.id) or book.rules.get((t.party.payee, t.direction))
         if t.pair_id is not None or t.other_owner or t.amount <= cat.TEST_PAYMENT_MAX:
             continue
-        if chosen and chosen not in (cat.INVESTMENTS, cat.INVESTMENT_SOLD, "dividend"):
+        claimed = chosen in (cat.INVESTMENTS, cat.INVESTMENT_SOLD, "dividend")
+        # Interest is what a deposit pays, so calling a payment that doesn't rule a deposit out.
+        may_be_interest = (
+            chosen == "interest" and t.provider is not None and t.provider.channels == (cat.DEPOSITS,)
+        )
+        if chosen and not claimed and not may_be_interest:
             continue
         if deal := _DEAL_RE.search(t.narration):
             deals[(t.account.id, deal[1])].append(t)
         elif t.channels:
             payments.append(Payment([t], t.channels, _provider_name(t), t.amount))
+        elif t.provider is not None:
+            lender = "" if claimed else t.provider.name
+            payments.append(Payment([t], t.provider.channels, t.provider.name, t.amount, lender=lender))
         elif chosen:
             payments.append(Payment([t], (cat.OTHER_INVESTMENT,), _provider_name(t), t.amount))
     for rows in deals.values():
@@ -360,6 +395,8 @@ class _Matcher:
         self.all_movements = movements
         # Payments matched by amount and date alone.
         self.guessed: set[int] = set()
+        # Whether a payment to an app may now be for a deposit: only once funds and US are matched.
+        self.last_resorts = False
 
     def in_window(self, m: Movement, p: Payment) -> bool:
         if m.channel not in p.channels or m.direction != p.first.direction:
@@ -368,6 +405,10 @@ class _Matcher:
         if m.channel == cat.BROKER and m.provider.casefold() != p.provider.casefold():
             return False
         if (p.first.id, m.key) in self.rejected:
+            return False
+        if p.lender and not _names(m.name, p.lender):
+            return False  # A deposit with someone else.
+        if _last_resort(m, p) and (m.direction != cat.OUT or not self.last_resorts):
             return False
         if m.channel == cat.DEPOSITS and m.refs:
             printed = deposit_numbers(p.first.narration)
@@ -422,7 +463,9 @@ class _Matcher:
         self.movements = [m for m in self.movements if id(m) not in gone_m]
         self.payments = [p for p in self.payments if id(p) not in gone_p]
 
-    def one_to_one(self, allowed: Callable[[tuple[int, ...]], bool]) -> None:
+    def one_to_one(
+        self, allowed: Callable[[tuple[int, ...]], bool], without: Collection[int] = ()
+    ) -> None:
         by_day: dict[date, list[int]] = defaultdict(list)
         for j, p in enumerate(self.payments):
             by_day[p.first.posted].append(j)
@@ -433,6 +476,8 @@ class _Matcher:
                 yield from by_day.get(m.day + timedelta(days=shift), ())
 
         def rank(m: Movement, p: Payment) -> tuple[int, ...] | None:
+            if id(p) in without:
+                return None
             score = self.rank(m, p)
             return score if score is not None and allowed(score) and self.trusted(m, p) else None
 
@@ -508,6 +553,15 @@ class _Matcher:
         self.one_to_one(lambda _r: True)
         self.sums()
         self.equal_groups()
+        self.app_deposits()
+
+    def app_deposits(self) -> None:
+        """A payment to an app that also sells deposits, when no fund or US record fits it."""
+        fits_better = {
+            id(p) for p in self.payments if any(self.rank(m, p) is not None for m in self.movements)
+        }
+        self.last_resorts = True
+        self.one_to_one(lambda _r: True, without=fits_better)
 
     def twin_movement(self, m: Movement) -> tuple[object, ...]:
         # Two funds bought for the same amount on one day are paid by two equal debits: either way
@@ -520,7 +574,7 @@ class _Matcher:
     def twin_payment(self, p: Payment) -> tuple[object, ...]:
         return (
             p.first.account.id, p.first.posted, p.first.direction, p.amount, p.extra, p.usd,
-            p.channels, p.provider, p.refs & self.shared_refs,
+            p.channels, p.provider, p.lender, p.refs & self.shared_refs,
         )
 
     def equal_groups(self) -> None:
@@ -610,8 +664,13 @@ class _Matcher:
                 self.take([m], parts)
 
 
+def _last_resort(m: Movement, p: Payment) -> bool:
+    """Whether this is a deposit and a payment to an app that is more often for something else."""
+    return m.channel == cat.DEPOSITS and p.channels[0] != cat.DEPOSITS
+
+
 def _names(narration: str, company: str) -> bool:
-    """Whether the bank's text holds the start of a company's name, spaced or not."""
+    """Whether a text holds the start of a company's name, spaced or not."""
     key = re.sub(r"[^A-Z0-9]", "", re.sub(r"\b(?:LTD|LIMITED)\b", "", company.upper()))[:8]
     return len(key) >= 3 and key in re.sub(r"[^A-Z0-9]", "", narration.upper())
 
@@ -633,7 +692,8 @@ def reconcile(conn: sqlite3.Connection, ledger: Ledger, book: BankBook) -> Recon
     matcher = _Matcher(book, movements, payments, rejected)
     matcher.run()
     linked = {t.id for i in result.items for p in i.payments for t in p.txns}
-    matcher.by_amount([t for t in unexplained(book) if t.id not in linked])
+    # One that names a company is explained as far as it can be: by that company's records.
+    matcher.by_amount([t for t in unexplained(book) if t.id not in linked and t.provider is None])
     for ms, ps in matcher.found:
         _add_match(result, ms, ps, "auto", BY_AMOUNT if id(ps[0]) in matcher.guessed else "")
     _add_open(result, book, matcher, conn)
@@ -753,6 +813,8 @@ def _add_open(result: Reconciliation, book: BankBook, matcher: _Matcher, conn: s
     ).fetchall()
     for p in matcher.payments:
         rivals_m = [m for m in matcher.movements if matcher.rank(m, p) is not None]
+        if p.lender and not rivals_m:
+            continue  # Perhaps a loan's payment, so nothing says an investment is missing.
         t = p.first
         item = Item(NO_INVESTMENT, p.channels[0], t.account.owner_id, t.direction, t.posted, payments=[p])
         if rivals_m:

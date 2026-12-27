@@ -95,8 +95,9 @@ def _rule(category: str, direction: str, words: str, reason: str) -> _Rule:
 _BANK_RULES = (
     _rule("tax", OUT, r"^TAX RECOVERY|\bTCS (?:CHARGES|RECOVERY)\b", "Tax the bank deducted"),
     _rule("tax", OUT, r"^CBDT/", "Tax payment"),
-    _rule(INVESTMENT_SOLD, IN, r"^MATURED [RF]D|AUTO[_ ]REDEEM|^[RF]D CLOSURE", "Deposit paid out"),
-    _rule("interest", IN, r"\bINTEREST\b|\bINT\. ?PD\b|^INT\. AUTO", "Interest from the bank"),
+    _rule("interest", IN, r"^INT(?:\.|EREST) ?AUTO", "Interest from the bank"),
+    _rule(INVESTMENT_SOLD, IN, r"^MATURED [RF]D|AUTO[_ ]REDE(?:EM|MPTION)|^[RF]D CLOSURE", "Deposit paid out"),
+    _rule("interest", IN, r"\bINTEREST\b|\bINT\. ?PD\b", "Interest from the bank"),
     _rule(INVESTMENTS, OUT, r"^[FR]D (?:THROUGH|BOOKED)|\b[RF]D INSTALL?MENT", "Fixed or recurring deposit"),
     _rule("dividend", IN, r"\bDIV\b|DIVIDEND|FIN ?DIV|^ACH C-|^CEMTEX DEP ACHCR", "Paid by a company to its shareholders"),
     # The start of "Rent or Security Deposit", which banks offer as a payment purpose.

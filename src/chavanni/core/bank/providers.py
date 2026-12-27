@@ -27,10 +27,15 @@ class Provider:
     channels: tuple[str, ...]
     # How the bank names it.
     pattern: re.Pattern[str]
+    # A company that also lends. A payment may be a loan's, so only a record of a deposit with this
+    # company, or the person's own choice, makes it an investment.
+    also_lends: bool = False
 
 
-def _provider(name: str, channels: tuple[str, ...], pattern: str) -> Provider:
-    return Provider(name, channels, re.compile(pattern, re.IGNORECASE))
+def _provider(
+    name: str, channels: tuple[str, ...], pattern: str, *, also_lends: bool = False
+) -> Provider:
+    return Provider(name, channels, re.compile(pattern, re.IGNORECASE), also_lends)
 
 
 # The names of kinds with no company of their own, and of anything a person marks by hand.
@@ -42,7 +47,7 @@ OTHER_NAME = "Other investments"
 PROVIDERS = (
     _provider(
         DEPOSIT_NAME, (DEPOSITS,),
-        r"^[FR]D THROUGH|^[FR]D BOOKED|\b[RF]D INSTALL?MENT|^MATURED [RF]D|AUTO[_ ]REDEEM"
+        r"^[FR]D THROUGH|^[FR]D BOOKED|\b[RF]D INSTALL?MENT|^MATURED [RF]D|AUTO[_ ]REDE(?:EM|MPTION)"
         r"|^[RF]D CLOSURE"
         # Government savings schemes, but not in what someone typed on a transfer to a person.
         r"|^(?!.*(?:\bUPI\b|\bIMPS|NEFT|RTGS|-TPT-|\d{11,} OF )|FT-)"
@@ -60,15 +65,17 @@ PROVIDERS = (
         r"|\bMUTU(?:A|AL)?(?= \d|-|$)|\bNIPPON INDIA\b|\bBANK OF INDIA M\b|\bCANARA ROBECO\b"
         r"|\bPARAG PARIKH\b|MF REDEMPTION",
     ),
-    # INDmoney was INDwealth before; both its funds and its US account are paid under either name.
-    _provider("INDmoney", (MUTUAL_FUNDS, US), r"IND ?WEALTH|INDMONEYMF"),
-    _provider("INDmoney", (US, MUTUAL_FUNDS), r"IND ?MONEY"),
+    # INDmoney was INDwealth before; its funds, US account and deposits are paid under either name.
+    _provider("INDmoney", (MUTUAL_FUNDS, US, DEPOSITS), r"IND ?WEALTH|INDMONEYMF"),
+    _provider("INDmoney", (US, MUTUAL_FUNDS, DEPOSITS), r"IND ?MONEY"),
     _provider("Vested", (US,), r"\bVESTED\b"),
     _provider("Groww", (BROKER, MUTUAL_FUNDS), r"GROWW"),
     _provider("Upstox", (BROKER,), r"UPSTOX"),
     _provider("Angel One", (BROKER,), r"ANGEL ?ONE"),
     _provider("Portfolio management", (OTHER_INVESTMENT,), r"CAPITAL ?MIND|\bPMS\b"),
     _provider(DIVIDEND_NAME, (DIVIDENDS,), r"^ACH C-|^CEMTEX DEP ACHCR|\bDIV\b|DIVIDEND|FIN ?DIV"),
+    # After dividends: a listed company also pays those. The bank may cut the name short.
+    _provider("Shriram Finance", (DEPOSITS,), r"\bSHRIRAM FINANCE?\b", also_lends=True),
 )
 
 
