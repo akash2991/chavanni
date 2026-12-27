@@ -3,6 +3,7 @@ import type { components } from "../api/schema";
 import type { OverviewNavigate } from "../lib/overview";
 import { OverviewAllocation } from "../components/overview/OverviewAllocation";
 import { OverviewAllocationTable } from "../components/overview/OverviewAllocationTable";
+import { OverviewContributions } from "../components/overview/OverviewContributions";
 import { OverviewFreshness } from "../components/overview/OverviewFreshness";
 import { OverviewHero } from "../components/overview/OverviewHero";
 import { OverviewMarginNotes } from "../components/overview/OverviewMarginNotes";
@@ -18,6 +19,8 @@ type OverviewResponse = components["schemas"]["OverviewResponse"];
 
 export interface OverviewPageProps {
   data: OverviewResponse;
+  panId: string;
+  bucket: string;
   privacy: boolean;
   themeKey: string;
   selectedPeriod: string;
@@ -36,6 +39,8 @@ export interface OverviewPageProps {
 
 export const OverviewPage: React.FC<OverviewPageProps> = ({
   data,
+  panId,
+  bucket,
   privacy,
   themeKey,
   selectedPeriod,
@@ -111,6 +116,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <OverviewTopHoldings data={data} privacy={privacy} themeKey={themeKey} onNavigate={onNavigate} />
           <OverviewMovers data={data} privacy={privacy} onNavigate={onNavigate} />
           <OverviewAllocationTable data={data} privacy={privacy} />
+          <OverviewContributions panId={panId} bucket={bucket} refreshToken={data} privacy={privacy} />
           <OverviewRecentActivity data={data} privacy={privacy} onNavigate={onNavigate} />
         </div>
         <OverviewMarginNotes

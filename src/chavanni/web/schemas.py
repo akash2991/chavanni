@@ -5057,3 +5057,54 @@ class ManualFxRateRequest(BaseModel):
 
 class DeleteManualFxRateResponse(BaseModel):
     deleted: bool
+
+
+class ContributionSplitDto(BaseModel):
+    """`sip` and `lump_sum` add up to `total`. A figure is null when only unknown amounts are left."""
+
+    sip: str | None
+    sip_by_pattern: str = Field(
+        description="Part of `sip` worked out from repeated amounts, not marked as a SIP: an estimate."
+    )
+    lump_sum: str | None
+    total: str | None
+    sip_count: int
+    sip_by_pattern_count: int
+    lump_sum_count: int
+    unknown_count: int = Field(description="Payments with no known amount, in none of the figures.")
+
+
+class FundContributionRowDto(BaseModel):
+    pan_id: str | None
+    label: str
+    split: ContributionSplitDto
+
+
+class FundContributionsDto(BaseModel):
+    rows: list[FundContributionRowDto]
+    total: ContributionSplitDto
+
+
+class UsDepositRowDto(BaseModel):
+    pan_id: str | None
+    label: str
+    inr: ContributionSplitDto = Field(description="Rupees paid, GST included.")
+    usd: ContributionSplitDto
+
+
+class UsDepositsDto(BaseModel):
+    rows: list[UsDepositRowDto]
+    total_inr: ContributionSplitDto
+    total_usd: ContributionSplitDto
+    gst_inr: str | None = Field(description="GST inside `total_inr`, as far as known.")
+    gst_unknown_count: int
+
+
+class ContributionsResponse(BaseModel):
+    """New money put in. The two parts are never added together, nor into invested or net worth."""
+
+    mutual_funds: FundContributionsDto | None
+    us_deposits: UsDepositsDto | None
+    us_deposits_errors: list[str] = Field(
+        description="What is wrong with the saved deposits. Then none of them are counted."
+    )
