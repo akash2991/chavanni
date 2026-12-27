@@ -163,6 +163,8 @@ class OverviewHoldingData:
     pending_bonus_note: str | None
     native_currency: str | None = None
     native_market_value: str | None = None
+    native_unrealized_gain: str | None = None
+    native_unrealized_gain_pct: str | None = None
 
 
 @dataclass(slots=True)
@@ -341,6 +343,10 @@ def _map_overview_holding(
         pending_bonus_note=h.pending_bonus_note,
         native_currency=native.native_currency if native is not None else None,
         native_market_value=_s(native.native_market_value) if native is not None else None,
+        native_unrealized_gain=_s(native.native_unrealized_gain) if native is not None else None,
+        native_unrealized_gain_pct=(
+            _s(native.native_unrealized_gain_pct, 1) if native is not None else None
+        ),
     )
 
 

@@ -2,6 +2,8 @@ import React, { useMemo } from "react";
 import type { components } from "../../api/schema";
 import { dateAxis } from "../../charts/dateAxis";
 import { LedgerChart } from "../../charts/LedgerChart";
+import { currencySymbol } from "../../lib/manualEntry";
+import { fromRupees, pastAmountsNote, rupeeSymbol, tableRupees, useCurrency } from "../../lib/currency";
 
 type HoldingDetailResponse = components["schemas"]["HoldingDetailResponse"];
 
@@ -10,6 +12,14 @@ export const HoldingDetailPriceChart: React.FC<{
   privacy: boolean;
   themeKey: string;
 }> = ({ detail, privacy, themeKey }) => {
+  const view = useCurrency();
+  const currency = (detail.holding.currency || "INR").toUpperCase();
+  // A foreign holding's own prices, unless everything is switched to rupees.
+  const ownPrices =
+    currency !== "INR" &&
+    view.choice !== "INR" &&
+    detail.price_history.every((p) => p.native_price != null);
+  const symbol = ownPrices ? currencySymbol(currency) : rupeeSymbol(view);
   const detailPriceOption = useMemo(() => {
     const hist = detail?.price_history || [];
     return (tokens: ReturnType<typeof import("../../charts/theme").readChartTokens>) => {
@@ -30,7 +40,7 @@ export const HoldingDetailPriceChart: React.FC<{
           backgroundColor: tokens.surfaceRaised,
           borderColor: tokens.rule,
           textStyle: { color: tokens.ink, fontSize: 12 },
-          ...(privacy ? { valueFormatter: () => "₹ •••••" } : {}),
+          ...(privacy ? { valueFormatter: () => `${symbol} •••••` } : {}),
         },
         grid: { left: 48, right: 12, top: 12, bottom: 24 },
         xAxis: dateAxis(tokens, 10),
@@ -40,7 +50,7 @@ export const HoldingDetailPriceChart: React.FC<{
           axisLabel: {
             color: tokens.inkMuted,
             fontSize: 10,
-            ...(privacy ? { formatter: () => "₹••••" } : {}),
+            ...(privacy ? { formatter: () => `${symbol}••••` } : {}),
           },
           splitLine: { lineStyle: { color: tokens.rule, type: "dashed" as const } },
         },
@@ -51,12 +61,17 @@ export const HoldingDetailPriceChart: React.FC<{
             showSymbol: false,
             lineStyle: { color: tokens.main, width: 2 },
             areaStyle: { color: areaGrad },
-            data: hist.map((p) => [p.as_of, Number(p.price)]),
+            data: hist.map((p) => [
+              p.as_of,
+              ownPrices
+                ? Number(p.native_price)
+                : Number(fromRupees(Number(p.price), view).toFixed(2)),
+            ]),
           },
         ],
       };
     };
-  }, [detail, privacy]);
+  }, [detail, privacy, ownPrices, symbol, view]);
 
   if (detail.price_history.length <= 1) return null;
   const firstDay = detail.price_history[0].as_of;
@@ -66,16 +81,26 @@ export const HoldingDetailPriceChart: React.FC<{
   return (
             <LedgerChart
               title="Price / NAV history"
-              subtitle={adjusted ? "Adjusted for splits and bonuses" : undefined}
+              subtitle={`In ${symbol}${ownPrices ? "" : pastAmountsNote(view)}${adjusted ? " · Adjusted for splits and bonuses" : ""}`}
               ariaSummary="Historical price chart"
               height={170}
               themeKey={`${themeKey}-${privacy}`}
               buildOption={detailPriceOption}
-              tableHeaders={["Date", "Price (₹)", "Source"]}
+              tableHeaders={["Date", `Price (${symbol})`, "Source"]}
               tableRows={detail.price_history
                 .slice(-20)
                 .reverse()
-                .map((p) => [p.as_of, privacy ? "₹ •••••" : p.price, p.source])}
+                .map((p) => [
+                  p.as_of,
+                  privacy
+                    ? `${symbol} •••••`
+                    : ownPrices
+                      ? p.native_price!
+                      : rupeeSymbol(view) === "₹"
+                        ? p.price
+                        : tableRupees(p.price, privacy, view),
+                  p.source,
+                ])}
             />
   );
 };

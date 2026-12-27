@@ -5,6 +5,7 @@ import { LedgerChart } from "../charts/LedgerChart";
 import { EmptyState } from "../components/common/EmptyState";
 import { InfoTip } from "../components/common/InfoTip";
 import { QualityBadge } from "../components/common/QualityBadge";
+import { rupeeSymbol, tableRupees, useCurrency } from "../lib/currency";
 import { Money } from "../components/money/Money";
 import { FundLookThroughTable } from "../components/overlap/FundLookThroughTable";
 import { OverlapMatrix } from "../components/overlap/OverlapMatrix";
@@ -30,6 +31,7 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
   themeKey,
   onRunJob,
 }) => {
+  const view = useCurrency();
   const [syncingMf, setSyncingMf] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const sectorOption = useMemo(
@@ -314,7 +316,7 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
           {data.all_direct ? (
             <>
               <div className="text-xl font-semibold text-gain">
-                ₹0 · All Direct ✓
+                {rupeeSymbol(view)}0 · All Direct ✓
               </div>
               <div className="text-xs text-ink-muted">
                 No plan commission drag
@@ -353,10 +355,10 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
           headingLevel={2}
           themeKey={themeKey}
           buildOption={sectorOption}
-          tableHeaders={["Sector", "Value (₹)", "Weight %"]}
+          tableHeaders={["Sector", `Value (${rupeeSymbol(view)})`, "Weight %"]}
           tableRows={data.sector_allocation.map((s) => [
             s.label,
-            privacy ? "₹ •••••" : Number(s.value).toLocaleString("en-IN"),
+            tableRupees(s.value, privacy, view),
             `${s.pct}%`,
           ])}
         />
@@ -367,10 +369,10 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
           headingLevel={2}
           themeKey={themeKey}
           buildOption={capOption}
-          tableHeaders={["Market Cap", "Value (₹)", "Weight %"]}
+          tableHeaders={["Market Cap", `Value (${rupeeSymbol(view)})`, "Weight %"]}
           tableRows={data.market_cap_allocation.map((s) => [
             s.label,
-            privacy ? "₹ •••••" : Number(s.value).toLocaleString("en-IN"),
+            tableRupees(s.value, privacy, view),
             `${s.pct}%`,
           ])}
         />

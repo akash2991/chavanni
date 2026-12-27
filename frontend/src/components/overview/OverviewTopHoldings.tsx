@@ -3,6 +3,7 @@ import type { components } from "../../api/schema";
 import { LedgerChart } from "../../charts/LedgerChart";
 import { DualMoney } from "../money/DualMoney";
 import type { OverviewNavigate } from "../../lib/overview";
+import { pastAmountsNote, rupeeSymbol, tableRupees, useCurrency } from "../../lib/currency";
 import { fmtCompactInr } from "../../lib/overview";
 import { buildMonthlyCashflowOption } from "../../lib/overviewCharts";
 import { Button, Callout, Card } from "../ui";
@@ -15,6 +16,8 @@ export const OverviewTopHoldings: React.FC<{
   themeKey: string;
   onNavigate: OverviewNavigate;
 }> = ({ data, privacy, themeKey, onNavigate }) => {
+  const view = useCurrency();
+  const symbol = rupeeSymbol(view);
   const [topHoldingsShowTable, setTopHoldingsShowTable] = useState(false);
   const topHoldings = useMemo(() => data.top_holdings || [], [data.top_holdings]);
   const monthlyCfs = useMemo(() => data.monthly_cashflows || [], [data.monthly_cashflows]);
@@ -24,8 +27,8 @@ export const OverviewTopHoldings: React.FC<{
   );
   const maxTopWeight = Math.max(1, ...topHoldings.map((h) => Number(h.weight_pct || 0)));
   const monthlyCashflowOption = useMemo(
-    () => buildMonthlyCashflowOption(monthlyCfs, privacy),
-    [monthlyCfs, privacy]
+    () => buildMonthlyCashflowOption(monthlyCfs, privacy, view),
+    [monthlyCfs, privacy, view]
   );
   const unclearMonths = useMemo(
     () => monthlyCfs.filter((m) => m.unclear),
@@ -169,18 +172,18 @@ export const OverviewTopHoldings: React.FC<{
             <div>
               <LedgerChart
                 title="Monthly Cashflows (Last 12M)"
-                subtitle={`Net 12M flow: ${fmtCompactInr(net12mInflow, privacy)}`}
+                subtitle={`Net 12M flow: ${fmtCompactInr(net12mInflow, privacy, view)}${pastAmountsNote(view)}`}
                 ariaSummary="Bar chart of monthly inflows and outflows over the past 12 months."
                 height={236}
                 headingLevel={2}
                 themeKey={`${themeKey}-cf-${privacy}`}
                 buildOption={monthlyCashflowOption}
-                tableHeaders={["Month", "Inflows (₹)", "Outflows (₹)", "Net (₹)"]}
+                tableHeaders={["Month", `Inflows (${symbol})`, `Outflows (${symbol})`, `Net (${symbol})`]}
                 tableRows={monthlyCfs.map((m) => [
                   m.unclear ? `${m.label} (unclear)` : m.label,
-                  privacy ? "₹ •••••" : Number(m.inflow).toLocaleString("en-IN"),
-                  privacy ? "₹ •••••" : Number(m.outflow).toLocaleString("en-IN"),
-                  privacy ? "₹ •••••" : Number(m.net).toLocaleString("en-IN"),
+                  tableRupees(m.inflow, privacy, view),
+                  tableRupees(m.outflow, privacy, view),
+                  tableRupees(m.net, privacy, view),
                 ])}
               />
               {data.us_cashflow_basis === "deposits" && (

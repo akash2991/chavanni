@@ -8673,6 +8673,10 @@ export interface components {
             native_currency?: string | null;
             /** Native Market Value */
             native_market_value?: string | null;
+            /** Native Unrealized Gain */
+            native_unrealized_gain?: string | null;
+            /** Native Unrealized Gain Pct */
+            native_unrealized_gain_pct?: string | null;
         };
         /** OverviewPluginCardDto */
         OverviewPluginCardDto: {
@@ -9406,6 +9410,11 @@ export interface components {
             as_of: string;
             /** Price */
             price: string;
+            /**
+             * Native Price
+             * @description The price in the holding's own currency, when that isn't rupees.
+             */
+            native_price?: string | null;
             /** Source */
             source: string;
             /**

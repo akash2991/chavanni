@@ -20,6 +20,8 @@ import { ASSET_BUCKETS } from "../../lib/buckets";
 import { panOptionLabel } from "../../lib/pan";
 import { BrandMark } from "../common/BrandMark";
 import { ThemeMenu } from "../common/ThemePicker";
+import { CurrencySwitch } from "../money/CurrencySwitch";
+import type { CurrencySwitchState } from "../../hooks/useCurrencyChoice";
 import { Badge, Button, IconButton, SegmentedControl, Select, Spinner } from "../ui";
 
 export type NavTab =
@@ -55,6 +57,7 @@ export interface AppShellProps {
   onSelectBucket: (bucket: string) => void;
   privacy: boolean;
   onTogglePrivacy: () => void;
+  currency: CurrencySwitchState;
   onLogout: () => void;
   dataMode?: "real" | "sample";
   sampleMode?: boolean;
@@ -126,6 +129,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   onSelectBucket,
   privacy,
   onTogglePrivacy,
+  currency,
   onLogout,
   dataMode = "real",
   sampleMode = dataMode === "sample",
@@ -503,6 +507,8 @@ export const AppShell: React.FC<AppShellProps> = ({
             >
               <span className="sr-only sm:not-sr-only">{privacy ? "Masked" : "Privacy"}</span>
             </Button>
+
+            <CurrencySwitch {...currency} />
 
             <ThemeMenu />
 

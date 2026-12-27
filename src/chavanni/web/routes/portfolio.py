@@ -850,6 +850,7 @@ def get_holding_detail(
             if px_val is None:
                 continue
             p_ccy = (p.currency or "INR").strip().upper() or "INR"
+            native_val: Decimal | None = None
             if p_ccy != "INR":
                 fx = (
                     ledger.fx_store.lookup(p_ccy, p.as_of)
@@ -858,11 +859,13 @@ def get_holding_detail(
                 )
                 if fx is None:
                     continue
+                native_val = px_val
                 px_val *= fx.rate
             px_hist.append(
                 PricePointDto(
                     as_of=p.as_of.isoformat(),
                     price=_s(px_val) or "0.00",
+                    native_price=_s(native_val),
                     source=p.source,
                     sgb_price_estimated=p.sgb_price_estimated,
                 )

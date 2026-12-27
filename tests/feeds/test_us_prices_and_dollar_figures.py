@@ -612,7 +612,10 @@ def test_overview_shows_us_shares_in_dollars_at_the_newest_rate(tmp_path: Path) 
         "USD",
         "1500.00",
     )
+    assert top[priced_id]["native_unrealized_gain"] == "500.00"
+    assert top[priced_id]["native_unrealized_gain_pct"] == "50.0"
     assert top[indian_id]["native_currency"] is None
+    assert top[indian_id]["native_unrealized_gain"] is None
 
     with write_tx(conn):
         conn.execute("DELETE FROM prices WHERE instrument_id = ?", (priced_id,))
@@ -1802,6 +1805,8 @@ def test_split_recorded_early_leaves_the_value_unknown(tmp_path: Path) -> None:
         ("2024-06-06", "yahoo_us"),
         ("2024-06-07", "manual"),
     ]
+    # The dollar price itself, not the rupee one divided by a rate.
+    assert Decimal(chart[-1]["native_price"]) == Decimal("121")
     conn.close()
 
 

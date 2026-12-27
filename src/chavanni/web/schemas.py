@@ -668,6 +668,8 @@ class OverviewHoldingDto(BaseModel):
         default=None, description="The holding's own currency, set only for a foreign holding."
     )
     native_market_value: str | None = None
+    native_unrealized_gain: str | None = None
+    native_unrealized_gain_pct: str | None = None
 
 
 class MonthlyCashflowDto(BaseModel):
@@ -1349,6 +1351,10 @@ class LotDto(BaseModel):
 class PricePointDto(BaseModel):
     as_of: str
     price: str
+    native_price: str | None = Field(
+        default=None,
+        description="The price in the holding's own currency, when that isn't rupees.",
+    )
     source: str
     sgb_price_estimated: bool = Field(
         default=False,

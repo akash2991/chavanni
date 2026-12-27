@@ -5,6 +5,7 @@ import { loadECharts } from "../../charts/echartsLoader";
 import { LedgerChart } from "../../charts/LedgerChart";
 import { readChartTokens } from "../../charts/theme";
 import { Money } from "../money/Money";
+import { rupeeSymbol, tableRupees, useCurrency, type CurrencyView } from "../../lib/currency";
 import { fmtCompactInr, chartSwatches } from "../../lib/overview";
 import { buildSectorBarOption } from "../../lib/overviewCharts";
 import { Button, Card, SegmentedControl } from "../ui";
@@ -27,7 +28,8 @@ interface MarketCapEmptyState {
 function getMarketCapEmptyState(
   data: OverviewResponse,
   capMix: NonNullable<OverviewResponse["market_cap_mix"]>,
-  privacy: boolean
+  privacy: boolean,
+  view: CurrencyView
 ): MarketCapEmptyState | null {
   const allUnclassified =
     capMix.length > 0 && capMix.every((s) => s.label.trim().toLowerCase() === "unclassified");
@@ -47,7 +49,7 @@ function getMarketCapEmptyState(
   if (allUnclassified) {
     const unclassifiedTotal = capMix.reduce((sum, s) => sum + Number(s.value || 0), 0);
     const totalSuffix =
-      unclassifiedTotal > 0 ? ` (${fmtCompactInr(unclassifiedTotal, privacy)})` : "";
+      unclassifiedTotal > 0 ? ` (${fmtCompactInr(unclassifiedTotal, privacy, view)})` : "";
     return {
       kind: "missing-metadata",
       message: hasUnpricedEligible
@@ -105,6 +107,7 @@ export const OverviewAllocation: React.FC<{
   sampleMode?: boolean;
   onSyncAll?: () => void;
 }> = ({ data, privacy, themeKey, syncing = false, sampleMode = false, onSyncAll }) => {
+  const view = useCurrency();
   const [breakdownMode, setBreakdownMode] = useState<"cap" | "sector">("cap");
   const [assetShowTable, setAssetShowTable] = useState(false);
   const [capShowTable, setCapShowTable] = useState(false);
@@ -114,12 +117,12 @@ export const OverviewAllocation: React.FC<{
   const capMix = useMemo(() => data.market_cap_mix || [], [data.market_cap_mix]);
   const sectorMix = useMemo(() => data.sector_mix || [], [data.sector_mix]);
   const capEmptyState = useMemo(
-    () => getMarketCapEmptyState(data, capMix, privacy),
-    [data, capMix, privacy]
+    () => getMarketCapEmptyState(data, capMix, privacy, view),
+    [data, capMix, privacy, view]
   );
   const sectorBarOption = useMemo(
-    () => buildSectorBarOption(sectorMix, privacy),
-    [sectorMix, privacy]
+    () => buildSectorBarOption(sectorMix, privacy, view),
+    [sectorMix, privacy, view]
   );
 
   const renderCapEmptyState = (compact = false) => {
@@ -173,7 +176,7 @@ export const OverviewAllocation: React.FC<{
             textStyle: { color: tokens.ink, fontSize: 12 },
             formatter: (params: unknown) => {
               const p = params as { name: string; value: number; percent: number };
-              return `<strong>${p.name}</strong><br/>${fmtCompactInr(Number(p.value || 0), privacy)} (${p.percent}%)`;
+              return `<strong>${p.name}</strong><br/>${fmtCompactInr(Number(p.value || 0), privacy, view)} (${p.percent}%)`;
             },
           },
           series: [
@@ -200,7 +203,7 @@ export const OverviewAllocation: React.FC<{
       ro?.disconnect();
       chart?.dispose();
     };
-  }, [assetMix, assetShowTable, themeKey, privacy]);
+  }, [assetMix, assetShowTable, themeKey, privacy, view]);
   return (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {/* Asset Mix with Center Callout & Full Tabular Legend */}
@@ -255,7 +258,7 @@ export const OverviewAllocation: React.FC<{
                           Total
                         </span>
                         <span className="text-sm font-semibold text-ink">
-                          {data.net_worth !== null ? fmtCompactInr(Number(data.net_worth), privacy) : "—"}
+                          {data.net_worth !== null ? fmtCompactInr(Number(data.net_worth), privacy, view) : "—"}
                         </span>
                       </div>
                     </div>
@@ -272,7 +275,7 @@ export const OverviewAllocation: React.FC<{
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             <span className="text-ink-muted font-mono-figure text-xs hidden min-[1520px]:inline">
-                              {fmtCompactInr(Number(s.value), privacy)}
+                              {fmtCompactInr(Number(s.value), privacy, view)}
                             </span>
                             <span className="font-semibold w-10 text-right">{s.pct}%</span>
                           </div>
@@ -315,10 +318,10 @@ export const OverviewAllocation: React.FC<{
                     items={BREAKDOWN_ITEMS}
                   />
                 }
-                tableHeaders={["Sector", "Value (₹)", "Share"]}
+                tableHeaders={["Sector", `Value (${rupeeSymbol(view)})`, "Share"]}
                 tableRows={sectorMix.map((s) => [
                   s.label,
-                  privacy ? "₹ •••••" : Number(s.value).toLocaleString("en-IN"),
+                  tableRupees(s.value, privacy, view),
                   `${s.pct}%`,
                 ])}
               />
@@ -414,7 +417,7 @@ export const OverviewAllocation: React.FC<{
                           </div>
                           <div className="flex items-center gap-3">
                             <span className="text-sm text-ink-muted font-mono-figure">
-                              {fmtCompactInr(Number(s.value), privacy)}
+                              {fmtCompactInr(Number(s.value), privacy, view)}
                             </span>
                             <span className="font-semibold w-12 text-right">{s.pct}%</span>
                           </div>

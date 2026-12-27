@@ -1,6 +1,8 @@
 import React from "react";
 import type { components } from "../../api/schema";
 import type { ScopedReport } from "../../hooks/useScopedReport";
+import { useCurrency } from "../../lib/currency";
+import { DualMoney } from "../money/DualMoney";
 import { Money } from "../money/Money";
 import { Button, Callout, Card } from "../ui";
 import { CONTRIBUTIONS_CARD_ID } from "./OverviewMoneyStrip";
@@ -21,20 +23,40 @@ interface Row {
 const FigureCells: React.FC<{ row: Omit<Row, "key" | "label">; privacy: boolean }> = ({
   row,
   privacy,
-}) => (
-  <>
-    {FIGURES.map((figure) => (
-      <td key={figure} className="num">
-        <Money value={row.inr[figure]} privacy={privacy} />
-        {row.usd && (
-          <div className="text-sm font-normal text-ink-muted">
-            <Money value={row.usd[figure]} privacy={privacy} currency="USD" decimals={2} />
-          </div>
-        )}
-      </td>
-    ))}
-  </>
-);
+}) => {
+  const inDollars = useCurrency().choice === "USD";
+  return (
+    <>
+      {FIGURES.map((figure) => (
+        <td key={figure} className="num">
+          {row.usd && inDollars ? (
+            <DualMoney
+              value={row.inr[figure]}
+              native={row.usd[figure]}
+              nativeCurrency="USD"
+              privacy={privacy}
+            />
+          ) : (
+            <>
+              <Money value={row.inr[figure]} privacy={privacy} />
+              {row.usd && (
+                <div className="text-sm font-normal text-ink-muted">
+                  <Money
+                    value={row.usd[figure]}
+                    privacy={privacy}
+                    currency="USD"
+                    decimals={2}
+                    keepCurrency
+                  />
+                </div>
+              )}
+            </>
+          )}
+        </td>
+      ))}
+    </>
+  );
+};
 
 const SplitTable: React.FC<{
   title: string;
@@ -150,7 +172,7 @@ export const OverviewContributions: React.FC<{
             </p>
           )}
           <p>
-            Rupees paid, including <Money value={deposits.gst_inr} privacy={privacy} /> GST
+            Rupees paid, including <Money value={deposits.gst_inr} privacy={privacy} keepCurrency /> GST
             {deposits.gst_inr !== null &&
               deposits.gst_unknown_count > 0 &&
               ` (not known for ${deposits.gst_unknown_count} of them)`}

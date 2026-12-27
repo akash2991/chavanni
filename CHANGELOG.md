@@ -15,6 +15,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **Realized profit and loss:** **Summary** now shows what your sales made or lost before tax, by asset class, person and financial year, down to each sale. US stocks and ETFs show in dollars first. The lifetime and this year's totals are at the top.
 - **Asset filter:** **Stocks** is now **India stocks** and **US stocks**. US ETFs are under **US stocks**, and **ETFs** has only Indian ones. API clients can still ask for `stocks`; `etfs` no longer includes US ETFs.
 - **Monthly Cashflows:** for anyone with saved deposits to a US broker, the chart now counts those deposits instead of their US trades, so a US sale no longer looks like a withdrawal.
+- **Rupees or dollars:** a switch in the top bar shows amounts in their own currency, all in rupees, or all in dollars at the latest exchange rate. It changes only what you see; Tax and Inbox amounts stay as they are.
 
 ### Fixed
 - **Holdings total weight:** when you search or filter, the total row now shows how much of the total value those holdings make up, instead of always 100% for a search or `—` for a filter.
