@@ -16,6 +16,10 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **Asset filter:** **Stocks** is now **India stocks** and **US stocks**. US ETFs are under **US stocks**, and **ETFs** has only Indian ones. API clients can still ask for `stocks`; `etfs` no longer includes US ETFs.
 - **Monthly Cashflows:** for anyone with saved deposits to a US broker, the chart now counts those deposits instead of their US trades, so a US sale no longer looks like a withdrawal.
 - **Rupees or dollars:** a switch in the top bar shows amounts in their own currency, all in rupees, or all in dollars at the latest exchange rate. It changes only what you see; Tax and Inbox amounts stay as they are.
+- **SIP and lump sum:** **Summary** now shows how much each person put into mutual funds as SIPs and as lump sums, and the same for saved deposits to a US broker, in rupees and dollars.
+- **Realized profit and loss:** **Summary** now shows what your sales made or lost before tax, by asset class, person and financial year, down to each sale. US stocks and ETFs show in dollars first.
+- **Monthly Cashflows:** for anyone with saved deposits to a US broker, the chart now counts those deposits, and withdrawals back to the bank, instead of their US trades, so a US sale no longer looks like a withdrawal.
+- **US wallet:** **Summary** now shows the dollar cash at your US broker, worked out from your saved deposits and withdrawals, trades and dividends, with a dated statement. It counts toward net worth and replaces cash you entered by hand at that broker.
 
 ### Fixed
 - **Holdings total weight:** when you search or filter, the total row now shows how much of the total value those holdings make up, instead of always 100% for a search or `—` for a filter.

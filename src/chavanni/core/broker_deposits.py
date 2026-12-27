@@ -1,4 +1,4 @@
-"""Bank transfers to a US broker, saved as one list in the database.
+"""Bank transfers to a US broker and back, saved as one list in the database.
 
 The list is one `app_settings` row, so database backups include it. It isn't a setting: the Settings
 API and the ledger archive only handle the keys they know. Nothing here writes ledger events.
@@ -25,12 +25,17 @@ _VERSION = 1
 KIND_SIP = "sip"
 KIND_LUMP_SUM = "lump_sum"
 
+DIRECTION_IN = "in"
+DIRECTION_OUT = "out"
+
 _ROW_KEYS = (
     "date", "owner_label", "broker", "bank", "amount_inr", "gst_inr", "tcs_inr", "bank_fee_inr",
     "usd", "rate", "kind", "source_file",
 )
 # Written on saving, so that renaming a person doesn't lose their deposits. Never a PAN.
 _OWNER_ID_KEY = "owner_id"
+# Only a withdrawal has it, so lists saved before withdrawals existed stay as they were.
+_DIRECTION_KEY = "direction"
 _NUMBER_RE = re.compile(r"[0-9]{1,12}(?:\.[0-9]{1,8})?")
 _DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _MAX_PROBLEMS = 20
@@ -48,7 +53,10 @@ class BrokerDepositsError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class BrokerDeposit:
-    """One transfer. A figure is None when the source leaves it blank: unknown, not 0."""
+    """One transfer. A figure is None when the source leaves it blank: unknown, not 0.
+
+    For a withdrawal, `usd` left the broker and `amount_inr` reached the bank.
+    """
 
     paid_on: date
     # The person's opaque `pan_id`.
@@ -56,7 +64,7 @@ class BrokerDeposit:
     owner_label: str
     broker: str
     bank: str | None
-    # Everything paid, GST included.
+    # Everything paid, GST included; for a withdrawal, the rupees received.
     amount_inr: Decimal
     gst_inr: Decimal | None
     tcs_inr: Decimal | None
@@ -65,12 +73,17 @@ class BrokerDeposit:
     rate: Decimal | None
     kind: str | None
     source_file: str | None
+    direction: str = DIRECTION_IN
+
+    @property
+    def is_withdrawal(self) -> bool:
+        return self.direction == DIRECTION_OUT
 
     def same_transfer_key(self) -> tuple[object, ...]:
         """Equal for two records of one transfer, also when they come from different files."""
         return (
             self.paid_on, self.owner_id, self.broker.casefold(), (self.bank or "").casefold(),
-            self.amount_inr, self.usd,
+            self.amount_inr, self.usd, self.direction,
         )
 
     def details(self) -> tuple[object, ...]:
@@ -94,6 +107,7 @@ class BrokerDeposit:
             "rate": text(self.rate),
             "kind": self.kind,
             "source_file": self.source_file,
+            **({_DIRECTION_KEY: self.direction} if self.is_withdrawal else {}),
         }
 
 
@@ -107,7 +121,7 @@ class SaveResult:
 
 
 def load_broker_deposits(conn: sqlite3.Connection) -> tuple[BrokerDeposit, ...]:
-    """Every saved deposit, oldest first; empty when none were ever saved.
+    """Every saved deposit and withdrawal, oldest first; empty when none were ever saved.
 
     Raises BrokerDepositsError when any part of the list is wrong: a total that silently skipped a
     row would be wrong too.
@@ -131,7 +145,9 @@ def load_broker_deposits(conn: sqlite3.Connection) -> tuple[BrokerDeposit, ...]:
 def save_broker_deposits(  # noqa: V103 -- called by the owner's own import script
     conn: sqlite3.Connection, rows: Iterable[Mapping[str, object]]
 ) -> SaveResult:
-    """Add deposits to the saved list, all or none, in one transaction.
+    """Add deposits and withdrawals to the saved list, all or none, in one transaction.
+
+    A row with `"direction": "out"` is a withdrawal; without it, a row is a deposit.
 
     Saving the same rows again adds nothing. Equal rows of one `source_file` are separate transfers
     and all stay; an equal row in another file is the same transfer seen twice.
@@ -223,7 +239,7 @@ def _read_row(
     missing = [k for k in _ROW_KEYS if k not in row]
     if missing:
         problems.append(f"{', '.join(missing)} missing. Use null for what isn't known.")
-    if set(row) - {*_ROW_KEYS, _OWNER_ID_KEY}:
+    if set(row) - {*_ROW_KEYS, _OWNER_ID_KEY, _DIRECTION_KEY}:
         problems.append("it has fields that Chavanni doesn't know.")
     if problems:
         return None
@@ -283,6 +299,11 @@ def _read_row(
     if kind not in (None, KIND_SIP, KIND_LUMP_SUM):
         problems.append(f"kind must be {KIND_SIP}, {KIND_LUMP_SUM} or null.")
     source_file = words("source_file", needed=False)
+    direction = row.get(_DIRECTION_KEY)
+    if direction not in (None, DIRECTION_IN, DIRECTION_OUT):
+        problems.append(f"{_DIRECTION_KEY} must be {DIRECTION_IN}, {DIRECTION_OUT} or null.")
+    elif direction == DIRECTION_OUT and kind is not None:
+        problems.append("kind must be null for a withdrawal.")
 
     if problems or paid_on is None or owner_id is None or not label or not broker or amount is None:
         return None
@@ -300,6 +321,7 @@ def _read_row(
         rate=rate,
         kind=kind,
         source_file=source_file,
+        direction=DIRECTION_OUT if direction == DIRECTION_OUT else DIRECTION_IN,
     )
 
 

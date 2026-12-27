@@ -15,6 +15,7 @@ import { OverviewPluginCards, type PluginsRefresh } from "../components/overview
 import { OverviewRealized } from "../components/overview/OverviewRealized";
 import { OverviewRecentActivity } from "../components/overview/OverviewRecentActivity";
 import { OverviewTopHoldings } from "../components/overview/OverviewTopHoldings";
+import { OverviewUsWallet } from "../components/overview/OverviewUsWallet";
 import { UpdateNotice } from "../components/overview/UpdateNotice";
 import { useScopedReport } from "../hooks/useScopedReport";
 
@@ -101,6 +102,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         <OverviewMoneyStrip contributions={contributions} realized={realized} privacy={privacy} />
       </OverviewHero>
       <OverviewFreshness data={data} onNavigate={onNavigate} />
+      <OverviewUsWallet panId={panId} bucket={bucket} refreshToken={data} privacy={privacy} />
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_264px] gap-7 items-start">
         <div className="space-y-5 min-w-0">
           <OverviewPerformanceChart

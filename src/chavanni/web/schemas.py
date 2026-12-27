@@ -983,6 +983,13 @@ class OverviewResponse(BaseModel):
             "invested, gain, XIRR or TWR. None without any."
         ),
     )
+    us_wallet_value: str | None = Field(
+        default=None,
+        description=(
+            "Dollar cash at US brokers, in rupees: in net worth, but not in invested, gain, XIRR or "
+            "TWR. None without any. See `/api/us-wallet`."
+        ),
+    )
     unpriced_count: int = Field(
         default=0,
         description=(
@@ -1120,6 +1127,13 @@ class HoldingDto(BaseModel):
         description="Native currency of the instrument (for example 'INR' or 'USD').",
     )
     fd_reference_masked: str | None = None
+    us_wallet: bool = Field(
+        default=False,
+        description=(
+            "Dollar cash at a US broker, worked out from saved transfers and trades. It has no "
+            "transactions, lots, price or cost. See `/api/us-wallet`."
+        ),
+    )
     amc: str | None
     category: str | None
     sub_category: str | None
@@ -5237,6 +5251,71 @@ class ContributionsResponse(BaseModel):
     us_deposits_errors: list[str] = Field(
         description="What is wrong with the saved deposits. Then none of them are counted."
     )
+
+
+class UsWalletCashDto(BaseModel):
+    """Dollar cash entered by hand at this broker, which no longer counts beside the wallet."""
+
+    instrument_id: int
+    name: str
+
+
+class UsWalletDto(BaseModel):
+    """One person's dollar cash at one US broker. Amounts are in dollars unless named `_inr`.
+
+    `balance` is deposited + sold + dividends + interest - bought - fees - withdrawn.
+    """
+
+    pan_id: str | None
+    label: str
+    broker: str
+    instrument_id: int = Field(description="The holding it shows as.")
+    balance: str
+    balance_inr: str | None = Field(description="Null without an exchange rate.")
+    last_entry: str = Field(description="Date of the latest transfer or trade it counts.")
+    counted: bool = Field(description="In net worth. False when `problems` lists any.")
+    problems: list[str]
+    replaced: list[UsWalletCashDto]
+    deposited: str
+    sold: str
+    dividends: str = Field(description="After the tax withheld.")
+    tax_withheld: str
+    interest: str
+    bought: str
+    fees: str
+    withdrawn: str
+    entry_count: int
+
+
+class UsWalletsResponse(BaseModel):
+    """Dollar cash at US brokers, for people with saved transfers to one."""
+
+    wallets: list[UsWalletDto]
+    total: str | None = Field(
+        description="Dollars in the wallets that count toward net worth; null when none does."
+    )
+    total_inr: str | None
+    fx_rate: str | None
+    fx_rate_date: str | None
+    errors: list[str] = Field(
+        description="What is wrong with the saved transfers. Then there are no wallets."
+    )
+
+
+class UsWalletEntryDto(BaseModel):
+    day: str
+    kind: str = Field(description="deposit, withdrawal, buy, sell, dividend or interest.")
+    name: str | None = Field(description="The share or fund; null for a transfer.")
+    money_in: str | None
+    money_out: str | None = Field(description="Both are null when the amount isn't known.")
+    fees: str = Field(description="Already taken off `money_in` or added to `money_out`.")
+    tax_withheld: str = Field(description="Already taken off `money_in`.")
+    balance: str
+
+
+class UsWalletStatementResponse(BaseModel):
+    entries: list[UsWalletEntryDto] = Field(description="Latest first.")
+    total_count: int
 
 
 class RealizedFiguresDto(BaseModel):

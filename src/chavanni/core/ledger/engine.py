@@ -24,6 +24,7 @@ from operator import attrgetter
 from typing import Any, cast
 
 from chavanni.core.account_labels import account_label as format_account_label
+from chavanni.core.broker_deposits import BrokerDepositsError, load_broker_deposits
 from chavanni.core.clock import indian_fy as indian_fy
 from chavanni.core.clock import to_ist_date, today_ist
 from chavanni.core.feeds.ca_ratios import SAME_ACTION_DAYS
@@ -161,6 +162,13 @@ from chavanni.core.ledger.settlement import (
     is_market_sale,
     produced_lot_key,
     safe_row_index,
+)
+from chavanni.core.ledger.us_wallet import (
+    UsWallet,
+    build_us_wallets,
+    replaced_cash_rows,
+    wallet_instrument,
+    wallets_in_scope,
 )
 from chavanni.core.number_format import format_inr
 from chavanni.core.number_format import plain_decimal as _plain_decimal_text
@@ -1556,6 +1564,21 @@ def load_ledger(
             account_links_map[aid] = (
                 None if r["holds_in_account_id"] is None else int(r["holds_in_account_id"])
             )
+    us_wallets: tuple[UsWallet, ...] = ()
+    us_wallet_errors: tuple[str, ...] = ()
+    if instrument_ids is None:
+        try:
+            us_wallets = build_us_wallets(
+                load_broker_deposits(conn),
+                live_events,
+                pans=pans,
+                accounts=accounts,
+                instruments=instruments,
+                as_of=effective_as_of,
+            )
+        except BrokerDepositsError as exc:
+            us_wallet_errors = exc.problems  # Summary shows them; the ledger still opens.
+        instruments.update((w.instrument_id, wallet_instrument(w)) for w in us_wallets)
     foreign_bases: set[str] = set()
     for inst in instruments.values():
         c = normalize_currency(inst.currency)
@@ -1672,6 +1695,8 @@ def load_ledger(
         benefit_histories=load_benefit_histories(conn),
         per_holding_lookups_enabled=lookups_enabled,
         listed_splits=listed_splits,
+        us_wallets=us_wallets,
+        us_wallet_errors=us_wallet_errors,
     )
     # For a linked share the holding panel's value belongs to the ISIN it had on 31 Jan 2018.
     for survivor in survivors:
@@ -1687,6 +1712,10 @@ def load_ledger(
             nav_2018.pop(survivor, None)
             nav_2018_source.pop(survivor, None)
     settle_replaced_share_rows(ledger, _units_at_day_end)
+    if replaced_cash := replaced_cash_rows(us_wallets, ledger.events):
+        # Still listed as transactions, so the person can delete them.
+        ledger.moved_rows = {**ledger.moved_rows, **replaced_cash}
+        ledger.events = [ev for ev in ledger.events if ev.id not in replaced_cash]
     adjustments: dict[int, tuple[Decimal, Decimal]] = {}
     if any(_is_statement_opening(ev) for ev in ledger.events):
         # Only a statement balance has units to work out from the other rows.
@@ -11412,8 +11441,83 @@ def compute_holdings(
             )
         )
 
+    results += _us_wallet_holdings(ledger, pan=pan, bucket=bucket)
     results.sort(key=lambda h: (h.market_value if h.market_value is not None else ZERO), reverse=True)
     return results
+
+
+def _us_wallet_holdings(
+    ledger: Ledger, *, pan: str | None, bucket: str | None
+) -> list[HoldingSummary]:
+    """Cash at US brokers, one holding per broker, valued at the rate of the day like a US share.
+
+    Like a fixed deposit known only by its balance, it has no cost, gain or return.
+    """
+    by_inst: dict[int, list[UsWallet]] = defaultdict(list)
+    for wallet in wallets_in_scope(ledger, pan=pan, bucket=bucket):
+        if wallet.counted:
+            by_inst[wallet.instrument_id].append(wallet)
+    out: list[HoldingSummary] = []
+    for inst_id, wallets in by_inst.items():
+        inst = ledger.instruments[inst_id]
+        # A few cents under zero are the broker's rounding, not money owed.
+        usd = sum((max(w.balance, ZERO) for w in wallets), ZERO)
+        if usd <= ZERO:
+            continue
+        day = max(w.last_day for w in wallets)
+        value, missing = _convert_price_point(
+            ledger,
+            PricePoint(
+                instrument_id=inst_id, as_of=day, source="ledger", price=usd, prev_close=None,
+                currency="USD",
+            ),
+            ledger.as_of,
+            adjust_per_unit=False,
+        )
+        out.append(
+            HoldingSummary(
+                instrument_id=inst_id,
+                isin=None,
+                amfi_code=None,
+                ticker=None,
+                name=inst.name,
+                kind=inst.effective_kind,
+                bucket=inst.bucket,
+                amc=None,
+                category=None,
+                sub_category=None,
+                plan_type=None,
+                sector=None,
+                market_cap=None,
+                ter=None,
+                units=ONE,
+                avg_cost=None,
+                cost_basis=None,
+                latest_price=value.price if value is not None else None,
+                price_date=day,
+                price_source="ledger",
+                prev_close=None,
+                market_value=value.price if value is not None else None,
+                day_change=None,
+                day_change_pct=None,
+                unrealized_gain=None,
+                unrealized_gain_pct=None,
+                xirr_pct=None,
+                xirr_annualised=True,
+                account_ids=tuple(sorted({a for w in wallets for a in w.account_ids})),
+                owner_pans=tuple(sorted({w.owner_pan for w in wallets})),
+                scheme_basis="other",
+                scheme_basis_source=SOURCE_KIND,
+                cost_known=False,
+                balance_only=True,
+                us_wallet=True,
+                currency="USD" if ledger.basis == LEDGER_BASIS_NATIVE else "INR",
+                fx_rate=value.fx_rate if value is not None else None,
+                fx_rate_date=value.fx_date if value is not None else None,
+                fx_missing_date=missing,
+            )
+        )
+    return out
 
 
 def foreign_holding_breakdowns(

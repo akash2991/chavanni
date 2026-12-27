@@ -23,6 +23,13 @@ type HoldingsSummaryResponse = components["schemas"]["HoldingsSummaryResponse"];
 
 export type PosFilter = "all" | "profit" | "loss" | "regular";
 
+const hasNoUnits = (h: HoldingDto): boolean => h.us_wallet || isBalanceAsset(h.kind);
+
+const noGainNote = (h: HoldingDto): string =>
+  h.us_wallet && h.market_value !== null
+    ? "Cash has no gain or loss"
+    : `Needs ${missingFigureNeed(h)}: not guessed`;
+
 export const HoldingsPositionsTab: React.FC<{
   holdings: HoldingDto[];
   unmatchedSales: UnmatchedSaleDto[];
@@ -112,7 +119,7 @@ export const HoldingsPositionsTab: React.FC<{
                 <QualityBadge quality={h.quality} subject={h.name} compact />
               </div>
               <div className="text-xs text-ink-muted font-mono-figure">
-                <span className="font-mono-code">{h.isin || h.ticker || (h.kind === "fixed_deposit" ? ["Fixed Deposit", !privacy && h.fd_reference_masked].filter(Boolean).join(" · ") : instrumentKindLabel(h.kind))}</span>
+                <span className="font-mono-code">{h.isin || h.ticker || (h.kind === "fixed_deposit" ? ["Fixed Deposit", !privacy && h.fd_reference_masked].filter(Boolean).join(" · ") : h.us_wallet ? "Cash" : instrumentKindLabel(h.kind))}</span>
                 {h.sub_category ? ` · ${h.sub_category}` : ""}
               </div>
               {h.pending_bonus_note && (
@@ -158,7 +165,7 @@ export const HoldingsPositionsTab: React.FC<{
         accessorFn: (r) => Number(r.units),
         header: "Units",
         cell: ({ row }) =>
-          isBalanceAsset(row.original.kind)
+          hasNoUnits(row.original)
             ? "—"
             : Number(row.original.units).toLocaleString("en-IN", {
                 minimumFractionDigits: 2,
@@ -170,7 +177,7 @@ export const HoldingsPositionsTab: React.FC<{
         accessorFn: (r) => (r.avg_cost !== null ? Number(r.avg_cost) : -1),
         header: "Avg cost",
         cell: ({ row }) =>
-          isBalanceAsset(row.original.kind) ||
+          hasNoUnits(row.original) ||
           (row.original.avg_cost === null && row.original.native_avg_cost == null) ? (
             <span className="text-ink-muted">—</span>
           ) : (
@@ -188,7 +195,7 @@ export const HoldingsPositionsTab: React.FC<{
         accessorFn: (r) => (r.latest_price !== null ? Number(r.latest_price) : -1),
         header: "Price / NAV",
         cell: ({ row }) =>
-          isBalanceAsset(row.original.kind) ? (
+          hasNoUnits(row.original) ? (
             <span className="text-ink-muted">—</span>
           ) : (
             <div>
@@ -267,7 +274,7 @@ export const HoldingsPositionsTab: React.FC<{
           row.original.native_unrealized_gain == null ? (
             <span
               className="text-ink-muted"
-              title={`Needs ${missingFigureNeed(row.original)}: not guessed`}
+              title={noGainNote(row.original)}
             >
               —
             </span>
@@ -583,7 +590,7 @@ export const HoldingsPositionsTab: React.FC<{
                               {h.name}
                             </div>
                             <div className="text-xs text-ink-muted font-mono-figure break-all">
-                              <span className="font-mono-code">{h.isin || h.ticker || (h.kind === "fixed_deposit" ? ["Fixed Deposit", !privacy && h.fd_reference_masked].filter(Boolean).join(" · ") : instrumentKindLabel(h.kind))}</span>
+                              <span className="font-mono-code">{h.isin || h.ticker || (h.kind === "fixed_deposit" ? ["Fixed Deposit", !privacy && h.fd_reference_masked].filter(Boolean).join(" · ") : h.us_wallet ? "Cash" : instrumentKindLabel(h.kind))}</span>
                               {h.sub_category ? ` · ${h.sub_category}` : ""}
                             </div>
                           </div>
@@ -636,7 +643,7 @@ export const HoldingsPositionsTab: React.FC<{
                               {unknownGain ? (
                                 <span
                                   className="text-ink-muted"
-                                  title={`Needs ${missingFigureNeed(h)}: not guessed`}
+                                  title={noGainNote(h)}
                                 >
                                   —
                                 </span>
@@ -660,7 +667,7 @@ export const HoldingsPositionsTab: React.FC<{
                         <FxRateNote currency={h.currency} rate={h.fx_rate} date={h.fx_rate_date} />
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs text-ink-muted">
-                            {isBalanceAsset(h.kind)
+                            {hasNoUnits(h)
                               ? "Tap for details"
                               : `${Number(h.units).toLocaleString("en-IN", {
                                   minimumFractionDigits: 2,

@@ -64,6 +64,7 @@ from chavanni.web.routes import (
     spa,
     tax,
     updates,
+    us_wallet,
 )
 from chavanni.web.routes.ext import plain_validation_text
 from chavanni.web.runtime_state import (
@@ -487,6 +488,7 @@ def create_app(
     app.include_router(portfolio.router)
     app.include_router(contributions.router)
     app.include_router(realized.router)
+    app.include_router(us_wallet.router)
     app.include_router(nps.router)
     app.include_router(tax.instrument_router)
     app.include_router(reconcile.router)

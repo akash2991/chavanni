@@ -2571,6 +2571,8 @@ class PortfolioTotals:
     left_out_counts: tuple[tuple[str, int], ...] = ()
     # Fixed-deposit balances with no transactions: in net worth, not in invested or gain.
     fd_snapshot_value: Decimal | None = None
+    # Cash at US brokers: in net worth, not in invested, gain, XIRR or TWR.
+    us_wallet_value: Decimal | None = None
     bonus_stripping_adjustment: Decimal = ZERO
 
 
@@ -2591,7 +2593,8 @@ def _portfolio_totals_impl(
     # A holding with no price counts only in unpriced_count, whatever its cost; unknown cost
     # then counts only priced holdings, and its value is the value of those priced holdings.
     cost_unknown_h = [h for h in valued if h.cost_basis is None and not h.balance_only]
-    snapshots = [h.market_value for h in valued if h.balance_only]
+    snapshots = [h.market_value for h in valued if h.balance_only and not h.us_wallet]
+    wallets = [h.market_value for h in valued if h.us_wallet]
     # Invested and gain cover exactly the priced holdings whose cost is known: an unpriced
     # holding's cost is left out too, never subtracted from the gain as a made-up loss.
     eligible = [h for h in valued if h.cost_basis is not None]
@@ -2630,7 +2633,15 @@ def _portfolio_totals_impl(
     left_out_ids = left_out.xirr_ids
     counted = left_out.counted_ids({h.instrument_id for h in holdings_list})
     xirr_value = (
-        sum((h.market_value for h in valued if h.instrument_id not in left_out_ids), ZERO)
+        sum(
+            (
+                h.market_value
+                for h in valued
+                # The trades beside it are the flows: a sale already counts as money received.
+                if h.instrument_id not in left_out_ids and not h.us_wallet
+            ),
+            ZERO,
+        )
         if net_worth is not None
         else None
     )
@@ -2655,6 +2666,7 @@ def _portfolio_totals_impl(
         twr_excluded_count=len(left_out.twr_ids),
         left_out_counts=left_out.reason_counts(counted),
         fd_snapshot_value=sum(snapshots, ZERO) if snapshots else None,
+        us_wallet_value=sum(wallets, ZERO) if wallets else None,
         bonus_stripping_adjustment=sum(
             (h.bonus_stripping_adjustment for h in holdings_list), ZERO
         ),

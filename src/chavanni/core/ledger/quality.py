@@ -87,6 +87,8 @@ CUSTOM_PRICE_OLD = "custom_price_old"
 # An open fixed deposit has passed maturity or has no interest recorded in over a year.
 FD_BALANCE_ESTIMATED = "fd_balance_estimated"
 FD_SNAPSHOT_ONLY = "fd_snapshot_only"
+# Cash at a US broker that the saved transfers and trades don't fully explain.
+US_WALLET_INCOMPLETE = "us_wallet_incomplete"
 
 # Keys in `ledger_events.detail`.
 COST_KNOWN_KEY = "cost_known"
@@ -1050,6 +1052,15 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
         "/holdings",
         "Enter SGB details",
     ),
+    US_WALLET_INCOMPLETE: ReasonSpec(
+        US_WALLET_INCOMPLETE,
+        "US wallet incomplete",
+        "The cash at a US broker can't be worked out from the saved deposits, withdrawals and "
+        "trades, so net worth leaves it out. The US wallet card on Summary says what is missing.",
+        INCOMPLETE,
+        None,
+        None,
+    ),
     SEGREGATION_COST_UNVERIFIED: ReasonSpec(
         SEGREGATION_COST_UNVERIFIED,
         "Cost not verified",
@@ -1106,6 +1117,7 @@ REASON_ORDER: tuple[str, ...] = (
     PARTIAL_DISCLOSURE,
     SGB_PRICE_ESTIMATED,
     SEGREGATION_COST_UNVERIFIED,
+    US_WALLET_INCOMPLETE,
 )
 _REASON_INDEX = {code: i for i, code in enumerate(REASON_ORDER)}
 
@@ -1132,6 +1144,7 @@ _NET_VALUE_CODES = frozenset(
         UNITS_MISMATCH,
         POSSIBLE_DOUBLE_COUNT,
         SGB_PRICE_ESTIMATED,
+        US_WALLET_INCOMPLETE,
     }
 )
 _COST_CODES = frozenset(
@@ -2898,6 +2911,13 @@ def holding_quality(
     """Quality of one holding row: every reason its own lots/events/mismatches have."""
     from chavanni.core.ledger.engine import due_bonuses, replay_lots
 
+    if getattr(h, "us_wallet", False):
+        # Worked out from transfers and trades: it has no lots, price or cost to doubt.
+        missing = h.fx_missing_date
+        return build_quality(
+            [fx_missing_reason("USD", missing)] if missing is not None else [],
+            instrument_id=h.instrument_id,
+        )
     rep = replay if replay is not None else replay_lots(ledger)
     price = h.latest_price
     price_date = getattr(h, "price_date", None)

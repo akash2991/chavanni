@@ -190,7 +190,7 @@ export const OverviewTopHoldings: React.FC<{
                 <p role="note" className="mt-1.5 text-xs text-ink-muted leading-snug">
                   US figures are bank deposits to the broker, for everyone whose deposits are saved.
                   Their US trades and dividends aren&apos;t counted, as that money stays at the broker.
-                  Money sent back to the bank isn&apos;t recorded, so it isn&apos;t shown.
+                  Saved withdrawals to the bank count as money out.
                 </p>
               )}
               {data.us_cashflow_basis === "left_out" && (
