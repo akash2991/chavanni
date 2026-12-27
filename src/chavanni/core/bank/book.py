@@ -65,7 +65,8 @@ class Txn:
 
     @property
     def channels(self) -> tuple[str, ...]:
-        return self.provider.channels if self.provider else ()
+        """Empty when the name alone doesn't make it an investment."""
+        return self.provider.channels if self.provider and not self.provider.also_lends else ()
 
     @property
     def amount(self) -> Decimal:
@@ -220,7 +221,11 @@ def _recognised(
     if t.amount <= cat.TEST_PAYMENT_MAX:
         return cat.REVERSED, "auto", "Test payment"
     bank = cat.bank_rule(t.narration, t.direction)
-    if t.channels and t.channels != (cat.DIVIDENDS,) and not (bank and bank[0] == "tax"):
+    deposit_interest = t.channels == (cat.DEPOSITS,) and bank is not None and bank[0] == "interest"
+    if (
+        t.channels and t.channels != (cat.DIVIDENDS,)
+        and not (bank and bank[0] == "tax") and not deposit_interest
+    ):
         return (
             cat.INVESTMENTS if t.debit else cat.INVESTMENT_SOLD, "auto",
             "Paid to a broker, fund or clearing corporation" if t.debit

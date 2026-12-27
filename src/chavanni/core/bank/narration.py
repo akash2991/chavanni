@@ -51,7 +51,12 @@ def references(narration: str, reference: str) -> frozenset[str]:
 
 
 def deposit_numbers(narration: str) -> frozenset[str]:
-    """The deposit's own number, where the bank prints one; SBI also adds a number for the branch."""
+    """The deposit's own number, where the bank prints one; SBI also adds a number for the branch.
+
+    A transfer to or from another bank prints only the transfer's number.
+    """
+    if read_party(narration).how in ("upi", "neft", "imps", "rtgs"):
+        return frozenset()
     return references(_SBI_BRANCH_RE.sub("", narration), "")
 
 
