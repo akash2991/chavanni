@@ -22,6 +22,22 @@ def pan_for_id(conn: sqlite3.Connection, pan_id: str) -> str | None:
     return str(row["pan"]) if row else None
 
 
+def find_person(conn: sqlite3.Connection, who: str) -> tuple[str, str]:
+    """(PAN, id) of a person named by their id or label. Raises when it isn't exactly one person."""
+    wanted = who.strip().casefold()
+    found = [
+        (str(r["pan"]), str(r["pan_id"]))
+        for r in conn.execute("SELECT pan, pan_id, label FROM pans")
+        if wanted in (str(r["pan_id"]).casefold(), str(r["label"]).strip().casefold())
+    ]
+    if len(found) != 1:
+        raise ValueError(
+            ("More than one person has that name." if found else "Nobody has that name or id.")
+            + " Use an id from `chavanni pans`."
+        )
+    return found[0]
+
+
 def pans_for_ids(conn: sqlite3.Connection, pan_ids_seq: Sequence[str] | None) -> set[str] | None:
     """Map opaque `pan_id`s to uppercase PAN strings; None passes through as unrestricted."""
     if pan_ids_seq is None:

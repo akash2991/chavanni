@@ -1,7 +1,7 @@
 import { holdingName } from "./lib/holdingName";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { components } from "./api/schema";
-import { CommandPalette } from "./components/common/CommandPalette";
+import { CommandPalette } from "./v2/components/LaterPalette";
 import { PageLoadErrorBoundary } from "./components/common/PageLoadError";
 import { QualityUiContext } from "./components/common/QualityBadge";
 import type { EventEditPayload } from "./lib/eventEdit";
@@ -37,7 +37,7 @@ import { bucketLabel } from "./lib/buckets";
 import { panById, panOptionLabel, setKnownPans, splitPanFromHash, splitPanFromSearch } from "./lib/pan";
 import { signInCode, signInWithCode } from "./lib/signInLink";
 import { buildSameOriginUrl } from "./lib/url";
-import type { ReconcileView } from "./pages/ReconcileViewsPage";
+import type { ReconcileView } from "./v2/pages/ReconcileV2";
 import { currentFyIst, todayIst } from "./lib/istDate";
 import { takesTyping } from "./lib/keyboard";
 import { apiJson, setApiDataMode, setSignedOutHandler } from "./lib/api";
@@ -85,9 +85,9 @@ const Summary = versioned("overview", SummaryV2, OverviewPage, OriginalSummaryNo
 const ReconcilePage = lazyPage(() =>
   import("./pages/ReconcilePage").then((m) => ({ default: m.ReconcilePage }))
 );
-const ReconcileViewsPage = lazyPage(() =>
-  import("./pages/ReconcileViewsPage").then((m) => ({ default: m.ReconcileViewsPage }))
-);
+const ReconcileV2 = lazyPage(() => import("./v2/pages/ReconcileV2").then((m) => ({ default: m.ReconcileV2 })));
+const UnitsV2 = lazyPage(() => import("./v2/components/reconcile/Units").then((m) => ({ default: m.Units })));
+const Units = versioned("reconcile", UnitsV2, ReconcilePage);
 const BankPage = lazyPage(() => import("./v2/pages/BankPage").then((m) => ({ default: m.BankPage })));
 const FilesPage = lazyPage(() => import("./v2/pages/FilesPage").then((m) => ({ default: m.FilesPage })));
 const SettingsPage = lazyPage(() =>
@@ -116,7 +116,7 @@ function loadPageFile(tab: NavTab) {
     tax: TaxPage,
     inbox: InboxPage,
     files: FilesPage,
-    reconcile: ReconcileViewsPage,
+    reconcile: ReconcileV2,
     bank: BankPage,
     overlap: OverlapRiskPage,
     settings: SettingsPage,
@@ -1837,7 +1837,7 @@ const AppRoot: React.FC = () => {
 
           {tab === "reconcile" && (
             <KeepsCurrency note="Statement values are always in rupees.">
-              <ReconcileViewsPage
+              <ReconcileV2
                 key={bankLinks}
                 view={reconcileView}
                 onView={setReconcileView}
@@ -1850,7 +1850,7 @@ const AppRoot: React.FC = () => {
                 owner={bankScope.owner}
                 ownerLabel={ownerLabel}
                 units={
-                  <ReconcilePage
+                  <Units
                     rows={reconcileRows}
                     doubleCounts={doubleCounts}
                     privacy={privacy}

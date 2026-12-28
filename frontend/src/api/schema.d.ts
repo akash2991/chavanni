@@ -1181,6 +1181,8 @@ export interface paths {
         /**
          * Get Bank Reconcile
          * @description Every investment against its bank payment, both ways, with what is still open.
+         *
+         *     `group` asks for the items of one of `groups`, whatever `show` says.
          */
         get: operations["get_bank_reconcile_api_bank_reconcile_get"];
         put?: never;
@@ -4653,6 +4655,39 @@ export interface components {
             /** Usd */
             usd: string | null;
         };
+        /**
+         * BankOpenGroupDto
+         * @description Open items with one cause and one fix, such as every instalment of a deposit not in the ledger.
+         */
+        BankOpenGroupDto: {
+            /** Id */
+            id: string;
+            /**
+             * Cause
+             * @enum {string}
+             */
+            cause: "not_in_records" | "several_fit" | "other_payer" | "no_bank_payment" | "amount_differs" | "exchange_rate" | "tiny_credit";
+            /** Needs Attention */
+            needs_attention: boolean;
+            /** Provider */
+            provider: string;
+            /** Name */
+            name: string;
+            /** Owner Ids */
+            owner_ids: string[];
+            /** Owner Labels */
+            owner_labels: string[];
+            /** Count */
+            count: number;
+            /** Money Out */
+            money_out: string | null;
+            /** Money In */
+            money_in: string | null;
+            /** Start */
+            start: string;
+            /** End */
+            end: string;
+        };
         /** BankOtherOwnerDto */
         BankOtherOwnerDto: {
             /** Id */
@@ -4749,6 +4784,23 @@ export interface components {
             /** Missing */
             missing: string[];
         };
+        /** BankPersonStandingDto */
+        BankPersonStandingDto: {
+            /** Matched */
+            matched: number;
+            /** Matched Amount */
+            matched_amount: string;
+            /** To Look At */
+            to_look_at: number;
+            /** Unchecked */
+            unchecked: number;
+            /** Unchecked Amount */
+            unchecked_amount: string;
+            /** Owner Id */
+            owner_id: string;
+            /** Owner Label */
+            owner_label: string;
+        };
         /** BankProviderDto */
         BankProviderDto: {
             /** Name */
@@ -4820,6 +4872,11 @@ export interface components {
             items: components["schemas"]["BankItemDto"][];
             /** Item Count */
             item_count: number;
+            /** Groups */
+            groups: components["schemas"]["BankOpenGroupDto"][];
+            total: components["schemas"]["BankStandingDto"];
+            /** People */
+            people: components["schemas"]["BankPersonStandingDto"][];
             /** Missing */
             missing: components["schemas"]["BankMissingStatementDto"][];
             /** Broker Funds */
@@ -4919,6 +4976,22 @@ export interface components {
             row: number | null;
             /** File Id */
             file_id: string | null;
+        };
+        /**
+         * BankStandingDto
+         * @description How far one person's investments and bank payments are checked.
+         */
+        BankStandingDto: {
+            /** Matched */
+            matched: number;
+            /** Matched Amount */
+            matched_amount: string;
+            /** To Look At */
+            to_look_at: number;
+            /** Unchecked */
+            unchecked: number;
+            /** Unchecked Amount */
+            unchecked_amount: string;
         };
         /** BankStatementDto */
         BankStatementDto: {
@@ -16784,6 +16857,9 @@ export interface operations {
                 fy?: string | null;
                 provider?: string | null;
                 show?: string;
+                group?: string | null;
+                limit?: number;
+                offset?: number;
             };
             header?: never;
             path?: never;

@@ -27,6 +27,8 @@ Data commands default to real data and print `Data source: real data (...)`; pas
 | `chavanni bank-choices export <file> [--overwrite]` | Save what you decided about bank payments (categories, payee rules, investment links, loan answers, family names, HUF PANs) to one JSON file. It has payees and amounts in plain text. |
 | `chavanni bank-choices restore <file> [--apply]` | Put them back after a rebuild. Payments are found by bank, last four digits, date, amount, balance and reference. Says what it would do unless `--apply` is given; names every entry that fits nothing, and then exits with 1. |
 | `chavanni tax-documents import <folder> [--apply]` | Read every Form 26AS, AIS, TIS, ITR acknowledgment and tax computation in the folder. Says what it would save, and which documents don't add up; saves only with `--apply` |
+| `chavanni bank-statements import <file or folder>... [--owner <person>] [--names <file>] [--apply] [--json]` | Read bank and Zerodha funds statements, oldest first, with the same checks as the **Bank & tax papers** tab. Says what it would save unless `--apply` is given; exits with 1 if a file has a problem, though the others are still saved. `--owner` says whose Zerodha account it is; `--names` is a JSON file of spellings a bank prints, such as `{"ASHA SHRMA": "Asha"}`. `--json` adds each file's totals and balances. |
+| `chavanni export <what> <file or folder> [--person <person>] [--fy 2025-26] [--overwrite] [--json]` | Save `transactions`, `archive`, `income`, `schedule-112a` or `tax-pack`: the same files as the **Export** tab. `schedule-112a` and `tax-pack` need `--person`, a name or id from `chavanni pans`. Without `--fy`, it's this financial year. The files have personal data in plain text; only you can read them. |
 | `chavanni backfill-corporate-actions --from YYYY-MM-DD --to YYYY-MM-DD [--delay 0.25]` | Owner-started historical backfill of NSE PR corporate-action archives (requires corporate-action data sync to be enabled; on by default; refuses `--sample`). |
 | `chavanni secret set <name>` / `chavanni secret list` | Store a secret from an interactive prompt (AES-256-GCM encrypted) or list secret names. `list` is read-only. |
 | `chavanni auth bootstrap` | Issue a 15-minute single-use token for registering a passkey. |
@@ -48,17 +50,17 @@ Everything on the **Import & export** page, and **Sync feeds**, can also be done
 | To do | Command | Bearer token (`/api/ext/*`, MCP) | Signed-in session (`/api/*`) |
 | --- | --- | --- | --- |
 | Import investment, US broker and EPF files | `chavanni import <file>` to preview, `--commit` to save | `POST /api/ext/submit/file`, waits in Inbox | `POST /api/imports/preview`, then `/api/imports/commit` |
-| Import bank and Zerodha funds statements | — | — | `POST /api/bank/import/preview` (form field `files`, repeated), then `/api/bank/import/commit` with `{"files": [{"token": "...", "owner_id": "..."}]}` |
+| Import bank and Zerodha funds statements | `chavanni bank-statements import <file or folder>` to check, `--apply` to save | — | `POST /api/bank/import/preview` (form field `files`, repeated), then `/api/bank/import/commit` with `{"files": [{"token": "...", "owner_id": "..."}]}` |
 | Import tax papers | `chavanni tax-documents import <folder>` to check, `--apply` to save | — | — |
-| Add a transaction or asset | — | `submit_statement` or `POST /api/ext/submit/statement`, waits in Inbox | `POST /api/manual-events`, saved at once |
+| Add a transaction or asset | `chavanni import <file>` with a one-row Chavanni CSV, then `--commit` | `submit_statement` or `POST /api/ext/submit/statement`, waits in Inbox | `POST /api/manual-events`, saved at once |
 | Add an NPS account, contribution, scheme change, charge or NAV | — | — | `POST /api/nps/accounts`, `/contributions`, `/scheme-changes`, `/charges` and `/schemes/{instrument_id}/nav` |
-| Export transactions, or the full archive | — | — | `GET /api/export/ledger.csv?pan_id=`, `GET /api/export/ledger.zip` |
-| Export income, Schedule 112A or the tax pack | — | — | `GET /api/income.csv`, `/api/gains/schedule-112a.csv` and `/api/tax-pack.zip`, each with `?fy=2025-26&pan_id=` |
+| Export transactions, or the full archive | `chavanni export transactions <file>`, `chavanni export archive <file>` | — | `GET /api/export/ledger.csv?pan_id=`, `GET /api/export/ledger.zip` |
+| Export income, Schedule 112A or the tax pack | `chavanni export income <file> --fy 2025-26`, also `schedule-112a` and `tax-pack` with `--person` | — | `GET /api/income.csv`, `/api/gains/schedule-112a.csv` and `/api/tax-pack.zip`, each with `?fy=2025-26&pan_id=` |
 | Sync feeds | `chavanni run sync-all` | — | `POST /api/jobs/sync-all/run` |
 
 `pan_id` is the opaque id from `chavanni pans`. In a preview or commit, answer the same questions the page asks; `chavanni export-openapi --output <path>` writes every field.
 
-For the last column, `chavanni auth create-session --id` prints a session ID. Send it as the session cookie, with an `Origin` header on anything but a `GET`:
+NPS entries have no command yet. For the last column, `chavanni auth create-session --id` prints a session ID. Send it as the session cookie, with an `Origin` header on anything but a `GET`:
 
 ```bash
 read -rs SESSION < <(uv run chavanni auth create-session --id | tail -1)

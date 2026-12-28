@@ -110,7 +110,9 @@ describe("TaxReturns", () => {
     expect(papers).toContain("Missing: AIS, Form 26AS");
     expect(papers).toContain("1 income line is lower in the return");
     expect(screen.getByText("PAN not in Chavanni")).toBeTruthy();
-    expect(screen.getByText("Not known if filed")).toBeTruthy();
+    expect(within(huf).getByText("Not known if filed")).toBeTruthy();
+    const phone = screen.getByRole("list", { name: "Tax returns of Ravi HUF, by year" });
+    expect(phone.textContent).toContain("Regime: — · The computation doesn't say.");
     expect(screen.getByText(/isn't tax advice/)).toBeTruthy();
   });
 
@@ -124,7 +126,7 @@ describe("TaxReturns", () => {
   it("opens a year side by side and goes back", async () => {
     answer();
     render(<TaxReturns panId="" privacy={false} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Open FY 2024-25 of Asha" }));
+    fireEvent.click((await screen.findAllByRole("button", { name: "Open FY 2024-25 of Asha" }))[0]);
     const table = await screen.findByRole("table", { name: "Side by side" });
     expect(cells(table, /^Dividends/)).toEqual([
       "DividendsReturn is lower", "₹2,500", "₹500", "−₹2,000", "₹2,480₹2,100in bank statements",
@@ -140,7 +142,7 @@ describe("TaxReturns", () => {
   it("hides every figure and the acknowledgment number in privacy mode", async () => {
     answer();
     const { container } = render(<TaxReturns panId="" privacy />);
-    const open = await screen.findByRole("button", { name: "Open FY 2024-25 of Asha" });
+    const [open] = await screen.findAllByRole("button", { name: "Open FY 2024-25 of Asha" });
     expect(container.textContent).not.toMatch(/8,72,500|83,200|6,000|1,200/);
     fireEvent.click(open);
     await screen.findByRole("table", { name: "Side by side" });

@@ -284,16 +284,23 @@ def _landlords(book: BankBook) -> set[str]:
     return {payee for payee, count in rent.items() if count > 1}
 
 
+def _bank_number(t: Txn) -> tuple[str, str] | None:
+    """A mandate's text is the same every month, but the bank numbers each payment under it."""
+    number = t.reference.strip().lstrip("0")
+    return (t.narration, number) if not t.refs and len(number) >= 9 else None
+
+
 def _find_reversals(book: BankBook) -> None:
     """A payment that came back into the same account with the same reference."""
-    out = [t for t in book.txns if t.debit and t.refs]
-    back = [t for t in book.txns if t.credit and t.refs]
+    out = [t for t in book.txns if t.debit and (t.refs or _bank_number(t))]
+    back = [t for t in book.txns if t.credit and (t.refs or _bank_number(t))]
 
     def rank(a: Txn, b: Txn) -> tuple[int, ...] | None:
         days = (b.posted - a.posted).days
         if (
             a.account.id != b.account.id or a.amount != b.amount
-            or not 0 <= days <= REVERSAL_WINDOW_DAYS or not a.refs & b.refs
+            or not 0 <= days <= REVERSAL_WINDOW_DAYS
+            or not (a.refs & b.refs or (_bank_number(a) and _bank_number(a) == _bank_number(b)))
         ):
             return None
         return (days,)

@@ -292,7 +292,7 @@ export class AppServer {
 }
 
 /** The pages in src/v2/screens.ts. */
-const NEW_SCREENS = ["overview", "holdings"];
+const NEW_SCREENS = ["overview", "holdings", "reconcile"];
 
 /** Upstream's specs check upstream's screens; ours have their own spec (*_v2.spec.ts). */
 export async function showOriginalScreens(context: BrowserContext): Promise<void> {

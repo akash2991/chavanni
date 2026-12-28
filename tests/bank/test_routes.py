@@ -202,6 +202,21 @@ def test_linking_by_hand(client: TestClient, world: World) -> None:
     assert client.post("/api/bank/links", json=unknown).status_code == 404
 
 
+def test_what_to_look_at_comes_in_groups_and_their_items_in_pages(client: TestClient) -> None:
+    save(client, preview(client, hdfc_cells(ROWS)))
+    body = client.get("/api/bank/reconcile?limit=0").json()
+    assert body["items"] == [] and body["item_count"] > 0
+    group = body["groups"][0]
+    assert body["total"]["to_look_at"] == sum(g["needs_attention"] for g in body["groups"])
+    assert [p["owner_label"] for p in body["people"]] == group["owner_labels"] == ["Asha"]
+    page = client.get("/api/bank/reconcile", params={"group": group["id"], "limit": 1}).json()
+    assert (page["item_count"], len(page["items"])) == (group["count"], 1)
+    past = client.get("/api/bank/reconcile", params={"group": group["id"], "offset": group["count"]}).json()
+    assert past["items"] == []
+    assert client.get("/api/bank/reconcile?group=x").status_code == 422
+    assert client.get("/api/bank/reconcile?limit=501").status_code == 422
+
+
 def test_a_brokers_file_needs_an_owner(client: TestClient, world: World) -> None:
     cells = funds_cells([("Added with reference number 500000000077", "2025-05-06", "Bank Receipts", "0", "5000")])
     file = preview(client, cells)

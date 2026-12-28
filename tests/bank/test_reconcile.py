@@ -13,13 +13,14 @@ from chavanni.core.bank.broker_funds import (
     save_broker_funds,
     save_broker_transfers,
 )
+from chavanni.core.bank.open_groups import open_groups, standings
 from chavanni.core.bank.statement import BankStatementError
 from chavanni.core.bank.store import save_links
 from chavanni.core.bank.summary import missing_statements, provider_loops, provider_totals
 from chavanni.core.broker_deposits import save_broker_deposits
 from chavanni.core.db.connect import write_tx
 from chavanni.core.ledger.engine import compute_holdings, load_ledger
-from tests.bank.world import FUND_HOUSE, World, grid
+from tests.bank.world import ASHA, FUND_HOUSE, NOW, World, grid
 from tests.support.bank_files import funds_cells
 
 
@@ -176,6 +177,16 @@ def test_a_us_deposit_with_its_tax_in_separate_rows(world: World) -> None:
     assert (item.status, item.bank_extra, item.difference) == ("matched", Decimal(45), 0)
 
 
+def test_equal_dollars_at_a_slightly_different_rate_need_nothing(world: World) -> None:
+    save_broker_deposits(world.conn, [us_deposit(amount_inr="9010", gst_inr=None)])
+    world.bank([paid("2025-05-06", "9000", "RFX 060525BTT00001 USD100.00@90")])
+    (item,) = world.items("us")
+    assert (item.difference, item.needs_attention) == (Decimal(10), False)
+    assert provider_loops([item])[0].state == "closed"
+    (group,) = open_groups([item])
+    assert (group.cause, group.needs_attention) == ("exchange_rate", False)
+
+
 def test_equal_dollars_match_but_a_rupee_difference_still_shows(world: World) -> None:
     save_broker_deposits(world.conn, [us_deposit(amount_inr="9500", gst_inr=None)])
     world.bank([paid("2025-05-06", "9000", "RFX 060525BTT00001 USD100.00@90")])
@@ -271,3 +282,131 @@ def test_recorded_trades_are_compared_with_what_the_broker_settled(world: World)
     world.event("2025-06-07", "1005", event_type="SELL")
     (after,) = world.snapshot().broker_checks
     assert (after.settled, after.traded, after.trade_gap) == (Decimal(2000), Decimal(1995), Decimal(5))
+
+
+ICICI_SIP = "INE/INE/S-{}-12345678/20250508000000"
+
+
+def fund(world: World, name: str) -> int:
+    with write_tx(world.conn):
+        return world.conn.execute(
+            "INSERT INTO instruments (kind, name) VALUES ('mutual_fund', ?)", (name,)
+        ).lastrowid
+
+
+def test_a_payment_that_names_its_fund_house_pays_only_for_that_house(world: World) -> None:
+    world.event("2025-05-08", "5000", instrument=fund(world, "Axis Sample Fund"))
+    world.bank([paid("2025-05-08", "5000", ICICI_SIP.format(house)) for house in ("Axis", "ICIC", "SBI ")])
+    assert world.statuses() == ["matched", "no_investment", "no_investment"]
+    matched = next(i for i in world.items() if i.status == "matched")
+    assert "S-Axis" in matched.payments[0].first.narration
+    groups = open_groups(world.items())
+    assert {(g.cause, g.name) for g in groups} == {
+        ("not_in_records", "ICICI Prudential"), ("not_in_records", "SBI"),
+    }
+
+
+def test_equal_debits_for_funds_of_two_houses_still_match_together(world: World) -> None:
+    for house in ("Axis", "SBI"):
+        world.event("2025-05-08", "5000", instrument=fund(world, f"{house} Sample Fund"))
+    world.bank([paid("2025-05-08", "5000"), paid("2025-05-08", "5000")])
+    (item,) = world.items()
+    assert (item.status, len(item.payments), len(item.movements)) == ("matched", 2, 2)
+
+
+@pytest.mark.parametrize(
+    ("debits", "more", "ambiguous"),
+    [
+        (4, [], None),
+        # One more debit, or another purchase it could be for, and nothing is certain.
+        (5, [], 8),
+        (4, [("2025-05-12", "700")], 7),
+    ],
+)
+def test_a_days_debits_match_later_purchases_only_as_a_whole(
+    world: World, debits: int, more: list[tuple[str, str]], ambiguous: int | None
+) -> None:
+    for day, amount in [
+        ("2025-05-09", "2000"), *[("2025-05-10", "2000")] * 2, ("2025-05-10", "1500"),
+        ("2025-05-09", "500"), *more,
+    ]:
+        world.event(day, amount)
+    world.bank([paid("2025-05-08", "2000")] * debits)
+    if ambiguous is None:
+        assert world.statuses() == ["matched"]
+    else:
+        assert "matched" not in world.statuses()
+        assert world.statuses().count("ambiguous") == ambiguous
+
+
+def test_an_epf_withdrawal_matches_its_credit(world: World) -> None:
+    with write_tx(world.conn):
+        world.accounts["EPF"] = world.conn.execute(
+            "INSERT INTO accounts (kind, institution, external_id, owner_pan, status, created_at) "
+            "VALUES ('epf', 'EPFO', 'E-1', ?, 'active', ?)", (ASHA, NOW),
+        ).lastrowid
+        epf = world.conn.execute("INSERT INTO instruments (kind, name) VALUES ('epf', 'EPF')").lastrowid
+    # Contributions come out of the salary, so the bank never shows them.
+    world.event("2025-04-15", "3600", who="EPF", event_type="CONTRIBUTION", instrument=epf)
+    world.event("2025-09-09", "70000", who="EPF", event_type="WITHDRAWAL", instrument=epf)
+    world.event("2026-08-04", "50000", who="EPF", event_type="WITHDRAWAL", instrument=epf)
+    world.event("2025-12-01", "20000", who="EPF", event_type="WITHDRAWAL", instrument=epf)
+    world.bank([received("2025-09-10", "70000", "ACH/Payment for PF Advance/0001")])
+    items = {i.day.isoformat(): i for i in world.items("provident")}
+    assert {day: (i.status, i.provider, i.needs_attention) for day, i in items.items()} == {
+        "2025-09-09": ("matched", "EPF", False),
+        "2025-12-01": ("no_payment", "EPF", True),
+        "2026-08-04": ("not_checkable", "EPF", False),
+    }
+    assert items["2025-09-09"].payments[0].first.category == "investment_sold"
+
+
+def test_a_mandate_payment_returned_under_the_same_number_is_reversed(world: World) -> None:
+    number = "0000000612345678"
+    world.bank([
+        ("2025-05-06", FUND_HOUSE, number, "4000", ""),
+        ("2025-05-06", FUND_HOUSE, number, "", "4000"),
+        # The same mandate a month later, under a number of its own.
+        ("2025-06-06", FUND_HOUSE, "0000000698765432", "4000", ""),
+        ("2025-06-06", FUND_HOUSE, "0000000611111111", "", "4000"),
+    ])
+    assert [t.category for t in world.book().txns].count("reversed") == 2
+    assert world.statuses() == ["no_investment", "no_investment"]
+
+
+def test_a_few_rupees_from_a_clearing_corporation_need_nothing(world: World) -> None:
+    world.bank([received("2025-05-06", "6.40"), received("2025-05-07", "64.00")])
+    small, large = sorted(world.items(), key=lambda i: i.amount)
+    assert (small.needs_attention, large.needs_attention) == (False, True)
+    assert [(g.cause, g.needs_attention) for g in open_groups(world.items())] == [
+        ("not_in_records", True), ("tiny_credit", False),
+    ]
+
+
+def test_every_instalment_of_a_missing_deposit_is_one_thing_to_look_at(world: World) -> None:
+    text = "RD INSTALLMENT-5030000001234{}:ASHA"
+    world.bank([
+        paid("2025-05-02", "2000", text.format("6")),
+        *(paid(f"2025-{month:02}-05", "1000", text.format("5")) for month in range(5, 11)),
+        received("2025-11-05", "6100", "RD THROUGH MOBILE-50300000012345:ASHA"),
+    ])
+    items = world.items("deposits")
+    groups = open_groups(items)
+    assert [(g.name, len(g.items), g.total("out"), g.total("in")) for g in groups] == [
+        ("••2345", 7, Decimal(6000), Decimal(6100)), ("••2346", 1, Decimal(2000), None),
+    ]
+    standing = standings(items, groups)
+    assert (standing[""].to_look_at, standing[world.ids["Asha"]].to_look_at) == (2, 2)
+
+
+def test_a_near_miss_and_another_members_payment_are_each_one_group(world: World) -> None:
+    world.event("2025-05-06", "5000.25")
+    world.event("2025-07-06", "3000", who="Ravi")
+    world.event("2025-08-06", "3000", who="Ravi")
+    world.bank([paid("2025-05-06", "5000"), paid("2025-07-06", "3000"), paid("2025-08-06", "3000")])
+    groups = open_groups(world.items())
+    assert [(g.cause, len(g.items)) for g in groups] == [("other_payer", 4), ("amount_differs", 2)]
+    assert sorted(groups[0].owner_ids) == sorted(world.ids.values())
+    # What two people share counts once for the family.
+    standing = standings(world.items(), groups)
+    assert [standing[o].to_look_at for o in ("", world.ids["Asha"], world.ids["Ravi"])] == [2, 2, 1]

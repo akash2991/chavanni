@@ -28,6 +28,7 @@ from chavanni.core.bank.huf_links import (
     unlink_huf,
     unlinked_owners,
 )
+from chavanni.core.bank.open_groups import OpenGroup, Standing, open_groups, standings
 from chavanni.core.bank.periods import (
     PATTERN,
     Comparison,
@@ -100,6 +101,7 @@ from chavanni.web.bank_schemas import (
     BankMissingStatementDto,
     BankMonthDto,
     BankMovementDto,
+    BankOpenGroupDto,
     BankOtherOwnerDto,
     BankOtherOwnersResponse,
     BankOverviewResponse,
@@ -107,6 +109,7 @@ from chavanni.web.bank_schemas import (
     BankPaidForDto,
     BankPaymentDto,
     BankPeriodDto,
+    BankPersonStandingDto,
     BankProviderDto,
     BankProviderLoopDto,
     BankReconcileResponse,
@@ -117,6 +120,7 @@ from chavanni.web.bank_schemas import (
     BankSettingsRequest,
     BankShareDto,
     BankSourceDto,
+    BankStandingDto,
     BankStatementDto,
     BankSuggestionDto,
     BankTextPieceDto,
@@ -138,7 +142,6 @@ from chavanni.web.schemas import SqliteId
 router = APIRouter(tags=["bank"])
 
 _MAX_FILES = 20
-_MAX_FILE_BYTES = 20 * 1024 * 1024
 _PREVIEW_LIFETIME = timedelta(minutes=30)
 _MAX_PREVIEWS = 64
 _MAX_ITEMS = 500
@@ -749,18 +752,43 @@ def _item_dto(
     )
 
 
+def _group_dto(g: OpenGroup, label: Callable[[str], str]) -> BankOpenGroupDto:
+    out, into = g.total(cat.OUT), g.total(cat.IN)
+    return BankOpenGroupDto(
+        id=g.id, cause=g.cause, needs_attention=g.needs_attention, provider=masked(g.provider),
+        name=g.name, owner_ids=g.owner_ids, owner_labels=[label(o) for o in g.owner_ids],
+        count=len(g.items), money_out=None if out is None else _text(out),
+        money_in=None if into is None else _text(into),
+        start=g.start.isoformat(), end=g.end.isoformat(),
+    )
+
+
+def _standing_dto(s: Standing) -> BankStandingDto:
+    return BankStandingDto(
+        matched=s.matched, matched_amount=_text(s.matched_amount), to_look_at=s.to_look_at,
+        unchecked=s.unchecked, unchecked_amount=_text(s.unchecked_amount),
+    )
+
+
 @router.get("/api/bank/reconcile", response_model=BankReconcileResponse)
 def get_bank_reconcile(
     request: Request, conn: DbDep, owner: OwnerQuery = None, fy: FyQuery = None,
     provider: Annotated[str | None, Query(max_length=80)] = None,
     show: Annotated[str, Query(pattern=r"^(?:open|matched|not_checkable|all)$")] = "open",
+    group: Annotated[str | None, Query(pattern=r"^[0-9a-f]{16}$")] = None,
+    limit: Annotated[int, Query(ge=0, le=_MAX_ITEMS)] = _MAX_ITEMS,
+    offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
 ) -> BankReconcileResponse:
-    """Every investment against its bank payment, both ways, with what is still open."""
+    """Every investment against its bank payment, both ways, with what is still open.
+
+    `group` asks for the items of one of `groups`, whatever `show` says.
+    """
     require_full_session(request, conn, get_config(request))
     snapshot = _snapshot(request, conn)
     if snapshot is None:
         return BankReconcileResponse(
-            has_statements=False, owners=[], years=[], providers=[], loops=[], items=[], item_count=0, missing=[], broker_funds=[], problems=[],
+            has_statements=False, owners=[], years=[], providers=[], loops=[], items=[], item_count=0, groups=[],
+            total=_standing_dto(Standing()), people=[], missing=[], broker_funds=[], problems=[],
             family=BankFamilyLoopDto(
                 both_sides_count=0, both_sides_amount="0.00", one_side_count=0,
                 one_side_amount="0.00",
@@ -783,13 +811,17 @@ def get_bank_reconcile(
         scoped = [i for i in scoped if i.provider == provider]
         loops = [x for x in loops if x.provider == provider]
     wanted = {
-        "open": lambda i: i.status in (rec.AMBIGUOUS, rec.NO_PAYMENT, rec.NO_INVESTMENT)
-        or bool(i.difference and i.status in (rec.MATCHED, rec.MATCHED_FAMILY)),
+        "open": lambda i: i.needs_attention,
         "matched": lambda i: i.status in (rec.MATCHED, rec.MATCHED_FAMILY),
         "not_checkable": lambda i: i.status == rec.NOT_CHECKABLE,
         "all": lambda _i: True,
     }[show]
-    shown = [i for i in scoped if wanted(i)]
+    groups = open_groups(scoped)
+    standing = standings(scoped, groups)
+    shown = (
+        next((g.items for g in groups if g.id == group), []) if group
+        else [i for i in scoped if wanted(i)]
+    )
     txns = snapshot.book.by_id()
     movements = {m.key: m for i in every for m in i.movements}
     family = [
@@ -829,8 +861,16 @@ def get_bank_reconcile(
             )
             for x in loops
         ],
-        items=[_item_dto(i, label, txns, movements) for i in shown[:_MAX_ITEMS]],
+        items=[_item_dto(i, label, txns, movements) for i in shown[offset:offset + limit]],
         item_count=len(shown),
+        groups=[_group_dto(g, label) for g in groups],
+        total=_standing_dto(standing.get("", Standing())),
+        people=[
+            BankPersonStandingDto(
+                owner_id=o, owner_label=label(o), **_standing_dto(standing[o]).model_dump()
+            )
+            for o in sorted((o for o in standing if o), key=label)
+        ],
         missing=[
             BankMissingStatementDto(
                 owner_label=label(m.owner_id), kind=m.kind, start=m.start, end=m.end,
@@ -902,9 +942,9 @@ def _preview_file(
     conn: sqlite3.Connection, raw: bytes, filename: str, db_path: str
 ) -> BankImportFileDto:
     shown = mask_pans_in_filename(filename)
-    if len(raw) > _MAX_FILE_BYTES:
+    if len(raw) > intake.MAX_FILE_BYTES:
         return BankImportFileDto(
-            file_name=shown, token=None, kind=None, problems=["This file is larger than 20 MB."]
+            file_name=shown, token=None, kind=None, problems=[intake.TOO_LARGE]
         )
     try:
         parsed = intake.read_file(raw)
@@ -946,7 +986,7 @@ def preview_bank_import(
     return BankImportPreviewResponse(
         files=[
             _preview_file(
-                conn, f.file.read(_MAX_FILE_BYTES + 1), f.filename or "statement", str(cfg.db_path)
+                conn, f.file.read(intake.MAX_FILE_BYTES + 1), f.filename or "statement", str(cfg.db_path)
             )
             for f in files
         ]

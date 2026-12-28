@@ -67,18 +67,18 @@ export const Attention: React.FC<{
   const { navigate } = useContext(QualityUiContext);
   const meta = useLoaded<MetaResponse>("/api/meta", data);
   const bank = useLoaded<BankReconcileResponse>(
-    `/api/bank/reconcile${panId ? `?owner=${encodeURIComponent(panId)}` : ""}`,
+    `/api/bank/reconcile?limit=0${panId ? `&owner=${encodeURIComponent(panId)}` : ""}`,
     data
   );
   const deposits = useMaturingDeposits(panId, bucket, data.as_of, data, MATURES_WITHIN_DAYS);
 
   const items = figureItems(data);
-  const unmatched = bank.data?.item_count ?? 0;
+  const unmatched = bank.data?.total.to_look_at ?? 0;
   if (unmatched > 0) {
     items.push({
       key: "bank",
-      text: `${count(unmatched, "investment or bank payment has", "investments and bank payments have")} no clear match`,
-      action: "Match them",
+      text: `${count(unmatched, "thing doesn't", "things don't")} match between your bank and investments`,
+      action: "See them",
       path: "/reconcile?view=bank",
     });
   }

@@ -5,6 +5,7 @@ import { Badge, Button, Callout, Card } from "../../components/ui";
 import { useLoaded } from "../../hooks/useLoaded";
 import { formatDayMonth } from "../../lib/istDate";
 import { maskPanText } from "../../lib/pan";
+import { Fact } from "./FigureCard";
 import { FiledBadge, regimeName, TaxReturnYear } from "./TaxReturnYear";
 
 type TaxReturnsResponse = components["schemas"]["TaxReturnsResponse"];
@@ -22,6 +23,62 @@ const RefundOrPayable: React.FC<{ row: Row; privacy: boolean }> = ({ row, privac
   );
 };
 
+/** When and how the return was filed. */
+const filedText = (row: Row) =>
+  [row.filed_on && formatDayMonth(row.filed_on), row.form, row.revised && "Revised"].filter(Boolean).join(" · ");
+
+const Documents: React.FC<{ row: Row }> = ({ row }) => (
+  <>
+    <div>{row.held.join(", ")}</div>
+    {row.missing.length > 0 && <div className="text-ink-muted">Missing: {row.missing.join(", ")}</div>}
+    {row.lower_lines > 0 && (
+      <div className="text-warning">
+        {row.lower_lines === 1 ? "1 income line is" : `${row.lower_lines} income lines are`} lower in the return
+      </div>
+    )}
+    {row.not_adding_up > 0 && (
+      <div className="text-warning">
+        {row.not_adding_up === 1 ? "1 document doesn't" : `${row.not_adding_up} documents don't`} add up
+      </div>
+    )}
+  </>
+);
+
+const OpenYear: React.FC<{ row: Row; label: string; onOpen: (id: number) => void }> = ({ row, label, onOpen }) => (
+  <Button variant="link" size="sm" aria-label={`Open FY ${row.financial_year} of ${label}`} onClick={() => onOpen(row.id)}>
+    FY {row.financial_year}
+  </Button>
+);
+
+/** One year on a phone, where the table's columns don't fit. */
+const YearCard: React.FC<{ row: Row; label: string; privacy: boolean; onOpen: (id: number) => void }> = ({
+  row, label, privacy, onOpen,
+}) => (
+  <li className="space-y-1.5 border-t border-rule px-3 py-2.5 text-sm first:border-t-0">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <OpenYear row={row} label={label} onOpen={onOpen} />
+      <FiledBadge row={row} />
+    </div>
+    <p>
+      Regime: <strong>{regimeName(row)}</strong>
+      {row.regime_note && <span className="text-ink-muted"> · {row.regime_note}</span>}
+    </p>
+    <dl className="grid grid-cols-3 gap-x-3">
+      <Fact name="Total income">
+        <Money value={row.total_income} privacy={privacy} keepCurrency />
+      </Fact>
+      <Fact name="Tax">
+        <Money value={row.tax} privacy={privacy} keepCurrency />
+      </Fact>
+      <Fact name="Refund">
+        <RefundOrPayable row={row} privacy={privacy} />
+      </Fact>
+    </dl>
+    <div className="text-xs text-ink-muted">{filedText(row)}</div>
+    <Documents row={row} />
+  </li>
+);
+
 const OwnerYears: React.FC<{ owner: Owner; privacy: boolean; onOpen: (id: number) => void }> = ({
   owner,
   privacy,
@@ -34,7 +91,12 @@ const OwnerYears: React.FC<{ owner: Owner; privacy: boolean; onOpen: (id: number
         <h2 className="text-lg font-semibold tracking-tight">{label}</h2>
         {owner.pan_id === null && <Badge tone="warning">PAN not in Chavanni</Badge>}
       </div>
-      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`Tax returns of ${label}, table`}>
+      <ul className="md:hidden" aria-label={`Tax returns of ${label}, by year`}>
+        {owner.years.map((row) => (
+          <YearCard key={row.id} row={row} label={label} privacy={privacy} onOpen={onOpen} />
+        ))}
+      </ul>
+      <div className="hidden overflow-x-auto md:block" tabIndex={0} role="region" aria-label={`Tax returns of ${label}, table`}>
         <table className="cv-ledger-table" aria-label={`Tax returns of ${label}`}>
           <thead>
             <tr>
@@ -51,26 +113,11 @@ const OwnerYears: React.FC<{ owner: Owner; privacy: boolean; onOpen: (id: number
             {owner.years.map((row) => (
               <tr key={row.id}>
                 <td className="cv-sticky-col whitespace-nowrap">
-                  <Button
-                    variant="link"
-                    size="sm"
-                    aria-label={`Open FY ${row.financial_year} of ${label}`}
-                    onClick={() => onOpen(row.id)}
-                  >
-                    FY {row.financial_year}
-                  </Button>
+                  <OpenYear row={row} label={label} onOpen={onOpen} />
                 </td>
                 <td className="min-w-[180px]">
                   <FiledBadge row={row} />
-                  <div className="text-xs text-ink-muted">
-                    {[
-                      row.filed_on && formatDayMonth(row.filed_on),
-                      row.form,
-                      row.revised && "Revised",
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </div>
+                  <div className="text-xs text-ink-muted">{filedText(row)}</div>
                 </td>
                 <td className="min-w-[110px]">
                   {regimeName(row)}
@@ -88,22 +135,7 @@ const OwnerYears: React.FC<{ owner: Owner; privacy: boolean; onOpen: (id: number
                   <RefundOrPayable row={row} privacy={privacy} />
                 </td>
                 <td className="min-w-[220px] text-sm">
-                  <div>{row.held.join(", ")}</div>
-                  {row.missing.length > 0 && (
-                    <div className="text-ink-muted">Missing: {row.missing.join(", ")}</div>
-                  )}
-                  {row.lower_lines > 0 && (
-                    <div className="text-warning">
-                      {row.lower_lines === 1 ? "1 income line is" : `${row.lower_lines} income lines are`}{" "}
-                      lower in the return
-                    </div>
-                  )}
-                  {row.not_adding_up > 0 && (
-                    <div className="text-warning">
-                      {row.not_adding_up === 1 ? "1 document doesn't" : `${row.not_adding_up} documents don't`}{" "}
-                      add up
-                    </div>
-                  )}
+                  <Documents row={row} />
                 </td>
               </tr>
             ))}

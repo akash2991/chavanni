@@ -73,6 +73,19 @@ def private_file(path: Path) -> None:
         _tighten(path)
 
 
+def write_private_file(path: Path, data: bytes) -> None:
+    """Write a 0600 file. A full disk can't leave half of it in place of a good one."""
+    part = path.with_name(f".{path.name}.part")
+    part.unlink(missing_ok=True)
+    try:
+        opened = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, PRIVATE_FILE_MODE)
+        with os.fdopen(opened, "wb") as f:
+            f.write(data)
+        part.replace(path)
+    finally:
+        part.unlink(missing_ok=True)
+
+
 def open_private_lock_file(path: Path, mode: str = "a") -> IO[str]:
     """Open a lock file for `flock`, creating it as 0600 and clearing group/other access on an old one."""
     flags = os.O_WRONLY | os.O_CREAT | (os.O_TRUNC if mode == "w" else os.O_APPEND)

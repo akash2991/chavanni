@@ -22,7 +22,7 @@ import httpx
 import uvicorn
 
 from chavanni import __version__
-from chavanni.cli import bank_choices, source_files, tax_documents
+from chavanni.cli import bank_choices, bank_statements, export, source_files, tax_documents
 from chavanni.core.clock import now_utc, to_ist_date
 from chavanni.core.config import Config, ConfigError
 from chavanni.core.data_mode import DataModeError
@@ -429,6 +429,8 @@ def _main(argv: list[str] | None = None) -> None:
     source_files.add_parser(sub)
     bank_choices.add_parser(sub)
     tax_documents.add_parser(sub)
+    bank_statements.add_parser(sub)
+    export.add_parser(sub)
 
     p_ext = sub.add_parser("ext", help="Test local WASM plugins offline in the sandbox")
     ext_sub = p_ext.add_subparsers(dest="ext_command", required=True)
@@ -1118,10 +1120,7 @@ def _run_command(
             return
         return
 
-    if args.command == "mcp":
-        _print_data_source(cfg, to_stderr=True)
-    else:
-        _print_data_source(cfg)
+    _print_data_source(cfg, to_stderr=args.command == "mcp" or getattr(args, "json", False))
 
     if args.command in ("backup-encrypted", "backup-full"):
         _prepare_nonservice_database(cfg, state=db_state)
@@ -1405,7 +1404,7 @@ def _run_command(
             raise SystemExit(1)
         return
 
-    if args.command in ("source-files", "bank-choices", "tax-documents"):
+    if args.command in ("source-files", "bank-choices", "tax-documents", "bank-statements", "export"):
         _prepare_nonservice_database(cfg, state=db_state)
         conn = connect_rw(cfg.db_path)
         try:
@@ -1413,6 +1412,10 @@ def _run_command(
                 code = bank_choices.run(args, conn)
             elif args.command == "tax-documents":
                 code = tax_documents.run(args, cfg, conn)
+            elif args.command == "bank-statements":
+                code = bank_statements.run(args, cfg, conn)
+            elif args.command == "export":
+                code = export.run(args, cfg, conn)
             else:
                 code = source_files.run(args, cfg, conn)
         except (OSError, sqlite3.Error, IngestionError) as exc:

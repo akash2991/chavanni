@@ -88,8 +88,6 @@ from chavanni.web.schemas import (
     UnmatchedSaleDto,
 )
 
-PAN_SHAPED_RE = re.compile(r"[A-Za-z]{5}[0-9]{4}[A-Za-z]")
-
 if TYPE_CHECKING:
     from chavanni.core.analytics.overview import FreshnessChipData
 
@@ -302,11 +300,6 @@ def _validate_fy_param(fy: str) -> str:
     return clean
 
 
-def _safe_filename_part(val: str) -> str:
-    clean = re.sub(r"[^A-Za-z0-9_-]", "", val)
-    return clean or "export"
-
-
 def _scope_pan(
     conn: sqlite3.Connection, pan_id: str | None, *, required: bool = False
 ) -> str | None:
@@ -329,19 +322,6 @@ def _validate_note_key(conn: sqlite3.Connection, note_key: str) -> None:
     upper = note_key.upper()
     if _PAN_HEADROOM_KEY.match(note_key) or any(pan in upper for pan in pan_ids(conn)):
         raise HTTPException(status_code=400, detail="Note keys must not contain a PAN.")
-
-
-def _pan_file_part(conn: sqlite3.Connection, pan: str | None) -> str:
-    """A download file-name part for a PAN scope: its label, never the PAN itself."""
-    if pan is None:
-        return "family"
-    row = conn.execute("SELECT label, pan_id FROM pans WHERE pan = ?", (pan,)).fetchone()
-    if row is None:
-        return "pan"
-    label = _safe_filename_part(str(row["label"]).replace(" ", "_"))
-    if label == "export" or PAN_SHAPED_RE.search(label):
-        return _safe_filename_part(str(row["pan_id"]))
-    return label
 
 
 def _quality_dto(q) -> QualityDto:
