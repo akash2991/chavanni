@@ -17,7 +17,14 @@ from chavanni.core.analytics.date_range import date_range
 from chavanni.core.bank import categories as cat
 from chavanni.core.bank import intake, store
 from chavanni.core.bank import reconcile as rec
-from chavanni.core.bank.book import BankBook, FriendBalance, Txn, friend_balances, rule_payee
+from chavanni.core.bank.book import (
+    BankBook,
+    FriendBalance,
+    Txn,
+    family_ends,
+    friend_balances,
+    rule_payee,
+)
 from chavanni.core.bank.broker_funds import BrokerFunds
 from chavanni.core.bank.display import masked
 from chavanni.core.bank.explain import Explainer, method
@@ -84,6 +91,7 @@ from chavanni.web.bank_schemas import (
     BankExplainedDto,
     BankFamilyFlowDto,
     BankFamilyLoopDto,
+    BankFamilyRentDto,
     BankFindRequest,
     BankFindResponse,
     BankFlowDto,
@@ -463,8 +471,19 @@ def _matches(snapshot: BankSnapshot) -> dict[int, bool]:
     }
 
 
+def _family_rent_dto(book: BankBook, t: Txn) -> BankFamilyRentDto | None:
+    ends = family_ends(t)
+    if ends is None or t.category != cat.FAMILY:
+        return None
+    payer, receiver = (masked(book.family.labels.get(o, "Someone")) for o in ends)
+    return BankFamilyRentDto(
+        is_rent=t.family_rent, source=t.rent_source or None, payer_id=ends[0], payer_label=payer,
+        receiver_id=ends[1], receiver_label=receiver,
+    )
+
+
 def _transaction_dto(
-    t: Txn, payees: Counter[tuple[str, str]], matches: dict[int, bool]
+    book: BankBook, t: Txn, payees: Counter[tuple[str, str]], matches: dict[int, bool]
 ) -> BankTransactionDto:
     return BankTransactionDto(
         id=t.id, day=t.posted.isoformat(), account_id=t.account.id,
@@ -473,6 +492,7 @@ def _transaction_dto(
         balance=_text(t.balance), category=t.category, source=t.source,
         reason=masked(t.reason), has_payee=bool(rule_payee(t)),
         payee_count=payees[(rule_payee(t), t.direction)], matched=matches.get(t.id),
+        family_rent=_family_rent_dto(book, t),
     )
 
 
@@ -507,7 +527,7 @@ def get_bank_transactions(
     ]
     payees = _payee_counts(snapshot)
     return BankTransactionsResponse(
-        rows=[_transaction_dto(t, payees, matches) for t in rows[offset:offset + limit]],
+        rows=[_transaction_dto(snapshot.book, t, payees, matches) for t in rows[offset:offset + limit]],
         total=len(rows),
         amount_in=_text(sum((t.credit for t in rows), ZERO)),
         amount_out=_text(sum((t.debit for t in rows), ZERO)),
@@ -635,7 +655,8 @@ def _explained(
         return BankExplainedDto(
             direction=t.direction, amount=_text(t.amount), account=t.account.label,
             payee=_payee_label(t), method=method(t), narration=redact_text(t.narration),
-            reference=redact_text(t.reference) or None, transaction=_transaction_dto(t, payees, matches),
+            reference=redact_text(t.reference) or None,
+            transaction=_transaction_dto(explainer.snapshot.book, t, payees, matches),
             **common,
         )
     return BankExplainedDto(

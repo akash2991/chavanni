@@ -13,6 +13,7 @@ from decimal import Decimal
 
 from chavanni.core.analytics.income import compute_income
 from chavanni.core.bank.categories import FAMILY
+from chavanni.core.bank.family_rent import rent_received
 from chavanni.core.bank.summary import BankSnapshot
 from chavanni.core.ledger.engine import fy_bounds
 from chavanni.core.ledger.models import Ledger, ReplayResult
@@ -60,8 +61,8 @@ class OwnFigures:
     bank: dict[str, Decimal] = field(default_factory=dict)
     foreign_dividend: Decimal | None = None
     foreign_sales: Decimal | None = None
-    # Money from the family into this person's accounts, a family transfer in Bank. The part a payment
-    # calls rent is rent for tax, so it is in `bank` too.
+    # Money from the family into this person's accounts, a family transfer in Bank. The part that is
+    # rent for tax is in `bank` too.
     from_family: Decimal = ZERO
     family_rent: Decimal = ZERO
     notes: list[str] = field(default_factory=list)
@@ -134,6 +135,9 @@ def _from_ledger(
 
 
 def _from_bank(own: OwnFigures, bank: BankSnapshot, fy: str, owner_id: str) -> None:
+    # The payer's statement shows it too, so this needs none of the receiver's.
+    if rent := rent_received(bank.book, owner_id, fy):
+        own.family_rent = own.bank["rent"] = rent
     accounts = {a.id for a in bank.book.accounts if a.owner_id == owner_id}
     start, end = fy_bounds(fy)
     covered = [
@@ -142,6 +146,11 @@ def _from_bank(own: OwnFigures, bank: BankSnapshot, fy: str, owner_id: str) -> N
         if c.account_id in accounts and c.start <= end and c.end >= start
     ]
     if not covered:
+        if rent:
+            own.notes.append(
+                "No bank statement of this person covers this year, so the only rent here is what the "
+                "family paid."
+            )
         return
     for txn in bank.book.txns:
         if txn.account.id not in accounts or txn.fy != fy:
@@ -151,9 +160,6 @@ def _from_bank(own: OwnFigures, bank: BankSnapshot, fy: str, owner_id: str) -> N
             own.bank[code] = own.bank.get(code, ZERO) + txn.credit
         elif txn.category == FAMILY:
             own.from_family += txn.credit
-            if txn.family_rent and txn.credit:
-                own.family_rent += txn.credit
-                own.bank["rent"] = own.bank.get("rent", ZERO) + txn.credit
     if own.bank and not all(
         _covers([(c.start, c.end) for c in covered if c.account_id == a], start, end)
         for a in {c.account_id for c in covered}
@@ -323,7 +329,7 @@ def _explain(lines: dict[str, ComparisonLine], year: TaxYear, own: OwnFigures) -
         own.from_family > own.family_rent
         and (rent.filed.amount or ZERO) - (rent.bank or ZERO) > SAME
     ):
-        rent.notes.append("Money from family counts as rent only when the payment says rent.")
+        rent.notes.append("Money from family counts as rent only when the payment says rent, or you marked it in Bank.")
     business = lines["business_receipts"]
     if business.filed.state == NOT_LISTED and year.computation:
         if year.computation.doc.total("head_business") is not None:

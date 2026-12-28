@@ -4,7 +4,7 @@ import { Rupees } from "./bankShared";
 import { Card, cx } from "../../../components/ui";
 import { ChevronDown } from "../../../components/ui/icons";
 import { formatDayMonth } from "../../../lib/istDate";
-import { count, digitsHidden, payeeText, type BankOverview } from "./bankText";
+import { categoryText, count, digitsHidden, payeeText, type BankOverview } from "./bankText";
 import { PaidFor, PaymentDetail, type PaymentActions } from "./PaymentDetail";
 
 type Result = components["schemas"]["BankFoundDto"];
@@ -52,7 +52,7 @@ const Row: React.FC<{ result: Result; startOpen: boolean; inGroup?: boolean } & 
   const t = r.transaction;
   // A record without a payment is named after its investment, which every screen shows.
   const name = t ? payeeText(r.payee, privacy) : r.payee;
-  const category = t && (data.categories.find((c) => c.key === t.category)?.label ?? t.category);
+  const category = t && categoryText(data, t);
   const typed = !privacy && r.matched_text.length > 0;
   return (
     <li className="border-t border-rule first:border-t-0">

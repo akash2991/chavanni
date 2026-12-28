@@ -17,6 +17,7 @@ from chavanni.core.bank.schema import (
     bump_revision,
     ensure_bank_schema,
     get_meta,
+    has_table,
     now_text,
     set_meta,
 )
@@ -451,6 +452,91 @@ def set_recurring(conn: sqlite3.Connection, txn_id: int, answer: RecurringAnswer
         bump_revision(conn)
 
 
+# Who pays, who receives, and the first day.
+RentRuleKey = tuple[str, str, date]
+
+
+@dataclass(frozen=True, slots=True)
+class RentRule:
+    """Transfers from one family member to another that are rent for tax. Both days are included."""
+
+    payer: str
+    receiver: str
+    start: date
+    end: date | None = None
+    # Only payments of exactly this much; None takes any amount.
+    amount: Decimal | None = None
+
+    @property
+    def key(self) -> RentRuleKey:
+        return self.payer, self.receiver, self.start
+
+    def fits(self, payer: str, receiver: str, day: date, amounts: Collection[Decimal]) -> bool:
+        return (
+            (payer, receiver) == (self.payer, self.receiver)
+            and self.start <= day and (self.end is None or day <= self.end)
+            and (self.amount is None or self.amount in amounts)
+        )
+
+
+def load_rent_choices(conn: sqlite3.Connection) -> dict[int, bool]:
+    if not has_table(conn, "bank_family_rent"):
+        return {}
+    return {
+        int(r[0]): bool(r[1])
+        for r in conn.execute("SELECT txn_id, is_rent FROM bank_family_rent ORDER BY txn_id")
+    }
+
+
+def load_rent_rules(conn: sqlite3.Connection) -> list[RentRule]:
+    if not has_table(conn, "bank_family_rent_rules"):
+        return []
+    return [
+        RentRule(
+            str(r[0]), str(r[1]), date.fromisoformat(r[2]), date.fromisoformat(r[3]) if r[3] else None,
+            None if r[4] is None else Decimal(r[4]),
+        )
+        for r in conn.execute(
+            "SELECT payer_id, receiver_id, start_date, end_date, amount FROM bank_family_rent_rules "
+            "ORDER BY payer_id, receiver_id, start_date"
+        )
+    ]
+
+
+def set_rent_choice(conn: sqlite3.Connection, txn_id: int, is_rent: bool | None) -> None:
+    """Whether one family transfer is rent for tax; None goes back to the rules and the bank's text."""
+    with write_tx(conn):
+        if is_rent is None:
+            conn.execute("DELETE FROM bank_family_rent WHERE txn_id = ?", (txn_id,))
+        else:
+            conn.execute(
+                "INSERT INTO bank_family_rent (txn_id, is_rent, chosen_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(txn_id) DO UPDATE SET is_rent = excluded.is_rent, chosen_at = excluded.chosen_at",
+                (txn_id, int(is_rent), now_text()),
+            )
+        bump_revision(conn)
+
+
+def set_rent_rule(conn: sqlite3.Connection, key: RentRuleKey, rule: RentRule | None) -> None:
+    """Save the rule of this key, in place of one that is there; None removes it."""
+    payer, receiver, start = key
+    with write_tx(conn):
+        conn.execute(
+            "DELETE FROM bank_family_rent_rules WHERE payer_id = ? AND receiver_id = ? AND start_date = ?",
+            (payer, receiver, start.isoformat()),
+        )
+        if rule is not None:
+            conn.execute(
+                "INSERT INTO bank_family_rent_rules "
+                "(payer_id, receiver_id, start_date, end_date, amount, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    payer, receiver, start.isoformat(), rule.end and rule.end.isoformat(),
+                    None if rule.amount is None else _canonical(rule.amount), now_text(),
+                ),
+            )
+        bump_revision(conn)
+
+
 @dataclass(slots=True)
 class Decisions:
     """What a person said, by what they said it about. None takes an answer back."""
@@ -462,6 +548,9 @@ class Decisions:
     names: dict[str, str | None] = field(default_factory=dict)
     dismissed: dict[str, bool] = field(default_factory=dict)
     recurring: dict[int, RecurringAnswer | None] = field(default_factory=dict)
+    # Whether a family transfer is rent for tax.
+    rent: dict[int, bool | None] = field(default_factory=dict)
+    rent_rules: dict[RentRuleKey, RentRule | None] = field(default_factory=dict)
 
 
 def decide(conn: sqlite3.Connection, new: Decisions) -> Decisions:
@@ -472,10 +561,12 @@ def decide(conn: sqlite3.Connection, new: Decisions) -> Decisions:
         names = dict(conn.execute("SELECT name, owner_id FROM bank_names").fetchall())
         dismissed = {r[0] for r in conn.execute("SELECT payee FROM bank_dismissed_loans")}
         recurring = load_recurring(conn)
+        rent, rent_rules = load_rent_choices(conn), {r.key: r for r in load_rent_rules(conn)}
         before = Decisions(
             {k: choices.get(k) for k in new.choices}, {k: rules.get(k) for k in new.rules},
             {k: names.get(k) for k in new.names}, {k: k in dismissed for k in new.dismissed},
             {k: recurring.get(k) for k in new.recurring},
+            {k: rent.get(k) for k in new.rent}, {k: rent_rules.get(k) for k in new.rent_rules},
         )
         for txn_id, category in new.choices.items():
             set_choice(conn, txn_id, category)
@@ -487,6 +578,10 @@ def decide(conn: sqlite3.Connection, new: Decisions) -> Decisions:
             dismiss_loan(conn, payee, hide)
         for txn_id, answer in new.recurring.items():
             set_recurring(conn, txn_id, answer)
+        for txn_id, is_rent in new.rent.items():
+            set_rent_choice(conn, txn_id, is_rent)
+        for key, rule in new.rent_rules.items():
+            set_rent_rule(conn, key, rule)
     return before
 
 

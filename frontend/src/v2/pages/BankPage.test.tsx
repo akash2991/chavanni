@@ -166,6 +166,50 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("Rent for tax", () => {
+  const rent = {
+    is_rent: false, source: null, payer_id: "p1", payer_label: "Asha", receiver_id: "p2", receiver_label: "Ravi",
+  };
+  const family = (more: object) => {
+    const row = { ...ROW, category: "family_transfer", family_rent: { ...rent, ...more } };
+    return {
+      "/api/bank/overview": overview({ categories: [{ key: "family_transfer", label: "Family transfer", direction: "both" }] }),
+      "/api/bank/transactions/": { ...EXPLAINED, transaction: row },
+      "/api/bank/transactions?": { rows: [row], total: 1, amount_in: "0.00", amount_out: "4500.00" },
+      "/api/bank/family-rent": { changed: 3, undo: "token-2" },
+    };
+  };
+  const open = async () => {
+    await openTab("Transactions");
+    fireEvent.click(await screen.findByRole("button", { name: /KIRAN RAO/ }));
+  };
+
+  it("says that a family transfer is rent for tax, and why", async () => {
+    serve(family({ is_rent: true, source: "rule" }));
+    show();
+    await open();
+    expect(screen.getByRole("button", { name: /KIRAN RAO/ }).textContent).toContain("Family transfer · rent for tax");
+    expect(await screen.findByText(/your rule/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Not rent" })).toBeTruthy();
+  });
+
+  it("marks one payment, or saves a rule for one amount from a day on", async () => {
+    const mock = serve(family({}));
+    show();
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: "Rent for tax" }));
+    await waitFor(() => expect(sent(mock, "/api/bank/family-rent")).toEqual([{ txn_id: 5, is_rent: true }]));
+    fireEvent.click(await screen.findByRole("button", { name: "Every payment from Asha to Ravi" }));
+    fireEvent.change(screen.getByLabelText("From", { selector: "input" }), { target: { value: "2025-04-01" } });
+    fireEvent.change(screen.getByLabelText(/Only this amount/), { target: { value: "4,500" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
+    expect(await screen.findByText("Rule saved. It fits 3 payments so far.")).toBeTruthy();
+    expect(sent(mock, "/api/bank/family-rent/rules")).toEqual([
+      { payer_id: "p1", receiver_id: "p2", start: "2025-04-01", end: null, amount: "4500" },
+    ]);
+  });
+});
+
 describe("BankPage", () => {
   it("shows the totals, what they leave out and how they changed", async () => {
     const mock = serve();

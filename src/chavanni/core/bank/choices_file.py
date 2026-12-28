@@ -15,10 +15,12 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from chavanni.core.bank import categories as cat
+from chavanni.core.bank.family_rent import RentRuleError, checked_rule
 from chavanni.core.bank.huf_links import HufLinkError, link_huf
 from chavanni.core.bank.reconcile import Movement, load_movements
 from chavanni.core.bank.recurring import EVERY
@@ -30,11 +32,15 @@ from chavanni.core.bank.store import (
     RecurringAnswer,
     dismiss_loan,
     load_recurring,
+    load_rent_choices,
+    load_rent_rules,
     save_links,
     set_choice,
     set_family_name,
     set_payee_rules,
     set_recurring,
+    set_rent_choice,
+    set_rent_rule,
     set_small_amount,
 )
 from chavanni.core.db.connect import write_tx
@@ -58,12 +64,15 @@ LIMIT = "small_amount_limit"
 RECURRING = "recurring"
 LOANS = "loans"
 PROPERTIES = "properties"
+FAMILY_RENT = "family_rent"
+RENT_RULES = "family_rent_rules"
 
 LABELS = {
     CATEGORIES: "Categories you chose", RULES: "Payee rules (loans included)",
     LINKS: "Investment links and rejected matches", NOT_LOANS: "Payees that aren't loans",
     FAMILY_NAMES: "Family names", HUF_PANS: "HUF PAN links", LIMIT: "Small-amount limit",
     RECURRING: "Payments that repeat, or don't",
+    RENT_RULES: "Rules for rent within the family", FAMILY_RENT: "Family transfers that are rent, or aren't",
     PROPERTIES: "Properties", LOANS: "Loans you owe",
 }
 
@@ -252,6 +261,17 @@ def _choices(conn: sqlite3.Connection) -> Entry:
             # The newest answer about a series counts, so the order is kept.
             for txn_id, a in sorted(load_recurring(conn).items(), key=lambda r: (r[1].chosen_at, r[0]))
         ],
+        RENT_RULES: [
+            {
+                "payer": people.get(r.payer, {"id": r.payer}), "receiver": people.get(r.receiver, {"id": r.receiver}),
+                "start": r.start.isoformat(), "end": r.end and r.end.isoformat(),
+                "amount": None if r.amount is None else f"{r.amount:.2f}",
+            }
+            for r in load_rent_rules(conn)
+        ],
+        FAMILY_RENT: [
+            {"payment": payments[txn_id], "rent": is_rent} for txn_id, is_rent in load_rent_choices(conn).items()
+        ],
         LOANS: export_loans(conn, payments, people),
     }
 
@@ -269,12 +289,10 @@ def read_choices(raw: bytes) -> Entry:
         raise ChoicesFileError("This isn't a file of bank choices.")
     if data.get("version") != VERSION:
         raise ChoicesFileError("Another version of Chavanni wrote this file, in a form this one can't read.")
-    data.setdefault(RECURRING, [])
-    data.setdefault(LOANS, [])
-    data.setdefault(PROPERTIES, [])
-    for name in (
-        CATEGORIES, RULES, LINKS, NOT_LOANS, FAMILY_NAMES, HUF_PANS, RECURRING, PROPERTIES, LOANS,
-    ):
+    later = (RECURRING, LOANS, PROPERTIES, FAMILY_RENT, RENT_RULES)
+    for name in later:
+        data.setdefault(name, [])
+    for name in (CATEGORIES, RULES, LINKS, NOT_LOANS, FAMILY_NAMES, HUF_PANS, *later):
         entries = data.get(name)
         if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
             raise ChoicesFileError(f"The list “{name}” is missing from the file or damaged.")
@@ -333,6 +351,8 @@ def restore_choices(conn: sqlite3.Connection, data: Entry, *, apply: bool) -> Re
         payments = _Finder(_payments(conn), _PAYMENT)
         _categories(conn, data, done, payments)
         _recurring(conn, data, done, payments)
+        _rent_rules(conn, data, done)
+        _family_rent(conn, data, done, payments)
         if data[LINKS]:
             _links(conn, data, done, payments)
         _loans(conn, data[PROPERTIES], data[LOANS], done)
@@ -493,6 +513,40 @@ def _recurring(conn: sqlite3.Connection, data: Entry, done: Restored, payments: 
             done.miss(RECURRING, n, "this version has no such answer", _about(payment))
         elif done.note(RECURRING, saved.get(txn_id), answer := RecurringAnswer(kind, every)):
             set_recurring(conn, txn_id, answer)
+
+
+def _rent_rules(conn: sqlite3.Connection, data: Entry, done: Restored) -> None:
+    for n, e in enumerate(data[RENT_RULES], 1):
+        payer, receiver = _find_owner(conn, e.get("payer")), _find_owner(conn, e.get("receiver"))
+        if payer is None or receiver is None:
+            done.miss(RENT_RULES, n, "this family member isn't here")
+            continue
+        try:
+            rule = checked_rule(
+                payer, receiver, date.fromisoformat(e["start"]), date.fromisoformat(e["end"]) if e.get("end") else None,
+                None if e.get("amount") is None else Decimal(str(e["amount"])),
+            )
+        except RentRuleError as exc:
+            done.miss(RENT_RULES, n, str(exc).removesuffix("."))
+        except (KeyError, TypeError, ValueError, InvalidOperation):
+            done.miss(RENT_RULES, n, "the entry is damaged")
+        else:
+            saved = {r.key: r for r in load_rent_rules(conn)}
+            if done.note(RENT_RULES, saved.get(rule.key), rule):
+                set_rent_rule(conn, rule.key, rule)
+
+
+def _family_rent(conn: sqlite3.Connection, data: Entry, done: Restored, payments: _Finder[int]) -> None:
+    saved = load_rent_choices(conn)
+    for n, e in enumerate(data[FAMILY_RENT], 1):
+        payment, is_rent = _part(e, "payment"), e.get("rent")
+        txn_id, why = payments.find(payment)
+        if txn_id is None:
+            done.miss(FAMILY_RENT, n, why, _about(payment))
+        elif not isinstance(is_rent, bool):
+            done.miss(FAMILY_RENT, n, "the entry is damaged", _about(payment))
+        elif done.note(FAMILY_RENT, saved.get(txn_id), is_rent):
+            set_rent_choice(conn, txn_id, is_rent)
 
 
 def _links(conn: sqlite3.Connection, data: Entry, done: Restored, payments: _Finder[int]) -> None:

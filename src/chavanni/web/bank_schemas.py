@@ -240,6 +240,18 @@ class BankBalanceTrendsResponse(BaseModel):
     )
 
 
+class BankFamilyRentDto(BaseModel):
+    """Whether a transfer between two family members is rent for tax."""
+
+    is_rent: bool
+    # Null when nothing says it is rent.
+    source: Literal["user", "rule", "text"] | None
+    payer_id: str
+    payer_label: str
+    receiver_id: str
+    receiver_label: str
+
+
 class BankTransactionDto(BaseModel):
     id: int
     day: str
@@ -258,6 +270,8 @@ class BankTransactionDto(BaseModel):
     payee_count: int
     # Null when it isn't an investment.
     matched: bool | None
+    # Null when it isn't a transfer between two family members.
+    family_rent: BankFamilyRentDto | None
 
 
 class BankTransactionsResponse(BaseModel):

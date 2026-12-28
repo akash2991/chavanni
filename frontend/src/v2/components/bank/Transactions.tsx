@@ -6,7 +6,7 @@ import { Button, Card, cx, Input, Select } from "../../../components/ui";
 import { ChevronDown } from "../../../components/ui/icons";
 import { useLoaded } from "../../hooks/useLoaded";
 import { formatDayMonth } from "../../../lib/istDate";
-import { accountText, count, payeeText, type BankOverview } from "./bankText";
+import { accountText, categoryText, count, payeeText, type BankOverview } from "./bankText";
 import { PaymentDetail, type Explained, type PaymentActions } from "./PaymentDetail";
 import { Pager } from "../Pager";
 import { moveBetweenRows } from "./Results";
@@ -37,7 +37,6 @@ const Row: React.FC<
   { row: Transaction; data: BankOverview; account: string; refreshToken: number; privacy: boolean } & PaymentActions
 > = ({ row, data, account, refreshToken, privacy, ...actions }) => {
   const [open, setOpen] = useState(false);
-  const label = data.categories.find((c) => c.key === row.category)?.label ?? row.category;
   return (
     <li className="border-t border-rule first:border-t-0">
       <button
@@ -51,7 +50,7 @@ const Row: React.FC<
         <span className="min-w-0 flex-1">
           <span className="block font-semibold break-words [overflow-wrap:anywhere]">{payeeText(row.payee, privacy)}</span>
           <span className="block text-sm text-ink-muted">
-            <span className={cx(row.category === "needs_review" && "text-warning")}>{label}</span> · {account}
+            <span className={cx(row.category === "needs_review" && "text-warning")}>{categoryText(data, row)}</span> · {account}
             {row.matched !== null && (row.matched ? " · Matched with its investment" : " · No investment matched")}
           </span>
         </span>

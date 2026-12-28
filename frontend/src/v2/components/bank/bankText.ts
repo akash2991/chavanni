@@ -14,6 +14,14 @@ export const payeeText = (name: string, privacy: boolean) => (privacy ? HIDDEN_N
 export const digitsHidden = (text: string, privacy: boolean) =>
   privacy ? text.replace(/••\s*\w+/g, "••••") : text;
 
+/** A payment's category. Rent for tax is said too: Bank counts it as a family transfer. */
+export const categoryText = (
+  data: BankOverview,
+  t: Pick<components["schemas"]["BankTransactionDto"], "category" | "family_rent">
+) =>
+  (data.categories.find((c) => c.key === t.category)?.label ?? t.category) +
+  (t.family_rent?.is_rent ? " · rent for tax" : "");
+
 export const accountName = (a: Pick<BankAccount, "bank" | "last4">, privacy: boolean) =>
   digitsHidden(`${a.bank} ••${a.last4}`, privacy);
 
