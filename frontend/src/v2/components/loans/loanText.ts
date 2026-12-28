@@ -6,7 +6,7 @@ export type Loans = components["schemas"]["LoansResponse"];
 export type Loan = Loans["loans"][number];
 export type LoanProperty = Loans["properties"][number];
 
-const KINDS: Record<Loan["kind"], string> = {
+export const KINDS: Record<Loan["kind"], string> = {
   home: "Home loan",
   car: "Car loan",
   family: "Family loan",

@@ -1943,7 +1943,12 @@ const AppRoot: React.FC = () => {
 
           {tab === "loans" && (
             <KeepsCurrency note="Loans are always in rupees.">
-              <LoansPage privacy={privacy} panId={selectedPan} />
+              <LoansPage
+                privacy={privacy}
+                panId={selectedPan}
+                onChanged={() => void refreshData()}
+                onAddProperty={openManualForm}
+              />
             </KeepsCurrency>
           )}
 

@@ -271,3 +271,13 @@ def test_someone_with_only_a_bank_account_and_a_loan(world: World) -> None:
     save(client, loan(world, lender="Other Bank", amount="1000", borrowers=[{"pan_id": world.ids["Asha"], "share": "100"}]))
     asha = overview(client, world.ids["Asha"])
     assert (asha["total_assets"], asha["net_worth"], asha["loans"]["owed"]) == ("0.00", "-1000.00", "1000.00")
+
+
+def test_editing_a_loan_keeps_the_numbers_the_page_hides(world: World, client: TestClient) -> None:
+    body = loan(world, note="Account 123456789012")
+    one = save(client, body)
+    shown = client.get("/api/loans").json()["loans"][0]["note"]
+    assert "123456789012" not in shown
+    res = client.put(f"/api/loans/{one}", headers=ORIGIN, json={**body, "note": shown, "emi": "4500"})
+    assert res.status_code == 200, res.text
+    assert tuple(world.conn.execute("SELECT note, emi FROM loans").fetchone()) == ("Account 123456789012", "4500.00")

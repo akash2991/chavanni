@@ -1,0 +1,56 @@
+"""Save the demo family's made-up bank statements, and a flat with a bank loan and a family loan on it."""
+
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+import seed_bank
+
+from chavanni.cli.main import main as chavanni
+from chavanni.core.bank.periods import month_start
+from chavanni.core.clock import add_months, today_ist
+
+
+def day(months_ago: int, number: int) -> str:
+    return add_months(month_start(today_ist()), -months_ago).replace(day=number).isoformat()
+
+
+def main() -> None:
+    seed_bank.main()
+    owners = [{"person": "Aarav", "share": "60"}, {"person": "Meera", "share": "40"}]
+    data = {
+        "properties": [
+            {
+                "name": "Sample Flat", "price": "6000000", "owners": owners,
+                "parts": [
+                    {"date": day(4, 2), "amount": "100000", "paid_by": "Kiran Rao"},
+                    {"date": day(4, 10), "amount": "5900000", "paid_by": "Aarav"},
+                ],
+                "costs": [
+                    {"kind": "Stamp duty", "amount": "300000", "paid_by": "Meera"},
+                    {"kind": "Registration", "amount": "30000"},
+                ],
+            }
+        ],
+        "loans": [
+            {
+                "lender": "Example Bank", "kind": "home", "amount": "4000000", "start_date": day(4, 10),
+                "borrowers": owners, "emi": "18500", "property": "Sample Flat",
+            },
+            {
+                "lender": "Kiran Rao", "kind": "family", "amount": "50000", "start_date": day(4, 2), "rate": "0",
+                "borrowers": [{"person": "Meera", "share": "100"}], "closed_on": day(4, 6),
+            },
+        ],
+    }
+    with tempfile.TemporaryDirectory() as folder:
+        file = Path(folder) / "loans.json"
+        file.write_text(json.dumps(data))
+        chavanni(["loans", "load", str(file), "--apply"])
+
+
+if __name__ == "__main__":
+    main()

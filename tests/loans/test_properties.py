@@ -234,3 +234,46 @@ def test_a_property_added_by_hand_is_not_added_again(
     assert load(world, {"properties": [FLAT]}) == 1
     assert "added in another way" in capsys.readouterr().out
     assert overview(client)["net_worth"] == "1000000.00"
+
+
+def house(client: TestClient, who: str | None = None) -> dict[str, Any]:
+    (flat,) = client.get("/api/loans", params={"pan_id": who} if who else {}).json()["properties"]
+    return flat
+
+
+def test_owners_and_value_can_be_changed_on_the_page(world: World, client: TestClient) -> None:
+    load(world, {"properties": [FLAT]})
+    flat = house(client)
+    told = flat["details"]
+    assert (told["price"], told["paid"], told["costs_total"]) == ("1000000.00", "1000000.00", "75000.01")
+    assert [(p["paid_by"], p["in_family"]) for p in told["parts"]] == [
+        ("Sample Uncle", False), ("Asha", True), (None, False),
+    ]
+    assert [c["kind"] for c in told["costs"]] == ["Stamp duty", "Registration", "Dealer"]
+    url = f"/api/loans/properties/{flat['instrument_id']}"
+    for amount in ("1200000", "1500000"):
+        res = client.post(f"{url}/value", headers=ORIGIN, json={"as_of": days(60), "value": amount})
+        assert res.status_code == 200, res.text
+    assert (house(client)["value"], house(client)["at_purchase_price"]) == ("1500000.00", False)
+
+    ravi = world.ids["Ravi"]
+    res = client.put(f"{url}/owners", headers=ORIGIN, json={"owners": [{"pan_id": ravi, "share": "100"}]})
+    assert res.status_code == 200, res.text
+    # The value stays, though it was entered while Asha was an owner.
+    assert (house(client, ravi)["value"], house(client)["value"]) == ("1500000.00", "1500000.00")
+    assert client.get("/api/loans", params={"pan_id": world.ids["Asha"]}).json()["properties"] == []
+    assert house(client)["details"]["parts"] == told["parts"]
+
+    for body in ({"owners": [{"pan_id": ravi, "share": "60"}]}, {"owners": [{"pan_id": "nobody", "share": "100"}]}):
+        assert client.put(f"{url}/owners", headers=ORIGIN, json=body).status_code == 400
+    early = client.post(f"{url}/value", headers=ORIGIN, json={"as_of": "2001-01-01", "value": "5"})
+    assert (early.status_code, house(client)["value"]) == (400, "1500000.00")
+
+
+def test_a_property_renamed_in_the_app_is_still_known(world: World, client: TestClient) -> None:
+    load(world, {"properties": [FLAT]})
+    world.conn.execute("UPDATE instruments SET name = 'Our Flat' WHERE name = 'Sample Flat'")
+    world.conn.commit()
+    had = events(world)
+    assert load(world, {"properties": [FLAT]}) == 0
+    assert events(world) == had

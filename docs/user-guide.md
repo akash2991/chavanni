@@ -132,14 +132,15 @@ If an entry, edit, or delete would leave a sale larger than the recorded holding
 
 ## Loans
 
-**Loans** shows what you owe. Net worth is after loans, for each person by their share, from the day a loan began until it closed. Invested, gain, XIRR, TWR and the asset mix leave loans out. Add loans from a file with [`chavanni loans load`](cli-and-mcp.md#loans-file).
+**Loans** shows what you owe. Net worth is after loans, for each person by their share, from the day a loan began until it closed. Invested, gain, XIRR, TWR and the asset mix leave loans out. Add, change or delete a loan on the page, or load it from a file with [`chavanni loans load`](cli-and-mcp.md#loans-file).
 
 - **What is owed** starts from the newest balance on a loan statement, or from the amount borrowed.
   - **With an interest rate** it is carried forward by the interest and the linked payments, as far as your bank statements go.
   - **With a rate of 0** payments are taken straight off.
   - **Without a rate** it stays as it was and says **Estimated**, because how much of an EMI was interest isn't known. Chavanni never guesses a rate.
-- **A house:** add it in **Import & export → Add** as a custom asset of the type Property. Each owner adds a purchase with their part as the quantity, such as 0.6, the whole house's price as the price, and their part of stamp duty, registration and other costs as the fees. If it was paid in parts, add each part on its day. [`chavanni loans load`](cli-and-mcp.md#loans-file) does all of this from a file.
-- **What a house is worth:** until you add a valuation, it counts at its purchase price, marked **Property not valued yet**. Invested includes what it cost, but gain, XIRR and TWR leave it out, so stamp duty and other costs don't look like a loss. One owner's valuation of the whole house (quantity 1) counts for every owner by share.
+- **Balance** saves what a loan statement says is owed on a day. **Payments** links the bank payments that repaid the loan: one at a time, or everything the borrowers pay that payee. It suggests payments of the EMI amount, or that name the lender or a loan.
+- **A house:** add it in **Import & export → Add** as a custom asset of the type Property. Each owner adds a purchase with their part as the quantity, such as 0.6, the whole house's price as the price, and their part of stamp duty, registration and other costs as the fees. If it was paid in parts, add each part on its day. [`chavanni loans load`](cli-and-mcp.md#loans-file) does all of this from a file. Its card then shows who paid which part and the buying costs, and **Owners** changes the shares from the first purchase on.
+- **What a house is worth:** until you add a valuation, it counts at its purchase price, marked **Property not valued yet**. Invested includes what it cost, but gain, XIRR and TWR leave it out, so stamp duty and other costs don't look like a loss. Enter the whole house's value with **Value** on its card. It counts for every owner by share.
 - **A loan inside the family** cancels out in the family's net worth: one member owes it, the other is owed it.
 
 ## Quality and Reconcile
