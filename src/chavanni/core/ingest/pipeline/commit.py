@@ -1219,11 +1219,14 @@ def _import_transaction(
         target = int(diff.conflicting_event_id) if diff.conflicting_event_id in candidates else candidates[0]
         if len(candidates) > 1:
             partners = [diff_by_event[id(p)] for p in event_partners.get(id(diff.event), ())]
-            # A "new" debit may be an old debit with a corrected date. Ignoring it
-            # could make a smaller, unrelated change look like the only exact match.
-            if diff.event.event_type == "TRANSFER_IN" and any(p.status == "new" for p in partners):
+            # A "new" row on the other side may be an old row with a corrected date. Ignoring
+            # it could make a smaller, unrelated change look like the only exact match.
+            if any(
+                p.status == "new" and p.event.event_type != diff.event.event_type
+                for p in partners
+            ):
                 raise IngestionError(
-                    "More than one NPS scheme change could match this credit. "
+                    "More than one NPS scheme change could match this row. "
                     "Delete the change you want to correct and import it again. Nothing was saved."
                 )
             partner_candidates = [
@@ -1889,7 +1892,7 @@ def _validate_committed_nps(
     rows = conn.execute(
         """
         SELECT le.id, le.event_type, le.quantity, le.price, le.amount, le.fees,
-               le.trade_date, le.detail, le.account_id, le.instrument_id,
+               le.trade_date, le.detail, le.account_id, le.instrument_id, le.import_file_id,
                i.kind AS instrument_kind, i.metadata AS instrument_metadata,
                a.kind AS account_kind, a.owner_pan, a.external_id AS pran
         FROM ledger_events le
@@ -1961,6 +1964,7 @@ def _validate_committed_nps(
                 "fees": r["fees"],
                 "trade_date": r["trade_date"],
                 "detail": r["detail"],
+                "import_file_id": r["import_file_id"],
                 "account_id": r["account_id"],
                 "instrument_id": r["instrument_id"],
                 "owner_pan": r["owner_pan"],

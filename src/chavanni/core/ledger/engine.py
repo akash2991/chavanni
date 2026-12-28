@@ -91,6 +91,7 @@ from chavanni.core.ledger.moves import (
     acquisition_transfer_rules,
     build_matched_moves,
     carried_incoming_lots,
+    credit_slices,
     incoming_main_lot,
     incoming_sources,
     lot_fifo_key,
@@ -144,7 +145,7 @@ from chavanni.core.ledger.sale_order import (
     put_oldest_first,
     statement_not_before,
 )
-from chavanni.core.ledger.scope import instruments_that_matter
+from chavanni.core.ledger.scope import instruments_that_matter, linked_nps_scope
 from chavanni.core.ledger.settlement import (
     DEPOSITORY_ACCOUNT_KINDS,
     DEPOSITORY_TXN_KEY,
@@ -825,6 +826,11 @@ def load_ledger(
 
     if instrument_ids is not None:
         requested = {int(i) for i in instrument_ids}
+        if requested and conn.execute(
+            f"SELECT 1 FROM instruments WHERE kind = 'nps' AND id IN ({','.join('?' for _ in requested)}) LIMIT 1",
+            tuple(requested),
+        ).fetchone():
+            requested = linked_nps_scope(conn, requested, as_of=effective_as_of)
         expanded_ids = _expand(requested)
         loaded_ids = sorted(expanded_ids)
         price_ids = loaded_ids
@@ -4031,7 +4037,7 @@ def _reorder_matched_day(
     by_id = {ev.id: ev for ev in day_events}
     moving: set[int] = set()
     links: list[tuple[int, int]] = []
-    for out_id, in_id in matches.out_to_in.items():
+    for out_id, in_id in matches.links():
         if out_id not in day_ids:
             continue
         if out_id in same_day_ids and in_id in day_ids:
@@ -4069,11 +4075,11 @@ def _reorder_matched_day(
         add_edge(out_id, in_id)
     for in_id in dict.fromkeys(in_id for _, in_id in links):
         in_ev = by_id[in_id]
-        for out_id in day_ids.intersection(matches.out_to_in):
+        for out_id in day_ids.intersection(matches.out_to_ins):
             out_ev = by_id[out_id]
             if (
                 out_id in moving
-                and matches.out_to_in[out_id] != in_id
+                and in_id not in matches.out_to_ins[out_id]
                 and out_ev.account_id == in_ev.account_id
                 and out_ev.instrument_id == in_ev.instrument_id
             ):
@@ -6447,7 +6453,7 @@ def _replay_core(
         gkey = (instrument_id, owner) if owner else (instrument_id, f"account:{keys[0][0]}")
         pool_groups[gkey].append((pkey, keys))
 
-    if matches.out_to_in:
+    if matches.out_to_ins:
         gkey_for_pair: dict[tuple[int, int], tuple] = {}
         opening_days_by_group: dict[tuple, set[date]] = {}
         for gk, entries in pool_groups.items():
@@ -6464,7 +6470,7 @@ def _replay_core(
                 schedule,
             )
         blocked: set[int] = set()
-        for out_id, in_id in matches.out_to_in.items():
+        for out_id, in_id in matches.links():
             out_ev = events_by_id.get(out_id)
             in_ev = events_by_id.get(in_id)
             if (
@@ -6483,22 +6489,12 @@ def _replay_core(
             ):
                 blocked.add(out_id)
         if blocked:
-            pairs = {
-                out_id: in_id
-                for out_id, in_id in matches.out_to_in.items()
-                if out_id not in blocked
-            }
-            matches = EventPairMatches(
-                out_to_in=pairs,
-                kinds={
-                    out_id: matches.kinds.get(out_id, "own_transfer") for out_id in pairs
-                },
-            )
-    matched_out_ids = set(matches.out_to_in)
+            matches = matches.without_debits(blocked)
+    matched_out_ids = set(matches.out_to_ins)
     matched_in_ids = set(matches.in_to_outs)
     same_day_ids: set[int] = set()
     same_day_receivers: dict[int, int] = {}
-    for out_id, in_id in matches.out_to_in.items():
+    for out_id, in_id in matches.links():
         out_ev = events_by_id.get(out_id)
         in_ev = events_by_id.get(in_id)
         if out_ev is None or in_ev is None or out_ev.trade_date != in_ev.trade_date:
@@ -7439,6 +7435,13 @@ def _replay_core(
                     if carry_moves and ev.id in matched_in_ids:
                         sources = incoming_sources(matches, events_by_id, ev.id, qty)
                         for out_ev, share in sources:
+                            slices = _debit_slices(
+                                out_ev.id,
+                                matches,
+                                carried_slices,
+                                preset_slices,
+                                nps_fallback_used,
+                            )
                             source_lots = carried_incoming_lots(
                                 ledger,
                                 ev,
@@ -7453,13 +7456,7 @@ def _replay_core(
                                 split_date=split_date,
                                 out_ev=out_ev,
                                 out_qty=abs(out_ev.quantity),
-                                slices=_debit_slices(
-                                    out_ev.id,
-                                    matches,
-                                    carried_slices,
-                                    preset_slices,
-                                    nps_fallback_used,
-                                ),
+                                slices=credit_slices(matches, ev.id, slices),
                                 match_kind=matches.kinds.get(out_ev.id, "own_transfer"),
                                 next_lot_id=next_lot_id,
                             )
@@ -8330,7 +8327,7 @@ def _replay_core(
                 )
 
     if nps_slice_sink is not None:
-        for out_id in matches.out_to_in:
+        for out_id in matches.out_to_ins:
             if matches.kinds.get(out_id) == "nps_scheme_change":
                 nps_slice_sink[out_id] = tuple(carried_slices.get(out_id, ()))
     matched_moves = build_matched_moves(matches, events_by_id, carried_slices, carry_moves)

@@ -2030,7 +2030,8 @@ def _matched_move_map(ledger, replay=None) -> dict[int, list[MatchedMove]]:
 
     mapping = moves_by_credit(moves)
     for mv in moves:
-        mapping[mv.out_event_id] = [mv]
+        # All links from a debit report the same coverage. Raise its warning only once.
+        mapping.setdefault(mv.out_event_id, [mv])
     ledger.memo[key] = (moves, mapping)
     return mapping
 

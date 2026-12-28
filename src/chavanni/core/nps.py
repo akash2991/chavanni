@@ -10,8 +10,8 @@ NPS is stored with the existing ledger tables, without a schema change:
 - contributions as ``BUY`` events with units and employee / employer / voluntary amounts in
   ``detail``;
 - scheme changes as one or more non-taxable ``TRANSFER_OUT`` rows (units that left)
-  and one ``TRANSFER_IN`` (units that arrived), all sharing a ``change_id`` and ``nps_scheme_change``
-  and storing no cost; replay carries the cost and purchase dates through the matched pair;
+  and one or more ``TRANSFER_IN`` rows (units that arrived), all sharing a ``change_id`` and
+  ``nps_scheme_change`` and storing no cost; replay carries the original costs and purchase dates;
 - charges taken by cancelling units as a ``TRANSFER_OUT`` marked ``nps_charge``.
 
 NPS tax is not supported. Withdrawals, exit/annuity tax and Tier II sales never produce a
@@ -919,29 +919,41 @@ def validate_nps_scheme_change_events(
     for group in groups.values():
         outs = [r for r in group if str(r.get("event_type")).upper() == "TRANSFER_OUT"]
         ins = [r for r in group if str(r.get("event_type")).upper() == "TRANSFER_IN"]
-        if not outs or len(ins) != 1 or len(group) != len(outs) + 1:
+        if not outs or not ins or len(group) != len(outs) + len(ins):
             raise ValueError(
-                "An NPS scheme change needs at least one TRANSFER_OUT and exactly one TRANSFER_IN; "
-                "a half change is refused."
+                "An NPS scheme change needs at least one TRANSFER_OUT and at least one "
+                "TRANSFER_IN; a half change is refused."
             )
-        in_row = ins[0]
+        if len(ins) > 1:
+            if len({r.get("import_file_id") for r in group}) > 1:
+                raise ValueError(
+                    "This change_id is already in use. Give each NPS scheme change a unique "
+                    "change_id and import all its rows in one file."
+                )
+            if {str(r.get("tier")).upper() for r in group} not in ({"I"}, {"II"}):
+                raise ValueError("An NPS scheme change with multiple credits must stay in one tier.")
+            if any(len({r.get("trade_date") for r in side}) != 1 for side in (outs, ins)):
+                raise ValueError(
+                    "An NPS scheme change with multiple credits needs one debit date and one credit date."
+                )
         if any(_dec(r.get("quantity")) <= 0 for r in group):
             raise ValueError("An NPS scheme change must move positive units on every row.")
         schemes = [str(r["instrument_id"]) for r in group if r.get("instrument_id") is not None]
         if len(set(schemes)) != len(schemes):
             raise ValueError("Each row of an NPS scheme change must use a different scheme.")
-        if str(in_row.get("tier")).upper() == "II" and any(
+        if any(str(r.get("tier")).upper() == "II" for r in ins) and any(
             str(r.get("tier")).upper() == "I" for r in outs
         ):
             raise ValueError(
                 "NPS scheme change: Tier I can't move to Tier II; only Tier II to Tier I "
                 "and moves within a tier are allowed."
             )
-        credit_day = date.fromisoformat(str(in_row.get("trade_date")))
+        credit_day = date.fromisoformat(str(ins[0].get("trade_date")))
         gaps = [(credit_day - date.fromisoformat(str(r.get("trade_date")))).days for r in outs]
         if any(not 0 <= days <= 30 for days in gaps):
             raise ValueError("An NPS scheme change credit must be 0–30 days after each debit.")
-        if len(outs) > 1 or any(gaps):
+        grouped = len(outs) > 1 or len(ins) > 1
+        if grouped or any(gaps):
             prans = {r.get("pran") for r in group}
             owners = {r.get("owner_pan") for r in group}
             if len(prans) != 1 or not all(prans) or len(owners) != 1 or (
@@ -949,9 +961,12 @@ def validate_nps_scheme_change_events(
             ):
                 raise ValueError("All rows of this NPS scheme change need the same PRAN and PAN.")
         amounts = [r.get("change_amount") for r in group]
-        if len(outs) > 1 or any(v is not None for v in amounts):
+        if grouped or any(v is not None for v in amounts):
             if any(v is None for v in amounts):
                 raise ValueError("Give change_amount on every row of the NPS scheme change.")
-            total = sum(parse_change_amount(r["change_amount"]) for r in outs)
-            if abs(total - parse_change_amount(in_row["change_amount"])) > Decimal("0.01"):
-                raise ValueError("NPS scheme change debit amounts must match the credit within ₹0.01.")
+            debited = sum(parse_change_amount(r["change_amount"]) for r in outs)
+            credited = sum(parse_change_amount(r["change_amount"]) for r in ins)
+            if abs(debited - credited) > Decimal("0.01"):
+                raise ValueError(
+                    "NPS scheme change debit amounts must match the credit amounts within ₹0.01."
+                )

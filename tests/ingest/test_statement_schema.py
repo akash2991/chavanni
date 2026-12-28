@@ -64,6 +64,26 @@ def test_nps_change_keeps_dates_and_accepts_one_paisa_difference() -> None:
     assert len(pair.events) == 2
 
 
+@pytest.mark.parametrize("tier", ["I", "II"])
+def test_nps_one_debit_to_two_credits_deduplicates_as_one_change(tier: str) -> None:
+    rows = _nps_change_rows()
+    for row in rows:
+        row["nps_tier"] = tier
+        row["trade_date"] = "2025-01-31"
+    rows[1]["event_type"] = "TRANSFER_IN"
+    rows[2]["change_amount"] = "930"
+
+    def keys(events: list[dict[str, str]]) -> dict[str, str]:
+        parsed = parse_standard_statement_dict({"format": "statement-v1", "events": events})
+        return {ev.instrument_key: ev.dedup_key for ev in parsed.events}
+
+    original = keys(rows)
+    assert len(original) == 3
+    assert keys([{**row, "change_id": "renamed"} for row in reversed(rows)]) == original
+    rows[1]["change_amount"], rows[2]["change_amount"] = "900", "950"
+    assert set(keys(rows).values()).isdisjoint(original.values())
+
+
 @pytest.mark.parametrize(
     ("index", "field", "value"),
     [

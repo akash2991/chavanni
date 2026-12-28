@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import ROUND_DOWN, Decimal, localcontext
 
@@ -123,25 +123,69 @@ _MERGER_BLOCKED_WORDS_RE = re.compile(
 
 
 @dataclass(frozen=True, slots=True)
-class EventPairMatches:
-    """Each debit links to one credit. Keep all sources of each credit together."""
+class _CreditShare:
+    """One destination in the scheme-ordered list of credit amounts."""
 
-    out_to_in: dict[int, int] = field(default_factory=dict)
+    index: int
+    amounts: tuple[Decimal, ...]
+
+    def allocate(self, amount: Decimal) -> Decimal:
+        if not amount:
+            return ZERO
+        parts = split_fill_value(amount, self.amounts)
+        # Several rounded-up shares can exhaust a tiny fee before the last credit.
+        if parts[-1] < ZERO and amount > ZERO:
+            remaining = amount
+            for i, part in enumerate(parts[:-1]):
+                parts[i] = min(part, remaining)
+                remaining -= parts[i]
+            parts[-1] = remaining
+        return parts[self.index]
+
+
+@dataclass(frozen=True, slots=True)
+class EventPairMatches:
+    """Own transfers and mergers are pairs. NPS changes can have several rows on either side."""
+
+    out_to_ins: dict[int, tuple[int, ...]] = field(default_factory=dict)
     kinds: dict[int, str] = field(default_factory=dict)
+    credit_shares: dict[int, _CreditShare] = field(default_factory=dict)
     in_to_outs: dict[int, tuple[int, ...]] = field(init=False)
 
     def __post_init__(self) -> None:
         sources: dict[int, list[int]] = defaultdict(list)
-        for out_id, in_id in self.out_to_in.items():
+        for out_id, in_id in self.links():
             sources[in_id].append(out_id)
         object.__setattr__(self, "in_to_outs", {k: tuple(v) for k, v in sources.items()})
+
+    @property
+    def out_to_in(self) -> dict[int, int]:
+        """Only own transfers and mergers participate in one-to-one trial sale replay."""
+        return {
+            out_id: ids[0] for out_id, ids in self.out_to_ins.items()
+            if self.kinds.get(out_id) != "nps_scheme_change"
+        }
+
+    def links(self) -> Iterator[tuple[int, int]]:
+        """Every (debit, credit) link, in debit order."""
+        for out_id, in_ids in self.out_to_ins.items():
+            for in_id in in_ids:
+                yield out_id, in_id
+
+    def without_debits(self, debit_ids: set[int]) -> EventPairMatches:
+        """The same links less every link of the given debits."""
+        return EventPairMatches(
+            kinds={o: k for o, k in self.kinds.items() if o not in debit_ids},
+            out_to_ins={o: v for o, v in self.out_to_ins.items() if o not in debit_ids},
+            credit_shares=self.credit_shares,
+        )
 
     def slice_key(self, out_id: int) -> int:
         # An own transfer and a merger can claim the same credit. They historically
         # share one slot, with the last debit replayed supplying the slices.
         if self.kinds.get(out_id) == "nps_scheme_change":
             return out_id
-        return self.in_to_outs[self.out_to_in[out_id]][-1]
+        return self.in_to_outs[self.out_to_ins[out_id][0]][-1]
 
 
 def row_words(ev: LedgerEvent) -> str:
@@ -289,7 +333,7 @@ def match_own_transfers(ledger: Ledger, cutoff: date | None = None) -> EventPair
 
     pairs = mutual_unique(outs, ins, accepts)
     result = EventPairMatches(
-        out_to_in=pairs,
+        out_to_ins={out_id: (in_id,) for out_id, in_id in pairs.items()},
         kinds={out_id: "own_transfer" for out_id in pairs},
     )
     ledger.memo[key] = result
@@ -442,7 +486,7 @@ def match_fund_mergers(ledger: Ledger, cutoff: date | None = None) -> EventPairM
         paired_in.add(rev.id)
     pairs = _drop_cycle_mergers(pairs, events_by_id)
     result = EventPairMatches(
-        out_to_in=pairs,
+        out_to_ins={out_id: (in_id,) for out_id, in_id in pairs.items()},
         kinds={out_id: "fund_merger" for out_id in pairs},
     )
     ledger.memo[key] = result
@@ -450,7 +494,7 @@ def match_fund_mergers(ledger: Ledger, cutoff: date | None = None) -> EventPairM
 
 
 def match_nps_scheme_changes(ledger: Ledger, cutoff: date | None = None) -> EventPairMatches:
-    """Link each debit to the sole credit by change_id, never by dates or units."""
+    """All credits of a change settle together. Link by change_id only at settlement."""
     cut = cutoff or ledger.as_of
     key = ("nps_scheme_change_matches", cut)
     cached = ledger.memo.get(key)
@@ -472,14 +516,29 @@ def match_nps_scheme_changes(ledger: Ledger, cutoff: date | None = None) -> Even
         if not cid:
             continue
         groups[cid]["out" if ev.event_type == "TRANSFER_OUT" else "in"].append(ev)
-    pairs: dict[int, int] = {}
+    out_to_ins: dict[int, tuple[int, ...]] = {}
+    shares: dict[int, _CreditShare] = {}
     for group in groups.values():
-        if len(group["in"]) == 1:
-            for debit in group["out"]:
-                pairs[debit.id] = group["in"][0].id
+        if not group["in"] or not group["out"]:
+            continue
+        credits = sorted(
+            group["in"],
+            key=lambda ev: (ledger.instruments[ev.instrument_id].ticker or "", ev.instrument_id),
+        )
+        credit_ids = tuple(credit.id for credit in credits)
+        if len(credits) > 1:
+            # A preview can temporarily contain two files with the same ID before validation.
+            if len({ev.import_file_id for ev in (*group["out"], *credits)}) > 1:
+                continue
+            amounts = tuple(Decimal(str(ev.detail["change_amount"])) for ev in credits)
+            for index, credit_id in enumerate(credit_ids):
+                shares[credit_id] = _CreditShare(index, amounts)
+        for debit in group["out"]:
+            out_to_ins[debit.id] = credit_ids
     result = EventPairMatches(
-        out_to_in=pairs,
-        kinds={out_id: "nps_scheme_change" for out_id in pairs},
+        kinds={out_id: "nps_scheme_change" for out_id in out_to_ins},
+        out_to_ins=out_to_ins,
+        credit_shares=shares,
     )
     ledger.memo[key] = result
     return result
@@ -495,10 +554,10 @@ def move_matches(ledger: Ledger, cutoff: date | None = None) -> EventPairMatches
     own = match_own_transfers(ledger, cut)
     mergers = match_fund_mergers(ledger, cut)
     nps = match_nps_scheme_changes(ledger, cut)
-    pairs = {**own.out_to_in, **mergers.out_to_in, **nps.out_to_in}
     result = EventPairMatches(
-        out_to_in=pairs,
+        out_to_ins={**own.out_to_ins, **mergers.out_to_ins, **nps.out_to_ins},
         kinds={**own.kinds, **mergers.kinds, **nps.kinds},
+        credit_shares=nps.credit_shares,
     )
     ledger.memo[key] = result
     return result
@@ -786,6 +845,25 @@ def incoming_sources(
     return list(zip(debits, _split_nps_units(qty, weights), strict=True))
 
 
+def credit_slices(
+    matches: EventPairMatches, in_id: int, slices: Sequence[CarriedSlice]
+) -> Sequence[CarriedSlice]:
+    """Split money only. Original FIFO units are the weights for every destination."""
+    share = matches.credit_shares.get(in_id)
+    if share is None:
+        return slices
+    return [
+        replace(
+            sl,
+            full_lot=False,
+            cost_amount=share.allocate(sl.cost_amount),
+            fees=share.allocate(sl.fees),
+            bonus_stripping_adjustment=share.allocate(sl.bonus_stripping_adjustment),
+        )
+        for sl in slices
+    ]
+
+
 def carried_incoming_lots(
     ledger: Ledger,
     ev: LedgerEvent,
@@ -1048,7 +1126,7 @@ def order_replay_groups(
             for aid, iid in keys:
                 gkey_for_pair[(aid, iid)] = gkey
     deps: dict[tuple, set[tuple]] = defaultdict(set)
-    for out_id, in_id in matches.out_to_in.items():
+    for out_id, in_id in matches.links():
         if matches.kinds.get(out_id) not in ("fund_merger", "nps_scheme_change"):
             continue
         out_ev, in_ev = events_by_id.get(out_id), events_by_id.get(in_id)
@@ -1096,9 +1174,9 @@ def build_matched_moves(
     carried_slices: Mapping[int, Sequence[CarriedSlice]],
     carry_moves: bool,
 ) -> tuple[MatchedMove, ...]:
-    """One move per debit, with separate coverage and quality for each NPS source."""
+    """Each link reports the coverage of its source debit, shared by all its credits."""
     out: list[MatchedMove] = []
-    for out_id, in_id in matches.out_to_in.items():
+    for out_id, in_id in matches.links():
         out_ev, in_ev = events_by_id.get(out_id), events_by_id.get(in_id)
         if out_ev is None or in_ev is None:
             continue

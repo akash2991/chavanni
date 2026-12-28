@@ -1,0 +1,438 @@
+"""NPS scheme changes with several debits and several credits sharing one change_id.
+
+All PRANs, PANs, schemes and figures are made up.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+from dataclasses import replace
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from chavanni.core.analytics.returns import (
+    portfolio_cashflows,
+    returns_left_out,
+    twr_and_series,
+    xirr,
+)
+from chavanni.core.db.connect import connect_rw
+from chavanni.core.ingest.models import IngestionError
+from chavanni.core.ingest.pipeline import preview_import
+from chavanni.core.ledger.engine import load_ledger, replay_lots
+from chavanni.core.ledger.models import Ledger
+from chavanni.core.ledger.quality import event_facts_with_replay, event_quality
+from chavanni.core.nps import validate_nps_scheme_change_events
+from tests.portfolio.test_nps_undo_and_costs import (
+    NPS_CSV_HEADER,
+    ORIGIN,
+    PAN,
+    PRAN,
+    _archive_roundtrip,
+    _cfg,
+    _contribute,
+    _csv_import,
+    _csv_row,
+    _events,
+    _holdings,
+    _nps_direct_ledger,
+    _pinned_clock,  # noqa: F401 - autouse clock for the API tests
+    _set_nav,
+)
+from tests.support.app import client_with_own_connection as _client
+
+D = Decimal
+# Scheme, purchase date, units, cost and extra event fields.
+Buy = tuple[int, date, str, str, dict[str, object]]
+# Kind, scheme, date, units and change_amount.
+Leg = tuple[str, int, date, str, str]
+# Purchase date, units, cost and fees of an open lot; None where the ledger doesn't know it.
+Lot = tuple[date | None, Decimal, Decimal | None, Decimal | None]
+
+
+def _ledger(buys: list[Buy], legs: list[Leg], *, shuffled: bool = False) -> Ledger:
+    """Purchases, then one scheme change; `shuffled` reverses the legs and all event IDs."""
+    contributions = [(iid, day, D(qty), D(amount)) for iid, day, qty, amount, _ in buys]
+    ledger, _ = _nps_direct_ledger(contributions, [], accounts=5)
+    events = [replace(ev, **patch) for ev, (*_, patch) in zip(ledger.events, buys, strict=True)]
+    for kind, iid, day, qty, rupees in reversed(legs) if shuffled else legs:
+        detail = {"nps_scheme_change": True, "change_id": "nm", "change_amount": rupees}
+        events.append(
+            replace(
+                events[0], event_type=kind, account_id=iid, instrument_id=iid, trade_date=day,
+                quantity=D(qty), price=D("0"), amount=D("0"), fees=D("0"), detail=detail,
+            )
+        )  # fmt: skip
+    ids = range(90, 90 - len(events), -1) if shuffled else range(1, len(events) + 1)
+    events = [replace(ev, id=i, dedup_key=f"nm{i}") for ev, i in zip(events, ids, strict=True)]
+    return replace(ledger, events=events)
+
+
+def _sorted(lots: list[Lot]) -> list[Lot]:
+    return sorted(lots, key=lambda t: (t[0] or date.min, t[1], t[2] is None, t[2] or 0, t[3] or 0))
+
+
+def _lots(ledger: Ledger, as_of: date | None = None) -> dict[int, list[Lot]]:
+    out: dict[int, list[Lot]] = {}
+    for lot in replay_lots(ledger, as_of=as_of).open_lots:
+        out.setdefault(lot.instrument_id, []).append((
+            lot.acq_date if lot.acquired_known else None,
+            lot.remaining_units,
+            lot.remaining_cost if lot.cost_known else None,
+            lot.remaining_fees if lot.cost_known else None,
+        ))  # fmt: skip
+    return {iid: _sorted(lots) for iid, lots in out.items()}
+
+
+def test_one_debit_keeps_tiny_purchases_separate_in_both_credits() -> None:
+    first, second = date(2025, 1, 1), date(2025, 1, 2)
+    day = date(2025, 2, 1)
+    ledger = _ledger(
+        [(1, first, "0.00000001", "1", {}), (1, second, "0.00000002", "2", {})],
+        [
+            ("TRANSFER_OUT", 1, day, "0.00000003", "3.00"),
+            ("TRANSFER_IN", 2, day, "3", "1.00"),
+            ("TRANSFER_IN", 3, day, "6", "2.00"),
+        ],
+    )
+    assert _lots(ledger) == {
+        2: [(first, D("1"), D("0.33"), D("0")), (second, D("2"), D("0.67"), D("0"))],
+        3: [(first, D("2"), D("0.67"), D("0")), (second, D("4"), D("1.33"), D("0"))],
+    }
+
+
+def test_two_debits_to_three_credits_split_exactly_whatever_the_order() -> None:
+    feb1, feb3 = date(2025, 2, 1), date(2025, 2, 3)
+    buys: list[Buy] = [
+        (1, date(2025, 1, 1), "1", "10.00", {"fees": D("0.01")}),
+        (2, date(2025, 1, 2), "2", "10.01", {}),
+    ]
+    legs: list[Leg] = [
+        ("TRANSFER_OUT", 1, feb1, "1", "33.34"),
+        ("TRANSFER_OUT", 2, feb1, "2", "66.66"),
+        ("TRANSFER_IN", 3, feb3, "1.11111111", "33.33"),
+        ("TRANSFER_IN", 4, feb3, "1.11111111", "33.33"),
+        ("TRANSFER_IN", 5, feb3, "1.11111112", "33.34"),
+    ]
+    ledger = _ledger(buys, legs)
+    rep = replay_lots(ledger)
+    lots = rep.open_lots
+    assert len({lot.lot_id for lot in lots}) == len(lots)
+    assert all(lot.cost_known and lot.acquired_known for lot in lots)
+    # Units follow each debit's rupee share, rounded down to 8 places; the last debit takes the remainder.
+    assert {(lot.instrument_id, lot.acq_date.day): lot.remaining_units for lot in lots} == {
+        (3, 1): D("0.37044444"), (3, 2): D("0.74066667"),
+        (4, 1): D("0.37044444"), (4, 2): D("0.74066667"),
+        (5, 1): D("0.37044444"), (5, 2): D("0.74066668"),
+    }  # fmt: skip
+    # Each purchase's cost and fees split by credit rupees to the paisa and add up exactly.
+    for day, cost, fees in ((1, D("10.00"), D("0.01")), (2, D("10.01"), D("0"))):
+        parts = [lot for lot in lots if lot.acq_date.day == day]
+        assert sum(lot.remaining_cost for lot in parts) == cost
+        assert sum(lot.remaining_fees for lot in parts) == fees
+        for lot in parts:
+            share = D("33.34") if lot.instrument_id == 5 else D("33.33")
+            assert lot.remaining_cost == lot.remaining_cost.quantize(D("0.01"))
+            assert abs(lot.remaining_cost - cost * share / 100) <= D("0.01")
+    for ev in ledger.events:
+        if ev.detail.get("nps_scheme_change"):
+            assert event_quality(ledger, ev, replay=rep).reasons == (), ev.id
+    assert _lots(_ledger(buys, legs, shuffled=True)) == _lots(ledger)
+
+
+def test_rounding_a_small_fee_never_gives_a_credit_negative_fees() -> None:
+    day = date(2025, 2, 1)
+    ledger = _ledger(
+        [(1, date(2025, 1, 1), "1", "100", {"fees": D("0.02")})],
+        [
+            ("TRANSFER_OUT", 1, day, "1", "100"),
+            ("TRANSFER_IN", 2, day, "1", "26"),
+            ("TRANSFER_IN", 3, day, "1", "26"),
+            ("TRANSFER_IN", 4, day, "1", "26"),
+            ("TRANSFER_IN", 5, day, "1", "22"),
+        ],
+    )
+    fees = [lot.remaining_fees for lot in replay_lots(ledger).open_lots]
+    assert sorted(fees) == [D("0"), D("0"), D("0.01"), D("0.01")]
+
+
+def test_fifo_unknowns_and_missing_history_stay_with_their_own_share() -> None:
+    day = date(2025, 2, 1)
+    ledger = _ledger(
+        [
+            (1, date(2025, 1, 1), "4", "40", {}),
+            (
+                2,
+                date(2025, 1, 2),
+                "2",
+                "0",
+                {"detail": {"nps_contribution": True, "cost_known": False}},
+            ),
+            (
+                2,
+                date(2025, 1, 4),
+                "2",
+                "50",
+                {"detail": {"nps_contribution": True, "acquired_known": False}},
+            ),
+        ],
+        [
+            # Scheme 1 sends 6 units but only 4 have a recorded purchase.
+            ("TRANSFER_OUT", 1, day, "6", "60.00"),
+            ("TRANSFER_OUT", 2, day, "4", "40.00"),
+            ("TRANSFER_IN", 3, day, "3", "30.00"),
+            ("TRANSFER_IN", 4, day, "7", "70.00"),
+        ],
+    )
+    # Scheme 1's 60% splits 4 : 2 into its purchase and missing history; scheme 2's 40% splits
+    # 2 : 2 into its unknown-cost and unknown-date purchases.
+    assert _lots(ledger) == {
+        3: _sorted([
+            (date(2025, 1, 1), D("1.2"), D("12"), D("0")),
+            (None, D("0.6"), None, None),
+            (date(2025, 1, 2), D("0.6"), None, None),
+            (None, D("0.6"), D("15"), D("0")),
+        ]),
+        4: _sorted([
+            (date(2025, 1, 1), D("2.8"), D("28"), D("0")),
+            (None, D("1.4"), None, None),
+            (date(2025, 1, 2), D("1.4"), None, None),
+            (None, D("1.4"), D("35"), D("0")),
+        ]),
+    }  # fmt: skip
+    rep = replay_lots(ledger)
+    short = next(ev for ev in ledger.events if ev.event_type == "TRANSFER_OUT")
+    reasons = event_quality(ledger, short, replay=rep).reasons
+    assert len(reasons) == 1
+    assert "missing 2 units" in reasons[0].detail
+    for credit in (ev for ev in ledger.events if ev.event_type == "TRANSFER_IN"):
+        facts = event_facts_with_replay(ledger, credit, rep)
+        assert not facts.cost_known and not facts.acquired_known
+
+
+def _rows(**changes: dict[str, object]) -> list[dict[str, object]]:
+    """Two debits followed by two credits exactly 30 days later."""
+    base = {
+        "d1": ("TRANSFER_OUT", 1, "2025-02-01", "6", "70.00"),
+        "d2": ("TRANSFER_OUT", 2, "2025-02-01", "4", "30.00"),
+        "c1": ("TRANSFER_IN", 3, "2025-03-03", "3.333", "33.33"),
+        "c2": ("TRANSFER_IN", 4, "2025-03-03", "7", "66.67"),
+    }
+    rows = []
+    for name, (kind, iid, day, qty, rupees) in base.items():
+        extra = dict(changes.get(name, {}))
+        detail = {"nps_scheme_change": True, "change_id": "nm", "change_amount": rupees}
+        rows.append({
+            "kind": "nps", "event_type": kind, "instrument_id": iid, "trade_date": day,
+            "quantity": qty, "price": "0", "amount": "0", "fees": "0", "tier": "I",
+            "pran": PRAN, "owner_pan": PAN, **extra,
+            "detail": {**detail, **extra.get("detail", {})},  # type: ignore[dict-item]
+        })  # fmt: skip
+    return rows
+
+
+def test_complete_change_is_accepted_within_a_paisa() -> None:
+    validate_nps_scheme_change_events(_rows())
+    validate_nps_scheme_change_events(_rows(c2={"detail": {"change_amount": "66.68"}}))
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param({"c2": {"detail": {"change_amount": "66.69"}}}, id="totals-differ"),
+        pytest.param({"c2": {"detail": {"change_amount": None}}}, id="credit-without-amount"),
+        pytest.param({"c2": {"instrument_id": 1}}, id="credit-to-a-debit-scheme"),
+        pytest.param({"c2": {"instrument_id": 3}}, id="two-credits-to-one-scheme"),
+        pytest.param({"d2": {"trade_date": "2025-02-02"}}, id="two-debit-dates"),
+        pytest.param({"c1": {"trade_date": "2025-02-04"}}, id="two-credit-dates"),
+        pytest.param(dict.fromkeys(("c1", "c2"), {"trade_date": "2025-01-31"}), id="early"),
+        pytest.param(dict.fromkeys(("c1", "c2"), {"trade_date": "2025-03-04"}), id="day-31"),
+        pytest.param({"c2": {"pran": "220000000087"}}, id="credit-to-another-pran"),
+        pytest.param({"c1": {"owner_pan": "FGHIJ5678K"}}, id="other-pan"),
+        pytest.param({"c2": {"tier": "II"}}, id="tier-i-to-tier-ii"),
+        pytest.param(dict.fromkeys(("d1", "d2"), {"tier": "II"}), id="tier-ii-to-tier-i"),
+        pytest.param({"d1": {"tier": "II"}}, id="mixed-debit-tiers"),
+    ],
+)
+def test_unclear_change_is_refused(changes: dict[str, dict[str, object]]) -> None:
+    with pytest.raises(ValueError):
+        validate_nps_scheme_change_events(_rows(**changes))
+
+
+SCHEMES = {
+    "E": ("SM001003", "SBI NPS Scheme E Tier I"),
+    "C": ("SM001004", "SBI NPS Scheme C Tier I"),
+    "G": ("SM001005", "SBI NPS Scheme G Tier I"),
+    "A": ("SM001006", "SBI NPS Scheme A Tier I"),
+}
+
+
+def _change_csv(change_id: str = "move", *, multi_manager: bool = False) -> str:
+    """E and C send ₹100 on 1 Feb. The new schemes receive it on 5 Feb."""
+    legs = [
+        ("E", "TRANSFER_OUT", "2025-02-01", "6", "60.00"),
+        ("C", "TRANSFER_OUT", "2025-02-01", "4", "40.00"),
+        ("G", "TRANSFER_IN", "2025-02-05", "3", "30.00"),
+        ("A", "TRANSFER_IN", "2025-02-05", "7", "70.00"),
+    ]
+    if multi_manager:
+        legs[-1:] = [
+            ("A", "TRANSFER_IN", "2025-02-05", "5", "50.00"),
+            ("E", "TRANSFER_IN", "2025-02-05", "2", "20.00"),
+        ]
+    text = NPS_CSV_HEADER.rstrip("\n") + ",change_id,change_amount\n"
+    for asset, kind, day, units, rupees in legs:
+        code, name = SCHEMES[asset]
+        manager = "SBI Pension Funds"
+        if asset == "E" and kind == "TRANSFER_IN":
+            code, name, manager = "SM008003", "HDFC NPS Scheme E Tier I", "HDFC Pension"
+        row = _csv_row(
+            scheme_code=code, name=name, manager=manager, asset_class=asset,
+            event_type=kind, day=day, qty=units, price="0", amount="0",
+        )  # fmt: skip
+        text += row.rstrip("\n") + f",{change_id},{rupees}\n"
+    return text
+
+
+def _setup(client) -> dict[str, int]:
+    e = _contribute(client, day="2025-01-01", qty="3", price="10")["instrument_id"]
+    _contribute(client, day="2025-01-05", qty="7", price="11")
+    c = _contribute(
+        client, day="2025-01-03", qty="4", price="25", scheme_code=SCHEMES["C"][0],
+        asset_class="C", name=SCHEMES["C"][1],
+    )["instrument_id"]  # fmt: skip
+    for iid in (e, c):
+        _set_nav(client, iid, "10", "2025-01-31")
+    return {"E": e, "C": c}
+
+
+def test_csv_change_carries_purchases_and_returns_across_the_gap(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    client = _client(cfg)
+    ids = _setup(client)
+    _csv_import(client, _change_csv(multi_manager=True), "change.csv")
+    by_code = {h["ticker"]: iid for iid, h in _holdings(client).items()}
+    ids.update(G=by_code[SCHEMES["G"][0]], A=by_code[SCHEMES["A"][0]], H=by_code["SM008003"])
+    for key in ("G", "A", "H"):
+        _set_nav(client, ids[key], "10", "2025-02-05")
+    conn = connect_rw(cfg.db_path)
+    gap, settlement = date(2025, 2, 4), date(2025, 2, 5)
+    try:
+        ledger = load_ledger(conn)
+        before = load_ledger(conn, as_of=gap)
+        settled = load_ledger(conn, as_of=settlement)
+        scoped = load_ledger(conn, instrument_ids=[ids["G"]])
+    finally:
+        conn.close()
+    # E's ₹60 is split 3 : 3 between its two purchases; C's ₹40 is its one purchase.
+    assert _lots(ledger) == {
+        ids["E"]: [(date(2025, 1, 5), D("4"), D("44.00"), D("0"))],
+        ids["G"]: _sorted([
+            (date(2025, 1, 1), D("0.9"), D("9.00"), D("0")),
+            (date(2025, 1, 3), D("1.2"), D("30.00"), D("0")),
+            (date(2025, 1, 5), D("0.9"), D("9.90"), D("0")),
+        ]),
+        ids["A"]: _sorted([
+            (date(2025, 1, 1), D("1.5"), D("15.00"), D("0")),
+            (date(2025, 1, 3), D("2"), D("50.00"), D("0")),
+            (date(2025, 1, 5), D("1.5"), D("16.50"), D("0")),
+        ]),
+        ids["H"]: _sorted([
+            (date(2025, 1, 1), D("0.6"), D("6.00"), D("0")),
+            (date(2025, 1, 3), D("0.8"), D("20.00"), D("0")),
+            (date(2025, 1, 5), D("0.6"), D("6.60"), D("0")),
+        ]),
+    }  # fmt: skip
+    expected = _lots(ledger)
+    assert _lots(ledger, gap) == _lots(before) == {ids["E"]: expected[ids["E"]]}
+    assert _lots(ledger, settlement) == _lots(settled) == expected
+    assert _lots(scoped)[ids["G"]] == expected[ids["G"]]
+    holdings = _holdings(client).values()
+    assert sum(D(h["cost_basis"]) for h in holdings) == D("207")
+    assert not any(D(h["cost_unknown_units"] or "0") for h in holdings)
+
+    # Both debits leave together. No destination is in the portfolio until settlement.
+    for end, value in ((gap, D("40")), (settlement, D("140")), (date(2025, 2, 6), D("140"))):
+        series = twr_and_series(ledger, date(2025, 1, 31), end)
+        values = {p.as_of: p.portfolio_value for p in series.points}
+        assert values[date(2025, 2, 1)] == D("40")
+        assert values[end] == value
+        assert all(p.twr_pct == 0 for p in series.points)
+    assert returns_left_out(before).xirr_ids == {ids["E"], ids["C"]}
+    assert not returns_left_out(settled).xirr_ids
+    flows = portfolio_cashflows(settled, current_value=D("140"))
+    assert [(day, value) for day, value in flows if day.month == 2] == [(settlement, D("140"))]
+    assert xirr(flows).rate_pct == D("-32.4")  # ₹140 on ₹207 invested; no external transfer.
+
+    exported = csv.DictReader(io.StringIO(client.get("/api/export/ledger.csv").text))
+    assert sorted(r["change_amount"] for r in exported if r["change_id"]) == [
+        "20.00",
+        "30.00",
+        "40.00",
+        "50.00",
+        "60.00",
+    ]
+    _archive_roundtrip(client, tmp_path, "restored")
+
+
+@pytest.mark.parametrize("how", ["delete_one_credit", "undo_import"])
+def test_removing_the_change_reverses_every_row(tmp_path: Path, how: str) -> None:
+    client = _client(_cfg(tmp_path))
+    _setup(client)
+    before = {iid: (h["units"], h["cost_basis"]) for iid, h in _holdings(client).items()}
+    result, _ = _csv_import(client, _change_csv(), "change.csv")
+    if how == "undo_import":
+        r = client.post(f"/api/imports/{result['import_file_id']}/reverse", json={}, headers=ORIGIN)
+    else:
+        credit = next(
+            e
+            for e in _events(client)
+            if e["nps_scheme_change"] and e["event_type"] == "TRANSFER_IN"
+        )
+        r = client.request("DELETE", f"/api/events/{credit['id']}", json={}, headers=ORIGIN)
+    assert r.status_code == 200, r.text
+    if how == "delete_one_credit":
+        assert r.json()["reversed_events"] == 4
+    assert not [e for e in _events(client) if e["nps_scheme_change"]]
+    assert {iid: (h["units"], h["cost_basis"]) for iid, h in _holdings(client).items()} == before
+
+
+def test_csv_rows_without_a_change_id_never_form_a_change(tmp_path: Path) -> None:
+    conn = connect_rw(_cfg(tmp_path).db_path)
+    try:
+        with pytest.raises(IngestionError):
+            preview_import(conn, _change_csv(change_id="").encode(), "change.csv")
+    finally:
+        conn.close()
+
+
+def test_reused_change_id_cannot_pool_unrelated_files(tmp_path: Path) -> None:
+    client = _client(_cfg(tmp_path))
+    _setup(client)
+    header, debit_e, debit_c, credit_g, credit_a = _change_csv().splitlines(keepends=True)
+    first = header + debit_e + credit_g.replace(",30.00", ",60.00")
+    second = header + debit_c + credit_a.replace(",70.00", ",40.00")
+    _csv_import(client, first, "first.csv")
+    before = _holdings(client)
+    preview = client.post(
+        "/api/imports/preview",
+        files={"file": ("second.csv", second.encode(), "text/csv")},
+        headers=ORIGIN,
+    )
+    assert preview.status_code == 200, preview.text
+    result = client.post(
+        "/api/imports/commit",
+        json={"preview_token": preview.json()["preview_token"]},
+        headers=ORIGIN,
+    )
+    assert result.status_code == 400, result.text
+    assert "change_id" in result.json()["detail"]
+    assert _holdings(client) == before
+    _csv_import(client, second.replace(",move,", ",other,"), "second.csv")
+    costs = {h["ticker"]: D(h["cost_basis"]) for h in _holdings(client).values()}
+    assert costs[SCHEMES["G"][0]] == D("63")
+    assert costs[SCHEMES["A"][0]] == D("100")
