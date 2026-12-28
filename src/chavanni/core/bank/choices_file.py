@@ -21,11 +21,9 @@ from typing import Any
 from chavanni.core.bank import categories as cat
 from chavanni.core.bank.huf_links import HufLinkError, link_huf
 from chavanni.core.bank.reconcile import Movement, load_movements
-from chavanni.core.bank.recurring import EVERY
-from chavanni.core.bank.recurring_payees import GROUPS
+from chavanni.core.bank.recurring import answer_fault
 from chavanni.core.bank.schema import ensure_bank_schema, get_meta, now_text
 from chavanni.core.bank.store import (
-    NOT_RECURRING,
     SMALL_AMOUNT_KEY,
     RecurringAnswer,
     dismiss_loan,
@@ -37,6 +35,7 @@ from chavanni.core.bank.store import (
     set_recurring,
     set_small_amount,
 )
+from chavanni.core.clock import today_ist
 from chavanni.core.db.connect import write_tx
 from chavanni.core.ledger.engine import load_ledger
 from chavanni.core.loans.file import export_loans, load_loan
@@ -248,7 +247,7 @@ def _choices(conn: sqlite3.Connection) -> Entry:
         LIMIT: get_meta(conn, SMALL_AMOUNT_KEY),
         PROPERTIES: export_properties(conn, people),
         RECURRING: [
-            {"payment": payments[txn_id], "kind": a.kind, "every": a.every}
+            {"payment": payments[txn_id], "kind": a.kind, "every": a.every} | _unseen(a)
             # The newest answer about a series counts, so the order is kept.
             for txn_id, a in sorted(load_recurring(conn).items(), key=lambda r: (r[1].chosen_at, r[0]))
         ],
@@ -480,18 +479,36 @@ def _categories(conn: sqlite3.Connection, data: Entry, done: Restored, payments:
                 set_choice(conn, txn_id, category)
 
 
+def _unseen(answer: RecurringAnswer) -> Entry:
+    """Only there when it was said, as in files from before it could be."""
+    if not answer.unseen:
+        return {}
+    amount = None if answer.amount is None else str(answer.amount)
+    return {"unseen": answer.unseen, "amount": amount, "paid_month": answer.paid_month}
+
+
+def _recurring_answer(e: Entry) -> RecurringAnswer | None:
+    texts = [e.get(k) or "" for k in ("kind", "every", "unseen", "paid_month")]
+    if not all(isinstance(t, str) for t in (*texts, e.get("amount") or "")):
+        return None
+    try:
+        amount = Decimal(e["amount"]) if e.get("amount") else None
+    except InvalidOperation:
+        return None
+    kind, every, unseen, month = texts
+    return RecurringAnswer(kind, every, unseen, amount, month)
+
+
 def _recurring(conn: sqlite3.Connection, data: Entry, done: Restored, payments: _Finder[int]) -> None:
     saved = load_recurring(conn)
     for n, e in enumerate(data[RECURRING], 1):
-        payment, kind, every = _part(e, "payment"), e.get("kind"), e.get("every")
+        payment, answer = _part(e, "payment"), _recurring_answer(e)
         txn_id, why = payments.find(payment)
         if txn_id is None:
             done.miss(RECURRING, n, why, _about(payment))
-        elif payment["direction"] != cat.OUT or not (
-            (kind == NOT_RECURRING and every == "") or (kind in GROUPS and every in EVERY)
-        ):
+        elif payment["direction"] != cat.OUT or answer is None or answer_fault(answer, today_ist()):
             done.miss(RECURRING, n, "this version has no such answer", _about(payment))
-        elif done.note(RECURRING, saved.get(txn_id), answer := RecurringAnswer(kind, every)):
+        elif done.note(RECURRING, saved.get(txn_id), answer):
             set_recurring(conn, txn_id, answer)
 
 

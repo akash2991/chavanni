@@ -68,7 +68,33 @@ _SERVICES = (
     (_re(r"BIG ?BASKET"), "BigBasket"),
     (_re(r"MILK ?BASKET"), "Milkbasket"),
 )
-_PUBLIC = frozenset(name for _, name in (*_BRANDS, *_SERVICES))
+# Whose bill it is, from any words on the payment, as an app may have collected it.
+_PROVIDERS = (
+    (_re(r"AIRTEL|\bBHARTI AIR"), "Airtel"),
+    (_re(r"\bJIO(?! ?MART)|\bJIO(?:MOBILITY|FIBER)"), "Jio"),
+    (_re(r"VODAFONE|\bVIL\b|^VI$|\bVI (?:POSTPAID|PREPAID|MOBILE|LIMITED)"), "Vi"),
+    (_re(r"\bBSNL\b"), "BSNL"),
+    (_re(r"\bMTNL\b"), "MTNL"),
+    (_re(r"EXCITEL"), "Excitel"),
+    (_re(r"ACT ?FIBERNET|ATRIA CONV"), "ACT Fibernet"),
+    (_re(r"HATHWAY"), "Hathway"),
+    (_re(r"TATA ?PLAY|TATA ?SKY"), "Tata Play"),
+    (_re(r"BESCOM"), "BESCOM"),
+    (_re(r"\bBSES\b|BSES ?(?:RAJDHANI|YAMUNA)"), "BSES"),
+    (_re(r"TATA ?POWER"), "Tata Power"),
+    (_re(r"ADANI ?ELEC"), "Adani Electricity"),
+    (_re(r"MAHADISCOM|\bMSEDCL\b"), "Mahavitaran"),
+    (_re(r"INDRAPRASTHA ?GAS|\bIGL\b"), "Indraprastha Gas"),
+    (_re(r"MAHANAGAR ?GAS|\bMGL\b"), "Mahanagar Gas"),
+    (_re(r"INDANE|INDIAN ?OIL"), "Indane"),
+)
+# Apps that collect for everyone and don't say for whom.
+_BILL_APP_RE = _re(
+    r"^GOOGLE|G ?PAY|^PAYTM|^PHONE ?PE|BILL ?DESK|^AMAZON|AMZN|^CRED\b|DREAMPLUG|BHARAT ?BILL|\bBBPS\b|RAZORPAY|CCAVENUE"
+    r"|MOBIKWIK|FREECHARGE|\bPAYU\b|CASHFREE|BILL ?PAY"
+)
+OTHER_BILLS = "Other bills"
+_PUBLIC = frozenset(name for _, name in (*_BRANDS, *_SERVICES, *_PROVIDERS)) | {OTHER_BILLS}
 _GROCERIES = {"Country Delight", "Zepto", "Blinkit", "BigBasket", "Milkbasket"}
 _GROCERY_RE = _re(r"\bMILK\b|DAIRY|GROCER|KIRANA|VEGETABLE")
 _UPKEEP_RE = _re(r"SOCIETY|MAINTENANCE|\bRWA\b|NOBROKER|MYGATE|APARTMENT|RESIDENT")
@@ -108,6 +134,11 @@ class Paid:
 def _brand(t: Txn) -> str | None:
     if t.category == "insurance":
         return next((name for words, name in _BRANDS if words.search(t.narration)), None)
+    if t.category == "bills":
+        # The narration has the bank's own words too, such as the branch, so the payee's part is asked first.
+        for text in (t.party.name.strip(), f"{t.party.note} {t.party.upi_id}"):
+            if found := next((name for words, name in _PROVIDERS if words.search(text)), None):
+                return found
     text = f"{t.party.name} {t.party.upi_id}".strip()
     return next((name for words, name in _SERVICES if words.search(text)), None)
 
@@ -272,5 +303,7 @@ def repeatable(txns: list[Txn]) -> list[Paid]:
             category = categories[payee].most_common(1)[0][0]
         mandate = says.party.how == "ach" or bool(_MANDATE_RE.search(says.narration))
         group = _group(payee, category, f"{says.narration} {t.narration}", mandate)
+        if group == BILLS and _BILL_APP_RE.search(payee):
+            payee = OTHER_BILLS
         out.append(Paid(t, payee, group, mandate))
     return out

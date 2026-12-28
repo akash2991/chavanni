@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from decimal import Decimal
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
@@ -30,7 +31,7 @@ from chavanni.web.schemas import SqliteId
 router = APIRouter(tags=["bank"])
 
 Group = Literal["rent", "loan", "insurance", "bills", "subscriptions", "help", "other"]
-Every = Literal["monthly", "quarterly", "half_yearly", "yearly"]
+Every = Literal["monthly", "two_monthly", "quarterly", "half_yearly", "yearly", "irregular"]
 
 # The payments listed under one item; `payment_count` has all of them.
 _MAX_PAYMENTS = 36
@@ -55,12 +56,21 @@ class RecurringItemDto(BaseModel):
     latest: str
     average: str | None = Field(description="Set when the amount changes each time; the cost then uses it.")
     several_a_month: bool
+    amount: str = Field(
+        description="What each time costs. With `irregular`, all of a year; for a policy no longer seen, the last known."
+    )
+    estimated: Literal["", "part_year", "tax_removed"] = Field(
+        description="`part_year`: scaled up from fewer months. `tax_removed`: without the 18% GST the bank payment had."
+    )
+    counted: int = Field(description="With `irregular`: how many payments the amount adds up.")
+    covered_months: int = Field(description="With `irregular`: how many of the 12 months have statements.")
+    said_month: str = Field(description="The month a person says it was last paid, such as 2026-01; else empty.")
     monthly_cost: str
     yearly_cost: str
     first_paid: str
     last_paid: str
     next_expected: str | None
-    standing: Literal["on_time", "missed", "no_statement", "stopped"]
+    standing: Literal["on_time", "missed", "no_statement", "stopped", "unseen"]
     statements_end: str | None = Field(
         description="With `no_statement`: the last day of the statements that would show the payment."
     )
@@ -107,6 +117,7 @@ class RecurringMonthDto(BaseModel):
 
 class RecurringCardDto(BaseModel):
     monthly: str
+    yearly: str
     months: int
 
 
@@ -129,6 +140,10 @@ class RecurringResponse(BaseModel):
     behind: list[RecurringBehindDto] = Field(description="Accounts whose statements end too early to show new payments.")
     items: list[RecurringItemDto]
     maybe: list[RecurringItemDto]
+    by_card: list[RecurringItemDto] = Field(
+        description="Yearly ones the bank no longer shows, whose payer has card bills. Not in any total."
+    )
+    by_card_cost: RecurringCostDto | None = Field(description="What `by_card` would add.")
     stopped: list[RecurringItemDto]
     dismissed: list[RecurringItemDto]
 
@@ -141,6 +156,10 @@ class RecurringAnswerRequest(BaseModel):
     kind: Group | Literal["not_recurring"] | None
     # Needed with a group.
     every: Every | None = None
+    # For one that no longer shows in the bank, with what was last paid and when, where known.
+    unseen: Literal["", "paying", "ended"] = ""
+    amount: Decimal | None = Field(default=None, gt=0, max_digits=14, decimal_places=2)
+    paid_month: str = Field(default="", max_length=7)
 
 
 def _cost(c: rec.Cost) -> RecurringCostDto:
@@ -166,7 +185,7 @@ def get_recurring(request: Request, conn: DbDep, owner: OwnerQuery = None) -> Re
     if snapshot is None or not any(not owner or a.owner_id == owner for a in snapshot.book.accounts):
         return RecurringResponse(
             has_statements=False, total=None, committed=None, regular=None, groups=[], people=[], months=[],
-            card=None, behind=[], items=[], maybe=[], stopped=[], dismissed=[],
+            card=None, behind=[], items=[], maybe=[], by_card=[], by_card_cost=None, stopped=[], dismissed=[],
         )
     book, today = snapshot.book, today_ist()
     found = _found(request, conn, book)
@@ -178,7 +197,8 @@ def get_recurring(request: Request, conn: DbDep, owner: OwnerQuery = None) -> Re
     def dto(i: rec.Item) -> RecurringItemDto:
         return RecurringItemDto(
             id=i.id, name=masked(i.name), group=i.group, kind=i.kind, every=i.every.key, latest=_text(i.latest),
-            average=None if i.average is None else _text(i.average), several_a_month=i.summed,
+            average=None if i.average is None else _text(i.average), several_a_month=i.summed, amount=_text(i.amount), estimated=i.estimated, counted=i.counted,
+            covered_months=i.covered_months, said_month=i.said_month,
             monthly_cost=_text(i.yearly / 12), yearly_cost=_text(i.yearly), first_paid=i.first.isoformat(),
             last_paid=i.last.isoformat(), next_expected=i.next and i.next.isoformat(), standing=i.standing,
             statements_end=i.statements_end and i.statements_end.isoformat(), owner_id=i.owner_id,
@@ -193,7 +213,7 @@ def get_recurring(request: Request, conn: DbDep, owner: OwnerQuery = None) -> Re
             ],
         )
 
-    items = of_owner(found.items)
+    items, by_card = of_owner(found.items), of_owner(found.by_card)
     floor = rec.work_out_floor(book, items, owner, today)
     ends = {a.id: max((c.end for c in book.coverage if c.account_id == a.id), default=None) for a in book.accounts}
     return RecurringResponse(
@@ -220,7 +240,8 @@ def get_recurring(request: Request, conn: DbDep, owner: OwnerQuery = None) -> Re
             )
             for m in floor.months
         ],
-        card=floor.card and RecurringCardDto(monthly=_text(floor.card.monthly), months=floor.card.months),
+        card=floor.card and RecurringCardDto(
+            monthly=_text(floor.card.monthly), yearly=_text(floor.card.monthly * 12), months=floor.card.months),
         behind=[
             RecurringBehindDto(
                 account=a.label, owner_label=labels[a.owner_id], statements_end=end.isoformat()
@@ -229,6 +250,7 @@ def get_recurring(request: Request, conn: DbDep, owner: OwnerQuery = None) -> Re
             and (end := ends[a.id]) is not None and today - end > timedelta(days=_BEHIND_DAYS)
         ],
         items=[dto(i) for i in items], maybe=[dto(i) for i in of_owner(found.maybe)],
+        by_card=[dto(i) for i in by_card], by_card_cost=_cost(rec.cost_of(by_card)) if by_card else None,
         stopped=[dto(i) for i in of_owner(found.stopped)], dismissed=[dto(i) for i in of_owner(found.dismissed)],
     )
 
@@ -241,12 +263,15 @@ def answer_recurring(body: RecurringAnswerRequest, request: Request, conn: DbDep
     t = _txn_or_404(snapshot, body.txn_id)
     if not rec.can_repeat(t):
         raise HTTPException(status_code=400, detail="This payment can't be counted as recurring.")
-    if body.kind not in (None, store.NOT_RECURRING) and body.every is None:
-        raise HTTPException(status_code=400, detail="Say how often it is paid.")
+    answer = None if body.kind is None else store.RecurringAnswer(
+        body.kind, body.every or "", body.unseen, body.amount, body.paid_month
+    )
+    if answer and (fault := rec.answer_fault(answer, today_ist())):
+        raise HTTPException(status_code=400, detail=fault)
     found = _found(request, conn, snapshot.book)
     series = next(
         (
-            i for i in (*found.items, *found.maybe, *found.stopped, *found.dismissed)
+            i for i in (*found.items, *found.maybe, *found.by_card, *found.stopped, *found.dismissed)
             if any(p.id == t.id for p in i.payments)
         ),
         None,
@@ -254,7 +279,5 @@ def answer_recurring(body: RecurringAnswerRequest, request: Request, conn: DbDep
     # One answer for a series: older ones about its other payments go.
     ids = {p.id for p in series.payments} if series else {t.id}
     new: dict[int, store.RecurringAnswer | None] = {i: None for i in store.load_recurring(conn) if i in ids}
-    new[t.id] = None if body.kind is None else store.RecurringAnswer(
-        body.kind, "" if body.kind == store.NOT_RECURRING else body.every or ""
-    )
+    new[t.id] = answer
     return _decide(request, conn, store.Decisions(recurring=new), len(ids))

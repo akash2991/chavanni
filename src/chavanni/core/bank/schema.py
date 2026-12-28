@@ -145,6 +145,13 @@ _STEPS = (
         chosen_at TEXT NOT NULL
     ) STRICT;
     """,
+    # For one that no longer shows in the bank: "paying" (by card, say) or "ended", with the amount
+    # and the month (2026-01) it was last paid, where the person gave them.
+    """
+    ALTER TABLE bank_recurring ADD COLUMN unseen TEXT NOT NULL DEFAULT '';
+    ALTER TABLE bank_recurring ADD COLUMN amount TEXT;
+    ALTER TABLE bank_recurring ADD COLUMN paid_month TEXT;
+    """,
 )
 BANK_SCHEMA_VERSION = len(_STEPS)
 # Reading works from here on without an upgrade: later steps only add tables that may be missing.

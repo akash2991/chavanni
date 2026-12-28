@@ -191,11 +191,13 @@ Bank and broker statements imported before Chavanni kept their files show **Orig
 
 ### Recurring
 
-**Recurring** finds what is paid again and again in your bank statements and adds up the least a month and a year cost. Quarterly and yearly payments are spread over the months. **Must pay** is rent, loan EMIs, insurance, and bills; **Regular** is subscriptions, help and deliveries.
+**Recurring** finds what is paid again and again in your bank statements and adds up the least a year costs, with the same divided by 12 beside it. **Per year** and **Per month** switch the whole page. **Must pay** is rent, loan EMIs, insurance and bills; **Regular** is subscriptions, help and deliveries.
 
 - An amount that changes each time counts at its average; otherwise the latest amount counts.
-- **Maybe recurring** has payments with too little proof, such as a single premium or an EMI sent to your own account at another bank. They count once you say yes. **Details** on any card changes what it is and how often, or takes it out. **Add one** finds a payment the page missed.
-- A late payment says **Expected, not seen** only when the statement covers the day. Otherwise it says where the statements end.
+- Bills that come at odd times, such as recharges, count what was really paid in the last 12 months, for each provider and person. Payments through an app that doesn't say whose bill it was go under **Other bills**. A clear one-off is left out. With 6 to 11 months of statements the year is worked out from them and marked **Estimated**.
+- **May be paid by card** has premiums and other yearly payments that the bank stopped showing, when that person pays card bills. They aren't counted until you say **Still paying**, with the amount and month if you know them, or **Ended**. A life or health premium last seen before 22 September 2025 is taken without the 18% GST it had then, except LIC's, and marked **Estimated**.
+- **Maybe recurring** has payments with too little proof, such as an EMI sent to your own account at another bank. They count once you say yes. **Details** on any card changes what it is and how often, or takes it out. **Add one** finds a payment the page missed.
+- A late payment says **Expected, not seen** only when the statement covers the day. Otherwise it says a statement is needed.
 - What you buy with a credit card isn't seen, only the card bill, so the average bill is shown beside the total and not counted.
 
 Family transfers, investments, tax, cash, refunds and buying property never count.

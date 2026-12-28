@@ -4,7 +4,8 @@ import { errorText, postJson } from "./bankShared";
 
 type Done = components["schemas"]["BankDoneResponse"];
 export type Decision = components["schemas"]["BankDecisionRequest"];
-export type RecurringAnswer = components["schemas"]["RecurringAnswerRequest"];
+type RecurringFields = components["schemas"]["RecurringAnswerRequest"];
+export type RecurringAnswer = Pick<RecurringFields, "txn_id" | "kind"> & Partial<RecurringFields>;
 
 interface Notice {
   text: string;

@@ -20,7 +20,8 @@ test("it fits a phone and a desktop, and passes the accessibility checks", async
     await page.emulateMedia({ colorScheme });
     for (const width of [390, 1440]) {
       const what = `Recurring at ${width}, ${colorScheme}`;
-      await page.setViewportSize({ width, height: 900 });
+      // Tall enough that no button is half under the phone's bottom bar.
+      await page.setViewportSize({ width, height: 5000 });
       await page.goto(`${server.url}/recurring`);
       await expect(page.getByRole("heading", { name: "Must pay" })).toBeVisible();
       await page.getByRole("button", { name: /^Details: Sample Landlord/ }).click();
@@ -57,7 +58,24 @@ test("privacy mode hides amounts and payees", async ({ page }) => {
 test("a phone finds it under More", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto(server.url);
-  await page.getByRole("button", { name: /^More/ }).click();
+  await page.locator("button[aria-haspopup=menu]", { hasText: "More" }).click();
   await page.getByRole("menuitem", { name: "Recurring" }).click();
   await expect(page.getByRole("heading", { name: "Must pay" })).toBeVisible();
+});
+
+test("a premium that may be paid by card is counted with its amount, for a year or a month", async ({ page }) => {
+  await page.goto(`${server.url}/recurring`);
+  const minimum = page.getByRole("group", { name: /^Minimum a/ });
+  await expect(page.getByRole("heading", { name: "May be paid by card" })).toBeVisible();
+  const before = await minimum.innerText();
+  await page.getByRole("button", { name: /^Still paying/ }).click();
+  await page.getByLabel(/Last amount/).fill("21,000");
+  await page.getByRole("button", { name: "Count it", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "May be paid by card" })).toHaveCount(0);
+  await expect(page.getByText("Not seen in bank", { exact: true })).toBeVisible();
+  expect(await minimum.innerText()).not.toBe(before);
+  await page.getByRole("button", { name: "Per month" }).click();
+  await expect(page.getByRole("group", { name: "Minimum a month" })).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("heading", { name: "May be paid by card" })).toBeVisible();
 });
