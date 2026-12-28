@@ -72,6 +72,8 @@ async function waitLoaded(page: Page, path: string): Promise<void> {
     await expect(
       page.getByRole("heading", { name: "Look-through", exact: true })
     ).toBeVisible();
+  } else if (path === "/attention") {
+    await expect(page.getByRole("heading", { name: "Attention", exact: true })).toBeVisible();
   } else if (path === "/inbox") {
     await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
   } else if (path === "/files") {
@@ -132,6 +134,7 @@ function groups(server: AppServer, taxPerson?: string): Array<GroupDef & { base:
         { label: "ledger events", button: /^Ledger events \(/ },
       ],
     },
+    { base, path: "/attention", tabId: "attention", label: "Attention", tabs: [{ label: "Attention" }] },
     { base, path: "/health", tabId: "health", label: "Quality", tabs: [{ label: "Quality" }] },
     { base, path: "/overlap", tabId: "overlap", label: "Look-through", tabs: [{ label: "Look-through" }] },
     {
@@ -207,9 +210,10 @@ async function visitGroup(
 }
 
 
-type NavTabId = "overview" | "holdings" | "health" | "overlap" | "inbox" | "files" | "reconcile" | "tax" | "settings";
+type NavTabId = "overview" | "attention" | "holdings" | "health" | "overlap" | "inbox" | "files" | "reconcile" | "tax" | "settings";
 const NAV_LABELS: Record<NavTabId, string> = {
   overview: "Summary",
+  attention: "Attention",
   holdings: "Holdings",
   health: "Quality",
   overlap: "Look-through",
@@ -221,6 +225,7 @@ const NAV_LABELS: Record<NavTabId, string> = {
 };
 const MOBILE_LABELS: Record<NavTabId, string> = {
   overview: "Summary",
+  attention: "Attention",
   holdings: "Holdings",
   health: "Quality",
   overlap: "Look",
@@ -230,7 +235,7 @@ const MOBILE_LABELS: Record<NavTabId, string> = {
   tax: "Tax",
   settings: "Settings",
 };
-const MORE_TABS: NavTabId[] = ["files", "reconcile", "overlap", "settings"];
+const MORE_TABS: NavTabId[] = ["attention", "files", "reconcile", "overlap", "settings"];
 
 function escapeRe(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -252,7 +257,7 @@ async function navigateTo(page: Page, tab: NavTabId): Promise<void> {
     await clickFast(
       page
         .getByRole("menu", { name: "More screens" })
-        .getByRole("menuitem", { name: NAV_LABELS[tab], exact: true })
+        .getByRole("menuitem", { name: new RegExp(`^${escapeRe(NAV_LABELS[tab])}`) })
     );
   } else {
     const nav = page.getByRole("navigation", { name: "Mobile navigation" });

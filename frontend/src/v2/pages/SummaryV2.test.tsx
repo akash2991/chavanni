@@ -1,7 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
-import { QualityUiContext } from "../../components/common/QualityBadge";
 import { SummaryV2, type SummaryV2Props } from "./SummaryV2";
 
 vi.mock("../../charts/LedgerChart", () => ({
@@ -37,6 +36,36 @@ const person = (label: string, net_worth: string | null, share_pct: string | nul
   trend: [{ as_of: "2026-01-01", value: "10.00" }, { as_of: "2026-12-28", value: "20.00" }],
 });
 
+const part = (over: object) => ({
+  pan_id: null, instrument_id: null, market_value: null, share_pct: null,
+  unrealized_gain: null, unrealized_gain_pct: null, ...over,
+});
+const SPLITS = {
+  "Made-up Metals": {
+    by: "person", no_owner_value: null,
+    parts: [
+      part({ pan_id: "id-Asha", label: "Asha", market_value: "200000.00", share_pct: "66.7", unrealized_gain: "5000.00", unrealized_gain_pct: "2.6" }),
+      part({ pan_id: "id-Ravi", label: "Ravi", market_value: "100000.00", share_pct: "33.3" }),
+    ],
+  },
+  Cash: { by: "holding", no_owner_value: null, parts: [part({ instrument_id: 9, label: "Made-up Cash", market_value: "100000.00", share_pct: "100.0" })] },
+};
+const amount = (value: string | null, native_value: string | null = null, complete = true) => ({ value, native_value, complete });
+const LIQUIDS = {
+  total: amount("70000.00", null, false),
+  bank: amount("61000.00", null, false), us_wallet: amount("9000.00", "100.00"), liquid_funds: null,
+  owners: [
+    { id: "id-Asha", label: "Asha", bank: amount("11000.00", null, false), us_wallet: amount("9000.00", "100.00"), liquid_funds: null, total: amount("20000.00", null, false) },
+    { id: "huf:made up", label: "Made Up HUF", bank: amount("50000.00"), us_wallet: null, liquid_funds: null, total: amount("50000.00") },
+  ],
+  bank_accounts: [
+    { id: 1, label: "Sample Bank ••1111", owner_id: "id-Asha", balance: "11000.00", as_of: "2026-12-20", old: false },
+    { id: 2, label: "Sample Bank ••2222", owner_id: "id-Asha", balance: null, as_of: null, old: false },
+    { id: 3, label: "Sample Bank ••3333", owner_id: "huf:made up", balance: "50000.00", as_of: "2026-03-31", old: true },
+  ],
+  old_count: 1, oldest: "2026-03-31", missing: ["Sample Bank ••2222 has no statement"],
+};
+
 let answers: Record<string, unknown>;
 const fetched: string[] = [];
 
@@ -53,11 +82,9 @@ beforeEach(() => {
       people: [person("Asha", "400000.00", "100.0"), person("Ravi", null, null)],
       no_owner_net_worth: null,
       asset_type_filters: { "Made-up Metals": "some_filter" },
+      asset_type_splits: SPLITS,
     },
-    "/api/meta": { pending_review_count: 0, other_alert_count: 0 },
-    "/api/bank/reconcile": { total: { to_look_at: 0 } },
-    "/api/holdings": [],
-    "/api/us-wallet": { wallets: [], total: null, total_inr: null, errors: [] },
+    "/api/liquids": LIQUIDS,
   };
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
@@ -111,7 +138,7 @@ describe("SummaryV2", () => {
 
   it("says when a person has no past values, instead of drawing a line", async () => {
     const asha = { ...person("Asha", "400000.00", "100.0"), trend: [] };
-    answers["/api/summary-v2"] = { people: [asha, person("Ravi", null, null)], no_owner_net_worth: null, asset_type_filters: {} };
+    answers["/api/summary-v2"] = { people: [asha, person("Ravi", null, null)], no_owner_net_worth: null, asset_type_filters: {}, asset_type_splits: {} };
     render(<SummaryV2 {...props()} />);
     const card = await screen.findByRole("group", { name: "Asha" });
     expect(within(card).getByText("No past values yet")).toBeTruthy();
@@ -140,88 +167,104 @@ describe("SummaryV2", () => {
   });
 
   it("has no people for one person", async () => {
-    answers["/api/summary-v2"] = { people: [], no_owner_net_worth: null, asset_type_filters: {} };
+    answers["/api/summary-v2"] = { people: [], no_owner_net_worth: null, asset_type_filters: {}, asset_type_splits: {} };
     render(<SummaryV2 {...props({ panId: "id-Asha" })} />);
-    await screen.findByText("Nothing needs your attention.");
+    await screen.findByRole("group", { name: "Total liquids" });
     expect(screen.queryByRole("heading", { name: "By person" })).toBeNull();
-    expect(fetched.every((url) => url === "/api/meta" || url.includes("id-Asha"))).toBe(true);
+    expect(fetched.every((url) => url.includes("id-Asha"))).toBe(true);
   });
 
-  it("opens Holdings with the filter the server gives, and only where there is one", async () => {
+  it("splits an asset type across the family and opens Holdings for one person", async () => {
     render(<SummaryV2 {...props()} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Made-up Metals: open Holdings" }));
-    expect(actions.onSelectBucket).toHaveBeenCalledWith("some_filter");
-    expect(actions.onNavigate).toHaveBeenCalledWith("holdings");
-    expect(screen.queryByRole("button", { name: /^Cash/ })).toBeNull();
-    expect(screen.getByRole("group", { name: "Cash" }).textContent).toContain("25.0%");
-    fireEvent.click(screen.getByRole("button", { name: "Show as table: By asset type" }));
-    expect(screen.getAllByRole("table", { name: "By asset type" })).toHaveLength(1);
+    fireEvent.click(await screen.findByRole("button", { name: "Made-up Metals: show what it is made of" }));
+    expect(document.activeElement?.textContent).toBe("Made-up Metals");
+    const table = await screen.findByRole("table", { name: "Made-up Metals, by person" });
+    const asha = within(table).getByText("Asha").closest("tr")?.textContent;
+    expect(asha).toContain("₹2,00,000");
+    expect(asha).toContain("66.7%");
+    expect(asha).toContain("+₹5,000");
+    expect(within(table).getByText("Ravi").closest("tr")?.textContent).toContain("—");
+    fireEvent.click(within(table).getByRole("button", { name: "Asha: open Made-up Metals in Holdings" }));
+    expect(actions.onSelectBucket).toHaveBeenLastCalledWith("some_filter");
+    expect(actions.onNavigate).toHaveBeenLastCalledWith("holdings", { panId: "id-Asha" });
+    fireEvent.click(screen.getByRole("button", { name: "← All asset types" }));
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Made-up Metals: show what it is made of");
+    fireEvent.click(screen.getByRole("button", { name: "Cash: show what it is made of" }));
+    fireEvent.click(within(await screen.findByRole("table", { name: "Cash, by holding" })).getByRole("button", { name: "Made-up Cash" }));
+    expect(actions.onNavigate).toHaveBeenLastCalledWith("holdings", { instrumentId: 9 });
   });
 
-  it("lists only what needs doing, soonest deposit first, each with its link", async () => {
-    answers["/api/meta"] = { pending_review_count: 1, other_alert_count: 2 };
-    answers["/api/bank/reconcile"] = { total: { to_look_at: 4 } };
-    answers["/api/holdings"] = [1, 2, 3, 4].map((instrument_id) => ({
-      instrument_id, kind: "fixed_deposit", name: `Deposit ${instrument_id}`,
-    }));
-    const deposit = (maturity_date: string | null) => ({
-      fixed_deposits: [{ account_id: 1, maturity_date, balance: "5000.00", projected_maturity_value: null }],
-    });
-    answers["/api/holdings/1"] = deposit("2027-03-28");
-    answers["/api/holdings/2"] = deposit("2027-01-02");
-    answers["/api/holdings/3"] = deposit("2027-03-29");
-    answers["/api/holdings/4"] = deposit(null);
-    const navigate = vi.fn();
-    const data = {
-      ...DATA, unpriced_count: 2,
-      freshness_chips: [{ source_kind: "sync-nav", label: "Fund prices", stale: true }],
-    } as Overview;
-    render(
-      <QualityUiContext.Provider value={{ navigate }}>
-        <SummaryV2 {...props({ data, privacy: true })} />
-      </QualityUiContext.Provider>
-    );
-    await screen.findByText(/Deposit 1/);
-    const attention = screen.getByRole("heading", { name: "Needs attention" }).closest("section")!;
-    const rows = within(attention).getAllByRole("listitem").map((li) => li.textContent);
-    expect(rows).toHaveLength(7);
-    expect(rows[0]).toContain("2 holdings have no price");
-    expect(rows[1]).toContain("Fund prices");
-    expect(rows[2]).toContain("4 things don't match between your bank and investments");
-    expect(rows[3]).toContain("Deposit 2 matures on 2 Jan");
-    expect(rows[3]).toContain("in 5 days");
-    expect(rows[4]).toContain("in 90 days");
-    expect(screen.getByText(/1 fixed deposit has no maturity date saved/)).toBeTruthy();
-    expect(rows.join()).not.toMatch(/₹\s?\d/);
-    fireEvent.click(screen.getByRole("button", { name: /See them/ }));
-    expect(navigate).toHaveBeenCalledWith("/reconcile?view=bank");
+  it("names a part of the ring that is pointed at or focused, and opens the one pressed", async () => {
+    const { rerender } = render(<SummaryV2 {...props()} />);
+    await screen.findByRole("group", { name: "Ravi" });
+    const ring = screen.getByRole("img", { name: /^Ring chart of each asset type/ });
+    const middle = () => ring.parentElement?.textContent;
+    const [metals, cash] = ring.querySelectorAll("circle");
+    expect(middle()).toContain("Net worth");
+    fireEvent.pointerEnter(metals);
+    expect(middle()).toBe("Made-up Metals₹3,00,00075.0%");
+    expect(cash.getAttribute("opacity")).not.toBe("1");
+    fireEvent.pointerLeave(ring);
+    expect(middle()).toContain("Net worth");
+    fireEvent.focus(screen.getByRole("button", { name: "Cash: show what it is made of" }));
+    expect(middle()).toContain("Cash");
+    fireEvent.click(metals);
+    expect(await screen.findByRole("table", { name: "Made-up Metals, by person" })).toBeTruthy();
+    rerender(<SummaryV2 {...props({ privacy: true })} />);
+    expect(document.body.textContent).not.toMatch(/[₹$]\s?\d/);
+    fireEvent.click(metals);
+    expect(screen.queryByRole("table", { name: "Made-up Metals, by person" })).toBeNull();
   });
 
-  it("says what it couldn't check, not that all is well", async () => {
-    delete answers["/api/bank/reconcile"];
+  it("adds up liquid money, and says what is old, missing or simply not there", async () => {
+    const { rerender } = render(<SummaryV2 {...props()} />);
+    const total = await screen.findByRole("group", { name: "Total liquids" });
+    expect(total.textContent).toContain("₹70,000");
+    expect(total.textContent).toContain("Includes 1 old bank balance, the oldest from 31 Mar");
+    expect(total.textContent).toContain("Sample Bank ••2222 has no statement");
+    const bank = screen.getByRole("group", { name: "Bank" });
+    expect(bank.textContent).toContain("Made Up HUF₹50,000");
+    expect(bank.textContent).toContain("Sample Bank ••2222—No statement");
+    expect(bank.textContent).toMatch(/Updated 31 Mar.*Old/);
+    expect(screen.getByRole("group", { name: "US wallet" }).textContent).toContain("$100.00");
+    const none = screen.getByRole("group", { name: "Liquid mutual funds" }).textContent;
+    expect(none).toContain("No liquid, overnight or money market fund.");
+    expect(none).not.toContain("₹0");
+    fireEvent.click(screen.getByRole("button", { name: "Show as table: Liquids" }));
+    const row = within(screen.getByRole("table", { name: "Liquids" })).getByText("Made Up HUF").closest("tr");
+    expect(row?.textContent).toContain("None");
+    expect(screen.getByText(/Includes 1 old bank balance/)).toBeTruthy();
+    // Bank money has no asset type.
+    rerender(<SummaryV2 {...props({ bucket: "nps" })} />);
+    expect(screen.queryByRole("heading", { name: "Liquids" })).toBeNull();
+  });
+
+  it("says when a section couldn't be loaded", async () => {
+    delete answers["/api/liquids"];
     delete answers["/api/summary-v2"];
     render(<SummaryV2 {...props()} />);
-    expect(await screen.findByText(/Couldn't check bank matches/)).toBeTruthy();
+    expect(await screen.findByText("Liquids couldn't be loaded")).toBeTruthy();
     expect(await screen.findByText("Figures by person couldn't be loaded")).toBeTruthy();
-    expect(screen.queryByText("Nothing needs your attention.")).toBeNull();
   });
 
   it("keeps More closed until asked, and remembers it", async () => {
     const { unmount } = render(<SummaryV2 {...props()} />);
-    await screen.findByText("Nothing needs your attention.");
+    await screen.findByRole("group", { name: "Total liquids" });
     expect(more().getAttribute("aria-expanded")).toBe("false");
-    expect(fetched.some((url) => url.startsWith("/api/us-wallet"))).toBe(false);
     fireEvent.click(more());
     await screen.findByText("Up the most");
     unmount();
     render(<SummaryV2 {...props()} />);
     expect(more().getAttribute("aria-expanded")).toBe("true");
     await screen.findByText("Up the most");
+    // Holdings has the wallet's breakup, and Attention the notes.
+    expect(fetched.some((url) => url.startsWith("/api/us-wallet"))).toBe(false);
+    expect(screen.queryByText("Worth knowing")).toBeNull();
   });
 
   it("offers the first steps when there is nothing yet, and asks for no figures", async () => {
     render(<SummaryV2 {...props({ data: { ...DATA, holdings_count: 0 } })} />);
-    expect(screen.queryByText("Needs attention")).toBeNull();
+    expect(screen.queryByText("By asset type")).toBeNull();
     expect(await screen.findByRole("link", { name: /Import & export/ })).toBeTruthy();
     expect(fetched.some((url) => url.startsWith("/api/summary-v2"))).toBe(false);
   });

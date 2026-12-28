@@ -614,6 +614,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/liquids": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Liquids
+         * @description Money that can be used soon, by person and bank account.
+         */
+        get: operations["get_liquids_api_liquids_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/attention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Attention
+         * @description Every open problem with where to fix it. What waits in the Inbox isn't listed again.
+         */
+        get: operations["get_attention_api_attention_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/data-age": {
         parameters: {
             query?: never;
@@ -3979,6 +4019,37 @@ export interface components {
             rate_date: string | null;
         };
         /**
+         * AssetPartDto
+         * @description One person's part of an asset type, or one holding of it.
+         */
+        AssetPartDto: {
+            /** Pan Id */
+            pan_id?: string | null;
+            /** Instrument Id */
+            instrument_id?: number | null;
+            /** Label */
+            label: string;
+            /** Market Value */
+            market_value: string | null;
+            /**
+             * Share Pct
+             * @description Share of the asset type, to one decimal.
+             */
+            share_pct: string | null;
+            /** Unrealized Gain */
+            unrealized_gain: string | null;
+            /** Unrealized Gain Pct */
+            unrealized_gain_pct: string | null;
+            /** Native Currency */
+            native_currency?: string | null;
+            /** Native Market Value */
+            native_market_value?: string | null;
+            /** Native Unrealized Gain */
+            native_unrealized_gain?: string | null;
+            /** Native Unrealized Gain Pct */
+            native_unrealized_gain_pct?: string | null;
+        };
+        /**
          * AssetPaymentDto
          * @description One dividend's or sale's part for a lot, at that day's own rate, to compare.
          */
@@ -3995,6 +4066,54 @@ export interface components {
             own_day_rate: string | null;
             /** Own Day Rate Date */
             own_day_rate_date: string | null;
+        };
+        /** AssetTypeSplitDto */
+        AssetTypeSplitDto: {
+            /**
+             * By
+             * @description person, or holding when only one person is in view.
+             */
+            by: string;
+            /**
+             * Parts
+             * @description Largest first; those without a value last.
+             */
+            parts: components["schemas"]["AssetPartDto"][];
+            /**
+             * No Owner Value
+             * @description What accounts without an owner hold of it: in no part.
+             */
+            no_owner_value?: string | null;
+        };
+        /** AttentionItemDto */
+        AttentionItemDto: {
+            /** Key */
+            key: string;
+            /** Text */
+            text: string;
+            /** Detail */
+            detail: string | null;
+            /** Amount */
+            amount: string | null;
+            /** Link Label */
+            link_label: string;
+            /** Link Path */
+            link_path: string;
+            /**
+             * Note Key
+             * @description Set when it is a note, which can be dismissed or snoozed.
+             */
+            note_key: string | null;
+        };
+        /** AttentionResponse */
+        AttentionResponse: {
+            /** Items */
+            items: components["schemas"]["AttentionItemDto"][];
+            /**
+             * Undated Deposits
+             * @description Fixed deposits with no maturity date saved, so nobody can say when they are due.
+             */
+            undated_deposits: number;
         };
         /** AuthStatusResponse */
         AuthStatusResponse: {
@@ -9444,6 +9563,88 @@ export interface components {
             /** Error */
             error: string | null;
         };
+        /** LiquidAmountDto */
+        LiquidAmountDto: {
+            /**
+             * Value
+             * @description What is known of it, in rupees. None when none of it is.
+             */
+            value: string | null;
+            /**
+             * Complete
+             * @description False when a part of it isn't known.
+             */
+            complete: boolean;
+            /**
+             * Native Value
+             * @description In dollars, for money held only in dollars.
+             */
+            native_value: string | null;
+        };
+        /** LiquidBankDto */
+        LiquidBankDto: {
+            /** Id */
+            id: number;
+            /** Label */
+            label: string;
+            /** Owner Id */
+            owner_id: string;
+            /**
+             * Balance
+             * @description The newest balance a statement printed.
+             */
+            balance: string | null;
+            /** As Of */
+            as_of: string | null;
+            /** Old */
+            old: boolean;
+        };
+        /**
+         * LiquidOwnerDto
+         * @description A part is null when the owner has none of it, which is not the same as unknown.
+         */
+        LiquidOwnerDto: {
+            /**
+             * Id
+             * @description A `pan_id`, a HUF's own id, or null for no owner.
+             */
+            id: string | null;
+            /** Label */
+            label: string | null;
+            bank: components["schemas"]["LiquidAmountDto"] | null;
+            us_wallet: components["schemas"]["LiquidAmountDto"] | null;
+            liquid_funds: components["schemas"]["LiquidAmountDto"] | null;
+            total: components["schemas"]["LiquidAmountDto"];
+        };
+        /**
+         * LiquidsResponse
+         * @description Bank balances, dollar cash at US brokers and liquid mutual funds.
+         */
+        LiquidsResponse: {
+            total: components["schemas"]["LiquidAmountDto"];
+            bank: components["schemas"]["LiquidAmountDto"] | null;
+            us_wallet: components["schemas"]["LiquidAmountDto"] | null;
+            liquid_funds: components["schemas"]["LiquidAmountDto"] | null;
+            /** Owners */
+            owners: components["schemas"]["LiquidOwnerDto"][];
+            /** Bank Accounts */
+            bank_accounts: components["schemas"]["LiquidBankDto"][];
+            /**
+             * Old Count
+             * @description Accounts whose newest statement is old.
+             */
+            old_count: number;
+            /**
+             * Oldest
+             * @description The day of the oldest of those balances.
+             */
+            oldest: string | null;
+            /**
+             * Missing
+             * @description What the total leaves out, as its amount isn't known.
+             */
+            missing: string[];
+        };
         /** LoginVerifyRequest */
         LoginVerifyRequest: {
             /** Challenge Id */
@@ -13511,6 +13712,13 @@ export interface components {
             asset_type_filters: {
                 [key: string]: string;
             };
+            /**
+             * Asset Type Splits
+             * @description What makes up each row of `allocation_rows`, by its label.
+             */
+            asset_type_splits: {
+                [key: string]: components["schemas"]["AssetTypeSplitDto"];
+            };
         };
         /** SupportedFormatDto */
         SupportedFormatDto: {
@@ -15711,6 +15919,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SummaryV2Response"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_liquids_api_liquids_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiquidsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_attention_api_attention_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+                bucket?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttentionResponse"];
                 };
             };
             /** @description Validation Error */

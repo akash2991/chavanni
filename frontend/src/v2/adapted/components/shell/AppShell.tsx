@@ -1,6 +1,7 @@
 import {
   Activity,
   ArrowLeftRight,
+  CircleAlert,
   FileSpreadsheet,
   Inbox,
   Layers,
@@ -30,6 +31,7 @@ import { Badge, Button, SegmentedControl, Select, Spinner } from "../../../../co
 
 export type NavTab =
   | "overview"
+  | "attention"
   | "holdings"
   | "health"
   | "tax"
@@ -98,6 +100,7 @@ const NAV_GROUPS: Array<{
     title: "Portfolio",
     items: [
       { id: "overview", label: "Summary", shortLabel: "Summary", icon: LayoutDashboard },
+      { id: "attention", label: "Attention", shortLabel: "Attention", icon: CircleAlert },
       { id: "holdings", label: "Holdings", shortLabel: "Holdings", icon: Layers },
       { id: "health", label: "Quality", shortLabel: "Quality", icon: Activity },
       { id: "overlap", label: "Look-through", shortLabel: "Look", icon: PieChart },
@@ -128,7 +131,7 @@ export function pageName(tab: NavTab): string {
   return FLAT_NAV.find((n) => n.id === tab)?.label ?? "Chavanni";
 }
 
-const SCOPE_TABS = new Set<NavTab>(["overview", "holdings", "health", "tax", "reconcile", "overlap"]);
+const SCOPE_TABS = new Set<NavTab>(["overview", "attention", "holdings", "health", "tax", "reconcile", "overlap"]);
 
 export const AppShell: React.FC<AppShellProps> = ({
   activeTab,
@@ -354,7 +357,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   );
 
   const mobilePrimaryTabs: NavTab[] = ["overview", "holdings", "health", "tax", "inbox"];
-  const mobileMoreTabs: NavTab[] = ["files", "reconcile", "bank", "overlap", "settings"];
+  const mobileMoreTabs: NavTab[] = ["attention", "files", "reconcile", "bank", "overlap", "settings"];
 
   return (
     <div
@@ -669,6 +672,11 @@ export const AppShell: React.FC<AppShellProps> = ({
           >
             <MoreHorizontal className="w-4 h-4" />
             <span>More</span>
+            {(badges.attention?.count ?? 0) > 0 && (
+                <span aria-hidden className="absolute top-0.5 right-0 inline-flex items-center justify-center min-w-[15px] h-[15px] px-1 rounded-full text-2xs leading-none font-semibold bg-warning text-warning-ink">
+                  {badges.attention!.count}
+                </span>
+            )}
           </button>
           {moreOpen && (
             <div
@@ -698,6 +706,12 @@ export const AppShell: React.FC<AppShellProps> = ({
                   >
                     <Icon className="w-4 h-4" />
                     <span>{item.label}</span>
+                    {tabId === "attention" && (badges.attention?.count ?? 0) > 0 && (
+                      <span className="ml-auto font-mono-figure text-sm text-warning">
+                        {badges.attention!.count}
+                        <span className="sr-only"> to act on</span>
+                      </span>
+                    )}
                   </button>
                 );
               })}

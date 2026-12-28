@@ -1,12 +1,16 @@
-import React from "react";
+import React, { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { components } from "../../api/schema";
 import { QualityBadge } from "../../components/common/QualityBadge";
+import { LoadError } from "./LoadError";
 import { DualMoney } from "./money/DualMoney";
 import { Money } from "../../components/money/Money";
 import { Button, Card } from "../../components/ui";
 import { useCurrency } from "../lib/currency";
-import { chartSwatches } from "../../lib/overview";
+import type { ScopedReport } from "../hooks/useScopedReport";
+import { chartSwatches, type OverviewNavigate } from "../../lib/overview";
 import { fmtCompactInr } from "../lib/compact";
+import { AssetTypeSplit, TypeGain } from "./AssetTypeSplit";
 import { ShareRing } from "./drawings";
 import { CardsOrTable, FigureCard } from "./FigureCard";
 import { UpdatedOn } from "./UpdatedOn";
@@ -16,38 +20,36 @@ type Row = components["schemas"]["AllocationRowDto"];
 
 const swatch = (i: number) => chartSwatches[i % chartSwatches.length];
 
-const share = (row: Row) => (row.pct === null ? "—" : `${row.pct}%`);
-
-const Gain: React.FC<{ row: Row; privacy: boolean; inColumn?: boolean }> = ({ row, privacy, inColumn = false }) => (
+const Amount: React.FC<{ row: Row; privacy: boolean }> = ({ row, privacy }) => (
   <DualMoney
-    value={row.unrealized_gain}
-    native={row.native_unrealized_gain}
-    nativePct={row.native_unrealized_gain_pct}
+    value={row.market_value}
+    native={row.native_market_value}
     nativeCurrency={row.native_currency}
     privacy={privacy}
-    signed
-    showArrow
-    pct={row.unrealized_gain_pct}
-    inColumn={inColumn}
-    wrapPct={!inColumn}
   />
 );
 
-const Name: React.FC<{ row: Row; filter?: string; onOpen: (filter: string) => void }> = ({ row, filter, onOpen }) =>
-  filter ? (
-    <Button
-      variant="link"
-      size="sm"
-      className="h-auto! min-h-7 min-w-0 shrink! whitespace-normal! text-left"
-      aria-label={`${row.label}: open Holdings`}
-      onClick={() => onOpen(filter)}
-    >
-      {/* Some themes keep plain button text on one line. */}
-      <span className="whitespace-normal">{row.label}</span>
-    </Button>
-  ) : (
-    <>{row.label}</>
-  );
+const share = (row: Row) => (row.pct === null ? "—" : `${row.pct}%`);
+
+/** Opens the type. Pointing at it, or reaching it with the keyboard, brings it out in the ring. */
+const Name: React.FC<{ row: Row; onOpen: () => void; onPoint?: (label: string | null) => void }> = ({
+  row,
+  onOpen,
+  onPoint,
+}) => (
+  <Button
+    variant="link"
+    size="sm"
+    className="h-auto! min-h-7 min-w-0 shrink! whitespace-normal! text-left"
+    aria-label={`${row.label}: show what it is made of`}
+    onClick={onOpen}
+    onFocus={() => onPoint?.(row.label)}
+    onBlur={() => onPoint?.(null)}
+  >
+    {/* Some themes keep plain button text on one line. */}
+    <span className="whitespace-normal">{row.label}</span>
+  </Button>
+);
 
 const Dot: React.FC<{ at: number }> = ({ at }) => (
   <span aria-hidden className={`size-2 shrink-0 rounded-full ${swatch(at)}`} />
@@ -55,41 +57,129 @@ const Dot: React.FC<{ at: number }> = ({ at }) => (
 
 interface AssetTypesProps {
   data: OverviewResponse;
-  /** The asset filter that shows each type, by its label. A type without one can't be opened. */
-  filters: Record<string, string>;
+  breakdown: ScopedReport<components["schemas"]["SummaryV2Response"]>;
   privacy: boolean;
-  onOpen: (filter: string) => void;
+  onNavigate: OverviewNavigate;
+  onSelectBucket: (bucket: string) => void;
 }
 
-/** Where the money is: a ring of shares, with a card for each type in the same colour. */
-export const AssetTypes: React.FC<AssetTypesProps> = (props) => {
-  const { data, filters, privacy, onOpen } = props;
+/** Where the money is: a ring of shares, with a card for each type. One opens to who has it. */
+export const AssetTypes: React.FC<AssetTypesProps> = ({
+  data,
+  breakdown,
+  privacy,
+  onNavigate,
+  onSelectBucket,
+}) => {
+  const [opened, setOpened] = useState<string | null>(null);
+  const [pointed, setPointed] = useState<string | null>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const view = useCurrency();
   const rows = data.allocation_rows;
+  const at = rows.findIndex((row) => row.label === opened);
+  const row = at < 0 ? null : rows[at];
+  const shown = rows.find((r) => r.label === pointed) ?? row;
+
+  // The card that was pressed is gone, so the keyboard goes on from the heading.
+  const open = (label: string) => {
+    flushSync(() => {
+      setPointed(null);
+      setOpened(label);
+    });
+    title.current?.focus({ preventScroll: true });
+  };
+  const close = () => {
+    const label = opened;
+    flushSync(() => setOpened(null));
+    const names = [...(list.current?.querySelectorAll<HTMLElement>("[data-type]") ?? [])];
+    names.find((el) => el.dataset.type === label)?.querySelector("button")?.focus({ preventScroll: true });
+  };
+  const openHoldings = (panId?: string) => {
+    onSelectBucket((row && breakdown.data?.asset_type_filters[row.label]) ?? "all");
+    onNavigate("holdings", panId ? { panId } : undefined);
+  };
+
+  const split = row && breakdown.data?.asset_type_splits?.[row.label];
+  const detail = row && (
+    <div className="min-w-0 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 ref={title} tabIndex={-1} className="flex items-center gap-2 text-md font-semibold">
+          <Dot at={at} />
+          {row.label}
+        </h3>
+        <span className="flex flex-wrap gap-2">
+          <Button variant="link" size="sm" onClick={() => openHoldings()}>
+            Open in Holdings →
+          </Button>
+          <Button size="sm" onClick={close}>
+            ← All asset types
+          </Button>
+        </span>
+      </div>
+      {breakdown.failed ? (
+        <LoadError title="This couldn't be loaded" message={breakdown.failed} onRetry={breakdown.retry} />
+      ) : split ? (
+        <AssetTypeSplit
+          row={row}
+          split={split}
+          colour={swatch(at)}
+          privacy={privacy}
+          onNavigate={onNavigate}
+          onOpenType={openHoldings}
+        />
+      ) : (
+        <p role="status" className="text-sm text-ink-muted">
+          Working out who has it…
+        </p>
+      )}
+    </div>
+  );
   return (
-    <CardsOrTable title="By asset type" table={<AssetTypeTable {...props} />}>
+    <CardsOrTable
+      title="By asset type"
+      table={<div ref={list}>{detail ?? <AssetTypeTable data={data} privacy={privacy} onOpen={open} />}</div>}
+    >
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,4fr)]">
         <Card className="flex items-center p-4">
           <ShareRing
-            label="Ring chart of each asset type's share. The cards beside it give the figures."
+            label="Ring chart of each asset type's share. The figures are beside it."
+            active={shown?.label ?? null}
+            onPoint={setPointed}
+            onPick={(label) => (label === opened ? setOpened(null) : setOpened(label))}
             parts={rows.map((row) => ({ label: row.label, pct: Math.max(0, Number(row.pct ?? 0)) }))}
           >
-            <span className="text-xs text-ink-muted">Net worth</span>
+            <span className="max-w-32 text-xs text-ink-muted">{shown ? shown.label : "Net worth"}</span>
             <span className="text-lg font-semibold tabular-nums">
-              {data.net_worth === null ? "—" : fmtCompactInr(Number(data.net_worth), privacy, view)}
+              {shown ? (
+                <Amount row={shown} privacy={privacy} />
+              ) : data.net_worth === null ? (
+                "—"
+              ) : (
+                fmtCompactInr(Number(data.net_worth), privacy, view)
+              )}
             </span>
+            {shown && <span className="text-sm tabular-nums text-ink-muted">{share(shown)}</span>}
           </ShareRing>
         </Card>
+        {detail ?? (
+        <div ref={list}>
         <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
           {rows.map((row, i) => (
-            <li key={row.label} className="min-w-0">
+            <li
+              key={row.label}
+              data-type={row.label}
+              className="min-w-0"
+              onPointerEnter={() => setPointed(row.label)}
+              onPointerLeave={() => setPointed(null)}
+            >
               <FigureCard
                 label={row.label}
                 className="h-full"
                 title={
                   <span className="flex min-w-0 items-center gap-2">
                     <Dot at={i} />
-                    <Name row={row} filter={filters[row.label]} onOpen={onOpen} />
+                    <Name row={row} onOpen={() => open(row.label)} onPoint={setPointed} />
                   </span>
                 }
                 figure={
@@ -105,7 +195,7 @@ export const AssetTypes: React.FC<AssetTypesProps> = (props) => {
                 }
               >
                 <div className="text-sm">
-                  <Gain row={row} privacy={privacy} />
+                  <TypeGain of={row} privacy={privacy} />
                 </div>
                 <UpdatedOn of="asset_types" id={row.label} subject={row.label} />
                 <QualityBadge quality={row.quality} subject={row.label} compact />
@@ -113,12 +203,18 @@ export const AssetTypes: React.FC<AssetTypesProps> = (props) => {
             </li>
           ))}
         </ul>
+        </div>
+        )}
       </div>
     </CardsOrTable>
   );
 };
 
-const AssetTypeTable: React.FC<AssetTypesProps> = ({ data, filters, privacy, onOpen }) => {
+const AssetTypeTable: React.FC<{
+  data: OverviewResponse;
+  privacy: boolean;
+  onOpen: (label: string) => void;
+}> = ({ data, privacy, onOpen }) => {
   const rows = data.allocation_rows;
   return (
     <Card className="overflow-x-auto">
@@ -133,12 +229,12 @@ const AssetTypeTable: React.FC<AssetTypesProps> = ({ data, filters, privacy, onO
         </thead>
         <tbody>
           {rows.map((row, i) => (
-            <tr key={row.label}>
+            <tr key={row.label} data-type={row.label}>
               <td>
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="flex min-w-0 items-center gap-2">
                     <Dot at={i} />
-                    <Name row={row} filter={filters[row.label]} onOpen={onOpen} />
+                    <Name row={row} onOpen={() => onOpen(row.label)} />
                   </span>
                   <QualityBadge quality={row.quality} subject={row.label} compact />
                 </span>
@@ -155,7 +251,7 @@ const AssetTypeTable: React.FC<AssetTypesProps> = ({ data, filters, privacy, onO
               </td>
               <td className="num hidden sm:table-cell">{share(row)}</td>
               <td className="num hidden sm:table-cell">
-                <Gain row={row} privacy={privacy} inColumn />
+                <TypeGain of={row} privacy={privacy} inColumn />
               </td>
             </tr>
           ))}

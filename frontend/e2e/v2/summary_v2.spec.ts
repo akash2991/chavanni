@@ -16,8 +16,8 @@ test("our Summary works on a phone and a desktop, and gives way to the original"
   for (const width of [360, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`${appServer.url}/#overview`);
-    await expect(page.getByRole("heading", { name: "Needs attention" })).toBeVisible();
-    await expect(page.getByText("Checking…")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "By person" })).toBeVisible();
+    await expect(page.getByText("Adding up liquid money…")).toHaveCount(0);
     const more = page.getByRole("region", { name: "More" }).getByRole("button", { name: "More" });
     if ((await more.getAttribute("aria-expanded")) === "false") await more.click();
     await expect(page.getByRole("heading", { name: "Recent activity" })).toBeVisible();
@@ -31,10 +31,60 @@ test("our Summary works on a phone and a desktop, and gives way to the original"
   await page.getByRole("button", { name: "Show as cards: By asset type" }).click();
   await expectPrivacyHidesAmounts(page);
 
+  // The ring answers where its colour is, not only in its middle.
+  await page.evaluate(() => document.querySelector("main")?.scrollTo(0, 0));
+  const ring = page.getByRole("img", { name: /^Ring chart of each asset type/ });
+  await ring.scrollIntoViewIfNeeded();
+  const box = (await ring.boundingBox())!;
+  const first = page.getByRole("button", { name: /: show what it is made of$/ }).first();
+  const name = ((await first.textContent()) ?? "").trim();
+  // Just past twelve o'clock, on the coloured band.
+  const at = { x: box.width * 0.53, y: box.height * 0.09 };
+  await ring.hover({ position: at });
+  await expect(ring.locator("xpath=..")).toContainText(name);
+  await ring.click({ position: at });
+  const split = page.getByRole("table", { name: new RegExp(`^${name}, by (person|holding)$`) });
+  await expect(split).toBeVisible();
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await addOverflowFailures(page, `Split at ${width}`, failures);
+    await addAxeFailures(page, `Split at ${width}`, failures);
+  }
+  expect(failures).toEqual([]);
+  await expectFiguresLineUp(split, ["Value"]);
+  await expectPrivacyHidesAmounts(page);
+  await page.getByRole("button", { name: "← All asset types" }).click();
+  await expect(split).toHaveCount(0);
+
   await page.getByRole("button", { name: "Show original screen" }).click();
   await expect(page.getByText("Invested Capital")).toBeVisible();
   await page.reload();
   await expect(page.getByText("Invested Capital")).toBeVisible();
   await page.getByRole("button", { name: "Show new screens" }).click();
-  await expect(page.getByRole("heading", { name: "Needs attention" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "By person" })).toBeVisible();
+});
+
+test("Attention has the problems and the notes, on a phone too", async ({ appServer, context, page }) => {
+  test.setTimeout(90_000);
+  await signInWithCreateSession(appServer, context);
+  const failures: string[] = [];
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`${appServer.url}/#overview`);
+    if (width < 768) {
+      await page.getByRole("button", { name: /^More/ }).last().click();
+      await page.getByRole("menuitem", { name: /^Attention/ }).click();
+    } else {
+      await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: /Attention/ }).click();
+    }
+    await expect(page.getByRole("heading", { name: "Needs my attention" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Worth knowing" })).toBeVisible();
+    await expect(page.getByText("Checking…")).toHaveCount(0);
+    await addOverflowFailures(page, `Attention at ${width}`, failures);
+    await addAxeFailures(page, `Attention at ${width}`, failures);
+  }
+  expect(failures).toEqual([]);
+  await page.getByRole("button", { name: "Privacy" }).click();
+  await expect(page.locator("main")).toContainText("₹••••");
+  await expect(page.locator("main")).not.toContainText(/[₹$]\s?\d/);
 });
