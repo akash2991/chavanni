@@ -407,7 +407,9 @@ test("imports an FD snapshot from the shared template and opens it in Fixed", as
 
   await page.goto(`${server.url}/#holdings`);
   await page.getByRole("region", { name: "Asset type filter" }).getByRole("button", { name: "Fixed", exact: true }).click();
-  await expect(page.getByText(/leave out fixed deposits with only a bank balance/)).toBeVisible();
+  await page.getByRole("button", { name: /^Explain Invested/ }).click();
+  await expect(page.getByText(/Fixed deposits with only a bank balance: Invested and gain leave them out/)).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.getByRole("row", { name: /Example Statement FD/ }).click();
   const fd = page.getByRole("region", { name: /Fixed deposit details.*Example Snapshot Bank/ });
   await expect(fd).toContainText("Bank snapshot as of 2026-04-10");
