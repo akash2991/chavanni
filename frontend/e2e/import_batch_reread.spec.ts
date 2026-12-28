@@ -26,8 +26,8 @@ test.afterAll(async () => {
 
 async function openInbox(page: Page): Promise<void> {
   await signInWithCreateSession(server, page.context());
-  await page.goto(`${server.url}/inbox`);
-  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+  await page.goto(`${server.url}/files`);
+  await expect(page.getByRole("heading", { name: "Import & export" })).toBeVisible();
 }
 
 test("a broker and demat file in one batch re-reads the later file and waits for Commit again", async ({

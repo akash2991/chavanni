@@ -10,7 +10,7 @@ import {
   test,
   type AppServer,
 } from "./fixtures";
-import { addAxeFailures, addOverflowFailures } from "./uiChecks";
+import { addAxeFailures, addOverflowFailures, openAddForm, openHoldings } from "./uiChecks";
 
 const AWARDS = "EquityAwardsCenter_Transactions_20250601.csv";
 const BROKERAGE = "Individual_XXX123_Transactions_20250601.csv";
@@ -65,7 +65,7 @@ test("both Schwab files import, the missing vest is asked for, and rows not adde
 }) => {
   await signInWithCreateSession(server, page.context());
   await page.setViewportSize({ width: 1280, height: 850 });
-  await page.goto(`${server.url}/inbox?tab=upload`);
+  await page.goto(`${server.url}/files?tab=import`);
 
   const fileInput = page.locator('input[type="file"]');
   await fileInput.setInputFiles(path.join(fixtureDir, "EquityDetails.xlsx"));
@@ -105,7 +105,7 @@ test("both Schwab files import, the missing vest is asked for, and rows not adde
   await expect(asked).toBeVisible();
 
   await page.goto(`${server.url}/holdings`);
-  await page.getByRole("button", { name: "Add transaction / asset" }).click();
+  await openAddForm(page);
   const form = page.locator("form");
   await form.getByLabel("Currency").selectOption("USD");
   await form.getByLabel("Event type").selectOption("RSU_VEST");
@@ -119,6 +119,8 @@ test("both Schwab files import, the missing vest is asked for, and rows not adde
   await form.getByLabel(/Market value per share/).fill("80");
   await form.getByRole("button", { name: "Save transaction" }).click();
 
+  await expect(form).toHaveCount(0);
+  await openHoldings(page);
   await expect(page.getByRole("row", { name: /ACME/ })).toContainText("0.5");
   await page.goto(`${server.url}/health`);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
@@ -129,7 +131,7 @@ test("a partner's awards file waits for its owner, and a changed sale is shown i
   page,
 }) => {
   await signInWithCreateSession(server, page.context());
-  await page.goto(`${server.url}/inbox?tab=upload`);
+  await page.goto(`${server.url}/files?tab=import`);
   const fileInput = page.locator('input[type="file"]');
   await fileInput.setInputFiles(path.join(fixtureDir, "Partner_Transactions.csv"));
   await page.getByRole("button", { name: /^Preview/i }).click();

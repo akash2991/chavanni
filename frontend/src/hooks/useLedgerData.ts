@@ -296,6 +296,7 @@ export function useLedgerData({
   const [recoveryKeyStatus, setRecoveryKeyStatus] = useState<RecoveryKeyStatusDto | null>(null);
   const [secretNames, setSecretNames] = useState<string[]>([]);
   const [syncing, setSyncing] = useState(false);
+  const [syncFailed, setSyncFailed] = useState(false);
   const [prefetchAllowedByViewport, setPrefetchAllowedByViewport] = useState(() =>
     typeof document === "undefined" || typeof window === "undefined"
       ? true
@@ -1178,6 +1179,7 @@ export function useLedgerData({
 
   const handleSyncAll = useCallback(async () => {
     setSyncing(true);
+    setSyncFailed(false);
     setBannerError(null);
     try {
       const res = await apiJson<{ failed_parts?: { label: string; error: string }[] }>(
@@ -1187,11 +1189,13 @@ export function useLedgerData({
       await refreshData();
       const failed = res?.failed_parts ?? [];
       if (failed.length > 0) {
+        setSyncFailed(true);
         setBannerError(
           `Some feeds couldn't be updated: ${failed.map((p) => `${p.label} (${p.error})`).join("; ")}. The others were synced.`
         );
       }
     } catch (e) {
+      setSyncFailed(true);
       setBannerError(e instanceof Error ? e.message : "Sync failed");
     } finally {
       setSyncing(false);
@@ -1237,6 +1241,7 @@ export function useLedgerData({
     setTabLoading(false);
     setTabErrorState(null);
     setSyncing(false);
+    setSyncFailed(false);
     setMeta(null);
     setOverview(null);
     setDataHealth(null);
@@ -1663,6 +1668,7 @@ export function useLedgerData({
     recoveryKeyStatus: shownRecoveryKeyStatus,
     secretNames: shownSecretNames,
     syncing,
+    syncFailed,
     tabLoading: modeChanged ? false : tabLoading,
     tabError,
     tabDataStaleForChoice,

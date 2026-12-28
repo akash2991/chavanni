@@ -1862,7 +1862,7 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
         if kind == "nps" and ev_type in ("TRANSFER_IN", "TRANSFER_OUT"):
             raise ValueError(
                 "NPS TRANSFER_IN/TRANSFER_OUT is a scheme change with two legs. "
-                "Enter it as a scheme change in Holdings -> NPS (or POST /api/nps/scheme-changes)."
+                "Enter it as a scheme change in Import & export -> Add by hand (or POST /api/nps/scheme-changes)."
             )
         if kind in ("epf", "ppf") and ev_type in ("TRANSFER_IN", "TRANSFER_OUT"):
             raise ValueError(

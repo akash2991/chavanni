@@ -1,8 +1,5 @@
-import { Download } from "../components/ui/icons";
 import React, { useEffect, useState } from "react";
 import type { components } from "../api/schema";
-import { apiFetch } from "../lib/api";
-import { downloadBlob, filenameFromDisposition } from "../lib/download";
 import { InfoTip } from "../components/common/InfoTip";
 import { PanText } from "../components/common/PanText";
 import { QualityBadge } from "../components/common/QualityBadge";
@@ -20,6 +17,7 @@ import { isHufPan, maskPanText, panById } from "../lib/pan";
 import { qualityBrief } from "../lib/quality";
 import { TaxReturns } from "../v2/components/TaxReturns";
 import { plainTaxNote } from "../lib/tax";
+import { FilesLink } from "../components/common/FilesLink";
 
 type PanDto = components["schemas"]["PanDto"];
 type GainsResponse = components["schemas"]["GainsResponse"];
@@ -61,7 +59,6 @@ export interface TaxPageProps {
   income: IncomeResponse | null;
   taxLabels: TaxLabelsResponse | null;
   privacy: boolean;
-  sampleMode?: boolean;
   themeKey: string;
   /** Saves a cost and purchase date for the event that opened a lot (PATCH /api/events/{id}). */
   onEditEvent: (eventId: number, payload: EventEditPayload) => Promise<void>;
@@ -72,7 +69,6 @@ export interface TaxPageProps {
   /** Opens the holding panel (with the tax-class chooser) for a fund on a sale row. */
   onOpenTaxClass: (instrumentId: number) => void;
   /** Shows an error in the app's normal banner; falls back to an inline alert. */
-  onError?: (message: string) => void;
 }
 
 export const TaxPage: React.FC<TaxPageProps> = ({
@@ -87,13 +83,11 @@ export const TaxPage: React.FC<TaxPageProps> = ({
   income,
   taxLabels: loadedTaxLabels,
   privacy,
-  sampleMode = false,
   themeKey,
   onEditEvent,
   onSaveResidency,
   onPricesSaved,
   onOpenTaxClass,
-  onError,
 }) => {
   // Labels still loading for a newly picked year must not show the previous year's rates.
   const taxLabels = loadedTaxLabels?.fy === selectedFy ? loadedTaxLabels : null;
@@ -107,7 +101,6 @@ export const TaxPage: React.FC<TaxPageProps> = ({
   const [expandedSaleKey, setExpandedSaleKey] = useState<string | null>(null);
   const [expandedIncomeKey, setExpandedIncomeKey] = useState<number | null>(null);
   const [expandedSpecKey, setExpandedSpecKey] = useState<string | null>(null);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
   // With exactly one person, a person is required here and there is nothing to choose.
   // The Family scope option and picker stay wherever multiple people exist.
   useEffect(() => {
@@ -117,14 +110,6 @@ export const TaxPage: React.FC<TaxPageProps> = ({
   }, [pans, selectedPan, onSelectPan]);
   const scopedPan = panById(pans, selectedPan);
   const scopeName = scopedPan ? maskPanText(scopedPan.label) : "this PAN";
-  const packComplete = gains ? gains.tax_pack_complete ?? gains.totals_complete : true;
-  const packMissingCount = gains
-    ? gains.tax_pack_missing_count ?? gains.incomplete_rows?.length ?? 0
-    : 0;
-  const packStatusText = packComplete
-    ? "Complete"
-    : `Incomplete: ${packMissingCount} ${packMissingCount === 1 ? "thing" : "things"} missing`;
-
   const unknownFigures = new Set(gains?.unknown_figures ?? []);
   const figureUnknown = (key: string) => unknownFigures.has(key);
   const foreignInSlab = Boolean(gains?.slab_includes_foreign);
@@ -147,40 +132,6 @@ export const TaxPage: React.FC<TaxPageProps> = ({
       : pctUsed >= 80
       ? "bg-warning"
       : "bg-indicator";
-
-  const handleDownloadPack = async (event: React.MouseEvent<HTMLAnchorElement>) => {
-    event.preventDefault();
-    setDownloadError(null);
-    const href = `/api/tax-pack.zip?fy=${encodeURIComponent(selectedFy)}&pan_id=${encodeURIComponent(selectedPan)}`;
-    try {
-      const response = await apiFetch(href, { credentials: "same-origin" });
-      if (!response.ok) {
-        let message = `Could not download the tax pack (HTTP ${response.status}).`;
-        try {
-          const body = await response.json();
-          if (typeof body?.detail === "string" && body.detail.trim()) {
-            message = `Could not download the tax pack: ${body.detail}`;
-          }
-        } catch {
-          // keep the status message for non-JSON errors
-        }
-        throw new Error(message);
-      }
-      const blob = await response.blob();
-      const filename = filenameFromDisposition(
-        response.headers.get("Content-Disposition"),
-        `chavanni-tax-pack-${selectedFy}.zip`
-      );
-      downloadBlob(blob, filename);
-    } catch (error) {
-      const message =
-        error instanceof Error && error.message
-          ? error.message
-          : "Could not download the tax pack.";
-      if (onError) onError(message);
-      else setDownloadError(message);
-    }
-  };
 
   return (
     <SaleExpandContext.Provider
@@ -226,61 +177,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
           )}
         </div>
 
-        <div className="flex flex-wrap items-start gap-2">
-          {selectedPan && (
-            <div className="flex flex-col items-start gap-0.5">
-              <a
-                href={`/api/tax-pack.zip?fy=${encodeURIComponent(selectedFy)}&pan_id=${encodeURIComponent(selectedPan)}`}
-                onClick={handleDownloadPack}
-                aria-describedby="tax-pack-status"
-                className={buttonClass("primary", "md")}
-              >
-                <Download />
-                <span>Download tax pack</span>
-              </a>
-              <span
-                id="tax-pack-status"
-                data-testid="tax-pack-status"
-                className={`text-xs leading-tight ${
-                  gains
-                    ? packComplete
-                      ? "text-gain"
-                      : "text-warning"
-                    : "text-ink-muted"
-                }`}
-              >
-                {gains ? packStatusText : ""}
-              </span>
-            </div>
-          )}
-          {tab === "income" ? (
-            <a
-              href={`/api/income.csv?fy=${encodeURIComponent(selectedFy)}${
-                selectedPan ? `&pan_id=${encodeURIComponent(selectedPan)}` : ""
-              }`}
-              download={`chavanni_${sampleMode ? "sample_" : ""}income_${selectedFy}.csv`}
-              className={buttonClass("secondary", "md")}
-            >
-              <Download />
-              <span>Export Income CSV</span>
-            </a>
-          ) : (
-            showsGains &&
-            selectedPan && (
-              <a
-                href={`/api/gains/schedule-112a.csv?fy=${encodeURIComponent(selectedFy)}&pan_id=${encodeURIComponent(selectedPan)}`}
-                download={`chavanni_${sampleMode ? "sample_" : ""}schedule_112a_${selectedFy}.csv`}
-                className={buttonClass("secondary", "md")}
-              >
-                <Download />
-                <span>Export Schedule 112A CSV</span>
-              </a>
-            )
-          )}
-        </div>
       </div>
-
-      {downloadError && <Callout tone="error">{downloadError}</Callout>}
 
       {taxLabels && taxLabels.status === "not_verified" && (
         <div role="status">
@@ -563,10 +460,8 @@ export const TaxPage: React.FC<TaxPageProps> = ({
             Settings → Family &amp; PANs; then the gains, tax estimate and disposals for the
             financial year will appear here.
           </p>
-          <div className="flex flex-wrap gap-2 pt-1">
-            <a href="#inbox" className={buttonClass("primary", "md")}>
-              Import statements
-            </a>
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <FilesLink />
             <a href="#settings?tab=family" className={buttonClass("secondary", "md")}>
               Add a PAN in Settings
             </a>

@@ -892,15 +892,15 @@ def validate_nps_scheme_change_events(
         if ev_type in ("TRANSFER_IN", "TRANSFER_OUT") and kind == "nps" and not detail.get("nps_scheme_change"):
             raise ValueError(
                 "An NPS TRANSFER_OUT/TRANSFER_IN must be part of a complete scheme change. "
-                "Enter it from Holdings -> NPS -> Scheme change (or export/import the full ledger archive)."
+                "Enter it from Import & export -> Add by hand (or export/import the full ledger archive)."
             )
         if not detail.get("nps_scheme_change"):
             continue
         cid = str(detail.get("change_id") or "").strip()
         if not cid:
             raise ValueError(
-                "An NPS scheme change row is missing its change_id. Enter it from Holdings -> NPS -> "
-                "Scheme change or import the full ledger archive."
+                "An NPS scheme change row is missing its change_id. Enter it from Import & export -> "
+                "Add by hand, or import the full ledger archive."
             )
         for col in ("price", "amount", "fees"):
             raw = row.get(col)

@@ -36,7 +36,12 @@ function open(searchHits: unknown[] = [], holdings: Partial<HoldingDto>[] = []) 
 
 describe("quick jump", () => {
   it.each([
-    ["import", "/inbox?tab=upload"],
+    ["import", "/files?tab=import"],
+    ["bank statements", "/files?tab=bank"],
+    ["tax pack", "/files?tab=export"],
+    ["export", "/files?tab=export"],
+    ["ledger archive", "/files?tab=export"],
+    ["nps", "/files?tab=add"],
     ["inbox", "/inbox"],
     ["settings", "/settings"],
     ["alert", "/inbox?tab=alerts"],

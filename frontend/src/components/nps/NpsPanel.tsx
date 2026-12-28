@@ -7,10 +7,12 @@ import { NpsChargeForm } from "./NpsChargeForm";
 import { NpsContributionForm } from "./NpsContributionForm";
 import { NpsNavForm } from "./NpsNavForm";
 import { NpsSchemeChangeForm } from "./NpsSchemeChangeForm";
-import { NpsSummary } from "./NpsSummary";
+import { NpsFeedSwitch, NpsSummary } from "./NpsSummary";
 import type { MetaResponse, NpsSummaryResponse } from "./npsShared";
 
 interface NpsPanelProps {
+  /** `figures` on Holdings; `entry` where things are added. */
+  part: "figures" | "entry";
   privacy: boolean;
   selectedPan?: string;
   onChanged?: () => Promise<void> | void;
@@ -18,7 +20,7 @@ interface NpsPanelProps {
 
 type FormTab = "account" | "contribution" | "change" | "charge" | "nav";
 
-const NpsPanel: React.FC<NpsPanelProps> = ({ privacy, selectedPan, onChanged }) => {
+const NpsPanel: React.FC<NpsPanelProps> = ({ part, privacy, selectedPan, onChanged }) => {
   const [open, setOpen] = useState(false);
   const [formTab, setFormTab] = useState<FormTab>("account");
   const [meta, setMeta] = useState<MetaResponse | null>(null);
@@ -126,6 +128,11 @@ const NpsPanel: React.FC<NpsPanelProps> = ({ privacy, selectedPan, onChanged }) 
     </>
   );
 
+  // Without NPS, Holdings has nothing to show; it is added on Import & export.
+  if (part === "figures" && !loadError && accounts.length + holdings.length + events.length === 0) {
+    return null;
+  }
+
   return (
     <Card as="section" className="p-3.5 sm:p-4 space-y-3" aria-label="NPS holdings">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -139,7 +146,7 @@ const NpsPanel: React.FC<NpsPanelProps> = ({ privacy, selectedPan, onChanged }) 
             )}
           </h2>
         </div>
-        <Button
+        {part === "entry" && <Button
           variant="ghost"
           size="sm"
           icon={open ? <ChevronUp /> : <ChevronDown />}
@@ -147,7 +154,7 @@ const NpsPanel: React.FC<NpsPanelProps> = ({ privacy, selectedPan, onChanged }) 
           aria-expanded={open}
         >
           Add or manage NPS
-        </Button>
+        </Button>}
       </div>
 
       {loadError && (
@@ -165,17 +172,20 @@ const NpsPanel: React.FC<NpsPanelProps> = ({ privacy, selectedPan, onChanged }) 
       )}
       {!open && messages}
 
-      {/* The tax note and the download setting are the same for every owner. */}
-      {summary && (
+      {part === "entry" && summary && (
+        <NpsFeedSwitch
+          feedEnabled={summary.data.nav_feed_enabled}
+          feedBusy={feedBusy}
+          onToggleFeed={toggleFeed}
+        />
+      )}
+      {part === "figures" && summary && (
         <NpsSummary
           accounts={accounts}
           holdings={holdings}
           events={events}
           privacy={privacy}
           taxNote={summary.data.tax_note}
-          feedEnabled={summary.data.nav_feed_enabled}
-          feedBusy={feedBusy}
-          onToggleFeed={toggleFeed}
         />
       )}
 

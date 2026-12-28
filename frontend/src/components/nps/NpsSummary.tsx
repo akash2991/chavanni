@@ -14,26 +14,14 @@ export interface NpsSummaryProps {
   events: NpsEvent[];
   privacy: boolean;
   taxNote: string;
+}
+
+/** Whether NAVs are downloaded: the same setting for every owner. */
+export const NpsFeedSwitch: React.FC<{
   feedEnabled: boolean;
   feedBusy: boolean;
   onToggleFeed: (next: boolean) => Promise<void>;
-}
-
-export const NpsSummary: React.FC<NpsSummaryProps> = ({
-  accounts,
-  holdings,
-  events,
-  privacy,
-  taxNote,
-  feedEnabled,
-  feedBusy,
-  onToggleFeed,
-}) => (
-  <>
-    <p className="text-sm text-ink-muted leading-snug mt-0.5">
-      {taxNote}. Tier I is locked.
-    </p>
-
+}> = ({ feedEnabled, feedBusy, onToggleFeed }) => (
     <div className="rounded-box border border-rule bg-surface-sunken p-2.5 space-y-1.5">
       <div className="flex flex-wrap items-center gap-2">
         <Switch
@@ -58,6 +46,19 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
         </a>
       </p>
     </div>
+);
+
+export const NpsSummary: React.FC<NpsSummaryProps> = ({
+  accounts,
+  holdings,
+  events,
+  privacy,
+  taxNote,
+}) => (
+  <>
+    <p className="text-sm text-ink-muted leading-snug mt-0.5">
+      {taxNote}. Tier I is locked.
+    </p>
 
     {accounts.length > 0 && (
       <div className="flex flex-wrap gap-2 text-sm">

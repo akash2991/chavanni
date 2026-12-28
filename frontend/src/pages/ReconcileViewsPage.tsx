@@ -16,7 +16,6 @@ export interface ReconcileViewsPageProps {
   /** The person or HUF chosen in the header, or "" for the family. */
   owner: string;
   ownerLabel?: string;
-  onImportStatements: () => void;
 }
 
 const ABOUT: Record<ReconcileView, string> = {
@@ -34,7 +33,6 @@ export const ReconcileViewsPage: React.FC<ReconcileViewsPageProps> = ({
   privacy,
   owner,
   ownerLabel,
-  onImportStatements,
 }) => (
   <div className="space-y-4">
     <div>
@@ -57,12 +55,11 @@ export const ReconcileViewsPage: React.FC<ReconcileViewsPageProps> = ({
       <InvestmentPayments
         owner={owner}
         privacy={privacy}
-        onImportStatements={onImportStatements}
       />
     ) : view === "units" ? (
       units
     ) : (
-      <SourceFiles ownerLabel={ownerLabel} privacy={privacy} onImportStatements={onImportStatements} />
+      <SourceFiles ownerLabel={ownerLabel} privacy={privacy} />
     )}
   </div>
 );

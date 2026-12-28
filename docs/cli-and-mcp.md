@@ -39,6 +39,33 @@ Data commands default to real data and print `Data source: real data (...)`; pas
 
 `pans`, `secret list`, and `mcp-token list` read only an existing current-schema database and create nothing when missing or older. On a writable folder they may create SQLite `-shm`/`-wal` sidecars beside a current WAL database; on a read-only folder they use immutable reads only when no sidecars exist. `restore` is the explicit recovery path for older backups.
 
+## Import, export and sync without the app
+
+Everything on the **Import & export** page, and **Sync feeds**, can also be done from a script or by an agent on your computer. Give an agent the narrowest route that does the job: a token whose work waits in **Inbox → To review** comes before a session, which can do everything you can.
+
+| To do | Command | Bearer token (`/api/ext/*`, MCP) | Signed-in session (`/api/*`) |
+| --- | --- | --- | --- |
+| Import investment, US broker and EPF files | `chavanni import <file>` to preview, `--commit` to save | `POST /api/ext/submit/file`, waits in Inbox | `POST /api/imports/preview`, then `/api/imports/commit` |
+| Import bank and Zerodha funds statements | — | — | `POST /api/bank/import/preview` (form field `files`, repeated), then `/api/bank/import/commit` with `{"files": [{"token": "...", "owner_id": "..."}]}` |
+| Import tax papers | `chavanni tax-documents import <folder>` to check, `--apply` to save | — | — |
+| Add a transaction or asset | — | `submit_statement` or `POST /api/ext/submit/statement`, waits in Inbox | `POST /api/manual-events`, saved at once |
+| Add an NPS account, contribution, scheme change, charge or NAV | — | — | `POST /api/nps/accounts`, `/contributions`, `/scheme-changes`, `/charges` and `/schemes/{instrument_id}/nav` |
+| Export transactions, or the full archive | — | — | `GET /api/export/ledger.csv?pan_id=`, `GET /api/export/ledger.zip` |
+| Export income, Schedule 112A or the tax pack | — | — | `GET /api/income.csv`, `/api/gains/schedule-112a.csv` and `/api/tax-pack.zip`, each with `?fy=2025-26&pan_id=` |
+| Sync feeds | `chavanni run sync-all` | — | `POST /api/jobs/sync-all/run` |
+
+`pan_id` is the opaque id from `chavanni pans`. In a preview or commit, answer the same questions the page asks; `chavanni export-openapi --output <path>` writes every field.
+
+For the last column, `chavanni auth create-session --id` prints a session ID. Send it as the session cookie, with an `Origin` header on anything but a `GET`:
+
+```bash
+read -rs SESSION < <(uv run chavanni auth create-session --id | tail -1)
+curl http://127.0.0.1:8765/api/bank/import/preview \
+  -H "Origin: http://127.0.0.1:8765" -H "Cookie: chavanni_session=$SESSION" -F files=@statement.xlsx
+```
+
+Over HTTPS the cookie is `__Host-chavanni_session`. The session skips the review step and can read and change everything, so sign it out in **Settings** when the job is done, and never give it to an agent that sends data elsewhere.
+
 ## MCP server
 
 ### Read tools (strictly read-only, require `read` permission)

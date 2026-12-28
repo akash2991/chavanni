@@ -135,7 +135,7 @@ test("an import after visiting empty Quality and Look-through never shows the ol
   await goTab(page, "Look-through");
   await expect(page.getByText(EMPTY_SCREEN_TEXTS[1])).toBeVisible();
 
-  await goTab(page, "Inbox");
+  await goTab(page, "Import & export");
   const name = "tradebook-E2E-EQ.csv";
   const day = istDaysAgo(40);
   const csv = [
@@ -430,7 +430,7 @@ test("the plugin dialog keeps keyboard focus and closes on Escape", async ({ pag
 });
 
 test("changing the Inbox link inside the open app switches tabs", async ({ page }) => {
-  await openSignedIn(server, page, "/#inbox?tab=upload");
+  await openSignedIn(server, page, "/#inbox?tab=review");
   await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
   await page.evaluate(() => {
     (window as unknown as { __samePage?: boolean }).__samePage = true;
@@ -439,7 +439,6 @@ test("changing the Inbox link inside the open app switches tabs", async ({ page 
     alerts: page.getByRole("button", { name: "Phone webhook" }),
     history: page.getByRole("columnheader", { name: /^File/ }),
     review: page.getByText(/Nothing waiting for review|Pending \(\d+\)/),
-    upload: page.locator('input[type="file"]'),
   };
   const go = async (tab: string) => {
     await page.evaluate((t) => {
@@ -450,7 +449,12 @@ test("changing the Inbox link inside the open app switches tabs", async ({ page 
     }
     await expect(page).toHaveURL(new RegExp(`#inbox\\?tab=${tab}$`));
   };
-  for (const tab of ["alerts", "history", "review", "alerts", "upload"]) await go(tab);
+  for (const tab of ["alerts", "history", "review", "alerts"]) await go(tab);
+
+  // Import was a tab of the Inbox once; its old link opens where it is now.
+  await page.evaluate(() => (window.location.hash = "#inbox?tab=upload"));
+  await expect(page.locator('input[type="file"]')).toHaveCount(1);
+  await expect(page).toHaveURL(/#files\?tab=import$/);
 
   // From another page the same link opens the Inbox on that tab.
   await goTab(page, "Holdings");

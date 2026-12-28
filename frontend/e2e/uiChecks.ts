@@ -164,3 +164,22 @@ export async function closeThemePicker(page: Page): Promise<void> {
     await expect(page.getByRole("menu", { name: "More screens" })).toHaveCount(0);
   }
 }
+
+/** Opens a tab of Import & export from any page, as a link to it does. */
+export async function openFiles(page: Page, tab: "import" | "bank" | "add" | "export"): Promise<void> {
+  await page.evaluate((name) => {
+    window.location.hash = `#files?tab=${name}`;
+  }, tab);
+  await expect(page.getByRole("heading", { name: "Import & export", level: 1 })).toBeVisible();
+}
+
+export async function openAddForm(page: Page): Promise<void> {
+  await openFiles(page, "add");
+  await page.getByRole("button", { name: "Add transaction / asset" }).click();
+}
+
+/** Goes to Holdings without loading the app again, for a form that was opened from another page. */
+export async function openHoldings(page: Page): Promise<void> {
+  await page.evaluate(() => (window.location.hash = "#holdings"));
+  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+}

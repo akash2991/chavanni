@@ -1,4 +1,3 @@
-import { Upload, RefreshCw } from "../ui/icons";
 import React from "react";
 import type { components } from "../../api/schema";
 import { InfoTip } from "../common/InfoTip";
@@ -14,11 +13,8 @@ type OverviewResponse = components["schemas"]["OverviewResponse"];
 export const OverviewHero: React.FC<{
   data: OverviewResponse;
   privacy: boolean;
-  syncing: boolean;
-  sampleMode?: boolean;
   onNavigate: OverviewNavigate;
-  onSyncAll: () => void;
-}> = ({ data, privacy, syncing, sampleMode = false, onNavigate, onSyncAll }) => {
+}> = ({ data, privacy, onNavigate }) => {
   const dayChangeDates = data.day_change_dates ?? [];
   const splitDateShares = data.twr_split_date_shares ?? [];
   const benchmarkDiffPp =
@@ -93,26 +89,6 @@ export const OverviewHero: React.FC<{
             <p className="text-sm text-warning leading-snug mt-1.5">
               {privacy ? maskInrText(data.pending_bonus_note) : data.pending_bonus_note}
             </p>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <Button variant="primary" icon={<Upload />} onClick={() => onNavigate("inbox", { inboxTab: "upload" })}>
-            <span>Import statements</span>
-          </Button>
-          <Button
-            variant="secondary"
-            disabled={syncing || sampleMode}
-            title={sampleMode ? "Not available with sample data" : undefined}
-            onClick={onSyncAll}
-            icon={<RefreshCw className={syncing ? "animate-spin" : undefined} />}
-          >
-            <span>{syncing ? "Syncing…" : "Sync feeds"}</span>
-          </Button>
-          {sampleMode && (
-            <span className="text-xs text-ink-muted">
-              Feeds are off with sample data
-            </span>
           )}
         </div>
       </div>

@@ -1,12 +1,10 @@
 import React from "react";
 import { Rupees } from "../../../components/bank/bankShared";
 import { Badge, Button, Card } from "../../../components/ui";
-import { Upload } from "../../../components/ui/icons";
 import { formatDayMonth, todayIst } from "../../../lib/istDate";
 import { accountName, accountText, dayRange, type BankAccount, type BankOverview } from "./bankText";
 import { TrendLine } from "../drawings";
 import { FigureCard } from "../FigureCard";
-import { ImportStatements } from "./ImportStatements";
 import { SourceFile } from "./SourceFile";
 
 type Loop = BankAccount["loops"][number];
@@ -180,25 +178,13 @@ export const Accounts: React.FC<{
   data: BankOverview;
   owner: string;
   privacy: boolean;
-  importing: boolean;
-  onImporting: (open: boolean) => void;
-  onImported: () => void;
-}> = ({ data, owner, privacy, importing, onImporting, onImported }) => {
+}> = ({ data, owner, privacy }) => {
   const accounts = data.accounts.filter((a) => !owner || a.owner_id === owner);
   const starts = accounts.flatMap((a) => a.loops.map((x) => x.start)).sort();
   // One scale for all, so a gap in one account shows against the others.
   const ends = [...accounts.flatMap((a) => a.loops.map((x) => x.end)), todayIst()].sort();
   return (
     <div className="space-y-4">
-      <Button
-        variant={importing ? "secondary" : "primary"}
-        icon={<Upload aria-hidden />}
-        aria-expanded={importing}
-        onClick={() => onImporting(!importing)}
-      >
-        {importing ? "Close" : "Add statements"}
-      </Button>
-      {importing && <ImportStatements data={data} privacy={privacy} onImported={onImported} />}
       {accounts.length === 0 ? (
         <Card className="p-5 text-ink-muted">No bank statements for this person yet.</Card>
       ) : (

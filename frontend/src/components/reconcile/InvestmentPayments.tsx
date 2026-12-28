@@ -6,6 +6,7 @@ import { EmptyState } from "../common/EmptyState";
 import { LoadError } from "../common/LoadError";
 import { Badge, Button, Callout, Card, Checkbox, SegmentedControl, Select } from "../ui";
 import { errorText, monthLabel, postJson, RecordLine, Rupees } from "../bank/bankShared";
+import { FilesLink } from "../common/FilesLink";
 
 type Reconcile = components["schemas"]["BankReconcileResponse"];
 type Item = components["schemas"]["BankItemDto"];
@@ -323,8 +324,7 @@ const Providers: React.FC<{
 export const InvestmentPayments: React.FC<{
   owner: string;
   privacy: boolean;
-  onImportStatements: () => void;
-}> = ({ owner, privacy, onImportStatements }) => {
+}> = ({ owner, privacy }) => {
   const [fy, setFy] = useState("");
   const [provider, setProvider] = useState("");
   const [show, setShow] = useState<Show>("open");
@@ -346,11 +346,7 @@ export const InvestmentPayments: React.FC<{
     return (
       <EmptyState
         title="No bank statements yet"
-        action={
-          <Button variant="primary" onClick={onImportStatements}>
-            Import bank statements
-          </Button>
-        }
+        action={<FilesLink tab="bank" />}
       >
         Add your bank statements to check every investment and withdrawal against its payment. Nothing has
         been checked yet, so no result is good or bad.

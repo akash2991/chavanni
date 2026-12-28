@@ -2,7 +2,7 @@
 
 import type { Page } from "@playwright/test";
 import { disposeServer, expect, signInWithCreateSession, startServer, test, type AppServer } from "./fixtures";
-import { addAxeFailures, addOverflowFailures, closeThemePicker, openThemePicker } from "./uiChecks";
+import { addAxeFailures, addOverflowFailures, closeThemePicker, openAddForm, openThemePicker } from "./uiChecks";
 
 let server: AppServer;
 test.beforeAll(async () => {
@@ -22,7 +22,7 @@ async function open(page: Page, width: number, height: number, path = "/holdings
 test("on a desktop every control is in the sidebar and nothing is above the page", async ({ page }) => {
   await open(page, 1280, 720);
   const side = rail(page);
-  for (const name of [/^Search ⌘K/, "Privacy", "Original", "Rupees", /^Theme:/, "Keyboard shortcuts", "Sign out"]) {
+  for (const name of [/^Search ⌘K/, "Privacy", "Original", "Rupees", /^Theme:/, "Sync feeds", "Keyboard shortcuts", "Sign out"]) {
     await expect(side.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
   }
   await expect(side.getByRole("combobox", { name: "PAN scope" })).toBeInViewport({ ratio: 1 });
@@ -42,13 +42,29 @@ test("on a desktop every control is in the sidebar and nothing is above the page
 
 test("the sidebar stays usable while a panel is open over the page", async ({ page }) => {
   await open(page, 1280, 720);
-  await page.getByRole("button", { name: "Add transaction / asset" }).click();
+  await openAddForm(page);
   const panel = page.locator("aside.cv-panel-slide");
   await expect(panel).toBeVisible();
   expect((await panel.boundingBox())!.y).toBe(0);
   await rail(page).getByRole("button", { name: "Privacy" }).click();
   await expect(panel).toBeVisible();
   await expect(rail(page).getByRole("button", { name: "Masked" })).toBeVisible();
+});
+
+test("syncing says it is running, then that it failed and where to look", async ({ page }) => {
+  await open(page, 1280, 720);
+  const side = rail(page);
+  let finish = () => {};
+  const held = new Promise<void>((resolve) => (finish = resolve));
+  await page.route("**/api/jobs/sync-all/run", async (route) => {
+    await held;
+    await route.fulfill({ status: 500, json: { detail: "A made-up feed error" } });
+  });
+  await side.getByRole("button", { name: "Sync feeds" }).click();
+  await expect(side.getByText("Syncing prices and rates…")).toBeVisible();
+  finish();
+  await side.getByRole("button", { name: "Some feeds failed: see which" }).click();
+  await expect(page).toHaveURL(/#settings\?tab=system/);
 });
 
 test("a narrow sidebar names every icon and picks a person from a list", async ({ page }) => {
@@ -61,6 +77,7 @@ test("a narrow sidebar names every icon and picks a person from a list", async (
   await expect(side.getByRole("button", { name: /^PAN scope: .*••••/ })).toBeVisible();
   await side.getByRole("button", { name: /^Currency:/ }).click();
   await expect(page.getByRole("dialog", { name: "Show amounts in" })).toBeInViewport({ ratio: 1 });
+  await expect(side.getByRole("button", { name: "Sync feeds" })).toBeInViewport({ ratio: 1 });
 });
 
 test("in a short window the screens scroll and the other controls stay reachable", async ({ page }) => {
@@ -89,6 +106,7 @@ test("a phone keeps person, search and privacy at the top and the rest under Mor
   await page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("button", { name: "More", exact: true }).click();
   const extra = page.getByRole("group", { name: "Display and account" });
   await expect(extra.getByRole("group", { name: "Show amounts in" })).toBeInViewport({ ratio: 1 });
+  await expect(extra.getByRole("button", { name: "Sync feeds" })).toBeVisible();
   await extra.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);
 });

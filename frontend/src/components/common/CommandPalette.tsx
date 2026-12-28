@@ -17,6 +17,7 @@ import {
   Search,
   Settings,
   SunMoon,
+  Upload,
   Users,
   X,
 } from "../ui/icons";
@@ -71,10 +72,34 @@ interface PaletteItem {
 /** Places inside a screen. They appear only while searching, so the first list stays short. */
 const DEEPER: Array<{ path: string; label: string; sub: string; keywords: string }> = [
   {
-    path: "/inbox?tab=upload",
+    path: "/files?tab=import",
     label: "Import a statement",
-    sub: "Inbox → Import: CAS PDF, broker CSV or Excel",
+    sub: "CAS PDF, EPF passbook, broker CSV or Excel",
     keywords: "imports upload file cams kfintech mfcentral nsdl cdsl zerodha groww tradebook template",
+  },
+  {
+    path: "/files?tab=bank",
+    label: "Import bank statements",
+    sub: "HDFC Bank, SBI and Axis Bank, and tax papers",
+    keywords: "upload add account 26as ais tis itr",
+  },
+  {
+    path: "/files?tab=add",
+    label: "Add or manage NPS",
+    sub: "Accounts, contributions, charges and NAVs",
+    keywords: "pension scheme change",
+  },
+  {
+    path: "/files?tab=export",
+    label: "Download tax pack",
+    sub: "Export for a person and year, with Schedule 112A and income as CSV",
+    keywords: "zip export dividends interest",
+  },
+  {
+    path: "/files?tab=export",
+    label: "Download ledger",
+    sub: "Export transactions as CSV, or the full ledger archive",
+    keywords: "zip export excel spreadsheet",
   },
   {
     path: "/reconcile?view=files",
@@ -155,6 +180,7 @@ const SHORTCUTS_LIST: Array<{ keys: string[]; label: string }> = [
   { keys: ["g", "d"], label: "Go to Quality" },
   { keys: ["g", "t"], label: "Go to Tax" },
   { keys: ["g", "i"], label: "Go to Inbox" },
+  { keys: ["g", "e"], label: "Go to Import & export" },
   { keys: ["g", "r"], label: "Go to Reconcile" },
   { keys: ["g", "b"], label: "Go to Bank" },
   { keys: ["g", "l"], label: "Go to Look-through" },
@@ -271,10 +297,19 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: "nav-inbox",
         section: "Navigate",
         label: "Inbox",
-        sub: "Import statements, review changes & see alerts",
+        sub: "Review changes, see alerts & past imports",
         shortcut: "g i",
         icon: Inbox,
         onSelect: () => onNavigate("/inbox"),
+      },
+      {
+        id: "nav-files",
+        section: "Navigate",
+        label: "Import & export",
+        sub: "Every import, form to add by hand, and download",
+        shortcut: "g e",
+        icon: Upload,
+        onSelect: () => onNavigate("/files"),
       },
       {
         id: "nav-reconcile",
@@ -377,12 +412,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     ];
 
     const deeper: PaletteItem[] = DEEPER.map((d) => ({
-      id: `go-${d.path}`,
+      id: `go-${d.path}-${d.label}`,
       section: "Navigate",
       label: d.label,
       sub: d.sub,
       keywords: d.keywords,
-      icon: d.path.startsWith("/inbox") ? Inbox : Settings,
+      icon: d.path.startsWith("/inbox") ? Inbox : d.path.startsWith("/files") ? Upload : Settings,
       onSelect: () => onNavigate(d.path),
     }));
 

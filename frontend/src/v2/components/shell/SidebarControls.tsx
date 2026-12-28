@@ -4,6 +4,7 @@ import { CurrencySwitch } from "../../../components/money/CurrencySwitch";
 import { Button, IconButton, Menu, Spinner } from "../../../components/ui";
 import { Check, Eye, EyeOff, Keyboard, LogOut, Search, Users } from "../../../components/ui/icons";
 import type { CurrencySwitchState } from "../../../hooks/useCurrencyChoice";
+import { SyncButton, SyncStatus, type SyncState } from "./SyncFeeds";
 
 /**
  * The controls that work on every page, in the sidebar instead of a bar across the top. `narrow`
@@ -16,6 +17,7 @@ export interface GlobalControls {
   onLogout: () => void;
   onOpenShortcuts: () => void;
   loading: boolean;
+  sync: SyncState;
 }
 
 export interface ScopeChoice {
@@ -97,7 +99,7 @@ export const PrivacyButton: React.FC<{
   </Button>
 );
 
-/** The sidebar's foot: how amounts look, the theme, and signing out. */
+/** The sidebar's foot: how amounts look, the theme, new prices, and signing out. */
 export const SidebarFoot: React.FC<GlobalControls & { narrow: boolean }> = ({ narrow, ...c }) => {
   const privacy = (
     <PrivacyButton
@@ -132,6 +134,7 @@ export const SidebarFoot: React.FC<GlobalControls & { narrow: boolean }> = ({ na
         <CurrencySwitch {...c.currency} layout="button" side="right" />
         {privacy}
         {theme}
+        <SyncButton sync={c.sync} showName={false} />
         {shortcuts}
         {signOut}
       </div>
@@ -145,35 +148,39 @@ export const SidebarFoot: React.FC<GlobalControls & { narrow: boolean }> = ({ na
         {theme}
       </div>
       <div className="flex items-center justify-between gap-1">
-        <span
-          role="status"
-          aria-live="polite"
-          className="flex min-w-0 items-center gap-1.5 px-1 font-mono-figure text-2xs tracking-wide text-ink-muted"
-        >
-          {c.loading ? (
-            <>
-              <Spinner className="size-2.5 text-accent" /> Updating…
-            </>
-          ) : (
-            "Saved locally"
-          )}
-        </span>
+        <SyncButton sync={c.sync} showName className="min-w-0 flex-1" />
         <span className="flex shrink-0">
           {shortcuts}
           {signOut}
         </span>
+      </div>
+      <div role="status" aria-live="polite" className="flex items-center gap-1.5 px-1 text-2xs text-ink-muted">
+        {c.loading && !c.sync.syncing ? (
+          <>
+            <Spinner className="size-2.5 text-accent" /> Updating…
+          </>
+        ) : (
+          <SyncStatus sync={c.sync} />
+        )}
       </div>
     </div>
   );
 };
 
 /** On a phone, under the screens in the More menu: what its top bar has no room for. */
-export const PhoneMoreControls: React.FC<{ currency: CurrencySwitchState; onLogout: () => void }> = ({
+export const PhoneMoreControls: React.FC<Pick<GlobalControls, "currency" | "onLogout" | "sync">> = ({
   currency,
   onLogout,
+  sync,
 }) => (
   <div role="group" aria-label="Display and account" className="mt-1.5 space-y-2 border-t border-rule px-1.5 pt-2.5 pb-1">
     <CurrencySwitch {...currency} layout="row" />
+    <div className="flex items-center gap-2">
+      <SyncButton sync={sync} showName className="flex-1" />
+      <span role="status" className="min-w-0 flex-1 text-xs text-ink-muted">
+        <SyncStatus sync={sync} />
+      </span>
+    </div>
     <div className="flex items-center gap-1.5">
       <ThemeMenu showName side="top" className="min-w-0 flex-1" />
       <Button size="sm" variant="ghost" className="min-w-0 flex-1" icon={<LogOut />} onClick={onLogout}>

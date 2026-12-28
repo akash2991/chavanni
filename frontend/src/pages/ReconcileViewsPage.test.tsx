@@ -58,7 +58,6 @@ function serve(first: object = RECONCILE) {
   return mock;
 }
 const onView = vi.fn();
-const onImport = vi.fn();
 const file = {
   kind: "bank", file_name: "asha.xlsx", owner: "Asha", source: "HDFC Bank ••1111", imported_at: null,
   period_from: "2025-04-01", period_to: "2026-03-31", status: "verified", why: "", original_kept: true,
@@ -92,7 +91,6 @@ const show = (view: ReconcileView = "bank", privacy = false, person = { owner: "
       units={<div>units check</div>}
       privacy={privacy}
       {...person}
-      onImportStatements={onImport}
     />
   );
 
@@ -161,8 +159,8 @@ describe("ReconcileViewsPage", () => {
   it("asks for bank statements when there are none", async () => {
     serve({ ...RECONCILE, has_statements: false, items: [], loops: [], missing: [] });
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "Import bank statements" }));
-    expect(onImport).toHaveBeenCalled();
+    const link = await screen.findByRole("link", { name: /Open Import & export/ });
+    expect(link.getAttribute("href")).toBe("#files?tab=bank");
   });
 
   it("links a chosen payment to an investment, and shows — for what can't be checked", async () => {

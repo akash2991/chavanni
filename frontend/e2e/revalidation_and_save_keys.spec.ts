@@ -7,7 +7,7 @@ import {
   test,
   type AppServer,
 } from "./fixtures";
-import { choose, optionNames } from "./uiChecks";
+import { choose, openAddForm, optionNames } from "./uiChecks";
 
 let server: AppServer;
 
@@ -54,8 +54,8 @@ test("opening every page normally shows no alert", async ({ page }) => {
 test("a Commit click during Preview diff is never remembered after a PAN change", async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 900 });
-  await open(page, "/inbox");
-  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+  await open(page, "/files");
+  await expect(page.getByRole("heading", { name: "Import & export" })).toBeVisible();
   const commits: string[] = [];
   page.on("request", (req) => {
     if (req.url().endsWith("/api/imports/commit")) commits.push(req.method());
@@ -124,16 +124,13 @@ test("a failed refresh hides old figures after a scope change and shows a Try ag
   // Same scope, after a save whose refresh fails: bar stays visible with the old figures.
   await page.goto(`${server.url}/holdings`);
   await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
-  await page.route("**/api/holdings**", (route) => route.abort());
-  await page.getByRole("button", { name: "Add transaction / asset" }).click();
+  // From the holding's own panel, so Holdings is the page that has old figures to keep.
+  await page.locator("table.cv-ledger-table").getByText("Infosys Ltd").first().click();
+  await page.getByRole("button", { name: "Record transaction for this holding" }).click();
   const panel = page.getByRole("complementary", { name: "Add manual transaction or asset" });
-  await expect(panel).toBeVisible();
-  const accountSelect = panel.locator("select").filter({
-    has: page.locator("option", { hasText: "Account by name, or a new one" }),
-  });
-  await accountSelect.selectOption({ index: 1 });
-  await panel.getByLabel("Instrument name").fill("Refresh Fail Ltd");
+  await expect(panel.getByLabel("Instrument name")).toHaveValue("Infosys Ltd");
   await panel.getByLabel("Price / NAV").fill("100");
+  await page.route("**/api/holdings**", (route) => route.abort());
   await panel.getByRole("button", { name: "Save transaction" }).click();
   await expect(page.getByRole("status").filter({ hasText: /^Saved in / })).toBeVisible();
   const banner = page.getByRole("alert").filter({ hasText: /Showing figures from the last successful load/ });
@@ -142,8 +139,8 @@ test("a failed refresh hides old figures after a scope change and shows a Try ag
   await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
   await page.unroute("**/api/holdings**");
   await banner.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: /Showing figures from the last successful load/ })).toHaveCount(0);
-  await expect(page.locator("table.cv-ledger-table").getByText("Refresh Fail Ltd").first()).toBeVisible();
+  await expect(banner).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
 });
 
 test("Tab reaches every control in the holding panel with an unknown cost", async ({ page }) => {
@@ -215,7 +212,7 @@ test("Tab reaches every control in the holding panel with an unknown cost", asyn
 test("NPS charge form records a charge once", async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 900 });
-  await open(page, "/holdings");
+  await open(page, "/files?tab=add");
   const nps = page.getByRole("region", { name: "NPS holdings" });
   await expect(nps).toBeVisible();
   const openButton = nps.getByRole("button", { name: "Add or manage NPS" });
@@ -242,7 +239,7 @@ test("NPS charge form records a charge once", async ({ page }) => {
 test("NPS scheme change form records a scheme change once", async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 900 });
-  await open(page, "/holdings");
+  await open(page, "/files?tab=add");
   const nps = page.getByRole("region", { name: "NPS holdings" });
   await expect(nps).toBeVisible();
   const openButton = nps.getByRole("button", { name: "Add or manage NPS" });
@@ -364,7 +361,7 @@ test("one manual form open in two tabs saves one entry per tab with different ke
     });
   const beforeUnits = await unitsOf(page);
   for (const [idx, p] of [page, page2].entries()) {
-    await p.getByRole("button", { name: "Add transaction / asset" }).click();
+    await openAddForm(p);
     const panel = p.getByRole("complementary", { name: "Add manual transaction or asset" });
     await expect(panel).toBeVisible();
     const accountSelect = panel.locator("select").filter({
@@ -390,8 +387,8 @@ test("one manual form open in two tabs saves one entry per tab with different ke
 test("a PAN glued inside a file name is masked in the upload list and preview", async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 900 });
-  await open(page, "/inbox");
-  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+  await open(page, "/files");
+  await expect(page.getByRole("heading", { name: "Import & export" })).toBeVisible();
   const csv = [
     "account,pan,kind,isin,ticker,name,event_type,trade_date,quantity,price,amount,fees",
     "MASK-FILE-ACCT,QQQQQ1111Q,equity,INE009A01021,NEWCO,Masking Ltd,BUY,2025-01-10,1,100,100,0",
@@ -433,7 +430,7 @@ test("new person, lost answer, data refresh, save again adds one purchase", asyn
   await page.route("**/api/jobs/sync-all/run", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ summary: {} }) })
   );
-  await page.getByRole("button", { name: "Add transaction / asset" }).click();
+  await openAddForm(page);
   const panel = page.getByRole("complementary", { name: "Add manual transaction or asset" });
   await expect(panel).toBeVisible();
   const panSelect = panel.getByLabel("Owner PAN");
@@ -446,7 +443,6 @@ test("new person, lost answer, data refresh, save again adds one purchase", asyn
   // Refresh all app data while the form stays open beside the page (non-modal at 1500px).
   await page.keyboard.press("Control+k");
   await page.getByRole("dialog").getByRole("button", { name: /Sync feeds/ }).click();
-  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
   await expect(panel).toBeVisible();
   await panel.getByRole("button", { name: "Save transaction" }).click();
   await expect(panel).toHaveCount(0, { timeout: 15_000 });

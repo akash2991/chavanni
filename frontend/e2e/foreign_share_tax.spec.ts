@@ -9,7 +9,7 @@ import {
   test,
   type AppServer,
 } from "./fixtures";
-import { addAxeFailures, addOverflowFailures, choose } from "./uiChecks";
+import { addAxeFailures, addOverflowFailures, choose, openFiles } from "./uiChecks";
 
 const FY = "2025-26";
 const MISSING_SALE_FY = "2019-20";
@@ -158,7 +158,8 @@ test("foreign sales are left out until residency and share kind are answered, th
   await checkLooks(page, "5-dividends", issues);
 
   const download = page.waitForEvent("download");
-  await page.getByRole("link", { name: "Download tax pack" }).click();
+  await openFiles(page, "export");
+  await page.getByRole("link", { name: "Download: Tax pack" }).click();
   const pack = await (await download).path();
   const names = server.runPython([
     "-c",
@@ -195,8 +196,8 @@ test("a sale waits for the earlier E*TRADE sales, then for the employer's value"
     await choose(page.getByLabel("Financial Year"), MISSING_SALE_FY);
     await expect(page.getByText(/40 on 2019-06-20/).first()).toBeVisible();
     await checkLooks(page, "6b-sale-not-recorded", issues);
-    await page.getByRole("button", { name: "Open Inbox" }).click();
-    await expect(page).toHaveURL(/inbox\?.*tab=upload/);
+    await page.getByRole("button", { name: "Open Import & export" }).click();
+    await expect(page).toHaveURL(/#files\?tab=import/);
 
     await page.locator('input[type="file"]').setInputFiles(missingFile);
     await page.getByRole("button", { name: /^Preview/i }).click();

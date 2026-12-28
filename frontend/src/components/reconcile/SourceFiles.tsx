@@ -10,6 +10,7 @@ import { EmptyState } from "../common/EmptyState";
 import { LoadError } from "../common/LoadError";
 import { OriginalFileButton } from "../sources/OriginalFile";
 import { Badge, Button, Callout, Card } from "../ui";
+import { FilesLink } from "../common/FilesLink";
 
 type Report = components["schemas"]["SourceFilesResponse"];
 type SourceFile = Report["files"][number];
@@ -126,9 +127,8 @@ export const SourceFiles: React.FC<{
   /** Only this person's files; undefined for the family. */
   ownerLabel?: string;
   privacy: boolean;
-  onImportStatements: () => void;
 }> = ({
-  ownerLabel, privacy, onImportStatements,
+  ownerLabel, privacy,
 }) => {
   const { data: loaded, failed, retry } = useLoaded<Report>("/api/source-files", 0);
   const [fresh, setFresh] = useState<Report | null>(null);
@@ -202,9 +202,7 @@ export const SourceFiles: React.FC<{
       {report.checked_at && mine.length === 0 && (
         <Card className="p-5 text-ink-muted">
           No file has been imported{ownerLabel ? ` for ${ownerLabel}` : ""} yet.{" "}
-          <Button variant="link" size="sm" onClick={onImportStatements}>
-            Add bank statements →
-          </Button>
+          <FilesLink />
         </Card>
       )}
       {typed.length > 0 && (

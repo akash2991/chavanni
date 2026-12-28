@@ -79,10 +79,6 @@ const headline = (
     <NetWorthCard
       data={{ ...DATA, ...data }}
       privacy={privacy}
-      syncing={false}
-      sampleMode={false}
-      onNavigate={vi.fn()}
-      onSyncAll={vi.fn()}
     />
     <Returns
       data={{ ...DATA, ...data }}

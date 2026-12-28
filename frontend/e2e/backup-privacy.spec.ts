@@ -135,7 +135,7 @@ test("import without keeping the statement, then delete the saved ones after a w
       return Number(rows.find((h: { ticker: string }) => h.ticker === ticker)?.units ?? 0);
     }, HOLDING.ticker);
   const unitsBefore = await units();
-  await page.goto(`${appServer.url}/#inbox?tab=upload`);
+  await page.goto(`${appServer.url}/#files?tab=import`);
   const csv = [
     "account,pan,kind,isin,ticker,name,event_type,trade_date,quantity,price,amount,fees",
     `${HOLDING.account},${HOLDING.pan},equity,,${HOLDING.ticker},${HOLDING.name},BUY,2025-08-04,1,100.00,100.00,0`,

@@ -1,6 +1,6 @@
 # Broker recipes
 
-A broker recipe maps an exact broker CSV or Excel export to Chavanni's import fields. It is data only — no Python, no WASM, no network. Load a recipe and matching files import directly in **Inbox → Import**.
+A broker recipe maps an exact broker CSV or Excel export to Chavanni's import fields. It is data only — no Python, no WASM, no network. Load a recipe and matching files import directly in **Import & export**.
 
 Five recipes ship bundled (disabled or enabled from **Settings → Extensions → Broker Recipes**):
 
@@ -12,7 +12,7 @@ Five recipes ship bundled (disabled or enabled from **Settings → Extensions �
 
 ## Make a recipe from a file
 
-1. Upload the broker export in **Inbox → Import**, match its columns by hand and commit the import.
+1. Upload the broker export in **Import & export**, match its columns by hand and commit the import.
 2. Click **Contribute this format**, which then appears on the same page. It is gone once you leave Inbox. Chavanni generates a local `.toml` recipe and a 100% made-up sample file from the column headings and the broker's words for purchases, sales and order states. Other words in rows you left out, such as "Transfer to" a person, aren't copied. Nothing is uploaded.
 3. Inspect and edit the TOML if needed, then save it in your own repo.
 4. Load it via **Settings → Extensions → Broker Recipes → Load .toml recipe**.
@@ -70,7 +70,7 @@ Recipe files are limited to 64 KiB. `id` must be 2–64 lowercase letters, digit
 
 ## Test and use it
 
-- **Local check:** upload the recipe, then import a real export in **Inbox → Import** and compare the preview row count and totals with the broker's export. Check a few dates, quantities, and amounts.
+- **Local check:** upload the recipe, then import a real export in **Import & export** and compare the preview row count and totals with the broker's export. Check a few dates, quantities, and amounts.
 - **Install:** **Settings → Extensions → Broker Recipes → Load .toml recipe**. Toggle a recipe off/on or remove a user recipe there.
 - **Do not cover a bundled ID:** user recipes cannot use a bundled recipe's `id`.
 - **Share it:** open a [Broker Recipe issue](https://github.com/shantanugoel/chavanni/issues/new?template=broker-recipe.yml) and attach the `.toml` plus the synthetic sample. See [File formats](../../CONTRIBUTING.md#file-formats) for what to test and what's safe to share.

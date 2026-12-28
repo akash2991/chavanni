@@ -64,7 +64,7 @@ SCHWAB_AWARDS_KIND = "schwab_awards_transactions"
 SCHWAB_BROKERAGE_KIND = "schwab_brokerage"
 WHERE_SCHWAB_VESTS_ARE = (
     "Schwab's Equity Details report lists your vests, with share counts and prices after any later "
-    "split. To enter many at once, use the Chavanni CSV template in Inbox → Import: RSU_VEST rows "
+    "split. To enter many at once, use the Chavanni CSV template in Import & export: RSU_VEST rows "
     "in USD, with account EQUITY-AWARDS and institution Charles Schwab."
 )
 

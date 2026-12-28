@@ -1142,7 +1142,7 @@ def _pair_and_validate_nps_transfers(
     from chavanni.core.nps import validate_nps_scheme_change_events
 
     how = (
-        "Enter an NPS scheme change from Holdings -> NPS -> Scheme change, or export the full "
+        "Enter an NPS scheme change from Import & export -> Add by hand, or export the full "
         "ledger archive and import that."
     )
     by_key: dict[str, list[tuple[int, int]]] = defaultdict(list)

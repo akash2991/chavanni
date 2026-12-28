@@ -24,11 +24,12 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **Monthly Cashflows:** for anyone with saved deposits to a US broker, the chart now counts those deposits, and withdrawals back to the bank, instead of their US trades, so a US sale no longer looks like a withdrawal.
 - **TDS on fixed deposits:** a withdrawal can now record the tax the bank held back, by hand or in a Chavanni CSV, so you can enter the full interest and still match the amount your bank received. Returns are before this tax.
 - **US wallet:** **Summary** now shows the dollar cash at your US broker, worked out from your saved deposits and withdrawals, trades and dividends, with a dated statement. It counts toward net worth and replaces cash you entered by hand at that broker.
-- **EPF passbooks:** import EPFO member passbook PDFs in **Inbox**, for every job and year in any order. Contributions, interest and withdrawals are added with the employee and employer parts, and money moved between your member IDs is counted once (#4).
+- **EPF passbooks:** import EPFO member passbook PDFs in **Import & export**, for every job and year in any order. Contributions, interest and withdrawals are added with the employee and employer parts, and money moved between your member IDs is counted once (#4).
 
 ### Changed
 - **Faster pages:** Chavanni now works out your figures when it starts and after each change, so **Summary** and the other pages usually open without waiting. A page you open again shows its figures at once while it checks for newer ones.
-- **Sidebar:** the person picker, search, currency, privacy, theme and sign out are now in the sidebar instead of a bar across the top, so pages have more room. On a phone, the person, search and privacy stay at the top, and the rest is under **More**.
+- **Import & export:** one page in the sidebar has every import, the form to add a transaction or asset, and every download. The other pages no longer have those buttons, and old links and search still lead there.
+- **Sidebar:** the person picker, search, currency, privacy, theme, sign out and **Sync feeds** (with when it last finished or what failed) are now in the sidebar instead of a bar across the top, so pages have more room. On a phone, the person, search and privacy stay at the top, and the rest is under **More**.
 - **Inbox → To review** shows every request in the same order, without boxes inside boxes. Its buttons stay in one place, holdings and transactions in it are links, and on a phone it opens over the list. By [Vijay Singh](https://github.com/vijayksingh) (#498).
 
 ### Fixed

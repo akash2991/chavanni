@@ -164,8 +164,8 @@ for (const path of ["/overview", "/holdings", "/overlap", "/tax"] as const) {
 test("Commit is inactive while typing a PAN re-previews, then commits on a click", async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 900 });
-  await open(page, "/inbox");
-  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+  await open(page, "/files");
+  await expect(page.getByRole("heading", { name: "Import & export" })).toBeVisible();
   let previewCalls = 0;
   await page.route("**/api/imports/preview", async (route) => {
     previewCalls += 1;

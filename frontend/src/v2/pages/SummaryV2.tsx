@@ -53,20 +53,13 @@ export const SummaryV2: React.FC<SummaryV2Props> = (props) => {
         {onlyThisView ? (
           <>
             <UpdateNotice />
-            <OverviewSectionEmpty
-              data={data}
-              bucket={props.bucket}
-              onNavigate={onNavigate}
-              onOpenManual={props.onOpenManual}
-            />
+            <OverviewSectionEmpty data={data} bucket={props.bucket} />
           </>
         ) : (
           <OverviewOnboarding
             data={data}
             launchMode={props.launchMode ?? "web"}
             onOpenBackups={props.onOpenBackups}
-            onNavigate={onNavigate}
-            onOpenManual={props.onOpenManual}
             onEnterSample={props.onEnterSample}
           />
         )}
@@ -91,11 +84,8 @@ const Filled: React.FC<SummaryV2Props> = ({
   selectedPeriod,
   onSelectPeriod,
   onNavigate,
-  sampleMode = false,
   pluginsRefresh,
   onDismissNote,
-  onSyncAll,
-  syncing,
   onSelectBucket,
 }) => {
   const [more, setMore] = useState(savedMore);
@@ -121,14 +111,7 @@ const Filled: React.FC<SummaryV2Props> = ({
     <div className="space-y-5">
       <UpdateNotice />
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-        <NetWorthCard
-          data={data}
-          privacy={privacy}
-          syncing={syncing}
-          sampleMode={sampleMode}
-          onNavigate={onNavigate}
-          onSyncAll={onSyncAll}
-        />
+        <NetWorthCard data={data} privacy={privacy} />
         <NetWorthChart
           data={data}
           selectedPeriod={selectedPeriod}
