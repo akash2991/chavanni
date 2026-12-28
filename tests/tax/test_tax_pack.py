@@ -923,6 +923,9 @@ _GAIN_FIGURES = (
     "estimated_ltcg_112a_tax",
     "estimated_ltcg_112_tax",
     "estimated_total_tax",
+    "carry_forward_stcg",
+    "carry_forward_ltcg",
+    "carry_forward_speculative",
 )
 
 

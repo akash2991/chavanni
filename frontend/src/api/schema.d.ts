@@ -6389,6 +6389,48 @@ export interface components {
              */
             estimated_total_tax: string;
             /**
+             * Carry Forward Stcg
+             * @description Short-term capital loss of the year left after set-off, to carry forward (Schedule CFL). Null while any sale is left out.
+             * @default 0.00
+             */
+            carry_forward_stcg: string | null;
+            /**
+             * Carry Forward Ltcg
+             * @description Long-term capital loss of the year left after set-off, to carry forward (Schedule CFL). Null while any sale is left out.
+             * @default 0.00
+             */
+            carry_forward_ltcg: string | null;
+            /**
+             * Carry Forward Speculative
+             * @description Net same-day speculative loss of the year left to carry forward (Schedule CFL). Null while any sale is left out.
+             * @default 0.00
+             */
+            carry_forward_speculative: string | null;
+            /**
+             * Carry Forward Unknown
+             * @description True while any sale of the year has no known figure and could change carry-forward losses.
+             * @default false
+             */
+            carry_forward_unknown: boolean;
+            /**
+             * Carry Forward Capital Years
+             * @description Maximum number of years unused short-term or long-term capital losses can be carried forward.
+             * @default 8
+             */
+            carry_forward_capital_years: number;
+            /**
+             * Carry Forward Speculative Years
+             * @description Maximum number of years an unused speculation loss can be carried forward.
+             * @default 4
+             */
+            carry_forward_speculative_years: number;
+            /**
+             * Carry Forward Note
+             * @description Plain-language basis and Not verified note for carry-forward losses.
+             * @default
+             */
+            carry_forward_note: string;
+            /**
              * Tax Pack Complete
              * @description True when the year-end tax pack has nothing missing for this PAN and FY.
              * @default true

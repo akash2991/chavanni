@@ -33,9 +33,15 @@
     "estimated_stcg_111a_tax": null,
     "estimated_ltcg_112a_tax": null,
     "estimated_ltcg_112_tax": null,
-    "estimated_total_tax": null
+    "estimated_total_tax": null,
+    "carry_forward_stcg": null,
+    "carry_forward_ltcg": null,
+    "carry_forward_speculative": null
   },
   "unknown_figures": [
+    "carry_forward_ltcg",
+    "carry_forward_speculative",
+    "carry_forward_stcg",
     "estimated_ltcg_112_tax",
     "estimated_ltcg_112a_tax",
     "estimated_stcg_111a_tax",

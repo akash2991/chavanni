@@ -121,6 +121,7 @@ from chavanni.core.tax.fund_class import (
     is_indian_share_or_etf_isin,
 )
 from chavanni.core.tax.rules import (
+    CAPITAL_LOSS_CARRY_FORWARD_YEARS,
     ESTIMATE_OMISSION_ORDER,
     ESTIMATE_OMISSION_TEXTS,
     EXEMPTION_ORDER_NOTE,
@@ -130,6 +131,7 @@ from chavanni.core.tax.rules import (
     RULES_DISCLAIMER,
     SGB_MATURITY_UNKNOWN_NOTE,
     SGB_REDEMPTION_FROM_2026,
+    SPECULATIVE_LOSS_CARRY_FORWARD_YEARS,
     account_holds_in_demat,
     add_months,
     classify_disposal,
@@ -146,6 +148,7 @@ from chavanni.core.tax.rules import (
     rules_for,
     rules_payload,
     section_label,
+    uses_2025_act,
 )
 
 
@@ -473,6 +476,9 @@ GAINS_DISPLAY_FIGURES = (
     "estimated_ltcg_112a_tax",
     "estimated_ltcg_112_tax",
     "estimated_total_tax",
+    "carry_forward_stcg",
+    "carry_forward_ltcg",
+    "carry_forward_speculative",
 )
 
 
@@ -518,7 +524,14 @@ def unknown_figures(
             }
         )
     if not headroom_known:
-        unknown.add("ltcg_112a_headroom")
+        unknown.update(
+            {
+                "ltcg_112a_headroom",
+                "carry_forward_stcg",
+                "carry_forward_ltcg",
+                "carry_forward_speculative",
+            }
+        )
     return tuple(key for key in GAINS_DISPLAY_FIGURES if key in unknown)
 
 
@@ -548,6 +561,9 @@ def gains_display_values(
         "estimated_ltcg_112a_tax": report.estimated_ltcg_112a_tax,
         "estimated_ltcg_112_tax": report.estimated_ltcg_112_tax,
         "estimated_total_tax": report.estimated_total_tax,
+        "carry_forward_stcg": report.carry_forward_stcg,
+        "carry_forward_ltcg": report.carry_forward_ltcg,
+        "carry_forward_speculative": report.carry_forward_speculative,
     }
     return {key: None if key in unknown else raw[key] for key in GAINS_DISPLAY_FIGURES}
 
@@ -1047,6 +1063,19 @@ def loss_set_off_note(fy: str) -> str:
         "gains first (a long-term loss can't go against short-term gains): "
         f"equity LTCG {section_label('112A', fy) or '112A'}, then lower rates before higher ones, and "
         "slab-rate gains last. The tax on filing may be lower (docs/tax-rules.md#loss-set-off)."
+    )
+
+
+def carry_forward_note(fy: str) -> str:
+    """Plain-language basis for Schedule CFL carry-forward losses in `fy`."""
+    cap_sec, spec_sec = ("s.111", "s.113") if uses_2025_act(fy) else ("s.74", "s.73")
+    return (
+        f"Not verified: capital losses left over follow Chavanni's unverified set-off order and "
+        f"carry forward up to {CAPITAL_LOSS_CARRY_FORWARD_YEARS} years ({cap_sec}; long-term only "
+        f"against long-term gains). Speculation losses follow unverified same-day matching and "
+        f"carry forward up to {SPECULATIVE_LOSS_CARRY_FORWARD_YEARS} years ({spec_sec}; only "
+        "against speculation profit). Earlier years' brought-forward losses and on-time filing "
+        "conditions are not checked."
     )
 
 
@@ -2866,6 +2895,9 @@ def realized_gains(
     listed = _with_sale_isin(listed)
     listed_incomplete = _with_sale_isin(listed_incomplete)
     listed_speculative = _with_sale_isin(listed_speculative)
+    excluded_sales_count = len(
+        {r.sell_event_id for r in incomplete if NPS_TAX_UNSUPPORTED not in r.reasons}
+    )
     return GainsReport(
         fy=fy,
         pan=pan,
@@ -2884,9 +2916,7 @@ def realized_gains(
         estimated_ltcg_112_tax=est_ltcg_112,
         rows_filter=bucket or "all",
         incomplete_rows=listed_incomplete,
-        excluded_sales_count=len(
-            {r.sell_event_id for r in incomplete if NPS_TAX_UNSUPPORTED not in r.reasons}
-        ),
+        excluded_sales_count=excluded_sales_count,
         speculative_rows=listed_speculative,
         speculative_gain=to_paisa(speculative_gain),
         speculative_rows_count=len(speculative_all),
@@ -2902,7 +2932,7 @@ def realized_gains(
         carry_forward_stcg=to_paisa(so.short_loss_left),
         carry_forward_ltcg=to_paisa(so.long_loss_left),
         carry_forward_speculative=to_paisa(max(ZERO, -speculative_gain)),
-        carry_forward_unknown=bool(incomplete),
+        carry_forward_unknown=excluded_sales_count > 0,
     )
 
 

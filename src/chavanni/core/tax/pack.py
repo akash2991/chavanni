@@ -83,6 +83,7 @@ from chavanni.core.tax.gains import (
     RealizedGainRow,
     _csv_safe,
     _row_status,
+    carry_forward_note,
     export_schedule_112a_csv,
     gain_section_totals_display,
     gains_display_values,
@@ -90,8 +91,10 @@ from chavanni.core.tax.gains import (
     loss_set_off_note,
 )
 from chavanni.core.tax.rules import (
+    CAPITAL_LOSS_CARRY_FORWARD_YEARS,
     RULE_VERSION,
     RULES_DISCLAIMER,
+    SPECULATIVE_LOSS_CARRY_FORWARD_YEARS,
     fy_tax_labels,
     grandfathering_applies,
     rule_evidence_for,
@@ -635,7 +638,13 @@ def _rule_ids_gains(
         for row in gains.speculative_rows:
             ids.extend(row.rule_ids)
     if include_tax_rules:
-        ids.append("loss_set_off_order")
+        ids.extend(
+            (
+                "loss_set_off_order",
+                "capital_loss_carry_forward",
+                "speculative_loss_carry_forward",
+            )
+        )
         ids.extend(gains.exemption_order_rule_ids)
     return _unique_ids(ids)
 
@@ -893,8 +902,32 @@ def _build_capital_gains_totals_csv(
         ("estimated_ltcg_112a_tax", "Estimated tax on LTCG 112A", "tax"),
         ("estimated_ltcg_112_tax", "Estimated tax on LTCG 112", "tax"),
         ("estimated_total_tax", "Estimated total capital-gains tax", "tax"),
+        (
+            "carry_forward_stcg",
+            f"Short-term capital loss left to carry forward (up to {CAPITAL_LOSS_CARRY_FORWARD_YEARS} years)",
+            "carry_forward",
+        ),
+        (
+            "carry_forward_ltcg",
+            f"Long-term capital loss left to carry forward (up to {CAPITAL_LOSS_CARRY_FORWARD_YEARS} years)",
+            "carry_forward",
+        ),
+        (
+            "carry_forward_speculative",
+            f"Speculation loss left to carry forward (up to {SPECULATIVE_LOSS_CARRY_FORWARD_YEARS} years)",
+            "carry_forward",
+        ),
     ]
     for key, label, kind in figures:
+        unknown_note = (
+            "Headroom is unknown while sales are left out."
+            if key == "ltcg_112a_headroom" and not gains.totals_complete
+            else (
+                "Carry-forward loss is unknown while sales are left out."
+                if kind == "carry_forward" and display.get(key) is None
+                else ""
+            )
+        )
         rows.append(
             [
                 _text(gains.pan),
@@ -917,14 +950,7 @@ def _build_capital_gains_totals_csv(
                 ),
                 _text(""),
                 _text("see capital_gains.csv rows"),
-                _text(
-                    gains.estimate_note
-                    or (
-                        "Headroom is unknown while sales are left out."
-                        if key == "ltcg_112a_headroom" and not gains.totals_complete
-                        else ""
-                    )
-                ),
+                _text(gains.estimate_note or unknown_note),
             ]
         )
     rows.append(
@@ -2167,6 +2193,9 @@ def _build_tax_totals_csv(
         ("capital_gains", "estimated_ltcg_112a_tax", display.get("estimated_ltcg_112a_tax"), "", gain_ids, "tax_total"),
         ("capital_gains", "estimated_ltcg_112_tax", display.get("estimated_ltcg_112_tax"), "", gain_ids, "tax_total"),
         ("capital_gains", "estimated_total_tax", display.get("estimated_total_tax"), "", gain_ids, "tax_total"),
+        ("capital_gains", "carry_forward_stcg", display.get("carry_forward_stcg"), "", gain_ids, "carry_forward"),
+        ("capital_gains", "carry_forward_ltcg", display.get("carry_forward_ltcg"), "", gain_ids, "carry_forward"),
+        ("speculative", "carry_forward_speculative", display.get("carry_forward_speculative"), "", gain_ids, "carry_forward"),
         ("speculative", "speculative_gain", gains.speculative_gain, "", gain_ids, "total"),
         ("speculative", "speculative_rows_count", None, str(gains.speculative_rows_count), gain_ids, "count"),
         ("capital_gains", "excluded_sales_count", None, str(gains.excluded_sales_count), gain_ids, "count"),
@@ -2229,6 +2258,7 @@ def _build_tax_totals_csv(
         )
     comments = [
         f"Loss set-off order: {loss_set_off_note(gains.fy)}",
+        f"Carry-forward losses: {carry_forward_note(gains.fy)}",
         f"Dividend period basis: {income.dividend_quarter_basis}",
     ]
     if gains.estimate_note:
@@ -2499,6 +2529,26 @@ def _summary_html(
         ["Estimated total capital-gains tax", display.get("estimated_total_tax")],
         ["Net same-day speculative gain", gains.speculative_gain],
     ]
+    carry_forward_rows = [
+        [
+            "Short-term capital loss",
+            _html_money(display.get("carry_forward_stcg")),
+            f"Up to {CAPITAL_LOSS_CARRY_FORWARD_YEARS} years",
+            "Not verified",
+        ],
+        [
+            "Long-term capital loss",
+            _html_money(display.get("carry_forward_ltcg")),
+            f"Up to {CAPITAL_LOSS_CARRY_FORWARD_YEARS} years",
+            "Not verified",
+        ],
+        [
+            "Speculation loss",
+            _html_money(display.get("carry_forward_speculative")),
+            f"Up to {SPECULATIVE_LOSS_CARRY_FORWARD_YEARS} years",
+            "Not verified",
+        ],
+    ]
     section_total_rows = [
         [
             t.section_label,
@@ -2553,6 +2603,13 @@ def _summary_html(
             else ""
         )
         + f'<p class="note">{esc(without_rule_refs(loss_set_off_note(gains.fy)))}</p>'
+        + "<h3>Loss left to carry forward (Schedule CFL)</h3>"
+        + _html_table(
+            ["Loss type", "Amount", "Can be carried", "Evidence"],
+            carry_forward_rows,
+            numeric={1},
+        )
+        + f'<p class="note">{esc(without_rule_refs(carry_forward_note(gains.fy)))}</p>'
         + "<h3>Section totals by rate</h3>"
         + _html_table(
             ["Section", "Rate", "Rows", "Sale value", "Cost", "Expenses", "Gain"],

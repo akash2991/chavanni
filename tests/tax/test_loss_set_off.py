@@ -539,3 +539,245 @@ def test_api_and_mcp_show_the_order_and_not_verified(tmp_path: Path, monkeypatch
     assert family["estimated_stcg_111a_tax"] == "20000.00"
     assert family["loss_set_off_rule_status"] == "not_verified"
     assert family["loss_set_off_note"] == note
+
+
+def test_carry_forward_mixed_loss_order_tie_is_deterministic() -> None:
+    """When both loss orders produce zero special-rate tax, short-first wins as documented."""
+    rows = [
+        _row("112A", "1000", "12.5"),
+        _row("112A", "-1000", "10"),
+        _row("111A", "-1000", "20"),
+        _row("SLAB", "1000", None),
+    ]
+    so = set_off_losses(rows, LIMIT)
+    assert so.total_tax == D("0")
+    assert so.short_loss_left == D("0")
+    assert so.long_loss_left == D("1000")
+    assert so.slab_left == D("1000")
+
+
+def test_carry_forward_end_to_end_api_mcp_pack_and_bucket_filter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Short-term loss 8,000 vs 5,800 (112A) and 125 (slab) leaves 2,075, plus speculative loss."""
+    import csv
+    import io
+    import zipfile
+
+    from chavanni.core.analytics.income import compute_income
+    from chavanni.core.tax.pack import build_tax_pack
+
+    fy = "2024-25"
+    conn, accounts = _db(tmp_path)
+    acc = accounts[PAN]
+    with write_tx(conn):
+        _round_trip(conn, acc, kind="equity", basis="equity_oriented", buy=date(2024, 5, 1), sell=date(2024, 9, 1), gain="-8000")
+        _round_trip(conn, acc, kind="equity", basis="equity_oriented", buy=date(2022, 5, 1), sell=date(2024, 9, 2), gain="5800")
+        _round_trip(conn, acc, kind="mutual_fund", basis="specified_mf", buy=date(2024, 4, 2), sell=date(2024, 9, 3), gain="125")
+        # Same-day speculative loss of 350 on an Indian equity share.
+        _round_trip(conn, acc, kind="equity", basis="equity_oriented", buy=date(2024, 10, 10), sell=date(2024, 10, 10), gain="-350")
+        # An NPS withdrawal in the same FY is unsupported for tax, not a missing capital-gains sale.
+        nps_acc = int(
+            conn.execute(
+                "INSERT INTO accounts (kind, institution, external_id, owner_pan, created_at)"
+                " VALUES ('nps', 'Protean', 'PRAN1', ?, '2023-01-01')",
+                (PAN,),
+            ).lastrowid
+        )
+        nps_inst = int(
+            conn.execute(
+                "INSERT INTO instruments (kind, name, metadata) VALUES ('nps', 'NPS Tier I', '{}')"
+            ).lastrowid
+        )
+        conn.execute(
+            """
+            INSERT INTO ledger_events (
+                event_type, account_id, instrument_id, trade_date, quantity, price, amount, fees,
+                source_kind, dedup_key, created_at
+            ) VALUES ('WITHDRAWAL', ?, ?, '2024-11-01', '-10', '100', '1000', '0', 'manual', ?, '2024-11-01')
+            """,
+            (nps_acc, nps_inst, f"nps-{next(_dedup)}"),
+        )
+
+    ledger = load_ledger(conn, as_of=date(2025, 3, 31))
+    rep = realized_gains(ledger, fy, PAN)
+    assert rep.carry_forward_stcg == D("2075.00")
+    assert rep.carry_forward_ltcg == D("0.00")
+    assert rep.carry_forward_speculative == D("350.00")
+    assert rep.carry_forward_unknown is False
+
+    # Bucket filtering changes rows, never whole-PAN carry-forward totals.
+    filtered = realized_gains(ledger, fy, PAN, bucket="mutual_fund")
+    assert filtered.carry_forward_stcg == D("2075.00")
+    assert filtered.carry_forward_speculative == D("350.00")
+    assert filtered.carry_forward_unknown is False
+
+    # Tax pack carries the same figures, years, and Not verified note.
+    pack = build_tax_pack(ledger=ledger, gains=rep, income=compute_income(ledger, fy, pan=PAN))
+    with zipfile.ZipFile(io.BytesIO(pack.zip_bytes)) as zf:
+        totals = {
+            row["Figure"]: row
+            for row in csv.DictReader(
+                line for line in zf.read("tax_totals.csv").decode("utf-8").splitlines() if not line.startswith("#")
+            )
+        }
+        assert totals["carry_forward_stcg"]["Amount"] == "2075.00"
+        assert totals["carry_forward_ltcg"]["Amount"] == "0.00"
+        assert totals["carry_forward_speculative"]["Amount"] == "350.00"
+        summary_html = zf.read("summary.html").decode("utf-8")
+        assert "Loss left to carry forward (Schedule CFL)" in summary_html
+        assert "2,075.00" in summary_html
+        assert "Up to 8 years" in summary_html
+        assert "Up to 4 years" in summary_html
+    conn.close()
+
+    client, cfg = _client(tmp_path, monkeypatch)
+    pans = client.get("/api/meta").json()["pans"]
+    pid = next(p["pan_id"] for p in pans if p["label"] == "Test Person 0")
+    gains = client.get(f"/api/gains?fy={fy}&pan_id={pid}").json()
+    assert gains["carry_forward_stcg"] == "2075.00"
+    assert gains["carry_forward_ltcg"] == "0.00"
+    assert gains["carry_forward_speculative"] == "350.00"
+    assert gains["carry_forward_unknown"] is False
+    assert gains["carry_forward_capital_years"] == 8
+    assert gains["carry_forward_speculative_years"] == 4
+    assert "Not verified" in gains["carry_forward_note"]
+
+    mcp = create_mcp_server(cfg)
+    res = asyncio.run(mcp.call_tool("get_realized_gains", {"pan": PAN, "fy": fy}))
+    sc = getattr(res, "structured_content", None)
+    assert isinstance(sc, dict)
+    assert sc["carry_forward_stcg"] == "2075.00"
+    assert sc["carry_forward_speculative"] == "350.00"
+    assert sc["carry_forward_unknown"] is False
+    assert sc["carry_forward_capital_years"] == 8
+    assert sc["carry_forward_speculative_years"] == 4
+
+
+def test_carry_forward_is_unknown_when_a_capital_sale_is_incomplete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conn, accounts = _db(tmp_path)
+    acc = accounts[PAN]
+    with write_tx(conn):
+        _round_trip(conn, acc, kind="equity", basis="equity_oriented", buy=date(2025, 5, 1), sell=date(2025, 9, 1), gain="-4000")
+        # An unmatched sale with no earlier purchase makes carry-forward unknown.
+        inst = int(
+            conn.execute(
+                "INSERT INTO instruments (kind, name, metadata) VALUES ('equity', 'MissingCostCo', '{\"indian_listed\": true}')"
+            ).lastrowid
+        )
+        conn.execute(
+            """
+            INSERT INTO ledger_events (
+                event_type, account_id, instrument_id, trade_date, quantity, price, amount, fees,
+                source_kind, dedup_key, created_at
+            ) VALUES ('SELL', ?, ?, '2025-10-01', '10', '500', '5000', '0', 'manual', ?, '2025-10-01')
+            """,
+            (acc, inst, f"unmatched-{next(_dedup)}"),
+        )
+    ledger = load_ledger(conn, as_of=date(2026, 3, 31))
+    rep = realized_gains(ledger, FY, PAN)
+    assert rep.excluded_sales_count == 1
+    assert rep.carry_forward_unknown is True
+    conn.close()
+
+    client, cfg = _client(tmp_path, monkeypatch)
+    pans = client.get("/api/meta").json()["pans"]
+    pid = next(p["pan_id"] for p in pans if p["label"] == "Test Person 0")
+    gains = client.get(f"/api/gains?fy={FY}&pan_id={pid}").json()
+    assert gains["carry_forward_unknown"] is True
+    assert gains["carry_forward_stcg"] is None
+    assert gains["carry_forward_ltcg"] is None
+    assert gains["carry_forward_speculative"] is None
+    for key in ("carry_forward_stcg", "carry_forward_ltcg", "carry_forward_speculative"):
+        assert key in gains["unknown_figures"]
+
+    mcp = create_mcp_server(cfg)
+    res = asyncio.run(mcp.call_tool("get_realized_gains", {"pan": PAN, "fy": FY}))
+    sc = getattr(res, "structured_content", None)
+    assert isinstance(sc, dict)
+    assert sc["carry_forward_unknown"] is True
+    assert sc["carry_forward_stcg"] is None
+    assert sc["carry_forward_ltcg"] is None
+    assert sc["carry_forward_speculative"] is None
+
+
+def test_nps_withdrawal_without_capital_sales_does_not_hide_speculative_carry_forward(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An NPS withdrawal alone makes tax quality unknown when there are no capital sales,
+    but must not hide a known speculative carry-forward across core, API, MCP, or tax pack."""
+    import csv
+    import io
+    import zipfile
+
+    from chavanni.core.analytics.income import compute_income
+    from chavanni.core.tax.pack import build_tax_pack
+
+    fy = "2024-25"
+    conn, accounts = _db(tmp_path)
+    acc = accounts[PAN]
+    with write_tx(conn):
+        _round_trip(conn, acc, kind="equity", basis="equity_oriented", buy=date(2024, 10, 10), sell=date(2024, 10, 10), gain="-350")
+        nps_acc = int(
+            conn.execute(
+                "INSERT INTO accounts (kind, institution, external_id, owner_pan, created_at)"
+                " VALUES ('nps', 'Protean', 'PRAN2', ?, '2023-01-01')",
+                (PAN,),
+            ).lastrowid
+        )
+        nps_inst = int(
+            conn.execute(
+                "INSERT INTO instruments (kind, name, metadata) VALUES ('nps', 'NPS Tier I', '{}')"
+            ).lastrowid
+        )
+        conn.execute(
+            """
+            INSERT INTO ledger_events (
+                event_type, account_id, instrument_id, trade_date, quantity, price, amount, fees,
+                source_kind, dedup_key, created_at
+            ) VALUES ('WITHDRAWAL', ?, ?, '2024-11-01', '-10', '100', '1000', '0', 'manual', ?, '2024-11-01')
+            """,
+            (nps_acc, nps_inst, f"nps-only-{next(_dedup)}"),
+        )
+
+    ledger = load_ledger(conn, as_of=date(2025, 3, 31))
+    rep = realized_gains(ledger, fy, PAN)
+    assert rep.excluded_sales_count == 0
+    assert rep.carry_forward_unknown is False
+    assert rep.carry_forward_speculative == D("350.00")
+
+    pack = build_tax_pack(ledger=ledger, gains=rep, income=compute_income(ledger, fy, pan=PAN))
+    with zipfile.ZipFile(io.BytesIO(pack.zip_bytes)) as zf:
+        totals = {
+            row["Figure"]: row
+            for row in csv.DictReader(
+                line for line in zf.read("tax_totals.csv").decode("utf-8").splitlines() if not line.startswith("#")
+            )
+        }
+        assert totals["carry_forward_stcg"]["Amount"] == "0.00"
+        assert totals["carry_forward_ltcg"]["Amount"] == "0.00"
+        assert totals["carry_forward_speculative"]["Amount"] == "350.00"
+    conn.close()
+
+    client, cfg = _client(tmp_path, monkeypatch)
+    pans = client.get("/api/meta").json()["pans"]
+    pid = next(p["pan_id"] for p in pans if p["label"] == "Test Person 0")
+    gains = client.get(f"/api/gains?fy={fy}&pan_id={pid}").json()
+    assert gains["carry_forward_unknown"] is False
+    assert gains["carry_forward_stcg"] == "0.00"
+    assert gains["carry_forward_ltcg"] == "0.00"
+    assert gains["carry_forward_speculative"] == "350.00"
+    for key in ("carry_forward_stcg", "carry_forward_ltcg", "carry_forward_speculative"):
+        assert key not in gains["unknown_figures"]
+
+    mcp = create_mcp_server(cfg)
+    for args in ({"pan": PAN, "fy": fy}, {"fy": fy}):
+        res = asyncio.run(mcp.call_tool("get_realized_gains", args))
+        sc = getattr(res, "structured_content", None)
+        assert isinstance(sc, dict)
+        assert sc["carry_forward_unknown"] is False
+        assert sc["carry_forward_stcg"] == "0.00"
+        assert sc["carry_forward_ltcg"] == "0.00"
+        assert sc["carry_forward_speculative"] == "350.00"

@@ -169,7 +169,9 @@ def test_every_rule_has_a_doc_anchor_and_the_docs_evidence_level() -> None:
             "unverified",
             "the order across rate buckets, and across the 23 Jul 2024 split in FY 2024-25",
         ),
+        "capital_loss_carry_forward": ("verified", "set-off and carry-forward rules"),
         "speculative_same_day": ("unverified", "same-day matching before FIFO"),
+        "speculative_loss_carry_forward": ("verified", "definition and loss rules"),
         "share_merger": (
             "verified",
             "Merger into an Indian company, paid in its shares",

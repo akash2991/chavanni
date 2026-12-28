@@ -2314,6 +2314,43 @@ class GainsResponse(BaseModel):
         default="0.00",
         description="The three estimated capital-gains tax figures added once, shared with the tax pack.",
     )
+    carry_forward_stcg: str | None = Field(
+        default="0.00",
+        description=(
+            "Short-term capital loss of the year left after set-off, to carry forward (Schedule CFL). "
+            "Null while any sale is left out."
+        ),
+    )
+    carry_forward_ltcg: str | None = Field(
+        default="0.00",
+        description=(
+            "Long-term capital loss of the year left after set-off, to carry forward (Schedule CFL). "
+            "Null while any sale is left out."
+        ),
+    )
+    carry_forward_speculative: str | None = Field(
+        default="0.00",
+        description=(
+            "Net same-day speculative loss of the year left to carry forward (Schedule CFL). "
+            "Null while any sale is left out."
+        ),
+    )
+    carry_forward_unknown: bool = Field(
+        default=False,
+        description="True while any sale of the year has no known figure and could change carry-forward losses.",
+    )
+    carry_forward_capital_years: int = Field(
+        default=8,
+        description="Maximum number of years unused short-term or long-term capital losses can be carried forward.",
+    )
+    carry_forward_speculative_years: int = Field(
+        default=4,
+        description="Maximum number of years an unused speculation loss can be carried forward.",
+    )
+    carry_forward_note: str = Field(
+        default="",
+        description="Plain-language basis and Not verified note for carry-forward losses.",
+    )
     tax_pack_complete: bool = Field(
         default=True,
         description="True when the year-end tax pack has nothing missing for this PAN and FY.",
