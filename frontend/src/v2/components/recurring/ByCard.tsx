@@ -30,7 +30,7 @@ const StillPaying: React.FC<{ item: RecurringItem; decisions: Decisions; onClose
           <Input value={amount} inputMode="decimal" autoComplete="off" autoFocus onChange={(e) => setAmount(e.target.value)} />
         </Field>
         <Field label="Month paid" description="Optional">
-          <Input type="month" value={month} placeholder="2026-01" onChange={(e) => setMonth(e.target.value)} />
+          <Input type="month" value={month} placeholder="YYYY-MM" onChange={(e) => setMonth(e.target.value)} />
         </Field>
       </div>
       <div className="flex flex-wrap gap-2">

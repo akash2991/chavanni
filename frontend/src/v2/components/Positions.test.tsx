@@ -89,14 +89,14 @@ async function show(
 ) {
   const { holdings = [US, FUND, DEPOSIT], groups = GROUPS, view = VIEWS.original } = options;
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ groups, fund_types: options.types ?? [], xirr: { ...XIRR, pct: "9.9", left_out_count: 1 } }))));
-  const Page = () => {
+  const Page = ({ person = options.panId ?? "", held = holdings }: { person?: string; held?: Holding[] }) => {
     const [fundType, setFundType] = useState("all");
     return (
     <CurrencyContext.Provider value={view}>
       <Positions
-        holdings={holdings}
+        holdings={held}
         unmatchedSales={[]}
-        panId={options.panId ?? ""}
+        panId={person}
         bucket={options.bucket ?? "all"}
         privacy={options.privacy ?? false}
         summary={null as components["schemas"]["HoldingsSummaryResponse"] | null}
@@ -113,7 +113,12 @@ async function show(
   };
   const result = render(<Page />);
   await screen.findByRole("table", { name: groups[0].label });
-  return result;
+  /** Another person's holdings, with the filters left as they are. */
+  const choosePerson = (person: string, held: Holding[], theirs: Group[], types: FundType[]) => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ groups: theirs, fund_types: types, xirr: XIRR }))));
+    result.rerender(<Page person={person} held={held} />);
+  };
+  return { ...result, choosePerson };
 }
 
 const table = (name: string) => screen.getByRole("table", { name });
@@ -348,6 +353,27 @@ describe("Positions", () => {
       expect(within(table("Mutual funds")).queryByText("Sample Gold Fund")).toBeNull();
       fireEvent.click(choice("All 3"));
       expect(within(table("Mutual funds")).getByText("Sample Gold Fund")).toBeTruthy();
+    });
+
+    it("shows all funds of a person who has none of the chosen type, and keeps the type for the next", async () => {
+      const { choosePerson } = await show(options);
+      fireEvent.click(choice("Index 2"));
+      choosePerson("id-Ravi", [GOLD], [{ ...funds, rows: [fundRows[2]] }], [types[1]]);
+      expect(await screen.findByRole("heading", { name: "Mutual funds (1)" })).toBeTruthy();
+      expect(within(table("Mutual funds")).getByText("Sample Gold Fund")).toBeTruthy();
+      choosePerson("id-Asha", [INDEX, GOLD], [{ ...funds, rows: [fundRows[0], fundRows[2]] }], [{ ...types[0], count: 1 }, types[1]]);
+      expect(await screen.findByRole("heading", { name: "Mutual funds: Index (1)" })).toBeTruthy();
+      expect(card("Index").textContent).toContain("₹6,000");
+    });
+
+    it("keeps to the chosen type in dollars", async () => {
+      await show({ ...options, view: VIEWS.USD });
+      fireEvent.click(choice("Index 2"));
+      // 7,500 rupees at 90 to the dollar.
+      expect(card("Index").textContent).toContain("$83.33");
+      const subtotal = cells(within(table("Mutual funds")).getByRole("row", { name: /^Subtotal/ }));
+      expect(subtotal).toContain("$83.33");
+      expect(within(table("Mutual funds")).queryByText("Sample Gold Fund")).toBeNull();
     });
 
     it("keeps the choice in reach when a search matches nothing of that type", async () => {

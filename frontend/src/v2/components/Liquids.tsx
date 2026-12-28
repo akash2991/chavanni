@@ -6,7 +6,7 @@ import { Money } from "../../components/money/Money";
 import { Badge, Button, Card } from "../../components/ui";
 import { ChevronDown, ChevronRight } from "../../components/ui/icons";
 import { chartSwatches } from "../../lib/overview";
-import { showsNative, useCurrency } from "../lib/currency";
+import { useCurrency } from "../lib/currency";
 import type { ScopedReport } from "../hooks/useLoaded";
 import { formatDayMonth } from "../../lib/istDate";
 import { CardsOrTable } from "./FigureCard";
@@ -135,8 +135,8 @@ const PartFigure: React.FC<{
               <span className="text-sm font-normal tabular-nums text-ink-muted">{amount.share_pct}%</span>
             )}
           </div>
-          {/* The total is in rupees, so dollars alone can't be compared with it. */}
-          {amount.native_value !== null && amount.value !== null && showsNative("USD", view) && (
+          {/* With both currencies on, the total is in rupees, so dollars alone can't be compared with it. */}
+          {amount.native_value !== null && amount.value !== null && view.choice === "original" && (
             <p className="text-sm text-ink-muted">
               <Money value={amount.value} privacy={privacy} keepCurrency />
             </p>

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
+import { CurrencyContext } from "../lib/currency";
 import { NO_DATA, YEAR } from "../testRange";
 import { SummaryV2, type SummaryV2Props } from "./SummaryV2";
 
@@ -235,6 +236,24 @@ describe("SummaryV2", () => {
     // Bank money has no asset type.
     rerender(<SummaryV2 {...props({ bucket: "nps" })} />);
     expect(screen.queryByRole("heading", { name: "Liquids" })).toBeNull();
+  });
+
+  it.each([
+    ["INR", "₹70,000", "₹9,000"],
+    ["USD", "$777.78", "$100.00"],
+  ] as const)("asks for one person's liquids and shows them in %s only", async (choice, total, wallet) => {
+    const view = { choice, usdRate: { rate: 90, date: "2026-12-24", source: "SBI" } };
+    render(
+      <CurrencyContext.Provider value={view}>
+        <SummaryV2 {...props({ panId: "id-Asha" })} />
+      </CurrencyContext.Provider>
+    );
+    const shown = await screen.findByRole("group", { name: "Total liquids" });
+    expect(fetched.filter((url) => url.startsWith("/api/liquids"))).toEqual(["/api/liquids?pan_id=id-Asha"]);
+    expect(shown.textContent).toContain(total);
+    const figure = screen.getByRole("group", { name: "US wallet" }).textContent;
+    expect(figure).toContain(wallet);
+    expect(figure).not.toContain(choice === "INR" ? "$" : "₹");
   });
 
   it("says when a section couldn't be loaded", async () => {
