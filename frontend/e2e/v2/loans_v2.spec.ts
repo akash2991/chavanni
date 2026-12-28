@@ -28,6 +28,9 @@ test("the page and its forms fit a phone and a desktop, and pass the accessibili
       const flat = page.getByRole("group", { name: "Sample Flat" });
       await flat.getByText("Who paid, and costs").click();
       await expect(flat.getByText("Stamp duty")).toBeVisible();
+      await expect(page.getByRole("group", { name: "Family loan, Kiran Rao" })).toBeHidden();
+      await page.getByText("Closed (1)").press("Enter");
+      await expect(page.getByRole("group", { name: "Family loan, Kiran Rao" })).toBeVisible();
       await check("Loans");
       for (const open of ["Edit: Home loan, Example Bank", "Balance: Home loan, Example Bank", "Payments: Home loan, Example Bank", "Owners: Sample Flat", "Value: Sample Flat"]) {
         await page.getByRole("button", { name: open }).click();
@@ -53,7 +56,7 @@ test("privacy mode hides amounts and people outside the family", async ({ page }
 test("a phone finds it under More", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 700 });
   await page.goto(server.url);
-  await page.getByRole("button", { name: /^More/ }).click();
+  await page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("button", { name: /^More/ }).click();
   await page.getByRole("menuitem", { name: "Loans" }).click();
   await expect(page.getByRole("heading", { name: "Loans", level: 1 })).toBeVisible();
 });

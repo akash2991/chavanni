@@ -107,7 +107,7 @@ def _details_dto(entry: Entry, labels: dict[str, str]) -> PropertyDetailsDto:
         price=entry["price"],
         owners=[
             LoanBorrowerDto(pan_id=o["person"]["id"], label=labels.get(o["person"]["id"], "—"), share=o["share"])
-            for o in entry["owners"]
+            for o in sorted(entry["owners"], key=lambda o: Decimal(o["share"]), reverse=True)
         ],
         parts=[PropertyPartDto(**paid(p)) for p in entry["parts"]], paid=total("parts"),
         costs=[PropertyCostDto(kind=masked(c["kind"]), **paid(c)) for c in entry["costs"]],

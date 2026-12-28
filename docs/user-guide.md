@@ -141,6 +141,7 @@ If an entry, edit, or delete would leave a sale larger than the recorded holding
 - **Balance** saves what a loan statement says is owed on a day. **Payments** links the bank payments that repaid the loan: one at a time, or everything the borrowers pay that payee. It suggests payments of the EMI amount, or that name the lender or a loan.
 - **A house:** add it in **Import & export → Add** as a custom asset of the type Property. Each owner adds a purchase with their part as the quantity, such as 0.6, the whole house's price as the price, and their part of stamp duty, registration and other costs as the fees. If it was paid in parts, add each part on its day. [`chavanni loans load`](cli-and-mcp.md#loans-file) does all of this from a file. Its card then shows who paid which part and the buying costs, and **Owners** changes the shares from the first purchase on.
 - **What a house is worth:** until you add a valuation, it counts at its purchase price, marked **Property not valued yet**. Invested includes what it cost, but gain, XIRR and TWR leave it out, so stamp duty and other costs don't look like a loss. Enter the whole house's value with **Value** on its card. It counts for every owner by share.
+- **Closed loans** are folded away at the end of the page and count for nothing after their closing date.
 - **A loan inside the family** cancels out in the family's net worth: one member owes it, the other is owed it.
 
 ## Quality and Reconcile

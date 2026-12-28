@@ -107,6 +107,17 @@ describe("LoansPage", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("folds closed loans away, after the property", async () => {
+    show(answer({ loans: [{ ...loan, id: 2, lender: "Old Bank", how: "closed", owed: "0.00", owed_here: "0.00", closed_on: "2026-07-01" }, loan] }));
+    await screen.findByRole("group", { name: "Home loan, Sample Bank" });
+    const old = screen.getByText("Closed (1)").closest("details")!;
+    expect(old.open).toBe(false);
+    expect(old.textContent).toContain("Old Bank");
+    expect(screen.getAllByRole("list").map((l) => l.getAttribute("aria-label")).filter(Boolean)).toEqual([
+      "Loans", "Property", "Closed loans",
+    ]);
+  });
+
   it("asks before it deletes a loan", async () => {
     const get = show(answer());
     fireEvent.click(await screen.findByRole("button", { name: "Edit: Home loan, Sample Bank" }));

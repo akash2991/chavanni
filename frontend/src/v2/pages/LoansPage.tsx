@@ -8,7 +8,7 @@ import { LoanCard, type LoanTask } from "../components/loans/LoanCard";
 import { AmountForm, LoanForm } from "../components/loans/LoanForm";
 import { LoanPayments } from "../components/loans/LoanPayments";
 import { OwnersForm, PropertyCard } from "../components/loans/PropertyCard";
-import { loanTitle, type Loans } from "../components/loans/loanText";
+import { loanTitle, type Loan, type Loans } from "../components/loans/loanText";
 import { useLoaded } from "../hooks/useLoaded";
 
 const Total: React.FC<{ label: string; value: string | null; privacy: boolean }> = ({ label, value, privacy }) => (
@@ -48,6 +48,22 @@ export const LoansPage: React.FC<{
   const loan = data?.loans.find((l) => l.id === open?.id);
   const home = data?.properties.find((p) => p.instrument_id === open?.id);
   const totals = data?.loans_total;
+  const closed = data?.loans.filter((l) => l.how === "closed") ?? [];
+  const cards = (label: string, loans: Loan[]) => (
+    <ul aria-label={label} className={GRID}>
+      {loans.map((l) => (
+        <li key={l.id} className="min-w-0">
+          <LoanCard
+            loan={l}
+            home={data?.properties.find((p) => p.instrument_id === l.property_id)?.name}
+            privacy={privacy}
+            onePerson={panId !== ""}
+            onTask={(task) => setOpen({ task, id: l.id })}
+          />
+        </li>
+      ))}
+    </ul>
+  );
   const add = (
     <Button variant="primary" onClick={() => setOpen({ task: "add", id: 0 })}>
       Add a loan
@@ -82,21 +98,7 @@ export const LoansPage: React.FC<{
           <Total label="Net worth" value={data.net_worth} privacy={privacy} />
         </div>
       )}
-      {data && data.loans.length > 0 && (
-        <ul aria-label="Loans" className={GRID}>
-          {data.loans.map((l) => (
-            <li key={l.id} className="min-w-0">
-              <LoanCard
-                loan={l}
-                home={data.properties.find((p) => p.instrument_id === l.property_id)?.name}
-                privacy={privacy}
-                onePerson={panId !== ""}
-                onTask={(task) => setOpen({ task, id: l.id })}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
+      {data && data.loans.length > closed.length && cards("Loans", data.loans.filter((l) => l.how !== "closed"))}
       {data && data.properties.length > 0 && (
         <section className="space-y-2">
           <h2 className="text-lg font-semibold tracking-tight">Property</h2>
@@ -108,6 +110,12 @@ export const LoansPage: React.FC<{
             ))}
           </ul>
         </section>
+      )}
+      {closed.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-lg font-semibold tracking-tight">Closed ({closed.length})</summary>
+          <div className="pt-2">{cards("Closed loans", closed)}</div>
+        </details>
       )}
       {data && open?.task === "add" && (
         <LoanForm data={data} loan={null} panId={panId} onClose={close} onSaved={saved} />
