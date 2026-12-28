@@ -47,8 +47,11 @@ const Points: React.FC<{ title: string; points: Point[]; privacy: boolean }> = (
 /** What stands out before the card is opened. */
 export const PaperMarks: React.FC<{ paper: Paper }> = ({ paper: p }) => {
   const watch = p.review?.watch.length ?? 0;
+  const matures = p.facts.find((f) => f.key === "maturity_date")?.text;
   return (
     <>
+      {p.finished === "matured" && matures && <p className="text-sm">Matured {withYear(matures)}.</p>}
+      {p.finished === "all_paid" && <p className="text-sm">All premiums paid.</p>}
       {p.cover_ended && (
         <p className="text-sm">Cover ended {withYear(p.cover_ended)}{!p.later_policy && ", no later policy found here"}.</p>
       )}

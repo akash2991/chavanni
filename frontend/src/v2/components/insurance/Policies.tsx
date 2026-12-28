@@ -155,7 +155,7 @@ const PolicyCard: React.FC<{ policy: Policy; privacy: boolean; decisions: Decisi
         {!ended && p.state !== "once" && !p.due_unseen && <> · next {p.next_expected ? nextText(p, p.next_expected) : "—"}</>}
       </p>}
       {p.standing === "unseen" && <p className="text-sm text-ink-muted">Last seen in the bank {formatDayMonth(p.last_paid ?? "")}{!p.said_month && ". You said it is still paid"}.</p>}
-      {p.due_unseen && <p className="text-sm">Due {!p.due_exact && "about "}{formatDayMonth(p.due_unseen)}, no payment found.</p>}
+      {p.due_unseen && <p className="text-sm">{p.paper?.finished === "last_unseen" ? "The last premium was due" : "Due"} {!p.due_exact && "about "}{formatDayMonth(p.due_unseen)}, no payment found.</p>}
       {p.paper && <PaperMarks paper={p.paper} />}
       {p.paper && <PaperMoney paper={p.paper} privacy={privacy} />}
       {mark && <p><Badge tone="warning">{mark}</Badge></p>}

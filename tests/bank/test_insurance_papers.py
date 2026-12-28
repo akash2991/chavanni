@@ -15,6 +15,8 @@ from chavanni.core.bank import insurance as work
 from chavanni.core.bank.choices_file import export_choices, read_choices, restore_choices
 from chavanni.core.bank.insurance_import import Imported, import_policy, read_policy_file
 from chavanni.core.bank.insurance_papers import PaperError, file_name, load_papers, read_paper
+from chavanni.core.bank.recurring import work_out_floor
+from chavanni.core.bank.store import PAYING, RecurringAnswer, set_recurring
 from tests.bank.test_insurance import hand, into, page
 from tests.bank.test_recurring import TODAY, bank, out, upi
 from tests.bank.world import World
@@ -111,6 +113,84 @@ def test_a_premium_due_by_the_papers_is_told_and_never_called_unpaid_without_pay
     assert (found.due_unseen(TODAY), figures.next_due) == (date(2026, 10, 8), date(2027, 10, 8))
     # Before that day nothing was missing: each was only late.
     assert only(world, date(2026, 10, 7))[0].due_unseen(date(2026, 10, 7)) is None
+
+
+def ends(last_due: str | None, every: str = "yearly", first_due: str = "2021-04-09", matures: str = "", **more: object) -> dict:
+    facts = [{"key": "maturity_date", "value": matures}] if matures else []
+    return policy(premium={"amount": "9000", "every": every, "first_due": first_due, "last_due": last_due}, facts=facts, **more)
+
+
+TWICE = [paid("2025-04-09", "9000"), paid("2026-04-11", "9000")]
+
+
+@pytest.mark.parametrize(("entry", "why", "unseen"), [
+    (ends("2026-04-09"), "all_paid", None),
+    # Cover for life goes on after the last premium.
+    (ends("2026-04-09", matures="2060-04-09"), "all_paid", None),
+    (ends("2032-04-09", matures="2026-12-19"), "matured", None),
+    (ends("2026-11-09", first_due="2021-11-09"), "last_unseen", date(2026, 11, 9)),
+])
+def test_a_policy_with_nothing_more_to_pay_is_counted_nowhere(
+    world: World, tmp_path: Path, entry: dict, why: str, unseen: date | None
+) -> None:
+    bank(world, [out("2025-04-09", upi("LIC BILLDESK", 1), "9000"), out("2026-04-11", upi("LIC BILLDESK", 2), "9000")])
+    load(world, tmp_path, {**entry, "payments": TWICE})
+    found, figures = only(world)
+    assert (found.state, figures.finished, figures.next_due, found.due_unseen(TODAY)) == ("ended", why, None, unseen)
+    assert page(world).yearly() == {}
+    repeats = work.find_payments(world.conn, world.book(), TODAY)
+    item, = repeats.stopped
+    assert (repeats.items, repeats.maybe, repeats.by_card) == ([], [], [])
+    assert (item.finished, item.standing, item.next, item.amount) == (why, "stopped", None, 9000)
+
+
+@pytest.mark.parametrize("entry", [
+    ends("2026-04-09", source="proposal"), ends("2032-04-09", matures="2026-01-09", source="proposal"),
+    ends("2027-04-09"), ends(None, matures="2030-04-09"),
+])
+def test_a_proposal_or_a_later_end_leaves_a_policy_counted(world: World, tmp_path: Path, entry: dict) -> None:
+    bank(world, [out("2025-04-09", upi("LIC BILLDESK", 1), "9000"), out("2026-04-11", upi("LIC BILLDESK", 2), "9000")])
+    load(world, tmp_path, {**entry, "payments": TWICE, "facts": entry["facts"]})
+    found, figures = only(world)
+    assert (found.state, figures.finished, figures.matured) == ("current", "", False)
+    assert page(world).yearly()["lic"].yearly == 9000
+    # The bank saw the last one two days late, but nothing is due after the last day.
+    assert found.item and found.item.next == (date(2027, 4, 9) if entry["premium"]["last_due"] == "2027-04-09" else date(2027, 4, 11))
+
+
+def test_a_monthly_policy_is_expected_up_to_its_last_day(world: World, tmp_path: Path) -> None:
+    days = [f"2026-{m:02d}-09" for m in range(5, 13)]
+    bank(world, [out(d, upi("LIC BILLDESK", n), "900") for n, d in enumerate(days)])
+    entry = {**ends("2026-12-09", "monthly", "2026-05-09"), "payments": [paid(d, "900") for d in days]}
+    load(world, tmp_path, entry)
+    assert only(world)[1].finished == "all_paid"
+    # Well after it nothing is missed.
+    assert only(world, date(2027, 1, 30))[0].state == "ended"
+    entry["premium"] = {**entry["premium"], "last_due": "2027-02-09"}
+    load(world, tmp_path, entry)
+    items = work.find_payments(world.conn, world.book(), TODAY).items
+    assert [m.total for m in work_out_floor(world.book(), items, None, TODAY).months] == [900] * 3 + [0] * 9
+
+
+def test_a_last_premium_that_someone_said_was_paid_isnt_missing(world: World, tmp_path: Path) -> None:
+    bank(world, [out("2024-11-09", upi("LIC BILLDESK", 1), "9000"), out("2025-11-09", upi("LIC BILLDESK", 2), "9000")], start="2024-01-01")
+    payments = [paid("2024-11-09", "9000"), paid("2025-11-09", "9000")]
+    load(world, tmp_path, {**ends("2026-11-09", first_due="2021-11-09"), "payments": payments})
+    last = max(world.book().txns, key=lambda t: t.posted).id
+    for month, why in ("2026-11", "all_paid"), ("2025-11", "last_unseen"), ("", "all_paid"):
+        set_recurring(world.conn, last, RecurringAnswer("insurance", "yearly", PAYING, None, month))
+        assert only(world)[1].finished == why
+
+
+def test_premiums_entered_by_hand_end_with_their_papers_too(world: World, tmp_path: Path) -> None:
+    bank(world, [])
+    hand(world, "9000", date(2026, 4, 11), last4="5678")
+    entry = policy(person="Asha", type="car", insurer="Sample Motor", last4="5678", facts=[], premium=ends("2026-04-09")["premium"])
+    load(world, tmp_path, entry)
+    assert (only(world)[0].state, only(world)[1].finished) == ("ended", "all_paid")
+    load(world, tmp_path, {**entry, "premium": ends("2032-04-09")["premium"]})
+    found, figures = only(world, date(2027, 5, 1))
+    assert (found.state, figures.finished, found.due_unseen(date(2027, 5, 1))) == ("current", "", date(2027, 4, 9))
 
 
 def test_a_premium_entered_by_hand_takes_its_papers_by_the_last_four(world: World, tmp_path: Path) -> None:

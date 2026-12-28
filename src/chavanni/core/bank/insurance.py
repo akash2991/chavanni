@@ -19,8 +19,9 @@ from chavanni.core.bank import insurance_claims as claims
 from chavanni.core.bank import insurance_store as ins
 from chavanni.core.bank import recurring_payees as who
 from chavanni.core.bank.book import BankBook, Txn
-from chavanni.core.bank.insurance_papers import Paper, load_papers
+from chavanni.core.bank.insurance_papers import POLICY, Paper, load_papers
 from chavanni.core.bank.narration import Party
+from chavanni.core.bank.periods import month_end
 from chavanni.core.bank.recurring import (
     IRREGULAR,
     UNSEEN,
@@ -29,6 +30,7 @@ from chavanni.core.bank.recurring import (
     Item,
     cost_of,
     find_recurring,
+    finish,
 )
 from chavanni.core.bank.store import PERSON, BankAccount, RecurringAnswer, load_recurring
 from chavanni.core.clock import add_months
@@ -47,6 +49,12 @@ PAID_ONCE = "once"
 ENDED = "ended"
 # Known only from its papers: no payment is linked to it.
 PAPER_ONLY = "paper"
+
+# Why nothing more is due, by the policy's own papers.
+MATURED = "matured"
+ALL_PAID = "all_paid"
+# The last premium's day has passed, and it wasn't found.
+LAST_UNSEEN = "last_unseen"
 
 # What Recurring calls a type that a person chose.
 _KIND = {ins.HEALTH: "Medical", ins.CAR: "Car", ins.TERM: "Term", ins.LIC: "LIC"}
@@ -138,7 +146,33 @@ def find_payments(conn: sqlite3.Connection, book: BankBook, today: date) -> Foun
         kind, chosen = _type_of_item(item, said)
         if kind and chosen:
             item.kind = _KIND.get(kind, item.kind)
+        paper = said.paper_of(item.payments)
+        if paper is None or paper.source != POLICY:
+            continue
+        if why := _finished(paper, item.payments, item, today):
+            finish(found, item, why, today)
+        elif ends := [d for d in (paper.premium and paper.premium.last(), paper.matures) if d]:
+            item.until = min(ends)
+            item.next = item.next and min(item.next, item.until)
     return found
+
+
+def _finished(paper: Paper, payments: Iterable[Txn], item: Item | None, today: date) -> str:
+    """Why nothing more is due; "" when something is, or when no policy says. A proposal proves nothing."""
+    if paper.source != POLICY:
+        return ""
+    if paper.matures and paper.matures <= today:
+        return MATURED
+    last = paper.premium.last() if paper.premium else None
+    paid = [t.posted for t in payments]
+    if paper.premium is None or last is None or not paid:
+        return ""
+    if item and item.standing == UNSEEN:
+        # Someone said it is still paid, perhaps up to which month.
+        paid.append(month_end(date.fromisoformat(f"{item.said_month}-01")) if item.said_month else today)
+    if max(paid) >= last - paper.premium.early():
+        return ALL_PAID
+    return LAST_UNSEEN if last < today else ""
 
 
 def _insurance_items(found: Found) -> list[Item]:
@@ -212,6 +246,8 @@ class PaperFigures:
     next_due: date | None
     # The last day of any cover, when that has passed.
     cover_ended: date | None
+    # `MATURED`, `ALL_PAID` or `LAST_UNSEEN`; "" while premiums go on.
+    finished: str
     later_policy: bool = False
 
     @property
@@ -222,32 +258,37 @@ class PaperFigures:
         return self.seen_total if self.due_count and not self.missing_years else None
 
 
-def _figures(paper: Paper, book: BankBook, today: date, *, said_paid: bool) -> PaperFigures:
+def _figures(
+    paper: Paper, book: BankBook, today: date, payments: Sequence[Txn] = (), *, said_paid: bool, finished: str
+) -> PaperFigures:
+    """`payments` are all the policy's own premiums, those entered by hand too."""
     linked = [t for t in book.txns if t.id in paper.payments]
     paid = [t for t in linked if t.debit and t.category == who.INSURANCE]
     got = [t for t in linked if t.credit and t.category == cat.INSURANCE_IN]
     premium = paper.premium
     dues = premium.dues(today) if premium else []
     # A premium paid a little early is still the one due next.
-    early = timedelta(days=min(45, (dues[1] - dues[0]).days // 4)) if len(dues) > 1 else timedelta(45)
-    unpaid = [
-        d for d, after in zip(dues, [*dues[1:], date.max][:len(dues)], strict=True)
-        if not any(d - early <= t.posted and (after == date.max or t.posted < after - early) for t in paid)
-    ]
-    matured = paper.matures is not None and paper.matures <= today
+    early = premium.early() if premium else timedelta()
+
+    def seen(n: int, among: Iterable[Txn]) -> bool:
+        end = dues[n + 1] - early if n + 1 < len(dues) else date.max
+        return any(dues[n] - early <= t.posted < end for t in among)
+
+    matured = finished == MATURED
     ends = [c.end for c in paper.covers if c.end]
     ended = max(ends) if ends and len(ends) == len(paper.covers) and paper.matures is None else None
     found = PaperFigures(
         paper, due_count=len(dues),
         due_total=premium.amount * len(dues) if premium and premium.amount is not None and dues else None,
         seen_count=len(paid), seen_total=sum((t.debit for t in paid), ZERO),
-        missing_years=sorted({d.year for d in unpaid}) if premium and premium.amount is None else [],
+        missing_years=sorted({d.year for n, d in enumerate(dues) if not seen(n, paid)}) if premium and premium.amount is None else [],
         received=sum((t.credit for t in got), ZERO) if got else None, gain=None, matured=matured,
         dues_known=bool(dues) and premium is not None and premium.every != ins.ONCE,
         # Said only of a policy whose payments are followed here.
-        due_unseen=dues[-1] if paid and not said_paid and dues and dues[-1] in unpaid else None,
-        next_due=premium.next_due(today) if premium else None,
-        cover_ended=ended if ended and ended < today else None,
+        due_unseen=premium.last() if premium and finished == LAST_UNSEEN
+        else dues[-1] if not finished and payments and not said_paid and dues and not seen(len(dues) - 1, payments) else None,
+        next_due=premium.next_due(today) if premium and not finished else None,
+        cover_ended=ended if ended and ended < today else None, finished=finished,
     )
     if matured and found.received is not None and found.premiums is not None:
         found.gain = found.received - found.premiums
@@ -278,7 +319,7 @@ class Policy:
     def due_unseen(self, today: date) -> date | None:
         """The first day one was due after the last payment, when that has passed and no one said it was paid."""
         item = self.item
-        if self.paper and self.paper.dues_known:
+        if self.paper and (self.paper.dues_known or self.paper.finished):
             return self.paper.due_unseen
         if not item or self.state == ENDED or item.every is IRREGULAR or item.summed or item.standing == UNSEEN:
             return None
@@ -349,9 +390,17 @@ def _add_papers(policies: list[Policy], book: BankBook, said: Said, today: date)
     left = {p.id: p for p in said.papers}
     for p in policies:
         if (paper := said.paper_of(p.payments)) and left.pop(paper.id, None):
-            p.paper = _figures(paper, book, today, said_paid=bool(p.item and p.item.standing == UNSEEN))
+            finished = p.item.finished if p.item else _finished(paper, p.payments, None, today)
+            if p.state == PAID_ONCE and finished == ALL_PAID:
+                # That it was paid once says it already.
+                finished = ""
+            said_paid = bool(p.item and p.item.standing == UNSEEN)
+            p.paper = _figures(paper, book, today, p.payments, said_paid=said_paid, finished=finished)
     policies += [
-        Policy(p.type, True, p.insurer, p.insurer, p.owner_id, PAPER_ONLY, [], paper=_figures(p, book, today, said_paid=False))
+        Policy(
+            p.type, True, p.insurer, p.insurer, p.owner_id, PAPER_ONLY, [],
+            paper=_figures(p, book, today, said_paid=False, finished=_finished(p, [], None, today)),
+        )
         for p in left.values()
     ]
     for p in policies:

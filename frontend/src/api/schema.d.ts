@@ -10753,8 +10753,17 @@ export interface components {
              * @description Only once it has matured and every premium is known.
              */
             gain: string | null;
-            /** Matured */
+            /**
+             * Matured
+             * @description The policy itself says so, not only a proposal.
+             */
             matured: boolean;
+            /**
+             * Finished
+             * @description Why no more premiums are due, by the policy itself. `last_unseen`: the last one's day passed and no payment was found.
+             * @enum {string}
+             */
+            finished: "" | "matured" | "all_paid" | "last_unseen";
             /**
              * Cover Ended
              * @description The last day of any cover, when that has passed.
@@ -14422,6 +14431,12 @@ export interface components {
             last_owner_label: string;
             /** Confirmed */
             confirmed: boolean;
+            /**
+             * Finished
+             * @description Why nothing more is due, by an insurance policy's own papers.
+             * @enum {string}
+             */
+            finished: "" | "matured" | "all_paid" | "last_unseen";
             /**
              * Why
              * @enum {string}

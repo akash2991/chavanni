@@ -151,6 +151,14 @@ def test_a_day_that_passed_without_a_payment_is_told_unless_someone_said_it_was_
     assert (policy.due_unseen(TODAY), policy.item and policy.item.said_month) == (None, "2026-12")
 
 
+def test_a_yearly_premium_entered_by_hand_stays_counted_when_it_is_overdue(world: World) -> None:
+    bank(world, [])
+    hand(world, day=date(2024, 6, 10))
+    policy, = page(world).policies
+    assert (policy.state, policy.due_unseen(TODAY)) == ("current", date(2025, 6, 10))
+    assert policy.item and (policy.item.standing, policy.item.yearly) == ("missed", 12000)
+
+
 def test_two_relatives_with_one_insurer_have_their_own_policies(world: World) -> None:
     # A rise like this joins one person's premiums, never two people's.
     bank(world, [out("2024-01-17", upi("TATA AIG GENERAL INS", 1), "30000")], start="2024-01-01")

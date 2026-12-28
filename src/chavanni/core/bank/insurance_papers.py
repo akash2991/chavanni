@@ -12,7 +12,7 @@ import re
 import sqlite3
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import PurePosixPath
 from typing import Any
@@ -28,7 +28,8 @@ FORMAT = "chavanni-insurance-policy"
 VERSION = 1
 
 # Where the facts come from: the policy itself, an agent's proposal, or the insurer's general wording.
-SOURCES = ("policy", "proposal", "wording")
+POLICY = "policy"
+SOURCES = (POLICY, "proposal", "wording")
 FILE_KINDS = ("schedule", "terms", "renewal", "receipt", "proposal", "other")
 AMOUNT_FACTS = ("sum_insured", "death_cover", "maturity_sum", "bonus")
 MATURITY_DATE = "maturity_date"
@@ -74,6 +75,16 @@ class PaperPremium:
         past = self.dues(today)
         due = add_months(self.first_due, len(past) * _MONTHS[self.every])
         return None if self.last_due and due > self.last_due else due
+
+    def last(self) -> date | None:
+        """The day the last one of all is due, where the papers say."""
+        if self.every == ONCE:
+            return self.first_due
+        return (self.dues(self.last_due) or [self.last_due])[-1] if self.last_due else None
+
+    def early(self) -> timedelta:
+        """How long before its day a premium can be paid and still be that one."""
+        return timedelta(days=min(45, _MONTHS.get(self.every, 12) * 30 // 4))
 
 
 @dataclass(frozen=True, slots=True)

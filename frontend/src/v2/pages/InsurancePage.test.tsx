@@ -97,7 +97,7 @@ const paper = (over: Partial<Paper>): Paper => ({
   premium: { amount: "12000.00", every: "yearly", first_due: "2020-01-15", last_due: "2025-01-15" },
   facts: [{ key: "nominee", money: false, text: "Sample Nominee", document: "schedule.pdf", file_id: "policy-1", page: 2 }],
   due_count: 6, due_total: "72000.00", seen_count: 1, seen_total: "12000.00", missing_years: [], received: "90000.00", gain: "18000.00",
-  matured: true, cover_ended: null, later_policy: false, ...over,
+  matured: true, finished: "matured", cover_ended: null, later_policy: false, ...over,
 });
 
 it("sets maturity money against the premiums the papers tell, and names who paid", async () => {
@@ -106,6 +106,22 @@ it("sets maturity money against the premiums the papers tell, and names who paid
   const card = screen.getByRole("group", { name: "LIC, Sample Plan ••1234, Ravi" });
   expect(card.textContent).toMatch(/Ravi, paid by Asha/);
   expect(card.textContent).toMatch(/6 premiums due by the papers₹72,000.*1 premium seen in the bank₹12,000.*Received₹90,000.*less premiums₹18,000/);
+});
+
+it("says why nothing more is due", async () => {
+  const last = { finished: "last_unseen" as const, matured: false };
+  const due = { state: "ended" as const, next_expected: null };
+  served = { ...DATA, policies: [
+    policy({ ...due, insurer: "First Life", paper: paper({ id: 1, finished: "all_paid", matured: false }) }),
+    policy({ ...due, insurer: "Second Life", due_exact: true, due_unseen: "2025-01-15", paper: paper({ id: 2, ...last }) }),
+    policy({ ...due, insurer: "Third Life", paper: paper({ id: 3, facts: [{ key: "maturity_date", money: false, text: "2025-02-03", document: null, file_id: null, page: null }] }) }),
+  ] };
+  await show();
+  const text = (name: string) => screen.getByRole("group", { name: new RegExp(`^${name}`) }).textContent;
+  expect(text("First Life")).toContain("All premiums paid.");
+  expect(text("First Life")).not.toMatch(/next/);
+  expect(text("Second Life")).toContain("The last premium was due 15 Jan 2025, no payment found.");
+  expect(text("Third Life")).toContain("Matured 3 Feb 2025.");
 });
 
 it("shows no gain, and which years are missing, when a premium isn't known", async () => {

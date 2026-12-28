@@ -154,6 +154,9 @@ class Item:
     covered_months: int = _YEAR_MONTHS
     # The month a person says it was last paid, such as 2026-01.
     said_month: str = ""
+    # From an insurance policy's own papers: why nothing more is due, else the last day that something is.
+    finished: str = ""
+    until: date | None = None
 
     @property
     def amount(self) -> Decimal:
@@ -597,7 +600,7 @@ def _standing(book: BankBook, s: _Series, every: Every, due: date, today: date) 
     last = s.paid[-1].txn.posted
     # No statement will show one entered by hand.
     accounts = {p.txn.account.id for p in s.paid[-6:] if p.txn.id > 0}
-    if not accounts:
+    if not accounts or s.paid[-1].txn.id < 0:
         return MISSED, None
     ends = [
         max((c.end for c in book.coverage if c.account_id == a and c.end >= last), default=last) for a in accounts
@@ -796,7 +799,9 @@ def find_recurring(
             else:
                 found.items.append(_last_known(item, s.said, today))
             continue
-        too_old = (today - item.last).days > s.every.days + s.every.over
+        # A premium entered by hand is in no statement, so an old one says nothing.
+        by_hand = s.paid[-1].txn.id < 0 and s.every.months >= 6
+        too_old = not by_hand and (today - item.last).days > s.every.days + s.every.over
         gone = item.standing == STOPPED or (item.standing == MISSED and s.verdict == _MAYBE)
         if item.latest < _MIN_MAYBE and (gone or s.verdict == _MAYBE):
             continue
@@ -820,11 +825,10 @@ def find_recurring(
             found.items.append(item)
     # A payee whose amount rose isn't also one that stopped.
     going = {(i.name, i.group) for i in found.items}
-    since = add_months(today, -2 * _YEAR_MONTHS)
     stopped = found.stopped
     found.stopped = [
         i for i in stopped
-        if i.last >= since and (i.confirmed or i.group in who.COMMITTED or (i.name, i.group) not in going)
+        if _lately(i, today) and (i.confirmed or i.group in who.COMMITTED or (i.name, i.group) not in going)
     ]
     shown = {i.id for i in found.stopped}
     found.older = [i for i in stopped if i.id not in shown]
@@ -832,6 +836,24 @@ def find_recurring(
         items.sort(key=lambda i: (-i.yearly, i.id))
     found.stopped.sort(key=lambda i: (i.last, i.id), reverse=True)
     return found
+
+
+def _lately(item: Item, today: date) -> bool:
+    return item.last >= add_months(today, -2 * _YEAR_MONTHS)
+
+
+def finish(found: Found, item: Item, why: str, today: date) -> None:
+    """Nothing more is due for this one, so it is counted nowhere and waited for no longer."""
+    item.finished = why
+    for items in (found.items, found.maybe, found.by_card):
+        if item in items:
+            items.remove(item)
+            # What it costs now was only of interest while it went on.
+            item.known, item.estimated = None, ""
+            (found.stopped if _lately(item, today) else found.older).append(item)
+            found.stopped.sort(key=lambda i: (i.last, i.id), reverse=True)
+    if item not in found.dismissed:
+        item.standing, item.next, item.statements_end = STOPPED, None, None
 
 
 def _pool_single_bills(by_payee: dict[str, list[Paid]]) -> None:
@@ -966,7 +988,8 @@ def _months(items: Iterable[Item], today: date) -> list[DueMonth]:
         if item.every is MONTHLY or item.every is IRREGULAR:
             # One paid at odd times has no known day, so each month has its share.
             for m in months.values():
-                m.by_group[item.group] = m.by_group.get(item.group, ZERO) + item.yearly / _YEAR_MONTHS
+                if item.until is None or m.month <= item.until:
+                    m.by_group[item.group] = m.by_group.get(item.group, ZERO) + item.yearly / _YEAR_MONTHS
             continue
         if item.next is None:
             continue
@@ -977,7 +1000,7 @@ def _months(items: Iterable[Item], today: date) -> list[DueMonth]:
         if item.last >= first:
             days.insert(0, item.last)
         for day in days:
-            if m := months.get(month_start(day)):
+            if (item.until is None or day <= item.until) and (m := months.get(month_start(day))):
                 m.by_group[item.group] = m.by_group.get(item.group, ZERO) + item.amount
                 m.dues.append((day, item))
     for m in months.values():

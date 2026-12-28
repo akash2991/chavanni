@@ -119,7 +119,10 @@ class InsurancePaperDto(BaseModel):
     missing_years: list[int] = Field(description="Years whose premium neither the papers nor the bank tell.")
     received: str | None = Field(description="Null while no money from the insurer is linked.")
     gain: str | None = Field(description="Only once it has matured and every premium is known.")
-    matured: bool
+    matured: bool = Field(description="The policy itself says so, not only a proposal.")
+    finished: Literal["", "matured", "all_paid", "last_unseen"] = Field(
+        description="Why no more premiums are due, by the policy itself. `last_unseen`: the last one's day passed and no payment was found."
+    )
     cover_ended: str | None = Field(description="The last day of any cover, when that has passed.")
     later_policy: bool = Field(description="Whether another policy of this type covers the same person now.")
 
@@ -392,14 +395,15 @@ def get_insurance(
             ),
             files=[PaperFileDto(file_id=ids[x.name], name=x.name, kind=x.kind) for x in p.files],
             due_count=f.due_count, due_total=_known(f.due_total), seen_count=f.seen_count, seen_total=_text(f.seen_total),
-            missing_years=f.missing_years, received=_known(f.received), gain=_known(f.gain), matured=f.matured,
+            missing_years=f.missing_years, received=_known(f.received), gain=_known(f.gain), matured=f.matured, finished=f.finished,
             cover_ended=_day_text(f.cover_ended), later_policy=f.later_policy,
         )
 
     def policy(p: work.Policy) -> InsurancePolicyDto:
         i, last = p.item, p.payments[0] if p.payments else None
-        by_paper = p.paper is not None and p.paper.dues_known
-        following = p.paper.next_due if p.paper and by_paper else i and i.next
+        by_paper, unseen = p.paper is not None and p.paper.dues_known, p.due_unseen(today)
+        # A proposal's dates can be over while premiums go on.
+        following = (p.paper and by_paper and p.paper.next_due) or (i and i.next)
         return InsurancePolicyDto(
             id=p.id, type=p.type or None, chosen=p.chosen, insurer=masked(p.name),
             last4=p.paper.paper.last4 if p.paper else next((n for t in p.payments if (n := last4.get(-t.id))), ""),
@@ -407,7 +411,7 @@ def get_insurance(
             every=i and i.every.key, last_amount=last and _text(last.amount), last_paid=last and last.posted.isoformat(),
             amount=_text(i.amount) if i else last and _text(last.amount), paper=p.paper and paper(p.paper), yearly=_text(i.yearly) if i else None,
             next_expected=_day_text(following) if following and following >= today else None,
-            due_exact=by_paper, due_unseen=_day_text(p.due_unseen(today)), said_month=(i and i.said_month) or None,
+            due_exact=p.paper is not None and (by_paper or bool(p.paper.finished)) and bool(unseen or p.paper.next_due), due_unseen=_day_text(unseen), said_month=(i and i.said_month) or None,
             separated=any(t.id in parts for t in p.payments),
             standing=i and i.standing,
             statements_end=i.statements_end.isoformat() if i and i.statements_end else None,

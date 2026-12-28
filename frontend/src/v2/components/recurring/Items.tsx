@@ -21,6 +21,9 @@ const WHY: Record<string, string> = {
   old_statement: "No newer statement, so it may have ended.",
 };
 
+/** Why an insurance policy needs no more premiums, by its papers. */
+const FINISHED = { matured: "matured", all_paid: "all premiums paid", last_unseen: "last premium not seen" };
+
 const Payments: React.FC<{ item: RecurringItem; privacy: boolean }> = ({ item, privacy }) => (
   <div>
     <ul className="max-h-56 space-y-1 overflow-y-auto" tabIndex={0} aria-label={`Payments: ${itemName(item, privacy)}`}>
@@ -225,6 +228,7 @@ export const Past: React.FC<{
               <div className="break-words [overflow-wrap:anywhere]">{itemName(i, privacy)}</div>
               <div className="text-sm text-ink-muted">
                 {i.owner_label} · last paid {formatDayMonth(i.last_paid)}
+                {i.finished && ` · ${FINISHED[i.finished]}`}
               </div>
             </div>
             <div className="shrink-0 text-right">

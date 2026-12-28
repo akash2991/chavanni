@@ -81,6 +81,9 @@ class RecurringItemDto(BaseModel):
     owner_label: str
     last_owner_label: str = Field(description="Who made the last payment, which can be a relative.")
     confirmed: bool
+    finished: Literal["", "matured", "all_paid", "last_unseen"] = Field(
+        description="Why nothing more is due, by an insurance policy's own papers."
+    )
     why: Literal["", "too_few", "own_account", "maybe_family", "old_statement", "unclear"]
     card_since: bool = Field(description="It stopped, and this person paid card bills since.")
     payment_count: int
@@ -210,7 +213,7 @@ def get_recurring(request: Request, conn: DbDep, owner: OwnerQuery = None) -> Re
             last_paid=i.last.isoformat(), next_expected=i.next and i.next.isoformat(), standing=i.standing,
             statements_end=i.statements_end and i.statements_end.isoformat(), owner_id=i.owner_id,
             owner_label=labels[i.owner_id], last_owner_label=labels[i.last_owner_id], confirmed=i.confirmed,
-            why=i.why, card_since=i.card_since, payment_count=len(i.payments),
+            finished=i.finished, why=i.why, card_since=i.card_since, payment_count=len(i.payments),
             payments=[
                 RecurringPaymentDto(
                     txn_id=t.id, day=t.posted.isoformat(), amount=_text(t.debit), account=t.account.label if t.id > 0 else t.account.bank,

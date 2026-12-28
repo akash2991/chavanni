@@ -75,6 +75,12 @@ describe("RecurringPage", () => {
     expect(screen.getAllByText("Statement needed")).toHaveLength(1);
   });
 
+  it("says why a finished policy stopped", async () => {
+    serve(report({ stopped: [item({ id: 9, name: "Sample Life", group: "insurance", every: "yearly", standing: "stopped", finished: "all_paid" })] }));
+    show();
+    expect(await screen.findByText(/last paid 2 Dec.* · all premiums paid/)).toBeTruthy();
+  });
+
   it("counts an offered payment when told to", async () => {
     serve(report({ maybe: [item({ id: 9, name: "To Asha", group: "loan", why: "own_account" })] }));
     show();
