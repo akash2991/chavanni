@@ -74,7 +74,7 @@ def checked_rule(
     return RentRule(payer, receiver, start, end, amount)
 
 
-def add_rent_rule(
+def add_rent_rule(  # noqa: V103 -- for a script; the web app saves a rule with Undo
     conn: sqlite3.Connection, *, payer: str, receiver: str, start: date, end: date | None = None,
     amount: Decimal | None = None,
 ) -> RentRule:
