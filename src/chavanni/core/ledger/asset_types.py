@@ -1,4 +1,4 @@
-"""What a custom asset is, when its owner says so: a property or an ESOP. Kept in its metadata."""
+"""What a custom asset is, when its owner says so: a property, an ESOP or a PMS. Kept in its metadata."""
 
 from __future__ import annotations
 
@@ -7,14 +7,24 @@ import sqlite3
 from collections.abc import Mapping
 
 ASSET_TYPE_KEY = "asset_type"
+# Who runs a PMS account, as its owner names them.
+MANAGER_KEY = "pms_manager"
+MANAGER_MAX = 80
 PROPERTY = "property"
 ESOP = "esop"
-ASSET_TYPE_LABELS = {PROPERTY: "Property", ESOP: "ESOPs"}
+PMS = "pms"
+ASSET_TYPE_LABELS = {PROPERTY: "Property", ESOP: "ESOPs", PMS: "PMS"}
 
 
 def asset_type_of(kind: str, metadata: Mapping[str, object]) -> str | None:
     saved = metadata.get(ASSET_TYPE_KEY)
     return saved if kind == "custom" and isinstance(saved, str) and saved in ASSET_TYPE_LABELS else None
+
+
+def manager_of(kind: str, metadata: Mapping[str, object]) -> str | None:
+    """The company that runs a PMS account. None when nobody has named it."""
+    saved = metadata.get(MANAGER_KEY)
+    return saved if asset_type_of(kind, metadata) == PMS and isinstance(saved, str) and saved else None
 
 
 def clean_asset_type(raw: str | None, kind: str) -> str | None:
@@ -29,19 +39,50 @@ def clean_asset_type(raw: str | None, kind: str) -> str | None:
     return text
 
 
+def _saved(conn: sqlite3.Connection, instrument_id: int) -> tuple[str, dict[str, object]]:
+    row = conn.execute("SELECT kind, metadata FROM instruments WHERE id = ?", (instrument_id,)).fetchone()
+    if row is None:
+        raise LookupError("This asset isn't in your records.")
+    metadata = json.loads(row["metadata"] or "{}")
+    return str(row["kind"]), metadata if isinstance(metadata, dict) else {}
+
+
+def _store(conn: sqlite3.Connection, instrument_id: int, metadata: Mapping[str, object]) -> None:
+    conn.execute(
+        "UPDATE instruments SET metadata = ? WHERE id = ?",
+        (json.dumps(metadata, sort_keys=True), instrument_id),
+    )
+
+
 def save_asset_type(conn: sqlite3.Connection, instrument_id: int, asset_type: str) -> None:
     """Mark a saved custom asset. One already marked as something else is left alone, with an error."""
-    row = conn.execute("SELECT kind, metadata FROM instruments WHERE id = ?", (instrument_id,)).fetchone()
-    metadata = json.loads(row["metadata"] or "{}")
-    saved = asset_type_of(row["kind"], metadata)
+    kind, metadata = _saved(conn, instrument_id)
+    saved = asset_type_of(kind, metadata)
     if saved == asset_type:
         return
     if saved is not None:
         raise ValueError(
             f"An asset with this name is already saved under {ASSET_TYPE_LABELS[saved]}. Use another name."
         )
-    metadata[ASSET_TYPE_KEY] = asset_type
-    conn.execute(
-        "UPDATE instruments SET metadata = ? WHERE id = ?",
-        (json.dumps(metadata, sort_keys=True), instrument_id),
-    )
+    _store(conn, instrument_id, {**metadata, ASSET_TYPE_KEY: asset_type})
+
+
+def change_asset_type(
+    conn: sqlite3.Connection, instrument_id: int, asset_type: str | None, manager: str | None = None
+) -> None:
+    """Say what a saved custom asset is, whatever it was before. None makes it a plain custom asset."""
+    kind, metadata = _saved(conn, instrument_id)
+    if kind != "custom":
+        raise ValueError("An asset type is only for custom assets.")
+    chosen = clean_asset_type(asset_type, kind)
+    name = " ".join((manager or "").split())
+    if name and chosen != PMS:
+        raise ValueError("Only a PMS has a portfolio manager.")
+    if len(name) > MANAGER_MAX:
+        raise ValueError(f"The manager's name can't be longer than {MANAGER_MAX} letters.")
+    kept = {k: v for k, v in metadata.items() if k not in (ASSET_TYPE_KEY, MANAGER_KEY)}
+    if chosen:
+        kept[ASSET_TYPE_KEY] = chosen
+    if name:
+        kept[MANAGER_KEY] = name
+    _store(conn, instrument_id, kept)

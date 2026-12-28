@@ -17,6 +17,7 @@ from chavanni.core.analytics.holdings_split import (
     split_by_person,
 )
 from chavanni.core.analytics.returns import XirrResult, portfolio_totals
+from chavanni.core.ledger.asset_types import manager_of
 from chavanni.core.ledger.engine import foreign_holding_breakdowns
 from chavanni.core.ledger.models import HoldingSummary
 from chavanni.core.log_redaction import redact_text
@@ -64,6 +65,7 @@ class HoldingRowDto(BaseModel):
     has_units: bool
     units: str = Field(description="Unrounded enough to check the lines against.")
     deposit: DepositFiguresDto | None
+    manager: str | None = Field(description="Who runs a PMS account, when its owner has named them.")
     people: list[HoldingPersonDto] = Field(description="Empty when one person is chosen.")
     gaps: dict[str, str] = Field(
         description="Total less the lines, by figure, where they don't agree. Empty when they do."
@@ -165,6 +167,7 @@ def get_holdings_v2(
 
         def row(instrument_id: int) -> HoldingRowDto:
             h, native = whole[instrument_id]
+            inst = ledger.instruments[instrument_id]
             own = [(o, *held[instrument_id]) for o, held in by_owner.items() if instrument_id in held]
             split = split_by_person(h, native, own) if pan is None else None
             return HoldingRowDto(
@@ -172,6 +175,7 @@ def get_holdings_v2(
                 has_units=has_units(h),
                 units=f"{h.units:.8f}",
                 deposit=_deposit_dto(deposit_figures(ledger, replay, instrument_id, pan=pan)),
+                manager=manager_of(inst.kind, inst.metadata),
                 people=[
                     person_dto(
                         line, deposit_figures(ledger, replay, instrument_id, pan=line.owner_pan)

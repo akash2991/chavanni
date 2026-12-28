@@ -201,6 +201,7 @@ def test_mcp_readonly_tools(tmp_path: Path) -> None:
             "gold",
             "silver",
             "property",
+            "pms",
             "fixed_gold",
             "stocks",
             "equity",

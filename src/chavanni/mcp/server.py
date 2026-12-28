@@ -536,6 +536,7 @@ BucketFilter = Literal[
     "gold",
     "silver",
     "property",
+    "pms",
     "fixed_gold",
     "stocks",
     "equity",

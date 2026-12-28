@@ -2351,6 +2351,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/instruments/{instrument_id}/asset-type": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Asset Type */
+        get: operations["get_asset_type_api_instruments__instrument_id__asset_type_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Patch Asset Type */
+        patch: operations["patch_asset_type_api_instruments__instrument_id__asset_type_patch"];
+        trace?: never;
+    };
     "/api/jobs": {
         parameters: {
             query?: never;
@@ -4183,6 +4201,29 @@ export interface components {
             own_day_rate: string | null;
             /** Own Day Rate Date */
             own_day_rate_date: string | null;
+        };
+        /** AssetTypeDto */
+        AssetTypeDto: {
+            /** Asset Type */
+            asset_type: string | null;
+            /**
+             * Manager
+             * @description Who runs a PMS account. None when not entered.
+             */
+            manager: string | null;
+        };
+        /** AssetTypeRequest */
+        AssetTypeRequest: {
+            /**
+             * Asset Type
+             * @description 'property', 'esop' or 'pms'. None for a plain custom asset.
+             */
+            asset_type?: string | null;
+            /**
+             * Manager
+             * @description Who runs a PMS account.
+             */
+            manager?: string | null;
         };
         /** AssetTypeSplitDto */
         AssetTypeSplitDto: {
@@ -9070,6 +9111,11 @@ export interface components {
             units: string;
             deposit: components["schemas"]["DepositFiguresDto"] | null;
             /**
+             * Manager
+             * @description Who runs a PMS account, when its owner has named them.
+             */
+            manager: string | null;
+            /**
              * People
              * @description Empty when one person is chosen.
              */
@@ -10239,7 +10285,7 @@ export interface components {
             indian_listed?: boolean | null;
             /**
              * Asset Type
-             * @description What a custom asset is: 'property' or 'esop'. Each has its own asset filter.
+             * @description What a custom asset is: 'property', 'esop' or 'pms'. Each has its own asset filter.
              */
             asset_type?: string | null;
             /**
@@ -19586,6 +19632,72 @@ export interface operations {
             };
         };
     };
+    get_asset_type_api_instruments__instrument_id__asset_type_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                instrument_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetTypeDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_asset_type_api_instruments__instrument_id__asset_type_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                instrument_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssetTypeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetTypeDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_jobs_api_jobs_get: {
         parameters: {
             query?: never;
@@ -21158,7 +21270,7 @@ export interface operations {
         parameters: {
             query?: {
                 pan_id?: string | null;
-                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "metals" | "gold" | "silver" | "property" | "fixed_gold" | "stocks" | "equity";
+                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
                 as_of?: string | null;
             };
             header?: never;
@@ -21220,7 +21332,7 @@ export interface operations {
         parameters: {
             query?: {
                 pan_id?: string | null;
-                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "metals" | "gold" | "silver" | "property" | "fixed_gold" | "stocks" | "equity";
+                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
                 as_of?: string | null;
             };
             header?: never;
@@ -21282,7 +21394,7 @@ export interface operations {
         parameters: {
             query?: {
                 pan_id?: string | null;
-                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "metals" | "gold" | "silver" | "property" | "fixed_gold" | "stocks" | "equity";
+                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
                 as_of?: string | null;
                 limit?: number;
                 offset?: number;
@@ -21346,7 +21458,7 @@ export interface operations {
         parameters: {
             query?: {
                 pan_id?: string | null;
-                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "metals" | "gold" | "silver" | "property" | "fixed_gold" | "stocks" | "equity";
+                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
                 as_of?: string | null;
             };
             header?: never;
@@ -21409,7 +21521,7 @@ export interface operations {
             query?: {
                 pan_id?: string | null;
                 instrument_id?: number | null;
-                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "metals" | "gold" | "silver" | "property" | "fixed_gold" | "stocks" | "equity";
+                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
                 as_of?: string | null;
                 limit?: number;
                 offset?: number;
@@ -21539,7 +21651,7 @@ export interface operations {
         parameters: {
             query?: {
                 pan_id?: string | null;
-                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "metals" | "gold" | "silver" | "property" | "fixed_gold" | "stocks" | "equity";
+                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
             };
             header?: never;
             path?: never;
@@ -21724,7 +21836,7 @@ export interface operations {
             query?: {
                 pan_id?: string | null;
                 fy?: string | null;
-                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "metals" | "gold" | "silver" | "property" | "fixed_gold" | "stocks" | "equity";
+                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
                 limit?: number;
             };
             header?: never;
@@ -21786,7 +21898,7 @@ export interface operations {
         parameters: {
             query?: {
                 pan_id?: string | null;
-                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "metals" | "gold" | "silver" | "property" | "fixed_gold" | "stocks" | "equity";
+                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
                 as_of?: string | null;
                 top_n?: number;
                 min_overlap_pct?: number;

@@ -50,6 +50,12 @@ const SECTION_COPY: Record<string, SectionEmptyCopy> = {
     body: "Add your PPF account manually: choose PPF as the asset kind, then enter its balance and contributions.",
     byHand: true,
   },
+  pms: {
+    title: "No PMS in this view yet",
+    body: "Add one manually: choose PMS as the asset kind, then enter what you paid in and what it is worth today.",
+    note: "For one you already added as a custom asset, open it in Holdings and choose PMS as its asset type.",
+    byHand: true,
+  },
   property: {
     title: "No property in this view yet",
     body: "Add one manually: choose Property as the asset kind, then enter what you paid and what it is worth today.",

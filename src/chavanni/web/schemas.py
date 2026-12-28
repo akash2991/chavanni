@@ -3652,7 +3652,7 @@ class ManualEventRequest(BaseModel):
     )
     asset_type: str | None = Field(
         default=None,
-        description="What a custom asset is: 'property' or 'esop'. Each has its own asset filter.",
+        description="What a custom asset is: 'property', 'esop' or 'pms'. Each has its own asset filter.",
     )
     quantity: str = "1"
     price: str = "1"
