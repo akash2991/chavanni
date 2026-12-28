@@ -10712,7 +10712,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "policy" | "proposal" | "wording";
+            source: "policy" | "proposal" | "wording" | "notes";
             premium: components["schemas"]["PaperPremiumDto"] | null;
             /** Covers */
             covers: components["schemas"]["PaperCoverDto"][];

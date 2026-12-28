@@ -27,9 +27,10 @@ from chavanni.core.log_redaction import mask_pans_in_text
 FORMAT = "chavanni-insurance-policy"
 VERSION = 1
 
-# Where the facts come from: the policy itself, an agent's proposal, or the insurer's general wording.
+# Where the facts come from: the policy itself, an agent's proposal, the insurer's general wording, or the family's notes.
 POLICY = "policy"
-SOURCES = (POLICY, "proposal", "wording")
+NOTES = "notes"
+SOURCES = (POLICY, "proposal", "wording", NOTES)
 FILE_KINDS = ("schedule", "terms", "renewal", "receipt", "proposal", "other")
 AMOUNT_FACTS = ("sum_insured", "death_cover", "maturity_sum", "bonus")
 MATURITY_DATE = "maturity_date"

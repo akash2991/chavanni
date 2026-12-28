@@ -173,7 +173,7 @@ One file for each insurance policy. Only `format`, `version`, `person`, `type`, 
 ```
 
 - `person` is who is insured. Whoever paid is known from `payments`; one bank payment belongs to one policy.
-- `type`: `health`, `car`, `term` or `lic`. `source`: `policy`, `proposal` or `wording` (the insurer's general terms).
+- `type`: `health`, `car`, `term` or `lic`. `source`: `policy`, `proposal`, `wording` (the insurer's general terms) or `notes` (your own).
 - `every`: `monthly`, `quarterly`, `half_yearly`, `yearly` or `once`. `amount` can be `null` when only the dates are known.
 - Fact keys with an amount: `sum_insured`, `death_cover`, `maturity_sum`, `bonus`. With a date: `maturity_date`, `renewal_date`. With text: `covered`, `waiting_period`, `room_rent`, `co_pay`, `deductible`, `no_claim_bonus`, `nominee`, `add_ons`, `claim_rules`, `note`. A key can come more than once.
 - `documents` are PDFs, by their path from the file's own folder. `kind`: `schedule`, `terms`, `renewal`, `receipt`, `proposal` or `other`.

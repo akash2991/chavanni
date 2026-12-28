@@ -14,6 +14,7 @@ const SOURCE: Record<Paper["source"], string> = {
   policy: "",
   proposal: "From a proposal, not the policy",
   wording: "From the general wording: it doesn't say who is covered or for how much",
+  notes: "From your own notes, not the policy",
 };
 
 const FACTS: Record<string, string> = {

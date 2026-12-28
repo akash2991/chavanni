@@ -19,7 +19,7 @@ from chavanni.core.bank import insurance_claims as claims
 from chavanni.core.bank import insurance_store as ins
 from chavanni.core.bank import recurring_payees as who
 from chavanni.core.bank.book import BankBook, Txn
-from chavanni.core.bank.insurance_papers import POLICY, Paper, load_papers
+from chavanni.core.bank.insurance_papers import NOTES, POLICY, Paper, load_papers
 from chavanni.core.bank.narration import Party
 from chavanni.core.bank.periods import month_end
 from chavanni.core.bank.recurring import (
@@ -141,13 +141,20 @@ def find_payments(conn: sqlite3.Connection, book: BankBook, today: date) -> Foun
     answers = load_recurring(conn) | {
         -p.id: RecurringAnswer(who.INSURANCE, p.every, chosen_at=p.created_at) for p in said.premiums if p.id in left
     }
-    found = find_recurring(book, answers, today, by_hand, said.parts)
+    rhythms = {f"paper-{p.id}": p.premium.every for p in said.papers if p.premium and p.source in (POLICY, NOTES)}
+    found = find_recurring(book, answers, today, by_hand, said.parts, rhythms)
     for item in _insurance_items(found):
         kind, chosen = _type_of_item(item, said)
         if kind and chosen:
             item.kind = _KIND.get(kind, item.kind)
         paper = said.paper_of(item.payments)
-        if paper is None or paper.source != POLICY:
+        if paper is None or paper.source not in (POLICY, NOTES):
+            continue
+        fixed = paper.premium.amount if paper.premium and paper.type in (ins.LIC, ins.TERM) else None
+        if fixed is not None and item.known is None and fixed < item.latest:
+            # Life premiums stay the same: the rest is late interest, or a second premium paid with it.
+            item.known = fixed
+        if paper.source != POLICY:
             continue
         if why := _finished(paper, item.payments, item, today):
             finish(found, item, why, today)

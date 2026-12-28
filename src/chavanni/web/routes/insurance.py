@@ -106,7 +106,7 @@ class InsurancePaperDto(BaseModel):
     name: str
     insured_id: str
     insured_label: str
-    source: Literal["policy", "proposal", "wording"]
+    source: Literal["policy", "proposal", "wording", "notes"]
     premium: PaperPremiumDto | None
     covers: list[PaperCoverDto]
     facts: list[PaperFactDto]

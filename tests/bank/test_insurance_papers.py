@@ -305,3 +305,21 @@ def test_the_command_saves_only_when_asked(
     said = capsys.readouterr().out
     assert "Would save     one.json" in said and "NOT READ       bad.json" in said
     assert "123456789" not in said
+
+
+def test_the_familys_notes_say_how_often_and_how_much(world: World, tmp_path: Path) -> None:
+    # Paid late, with interest, once for two half years, and by two people: dates alone look yearly.
+    days = [("2024-01-10", "7100"), ("2024-10-08", "14600"), ("2025-08-20", "7200"), ("2026-09-03", "7350")]
+    bank(world, [out(day, upi("LIC BILLDESK", n), amount) for n, (day, amount) in enumerate(days, 1)], start="2024-01-01")
+    notes = policy(
+        source="notes", facts=[], payments=[paid(*d) for d in days],
+        premium={"amount": "7000", "every": "half_yearly", "first_due": None, "last_due": None},
+    )
+    load(world, tmp_path, notes)
+    found, _ = only(world)
+    assert found.item is not None
+    assert (found.item.every.key, found.item.yearly, len(found.payments)) == ("half_yearly", 14000, 4)
+    # A proposal says what was offered, not what is paid.
+    load(world, tmp_path, {**notes, "source": "proposal"})
+    found, _ = only(world)
+    assert found.item is None or found.item.yearly != 14000

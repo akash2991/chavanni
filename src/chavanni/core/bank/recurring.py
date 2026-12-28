@@ -722,12 +722,13 @@ class Found:
 
 def find_recurring(
     book: BankBook, answers: Mapping[int, RecurringAnswer], today: date, by_hand: Sequence[Txn] = (),
-    parts: Mapping[int, str] | None = None,
+    parts: Mapping[int, str] | None = None, rhythms: Mapping[str, str] | None = None,
 ) -> Found:
     """`book` needs its categories. `answers` are the person's own, by payment.
 
     `by_hand` are premiums that no statement shows, with ids below zero. `parts` are
-    premiums a person told apart, each with the policy it is of.
+    premiums a person told apart, each with the policy it is of. `rhythms` say how often a policy
+    is paid, where that is known.
     """
     every_txn = sorted([*book.txns, *by_hand], key=lambda t: t.posted) if by_hand else book.txns
     paid = who.repeatable([t for t in every_txn if t.posted <= today])
@@ -737,6 +738,9 @@ def find_recurring(
         if p.group != who.INSURANCE:
             by_payee[p.payee].append(p)
     series = _policies([p for p in paid if p.group == who.INSURANCE])
+    for s in series:
+        if known := EVERY.get((rhythms or {}).get(s.paid[-1].part, "")):
+            s.every, s.verdict, s.why = known, _SURE, ""
     _pool_single_bills(by_payee)
     for ps in by_payee.values():
         for s in _of_payee(ps, book, today):
