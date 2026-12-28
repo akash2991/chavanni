@@ -22,6 +22,20 @@ from typing import Any
 from chavanni.core.bank import categories as cat
 from chavanni.core.bank.family_rent import RentRuleError, checked_rule
 from chavanni.core.bank.huf_links import HufLinkError, link_huf
+from chavanni.core.bank.insurance import shape_fault
+from chavanni.core.bank.insurance_store import (
+    TYPES,
+    HandPremium,
+    InsuranceAnswer,
+    InsuranceError,
+    add_premium,
+    checked_premium,
+    load_insurance,
+    load_insurers,
+    load_premiums,
+    set_insurance,
+    set_insurer,
+)
 from chavanni.core.bank.reconcile import Movement, load_movements
 from chavanni.core.bank.recurring import answer_fault
 from chavanni.core.bank.schema import ensure_bank_schema, get_meta, now_text
@@ -65,6 +79,9 @@ LOANS = "loans"
 PROPERTIES = "properties"
 FAMILY_RENT = "family_rent"
 RENT_RULES = "family_rent_rules"
+INSURANCE = "insurance"
+INSURERS = "insurers"
+PREMIUMS = "insurance_premiums"
 
 LABELS = {
     CATEGORIES: "Categories you chose", RULES: "Payee rules (loans included)",
@@ -72,6 +89,8 @@ LABELS = {
     FAMILY_NAMES: "Family names", HUF_PANS: "HUF PAN links", LIMIT: "Small-amount limit",
     RECURRING: "Payments that repeat, or don't",
     RENT_RULES: "Rules for rent within the family", FAMILY_RENT: "Family transfers that are rent, or aren't",
+    INSURANCE: "What insurance payments are for", INSURERS: "What an insurer covers",
+    PREMIUMS: "Premiums entered by hand",
     PROPERTIES: "Properties", LOANS: "Loans you owe",
 }
 
@@ -271,6 +290,19 @@ def _choices(conn: sqlite3.Connection) -> Entry:
         FAMILY_RENT: [
             {"payment": payments[txn_id], "rent": is_rent} for txn_id, is_rent in load_rent_choices(conn).items()
         ],
+        INSURANCE: [
+            {"payment": payments[txn_id], "type": a.type, "kind": a.kind}
+            # The newest answer about a policy counts, so the order is kept.
+            for txn_id, a in sorted(load_insurance(conn).items(), key=lambda r: (r[1].chosen_at, r[0]))
+        ],
+        INSURERS: [{"payee": payee, "type": kind} for payee, kind in load_insurers(conn).items()],
+        PREMIUMS: [
+            {
+                "owner": people.get(p.owner_id, {"id": p.owner_id}), "type": p.type, "insurer": p.insurer,
+                "amount": f"{p.amount:.2f}", "date": p.paid_on.isoformat(), "every": p.every, "last4": p.last4,
+            }
+            for p in load_premiums(conn)
+        ],
         LOANS: export_loans(conn, payments, people),
     }
 
@@ -288,7 +320,7 @@ def read_choices(raw: bytes) -> Entry:
         raise ChoicesFileError("This isn't a file of bank choices.")
     if data.get("version") != VERSION:
         raise ChoicesFileError("Another version of Chavanni wrote this file, in a form this one can't read.")
-    later = (RECURRING, LOANS, PROPERTIES, FAMILY_RENT, RENT_RULES)
+    later = (RECURRING, LOANS, PROPERTIES, FAMILY_RENT, RENT_RULES, INSURANCE, INSURERS, PREMIUMS)
     for name in later:
         data.setdefault(name, [])
     for name in (CATEGORIES, RULES, LINKS, NOT_LOANS, FAMILY_NAMES, HUF_PANS, *later):
@@ -352,6 +384,8 @@ def restore_choices(conn: sqlite3.Connection, data: Entry, *, apply: bool) -> Re
         _recurring(conn, data, done, payments)
         _rent_rules(conn, data, done)
         _family_rent(conn, data, done, payments)
+        _insurance(conn, data, done, payments)
+        _premiums(conn, data, done)
         if data[LINKS]:
             _links(conn, data, done, payments)
         _loans(conn, data[PROPERTIES], data[LOANS], done)
@@ -564,6 +598,59 @@ def _family_rent(conn: sqlite3.Connection, data: Entry, done: Restored, payments
             done.miss(FAMILY_RENT, n, "the entry is damaged", _about(payment))
         elif done.note(FAMILY_RENT, saved.get(txn_id), is_rent):
             set_rent_choice(conn, txn_id, is_rent)
+
+
+def _insurance(conn: sqlite3.Connection, data: Entry, done: Restored, payments: _Finder[int]) -> None:
+    saved, insurers = load_insurance(conn), load_insurers(conn)
+    for n, e in enumerate(data[INSURANCE], 1):
+        payment, kind, received = _part(e, "payment"), e.get("type"), e.get("kind")
+        txn_id, why = payments.find(payment)
+        if txn_id is None:
+            done.miss(INSURANCE, n, why, _about(payment))
+            continue
+        if not isinstance(kind, str) or not isinstance(received, str) or not (kind or received):
+            done.miss(INSURANCE, n, "the entry is damaged", _about(payment))
+            continue
+        answer = InsuranceAnswer(kind, received)
+        if fault := shape_fault(payment["direction"], answer):
+            done.miss(INSURANCE, n, fault.removesuffix("."), _about(payment))
+        elif done.note(INSURANCE, saved.get(txn_id), answer):
+            set_insurance(conn, txn_id, answer)
+    for n, e in enumerate(data[INSURERS], 1):
+        payee, kind = e.get("payee"), e.get("type")
+        if not isinstance(payee, str) or not payee or kind not in TYPES:
+            done.miss(INSURERS, n, "the entry is damaged")
+        elif done.note(INSURERS, insurers.get(payee), kind):
+            set_insurer(conn, payee, kind)
+
+
+def _premiums(conn: sqlite3.Connection, data: Entry, done: Restored) -> None:
+    saved = Counter(load_premiums(conn))
+    for n, e in enumerate(data[PREMIUMS], 1):
+        owner = _find_owner(conn, e.get("owner"))
+        if owner is None:
+            done.miss(PREMIUMS, n, "this family member isn't here")
+            continue
+        try:
+            premium = checked_premium(
+                HandPremium(
+                    owner, e["type"], e["insurer"], Decimal(e["amount"]), date.fromisoformat(e["date"]), e["every"],
+                    e.get("last4") or "",
+                ),
+                today_ist(),
+            )
+        except InsuranceError as exc:
+            done.miss(PREMIUMS, n, str(exc).removesuffix("."))
+        except (KeyError, TypeError, ValueError, AttributeError, InvalidOperation):
+            done.miss(PREMIUMS, n, "the entry is damaged")
+        else:
+            # Two that are the same are two premiums, so each one here answers for one in the file.
+            if saved[premium]:
+                saved[premium] -= 1
+                done.already[PREMIUMS] += 1
+            else:
+                add_premium(conn, premium)
+                done.saved[PREMIUMS] += 1
 
 
 def _links(conn: sqlite3.Connection, data: Entry, done: Restored, payments: _Finder[int]) -> None:

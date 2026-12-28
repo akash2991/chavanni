@@ -1,0 +1,140 @@
+import React, { useState } from "react";
+import { Badge, Button, Field, Select } from "../../../components/ui";
+import { formatDayMonth } from "../../../lib/istDate";
+import { FigureCard } from "../FigureCard";
+import { Rupees } from "../bank/bankShared";
+import { count, digitsHidden } from "../bank/bankText";
+import type { Decisions } from "../bank/useDecisions";
+import { EVERY, per, type Every } from "../recurring/recurringText";
+import { policyName, type InsuranceType, type Policy, TYPES } from "./insuranceText";
+
+/** What is in doubt about a policy; "" when nothing is. */
+function markOf(p: Policy): string {
+  if (p.state === "maybe") return "Not counted: too few payments to be sure";
+  if (p.state === "not_seen") return "Not counted: no longer seen in the bank";
+  if (p.state === "ended") return "";
+  if (p.standing === "missed") return `Expected${p.next_expected ? ` ${formatDayMonth(p.next_expected)}` : ""}, not seen`;
+  if (p.standing === "no_statement") return "Newer statement needed";
+  if (p.standing === "unseen") return "You said it is still paid";
+  return "";
+}
+
+const Details: React.FC<{ policy: Policy; privacy: boolean; decisions: Decisions }> = ({ policy: p, privacy, decisions }) => {
+  const name = policyName(p, privacy);
+  const byHand = p.id < 0;
+  const [every, setEvery] = useState<Every>((p.every as Every | null) ?? "yearly");
+  return (
+    <div className="space-y-3 border-t border-rule pt-2 text-sm">
+      <ul className="max-h-56 space-y-1 overflow-y-auto" tabIndex={0} aria-label={`Premiums: ${name}`}>
+        {p.payments.map((x) => (
+          <li key={x.txn_id ?? `hand-${x.premium_id}`} className="flex justify-between gap-3">
+            <span className="min-w-0 text-ink-muted">
+              {formatDayMonth(x.day)} · {x.owner_label}
+              {x.account ? `, ${digitsHidden(x.account, privacy)}` : ", entered by hand"}
+            </span>
+            <span className="shrink-0 tabular-nums"><Rupees value={x.amount} privacy={privacy} /></span>
+          </li>
+        ))}
+      </ul>
+      {byHand ? (
+        <p className="text-ink-muted">To change it, remove it under “Entered by hand” and add it again.</p>
+      ) : (
+        <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-2">
+          <Field label="Type">
+            <Select<InsuranceType | "">
+              label={`Type: ${name}`}
+              size="sm"
+              value={p.type ?? ""}
+              disabled={decisions.busy}
+              onValueChange={(type) => type && void decisions.answerInsurance({ txn_id: p.id, type }, "Type saved for this policy.")}
+              options={[...(p.type ? [] : [{ value: "" as const, label: "Choose" }]), ...TYPES]}
+            />
+          </Field>
+          {p.state === "ended" || (
+            <Field label="How often">
+              <Select<Every>
+                label={`How often: ${name}`}
+                size="sm"
+                value={every}
+                disabled={decisions.busy}
+                onValueChange={(next) => {
+                  setEvery(next);
+                  void decisions.answerRecurring({ txn_id: p.id, kind: "insurance", every: next }, "Counted, here and in Recurring.");
+                }}
+                options={EVERY.filter((e) => e.value !== "irregular")}
+              />
+            </Field>
+          )}
+          {p.state === "maybe" && (
+            <Button size="sm" disabled={decisions.busy} onClick={() => void decisions.answerRecurring({ txn_id: p.id, kind: "insurance", every }, "Counted, here and in Recurring.")}>
+              Yes, count it
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const PolicyCard: React.FC<{ policy: Policy; privacy: boolean; decisions: Decisions }> = ({ policy: p, privacy, decisions }) => {
+  const [open, setOpen] = useState(false);
+  const name = policyName(p, privacy);
+  const mark = markOf(p);
+  const ended = p.state === "ended";
+  const button = open ? "Hide details" : `Details · ${count(p.payments.length, "premium")}`;
+  return (
+    <FigureCard
+      label={`${name}, ${p.owner_label}`}
+      title={<span className="break-words [overflow-wrap:anywhere] text-ink">{name}</span>}
+      action={<span className="text-xs">{p.owner_label}</span>}
+      figure={
+        <>
+          <p>
+            <span className="text-2xl font-semibold tabular-nums"><Rupees value={ended ? p.last_amount : p.amount} privacy={privacy} whole /></span>{" "}
+            <span className="text-sm text-ink-muted">{p.state === "once" ? "paid once" : ended || !p.every ? "last paid" : per(p.every as Every)}</span>
+          </p>
+          {!ended && p.yearly && p.every !== "yearly" && (
+            <p className="text-sm"><Rupees value={p.yearly} privacy={privacy} whole /> a year</p>
+          )}
+        </>
+      }
+    >
+      <p className="text-sm text-ink-muted">
+        Paid {formatDayMonth(p.last_paid)}
+        {!ended && p.state !== "once" && (p.next_expected ? p.standing !== "missed" && <> · next about {formatDayMonth(p.next_expected)}</> : " · next —")}
+      </p>
+      {mark && <p><Badge tone="warning">{mark}</Badge></p>}
+      {p.estimated && !ended && (
+        <p className="text-sm text-ink-muted">
+          Estimated without the 18% GST. The last payment was <Rupees value={p.last_amount} privacy={privacy} whole />.
+        </p>
+      )}
+      <Button variant="link" size="sm" aria-expanded={open} aria-label={`${button}: ${name}, ${p.owner_label}, paid ${formatDayMonth(p.last_paid)}`} onClick={() => setOpen(!open)}>
+        {button}
+      </Button>
+      {open && <Details policy={p} privacy={privacy} decisions={decisions} />}
+    </FigureCard>
+  );
+};
+
+/** The policies of one type: those that go on, then the ended ones on request. */
+export const Policies: React.FC<{ name: string; policies: Policy[]; privacy: boolean; decisions: Decisions }> = ({
+  name, policies, privacy, decisions,
+}) => {
+  const [all, setAll] = useState(false);
+  const going = policies.filter((p) => p.state !== "ended");
+  const ended = policies.length - going.length;
+  const button = all ? "Hide ended" : `Show ${ended} that ended or weren't paid again`;
+  return (
+    <>
+      <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {(all ? policies : going).map((p) => <PolicyCard key={p.id} policy={p} privacy={privacy} decisions={decisions} />)}
+      </div>
+      {ended > 0 && (
+        <Button size="sm" variant="ghost" aria-expanded={all} aria-label={`${button}: ${name}`} onClick={() => setAll(!all)}>
+          {button}
+        </Button>
+      )}
+    </>
+  );
+};

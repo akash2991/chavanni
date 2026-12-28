@@ -115,14 +115,18 @@ export const ItemCard: React.FC<{
             {formatDayMonth(item.first_paid)}
           </p>
           <Payments item={item} privacy={privacy} />
-          <AnswerForm
-            key={`${item.group}-${item.every}`}
-            txnId={item.id}
-            group={item.group}
-            every={item.every}
-            decisions={decisions}
-            canStop
-          />
+          {item.id < 0 ? (
+            <p>Entered by hand on the Insurance page, where it can be removed.</p>
+          ) : (
+            <AnswerForm
+              key={`${item.group}-${item.every}`}
+              txnId={item.id}
+              group={item.group}
+              every={item.every}
+              decisions={decisions}
+              canStop
+            />
+          )}
           {item.standing === "unseen" && (
             <Button
               size="sm"

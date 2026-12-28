@@ -4,7 +4,7 @@ Chavanni is an end-of-day portfolio tracker and tax worksheet. It keeps an appen
 
 ## Navigation, scope and privacy
 
-- **Left rail:** **Portfolio** — Summary, Holdings, Quality, Look-through; **Operations** — Inbox, Reconcile, Bank, Recurring; **Tax & System** — Tax, Settings. Counts and warning badges show items needing attention.
+- **Left rail:** **Portfolio** — Summary, Holdings, Quality, Look-through; **Operations** — Inbox, Reconcile, Bank, Recurring, Insurance; **Tax & System** — Tax, Settings. Counts and warning badges show items needing attention.
 - **Controls for every page:** the sidebar has the person picker and **Search** at the top, and the currency, **Privacy**, **Theme**, **Sync feeds** with its last result, keyboard shortcuts and **Sign out** at the bottom. In a window under 1280 px it shrinks to icons; point at one to see its name. On a phone, the person, search and privacy stay at the top, and the rest is under **More**.
 - **Scope:** choose **Family** or one PAN in the sidebar, and an asset filter above the page (`All`, `MFs`, `India stocks`, `US stocks`, `RSUs`, `ESOPs`, `PMS`, `NPS`, `EPF`, `PPF`, `Fixed`, `Cash`, `Metals`, `Property`). **India stocks** and **US stocks** each include their ETFs; Indian ETFs go by their exchange symbol, such as GOLDBEES; **Fixed** has deposits, bonds and other assets; **Cash** has [bank balances, cash at US brokers and cash in hand](#summary-and-look-through). **RSUs** has every share you have an RSU vest of, including ones of the same company you bought; they also stay under their stock filter. For **Property**, **ESOPs** and **PMS** (portfolio management services), choose that asset kind in **Add transaction / asset**; choosing it for a custom asset you already added, with the same name, moves it there, and so does **Asset type** in the holding itself. A PMS has no price feed: its value is the last one you entered. Its bank payments are matched with what you put in. Add only ESOP options that have vested, at what they are worth after the exercise price; their tax isn't worked out. **Metals** has gold bonds, gold and silver ETFs and funds, and gold or silver you entered by hand, with a second choice of **All**, **Gold** or **Silver**. These also stay in their own filter, so a gold ETF is under **India stocks** and **Metals**. A fund holding both metals is under **All** only, and has its own **Gold & Silver** row in the asset allocation. Multi-asset funds, mining funds and company shares aren't metals. A US gold ETF is under **Metals**, but stays in the **US Stocks & ETFs** row of the allocation. Give metal you enter by hand a name that says what it is, such as “Gold jewellery” or “Silver coins”. The selection stays visible across pages. **Tax** has no asset filter: it always counts every type.
 - **Privacy:** press `P` or use the privacy button to mask every rupee amount with fixed-width `₹ •••••` placeholders. PANs are always masked to `••••••XXXX`; an eye button reveals one PAN, while privacy mode hides all of them. NPS PRANs are masked the same way. Pickers show only labels and masked PANs.
@@ -205,6 +205,15 @@ Bank and broker statements imported before Chavanni kept their files show **Orig
 - What you buy with a credit card isn't seen, only the card bill, so the average bill is shown beside the total and not counted.
 
 Family transfers, investments, tax, cash, refunds and buying property never count.
+
+### Insurance
+
+**Insurance** has every payment to and from insurers in your bank statements. **Premiums a year** is the same figure as Insurance in Recurring. Filter by type (**Health**, **Car**, **Term**, **LIC**) and by **Premiums**, **Claims** or **Maturity**; **Payments** has its own dates, and a row opens the bank payment it came from.
+
+- **Policies** are told apart by insurer, amount and time of year. One that can't be counted yet says why, and a policy with one payment counts once you say how often it is paid.
+- **Needs a type** has insurers that sell more than one kind of cover. Say it once for everything with that insurer, or one at a time.
+- **Paid by insurers** is a category of its own in Bank, for claims, maturity money and premiums given back. It is in neither money in nor money out there, and is never taken off premiums or medical spending. Without a word from the bank, money from a general insurer is shown as **Reimbursement received**; open it to say what it was.
+- **Entered by hand** is for premiums paid by card or from an account without statements here. They count in Recurring too. Choose **Once, or for several years** for one that isn't a yearly cost. If the same premium turns up in a bank statement within 10 days, only the bank's counts.
 
 ## Bank
 

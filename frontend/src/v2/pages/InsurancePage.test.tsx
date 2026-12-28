@@ -1,0 +1,87 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Insurance, InsuranceRow, Policy } from "../components/insurance/insuranceText";
+import { InsurancePage } from "./InsurancePage";
+
+const policy = (over: Partial<Policy>): Policy => ({
+  id: 1, type: "lic", chosen: false, insurer: "LIC", last4: "", owner_id: "a", owner_label: "Asha", state: "current", every: "yearly",
+  last_amount: "9000.00", last_paid: "2026-03-05", amount: "9000.00", yearly: "9000.00", next_expected: "2027-03-05", standing: "on_time",
+  statements_end: null, estimated: false, payments: [], ...over,
+});
+const row = (over: Partial<InsuranceRow>): InsuranceRow => ({
+  txn_id: 5, premium_id: null, day: "2026-02-01", amount: "4000.00", account: "Sample Bank ••1111", owner_label: "Asha", direction: "in",
+  what: "claim", sure: false, type: "health", chosen: false, insurer: "Sample Health", ...over,
+});
+const DATA: Insurance = {
+  has_statements: true, range: { period: "1Y", start: "2025-12-28", end: "2026-12-28", data_from: null },
+  total: { monthly: "750.00", yearly: "9000.00", count: 1 }, types: [{ type: "lic", monthly: "750.00", yearly: "9000.00", count: 1 }], owners: [],
+  policies: [
+    policy({}), policy({ id: 2, type: null, insurer: "Sample General", state: "maybe", next_expected: null }),
+    policy({ id: 3, insurer: "LIC", state: "ended", last_amount: "1234.00", yearly: null }),
+  ],
+  rows: [row({}), row({ txn_id: 6, what: "maturity", type: null, insurer: "Life Insurance", amount: "90000.00" })],
+  sums: [
+    { type: "all", premium: "0.00", claim: "4000.00", maturity: "90000.00", premium_refund: "0.00", received: "94000.00", count: 2 },
+    { type: "health", premium: "0.00", claim: "4000.00", maturity: "0.00", premium_refund: "0.00", received: "4000.00", count: 1 },
+  ],
+  needs_type: [row({ txn_id: 6, what: "maturity", type: null, insurer: "Life Insurance", amount: "90000.00" })],
+  by_hand: [], people: [{ pan_id: "a", label: "Asha" }],
+};
+
+let posted: unknown[];
+beforeEach(() => {
+  posted = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method === "POST") posted.push(JSON.parse(String(init.body)));
+    return new Response(JSON.stringify(init?.method === "POST" ? { changed: 1, undo: "u" } : DATA), {
+      status: 200, headers: { "Content-Type": "application/json" },
+    });
+  }));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+const show = async (privacy = false) => {
+  render(<InsurancePage privacy={privacy} owner="" onOpenHolding={vi.fn()} onOpenReconcile={vi.fn()} />);
+  await screen.findByRole("heading", { name: "Payments" });
+};
+const press = (group: string, name: string) => fireEvent.click(within(screen.getByLabelText(group)).getByText(name));
+
+it("has all four sections, and says what is missing in an empty one", async () => {
+  await show();
+  for (const name of ["Health", "Car", "Term", "LIC"]) expect(screen.getByRole("region", { name })).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "Other" })).toBeNull();
+  expect(screen.getByRole("region", { name: "Car" }).textContent).toContain("No car premium found");
+  // One without a type isn't lost, and says why it isn't counted.
+  expect(screen.getByRole("region", { name: "Type not known" }).textContent).toMatch(/Sample General.*next —.*Not counted/);
+  expect(document.body.textContent).not.toContain("1,234");
+  fireEvent.click(screen.getByRole("button", { name: /^Show 1 that ended/ }));
+  expect(document.body.textContent).toContain("1,234");
+});
+
+it("filters by type and by what a payment is, and doesn't call an unproven payout maturity money", async () => {
+  await show();
+  expect(screen.getByText(/From a life insurer · Needs a type/)).toBeTruthy();
+  press("What to show", "Claims");
+  expect(screen.queryByRole("region", { name: "LIC" })).toBeNull();
+  expect(screen.getByText(/Reimbursement received · Health/)).toBeTruthy();
+  expect(screen.queryByText(/From a life insurer · Needs/)).toBeNull();
+  press("Type of insurance", "LIC");
+  expect(screen.getByText("No payment fits these filters and dates.")).toBeTruthy();
+});
+
+it("saves a premium without the marks typed in its amount", async () => {
+  await show();
+  fireEvent.click(screen.getByRole("button", { name: "Add a premium" }));
+  fireEvent.change(screen.getByLabelText("Insurer"), { target: { value: "Sample Motor" } });
+  fireEvent.change(screen.getByLabelText("Premium (₹)"), { target: { value: "₹11,250" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(posted).toHaveLength(1));
+  expect(posted[0]).toMatchObject({ pan_id: "a", insurer: "Sample Motor", amount: "11250", every: "yearly", last4: "" });
+});
+
+it("hides amounts, insurers and account digits in privacy mode", async () => {
+  await show(true);
+  expect(document.body.textContent).not.toMatch(/₹\s?\d|1111|Sample Health/);
+});

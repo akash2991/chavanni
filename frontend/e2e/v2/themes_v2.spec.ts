@@ -18,6 +18,7 @@ const SCREENS: Array<[string, RegExp, string?]> = [
   ["/#holdings", /^Mutual funds/],
   ["/bank", /^Where the money went/],
   ["/recurring", /./],
+  ["/insurance", /./],
   ["/loans", /^Loans/],
   ["/loans", /^Loans/, "Add a loan"],
   ["/loans", /^Loans/, "Value: Sample Flat"],

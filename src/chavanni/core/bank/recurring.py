@@ -144,6 +144,8 @@ class Item:
     # It stopped, and the same person paid card bills since: a card may pay it now.
     card_since: bool
     payments: list[Txn]
+    # Who it is paid to, as `recurring_payees.py` names them.
+    payee: str = ""
     # Used instead of the latest: a year's payments, what a person said, or a premium without its tax.
     known: Decimal | None = None
     estimated: str = ""
@@ -579,7 +581,10 @@ def _standing(book: BankBook, s: _Series, every: Every, due: date, today: date) 
     if today <= late:
         return ON_TIME, None
     last = s.paid[-1].txn.posted
-    accounts = {p.txn.account.id for p in s.paid[-6:]}
+    # No statement will show one entered by hand.
+    accounts = {p.txn.account.id for p in s.paid[-6:] if p.txn.id > 0}
+    if not accounts:
+        return MISSED, None
     ends = [
         max((c.end for c in book.coverage if c.account_id == a and c.end >= last), default=last) for a in accounts
     ]
@@ -665,7 +670,8 @@ def _item(book: BankBook, s: _Series, every: Every, today: date, labels: Mapping
     owner = next(p.txn.account.owner_id for p in reversed(s.paid) if payers[p.txn.account.owner_id] == most)
     name = _label(s, labels)
     item = Item(
-        id=last.id, name=name, group=s.group,
+        # An answer is saved for a bank payment, where there is one.
+        id=next((p.txn.id for p in reversed(s.paid) if p.txn.id > 0), last.id), name=name, group=s.group,
         kind=who.insurance_kind(name, (p.txn.narration for p in s.paid)) if s.group == who.INSURANCE else "",
         every=every, latest=last.debit, average=_average(s, book, today), summed=s.summed,
         first=s.paid[0].txn.posted, last=last.posted,
@@ -676,7 +682,7 @@ def _item(book: BankBook, s: _Series, every: Every, today: date, labels: Mapping
             t.category == "card_payment" and t.debit and t.posted > last.posted and t.account.owner_id == owner
             for t in book.txns
         ),
-        payments=[p.txn for p in reversed(s.paid)],
+        payments=[p.txn for p in reversed(s.paid)], payee=s.paid[-1].payee,
     )
     return _odd_times(item, s, book, today) if every is IRREGULAR else item
 
@@ -691,13 +697,21 @@ class Found:
     by_card: list[Item] = field(default_factory=list)
     # Those of the last two years, newest first.
     stopped: list[Item] = field(default_factory=list)
+    # The other ones that stopped.
+    older: list[Item] = field(default_factory=list)
     # What a person said doesn't repeat, so that they can take it back.
     dismissed: list[Item] = field(default_factory=list)
 
 
-def find_recurring(book: BankBook, answers: Mapping[int, RecurringAnswer], today: date) -> Found:
-    """`book` needs its categories. `answers` are the person's own, by payment."""
-    paid = who.repeatable([t for t in book.txns if t.posted <= today])
+def find_recurring(
+    book: BankBook, answers: Mapping[int, RecurringAnswer], today: date, by_hand: Sequence[Txn] = ()
+) -> Found:
+    """`book` needs its categories. `answers` are the person's own, by payment.
+
+    `by_hand` are premiums that no statement shows, with ids below zero.
+    """
+    every_txn = sorted([*book.txns, *by_hand], key=lambda t: t.posted) if by_hand else book.txns
+    paid = who.repeatable([t for t in every_txn if t.posted <= today])
     by_payee: dict[str, list[Paid]] = defaultdict(list)
     for p in paid:
         if p.group != who.INSURANCE:
@@ -709,7 +723,7 @@ def find_recurring(book: BankBook, answers: Mapping[int, RecurringAnswer], today
             series += _by_payer(s) if s.every is IRREGULAR else [s]
     series += _to_own_account(book)
 
-    txns = book.by_id()
+    txns = {t.id: t for t in every_txn}
     dismissed: list[_Series] = []
     # The newest answer about a series wins.
     for txn_id, answer in sorted(answers.items(), key=lambda a: a[1].chosen_at):
@@ -790,10 +804,13 @@ def find_recurring(book: BankBook, answers: Mapping[int, RecurringAnswer], today
     # A payee whose amount rose isn't also one that stopped.
     going = {(i.name, i.group) for i in found.items}
     since = add_months(today, -2 * _YEAR_MONTHS)
+    stopped = found.stopped
     found.stopped = [
-        i for i in found.stopped
+        i for i in stopped
         if i.last >= since and (i.confirmed or i.group in who.COMMITTED or (i.name, i.group) not in going)
     ]
+    shown = {i.id for i in found.stopped}
+    found.older = [i for i in stopped if i.id not in shown]
     for items in (found.items, found.maybe, found.by_card):
         items.sort(key=lambda i: (-i.yearly, i.id))
     found.stopped.sort(key=lambda i: (i.last, i.id), reverse=True)

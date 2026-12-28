@@ -11,6 +11,13 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
 
+from chavanni.core.bank.insurance_store import (
+    InsuranceAnswer,
+    load_insurance,
+    load_insurers,
+    set_insurance,
+    set_insurer,
+)
 from chavanni.core.bank.narration import payee_key
 from chavanni.core.bank.schema import (
     bank_schema_version,
@@ -566,6 +573,9 @@ class Decisions:
     # Whether a family transfer is rent for tax.
     rent: dict[int, bool | None] = field(default_factory=dict)
     rent_rules: dict[RentRuleKey, RentRule | None] = field(default_factory=dict)
+    insurance: dict[int, InsuranceAnswer | None] = field(default_factory=dict)
+    # An insurer's name to what everything with it insures.
+    insurers: dict[str, str | None] = field(default_factory=dict)
 
 
 def decide(conn: sqlite3.Connection, new: Decisions) -> Decisions:
@@ -577,11 +587,13 @@ def decide(conn: sqlite3.Connection, new: Decisions) -> Decisions:
         dismissed = {r[0] for r in conn.execute("SELECT payee FROM bank_dismissed_loans")}
         recurring = load_recurring(conn)
         rent, rent_rules = load_rent_choices(conn), {r.key: r for r in load_rent_rules(conn)}
+        insurance, insurers = load_insurance(conn), load_insurers(conn)
         before = Decisions(
             {k: choices.get(k) for k in new.choices}, {k: rules.get(k) for k in new.rules},
             {k: names.get(k) for k in new.names}, {k: k in dismissed for k in new.dismissed},
             {k: recurring.get(k) for k in new.recurring},
             {k: rent.get(k) for k in new.rent}, {k: rent_rules.get(k) for k in new.rent_rules},
+            {k: insurance.get(k) for k in new.insurance}, {k: insurers.get(k) for k in new.insurers},
         )
         for txn_id, category in new.choices.items():
             set_choice(conn, txn_id, category)
@@ -597,6 +609,10 @@ def decide(conn: sqlite3.Connection, new: Decisions) -> Decisions:
             set_rent_choice(conn, txn_id, is_rent)
         for key, rule in new.rent_rules.items():
             set_rent_rule(conn, key, rule)
+        for txn_id, said in new.insurance.items():
+            set_insurance(conn, txn_id, said)
+        for payee, kind in new.insurers.items():
+            set_insurer(conn, payee, kind)
     return before
 
 

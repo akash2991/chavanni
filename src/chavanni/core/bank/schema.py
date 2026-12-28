@@ -170,6 +170,32 @@ _STEPS = (
     ALTER TABLE bank_recurring ADD COLUMN amount TEXT;
     ALTER TABLE bank_recurring ADD COLUMN paid_month TEXT;
     """,
+    # What a payment to or from an insurer is about, and premiums no statement shows (`insurance_store.py`).
+    # `type` and `kind` are "" when nothing was said about them.
+    """
+    CREATE TABLE bank_insurance (
+        txn_id INTEGER PRIMARY KEY REFERENCES bank_transactions(id),
+        type TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        chosen_at TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE bank_insurers (
+        payee TEXT PRIMARY KEY,
+        type TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE bank_premiums (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        owner_id TEXT NOT NULL,
+        type TEXT NOT NULL,
+        insurer TEXT NOT NULL,
+        amount TEXT NOT NULL,
+        paid_on TEXT NOT NULL,
+        every TEXT NOT NULL,
+        last4 TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    ) STRICT;
+    """,
 )
 BANK_SCHEMA_VERSION = len(_STEPS)
 # Reading works from here on without an upgrade: later steps only add tables and columns that may be missing.

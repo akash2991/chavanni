@@ -1394,6 +1394,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bank/insurance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Insurance
+         * @description Every insurance payment. The dates are for the list of payments and `sums`; policies show all of theirs.
+         */
+        get: operations["get_insurance_api_bank_insurance_get"];
+        put?: never;
+        /**
+         * Answer Insurance
+         * @description Say what a payment insures, or what money from an insurer was. A premium's answer holds for its policy.
+         */
+        post: operations["answer_insurance_api_bank_insurance_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bank/insurance/premiums": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Hand Premium
+         * @description Add a premium that no statement here shows. It is never a bank payment.
+         */
+        post: operations["add_hand_premium_api_bank_insurance_premiums_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bank/insurance/premiums/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove Hand Premium */
+        post: operations["remove_hand_premium_api_bank_insurance_premiums_remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bank/family-rent": {
         parameters: {
             query?: never;
@@ -4882,10 +4943,10 @@ export interface components {
         };
         /**
          * BankFlowDto
-         * @description `income` and `spending` leave out investments, property, family transfers and payments that
-         *     came back.
+         * @description `income` and `spending` leave out investments, property, what insurers paid, family transfers
+         *     and payments that came back.
          *
-         *     income + sold - spending - invested - property_paid + family_net + reversed_in - reversed_out
+         *     income + sold + insurance_in - spending - invested - property_paid + family_net + reversed_in - reversed_out
          *     = balance_change.
          */
         BankFlowDto: {
@@ -4901,6 +4962,11 @@ export interface components {
             invested: string;
             /** Property Paid */
             property_paid: string;
+            /**
+             * Insurance In
+             * @description Claims, maturity money and premiums that insurers paid back.
+             */
+            insurance_in: string;
             /** Money In */
             money_in: string;
             /** Money Out */
@@ -9033,6 +9099,64 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HandPremiumDto */
+        HandPremiumDto: {
+            /** Id */
+            id: number;
+            /** Owner Label */
+            owner_label: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "health" | "car" | "term" | "lic" | "other";
+            /** Insurer */
+            insurer: string;
+            /** Amount */
+            amount: string;
+            /** Day */
+            day: string;
+            /**
+             * In Bank
+             * @description The bank payment for it was found, so this one isn't counted.
+             */
+            in_bank: boolean;
+        };
+        /** HandPremiumIdRequest */
+        HandPremiumIdRequest: {
+            /** Id */
+            id: number;
+        };
+        /** HandPremiumRequest */
+        HandPremiumRequest: {
+            /** Pan Id */
+            pan_id: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "health" | "car" | "term" | "lic" | "other";
+            /** Insurer */
+            insurer: string;
+            /** Amount */
+            amount: number | string;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Every
+             * @enum {string}
+             */
+            every: "monthly" | "quarterly" | "half_yearly" | "yearly" | "once";
+            /**
+             * Last4
+             * @description At most the last 4 characters of the policy number.
+             * @default
+             */
+            last4: string;
+        };
         /** HarvestExitLoadDto */
         HarvestExitLoadDto: {
             /**
@@ -10332,6 +10456,247 @@ export interface components {
             currency: string;
             /** Latest Price */
             latest_price?: string | null;
+        };
+        /** InsuranceAnswerRequest */
+        InsuranceAnswerRequest: {
+            /** Txn Id */
+            txn_id: number;
+            /** Type */
+            type?: ("health" | "car" | "term" | "lic" | "other") | null;
+            /** Kind */
+            kind?: ("claim" | "maturity" | "premium_refund") | null;
+            /**
+             * All Of Payee
+             * @description The type is for everything with this insurer.
+             * @default false
+             */
+            all_of_payee: boolean;
+            /**
+             * Clear
+             * @description Take back what was said about this payment, or its policy.
+             * @default false
+             */
+            clear: boolean;
+        };
+        /** InsuranceCostDto */
+        InsuranceCostDto: {
+            /** Monthly */
+            monthly: string;
+            /** Yearly */
+            yearly: string;
+            /** Count */
+            count: number;
+            /** Type */
+            type: ("health" | "car" | "term" | "lic" | "other") | null;
+        };
+        /** InsuranceOwnerDto */
+        InsuranceOwnerDto: {
+            /** Monthly */
+            monthly: string;
+            /** Yearly */
+            yearly: string;
+            /** Count */
+            count: number;
+            /** Owner Id */
+            owner_id: string;
+            /** Owner Label */
+            owner_label: string;
+        };
+        /** InsurancePaymentDto */
+        InsurancePaymentDto: {
+            /**
+             * Txn Id
+             * @description The bank payment; null for a premium entered by hand.
+             */
+            txn_id: number | null;
+            /**
+             * Premium Id
+             * @description The premium entered by hand; null for a bank payment.
+             */
+            premium_id: number | null;
+            /** Day */
+            day: string;
+            /** Amount */
+            amount: string;
+            /**
+             * Account
+             * @description Empty for a premium entered by hand.
+             */
+            account: string;
+            /** Owner Label */
+            owner_label: string;
+        };
+        /** InsurancePersonDto */
+        InsurancePersonDto: {
+            /** Pan Id */
+            pan_id: string;
+            /** Label */
+            label: string;
+        };
+        /** InsurancePolicyDto */
+        InsurancePolicyDto: {
+            /**
+             * Id
+             * @description One of its payments. Below zero when all of them were entered by hand.
+             */
+            id: number;
+            /**
+             * Type
+             * @description Null when nothing says what it insures.
+             */
+            type: ("health" | "car" | "term" | "lic" | "other") | null;
+            /**
+             * Chosen
+             * @description Whether a person said the type.
+             */
+            chosen: boolean;
+            /** Insurer */
+            insurer: string;
+            /** Last4 */
+            last4: string;
+            /** Owner Id */
+            owner_id: string;
+            /** Owner Label */
+            owner_label: string;
+            /**
+             * State
+             * @description `maybe`: too few payments to count. `not_seen`: no longer in the bank, and may be paid by card. `once`: one premium entered by hand, in no yearly total.
+             * @enum {string}
+             */
+            state: "current" | "maybe" | "not_seen" | "once" | "ended";
+            /**
+             * Every
+             * @description Null when its payments show no rhythm.
+             */
+            every: string | null;
+            /** Last Amount */
+            last_amount: string;
+            /** Last Paid */
+            last_paid: string;
+            /**
+             * Amount
+             * @description What each premium costs now, as far as it is known.
+             */
+            amount: string;
+            /** Yearly */
+            yearly: string | null;
+            /** Next Expected */
+            next_expected: string | null;
+            /** Standing */
+            standing: ("on_time" | "missed" | "no_statement" | "stopped" | "unseen") | null;
+            /** Statements End */
+            statements_end: string | null;
+            /**
+             * Estimated
+             * @description The amount is the last payment without the 18% GST it had.
+             */
+            estimated: boolean;
+            /**
+             * Payments
+             * @description Newest first.
+             */
+            payments: components["schemas"]["InsurancePaymentDto"][];
+        };
+        /** InsuranceResponse */
+        InsuranceResponse: {
+            /** Has Statements */
+            has_statements: boolean;
+            range: components["schemas"]["RangeDto"];
+            /** @description Premiums of current policies, as on the Recurring page. */
+            total: components["schemas"]["RecurringCostDto"] | null;
+            /** Types */
+            types: components["schemas"]["InsuranceCostDto"][];
+            /** Owners */
+            owners: components["schemas"]["InsuranceOwnerDto"][];
+            /** Policies */
+            policies: components["schemas"]["InsurancePolicyDto"][];
+            /**
+             * Rows
+             * @description Every payment of the chosen days, newest first.
+             */
+            rows: components["schemas"]["InsuranceRowDto"][];
+            /** Sums */
+            sums: components["schemas"]["InsuranceSumDto"][];
+            /**
+             * Needs Type
+             * @description The newest payment of each policy, and each payment from an insurer, that nothing says the type of.
+             */
+            needs_type: components["schemas"]["InsuranceRowDto"][];
+            /** By Hand */
+            by_hand: components["schemas"]["HandPremiumDto"][];
+            /**
+             * People
+             * @description Whom a premium can be entered for.
+             */
+            people: components["schemas"]["InsurancePersonDto"][];
+        };
+        /** InsuranceRowDto */
+        InsuranceRowDto: {
+            /**
+             * Txn Id
+             * @description The bank payment; null for a premium entered by hand.
+             */
+            txn_id: number | null;
+            /**
+             * Premium Id
+             * @description The premium entered by hand; null for a bank payment.
+             */
+            premium_id: number | null;
+            /** Day */
+            day: string;
+            /** Amount */
+            amount: string;
+            /**
+             * Account
+             * @description Empty for a premium entered by hand.
+             */
+            account: string;
+            /** Owner Label */
+            owner_label: string;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "in" | "out";
+            /**
+             * What
+             * @enum {string}
+             */
+            what: "premium" | "claim" | "maturity" | "premium_refund";
+            /**
+             * Sure
+             * @description False when nothing says it: then `what` is what such an insurer usually pays for.
+             */
+            sure: boolean;
+            /** Type */
+            type: ("health" | "car" | "term" | "lic" | "other") | null;
+            /** Chosen */
+            chosen: boolean;
+            /** Insurer */
+            insurer: string;
+        };
+        /**
+         * InsuranceSumDto
+         * @description Payments of the chosen days. `type` is `all`, a type, or `none` for those without one.
+         */
+        InsuranceSumDto: {
+            /** Type */
+            type: ("all" | "none") | ("health" | "car" | "term" | "lic" | "other");
+            /** Premium */
+            premium: string;
+            /** Claim */
+            claim: string;
+            /** Maturity */
+            maturity: string;
+            /** Premium Refund */
+            premium_refund: string;
+            /**
+             * Received
+             * @description Claims, maturity money and premiums given back.
+             */
+            received: string;
+            /** Count */
+            count: number;
         };
         /** JobRunDto */
         JobRunDto: {
@@ -13540,7 +13905,7 @@ export interface components {
         RecurringItemDto: {
             /**
              * Id
-             * @description Its newest payment. Send it back to answer about this item.
+             * @description Its newest payment. Send it back to answer about this item. Below zero when all were entered by hand.
              */
             id: number;
             /** Name */
@@ -13672,7 +14037,10 @@ export interface components {
         };
         /** RecurringPaymentDto */
         RecurringPaymentDto: {
-            /** Txn Id */
+            /**
+             * Txn Id
+             * @description Below zero for a premium entered by hand on the Insurance page.
+             */
             txn_id: number;
             /** Day */
             day: string;
@@ -19013,6 +19381,138 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RecurringAnswerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankDoneResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_insurance_api_bank_insurance_get: {
+        parameters: {
+            query?: {
+                owner?: string | null;
+                /** @description 1M, 6M, 1Y, 5Y, FY, CY or ALL, up to today. */
+                period?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsuranceResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    answer_insurance_api_bank_insurance_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InsuranceAnswerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankDoneResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_hand_premium_api_bank_insurance_premiums_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HandPremiumRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankDoneResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_hand_premium_api_bank_insurance_premiums_remove_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HandPremiumIdRequest"];
             };
         };
         responses: {
