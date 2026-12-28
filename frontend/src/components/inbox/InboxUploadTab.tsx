@@ -137,7 +137,7 @@ export const InboxUploadTab: React.FC<{
                     Drop statement files here or click to browse (single or multiple)
                   </span>
                   <span className="block text-xs">
-                    Supports: CAMS / KFintech / MFCentral MF CAS PDF · NSDL / CDSL Demat CAS PDF · Zerodha
+                    Supports: CAMS / KFintech / MFCentral MF CAS PDF · NSDL / CDSL Demat CAS PDF · EPFO passbook PDF · Zerodha
                     Console CSV / XLSX · E*TRADE Stock Plan XLSX · Charles Schwab CSV · Groww, Kotak Neo,
                     Kuvera and Upstox CSV · CDSL Easi transaction file or CSV · Chavanni CSV · any other CSV or Excel file,
                     by matching its columns
@@ -210,6 +210,7 @@ export const InboxUploadTab: React.FC<{
                     { value: "etrade_cash_transactions", label: "E*TRADE Stock Plan Cash Transactions (XLSX)" },
                     { value: "schwab_awards_transactions", label: "Schwab Equity Awards transactions (CSV)" },
                     { value: "schwab_brokerage", label: "Schwab brokerage history (CSV)" },
+                    { value: "epfo_passbook", label: "EPFO member passbook (PDF)" },
                     { value: "chavanni_csv", label: "Chavanni Universal CSV" },
                   ]}
                 />

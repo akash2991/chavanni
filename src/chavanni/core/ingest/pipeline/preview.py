@@ -48,6 +48,7 @@ from chavanni.core.ingest.depository import (
     snapshot_without_rows,
     trade_text,
 )
+from chavanni.core.ingest.epf_preview import passbook_preview
 from chavanni.core.ingest.file_guidance import unknown_file_error
 from chavanni.core.ingest.instrument_kind import kind_for_isin
 from chavanni.core.ingest.models import (
@@ -101,6 +102,7 @@ from chavanni.core.ingest.pipeline.common import (
 )
 from chavanni.core.ledger.action_notes import share_action_statement_notes
 from chavanni.core.ledger.cash import CASH_LEDGER_KINDS, FIXED_DEPOSIT_KIND
+from chavanni.core.ledger.epf_passbook import PASSBOOK_KEY
 from chavanni.core.ledger.fixed_deposits import (
     deposit_dedup_key,
     deposit_identity,
@@ -1872,6 +1874,18 @@ def preview_statement(
                     )
                     continue
                 raise IngestionError(str(exc)) from exc
+
+    if (passbook := parsed.source_facts.get(PASSBOOK_KEY)) and not already_imported:
+        passbook_account = parsed.accounts[0].account_key
+        diff_events, passbook_warnings, passbook_notes = passbook_preview(
+            conn,
+            passbook,
+            diff_events,
+            existing_acc_ids.get(passbook_account),
+            effective_pan_by_key.get(passbook_account),
+        )
+        warnings.extend([*passbook_warnings, *passbook_notes])
+        info_notes.extend(passbook_notes)
 
     settled_depository, depository_groups, diff_events = _preview_depository_groups(
         conn,

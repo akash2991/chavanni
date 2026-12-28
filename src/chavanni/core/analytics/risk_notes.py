@@ -495,6 +495,7 @@ def compute_risk_notes(
         "zerodha_tradebook": "Zerodha tradebook",
         "cdsl_dpc9": "CDSL transaction file",
         "chavanni_csv": "Chavanni CSV",
+        "epfo_passbook": "EPFO member passbook",
         "etrade_benefit_history": "E*TRADE Benefit History",
         "etrade_gl": "E*TRADE Gains & Losses",
         "etrade_cash_transactions": "E*TRADE Cash Transactions",

@@ -17,6 +17,7 @@ Supported files:
 
 - Password-protected **CAMS / KFintech / MFCentral mutual-fund CAS PDFs** (use a detailed CAS, not a summary CAS; MFCentral supports Detailed CAS from 1 Jan 2023 onwards)
 - **NSDL / CDSL demat CAS PDFs**
+- **EPFO member passbook PDFs** ([how they add up](#epfo-passbooks))
 - **Zerodha Console Tradebook CSV/XLSX**
 - **Groww Stocks Order History**, **Kotak Neo Transaction Statement**, **Kuvera Mutual Fund Trades** and **Upstox Equity Tradebook** CSV
 - **INDmoney US Stocks Transaction Report** XLSX
@@ -36,6 +37,16 @@ In **Inbox → Import**, preview files before anything is written. The preview g
 **Inbox → History** lists committed imports and lets you review, reverse (undo) an import, and re-read a saved file after a parser fix. Before reversing, it names the changes you made by hand that would be lost. If you don't keep statement files, preview the same file in **Import** and choose **Read this file again** there. Undo replays the remaining imports and preserves edits, deletions, and manual entries; new unmatched disposal units need confirmation. Imports from older versions or sharing an instrument with another import may not be undoable.
 
 Removing a holding from Holdings does not make a later file re-add it. Tick **Ignore in future CAS / broker imports** to keep skipping it; restore ignored instruments under **Settings → Sync & Backups → Ignored Instruments**. Undo every import holding those rows (or enter the transaction by hand) to bring a removed holding back.
+
+### EPFO passbooks
+
+On EPFO's passbook site, download every financial year of every member ID and upload the files as downloaded, in any order. Each job has its own member ID, but one UAN is one EPF holding here. The first file of a UAN asks whose it is; later ones don't.
+
+- **What's added:** each contribution with its employee and employer parts, interest and withdrawals. The pension (EPS) column isn't provident fund money and is left out.
+- **Transfers between your member IDs** are listed but add nothing: they are neither contributions nor withdrawals. If a passbook shows a transfer that was really paid to your bank, edit the row to a withdrawal.
+- **A missing year or member ID:** money no imported passbook explains is added as an opening balance, and the preview says how much. The taxable part of later interest then shows as unknown. Import the missing file and the opening balance shrinks or goes by itself.
+- **When a passbook doesn't add up,** the preview says so. Extra money in its closing balance is added as a contribution. A balance below zero is not a debt: it means EPFO paid interest it didn't print, and that amount is added as interest.
+- **Later in the year,** download the passbook again and import it. Only new rows are added.
 
 ### Charles Schwab files
 

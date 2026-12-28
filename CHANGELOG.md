@@ -23,6 +23,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **Rupees or dollars:** a switch in the top bar shows each amount in one currency: its own, all in rupees, or all in dollars at the latest exchange rate. It changes only what you see; Tax and Inbox amounts stay as they are.
 - **Monthly Cashflows:** for anyone with saved deposits to a US broker, the chart now counts those deposits, and withdrawals back to the bank, instead of their US trades, so a US sale no longer looks like a withdrawal.
 - **US wallet:** **Summary** now shows the dollar cash at your US broker, worked out from your saved deposits and withdrawals, trades and dividends, with a dated statement. It counts toward net worth and replaces cash you entered by hand at that broker.
+- **EPF passbooks:** import EPFO member passbook PDFs in **Inbox**, for every job and year in any order. Contributions, interest and withdrawals are added with the employee and employer parts, and money moved between your member IDs is counted once (#4).
 
 ### Changed
 - **Inbox → To review** shows every request in the same order, without boxes inside boxes. Its buttons stay in one place, holdings and transactions in it are links, and on a phone it opens over the list. By [Vijay Singh](https://github.com/vijayksingh) (#498).

@@ -51,6 +51,7 @@ SOURCE_KINDS = (
     "etrade_cash_transactions",
     "schwab_awards_transactions",
     "schwab_brokerage",
+    "epfo_passbook",
 )
 
 
@@ -70,8 +71,8 @@ def detect(raw_bytes: bytes, filename: str, source_kind: str | None = None) -> D
                 f"Unsupported source_kind '{source_kind}'. Use one of: {', '.join(SOURCE_KINDS)}."
             )
         raise IngestionError(
-            f"Unrecognized file format for '{filename}'. Supported: CAS PDF, Zerodha CSV/XLSX, "
-            "CDSL DPC9/CSV, Chavanni CSV."
+            f"Unrecognized file format for '{filename}'. Supported: CAS PDF, EPFO passbook PDF, "
+            "Zerodha CSV/XLSX, CDSL DPC9/CSV, Chavanni CSV."
         )
     return best
 

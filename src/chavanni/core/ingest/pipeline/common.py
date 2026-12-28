@@ -32,6 +32,7 @@ from chavanni.core.ingest.models import (
     ParsedEvent,
     ParsedInstrument,
 )
+from chavanni.core.ledger.epf_passbook import passbook_detail, same_slot
 from chavanni.core.ledger.isin_history import instrument_group_ids, stored_instrument_row_by_isin
 from chavanni.core.ledger.quality import (
     folio_covers,
@@ -1253,6 +1254,8 @@ def _same_day_conflicts(
             sdetail = json.loads(srow["detail"] or "{}")
         except json.JSONDecodeError:
             sdetail = {}
+        if passbook_detail(sdetail) and passbook_detail(ev.detail) and not same_slot(sdetail, ev.detail):
+            continue  # two member IDs' interest, or two of one passbook's rows
         existing_trade_id = str(sdetail.get("trade_id") or "").strip()
         if incoming_trade_id and existing_trade_id and incoming_trade_id != existing_trade_id:
             continue
@@ -1294,6 +1297,8 @@ def _cross_source_conflicts(
     if isinstance(ev_detail, Mapping) and _is_opening_only(ev_detail):
         # A statement balance is a fact for its date; replay works out what it adds. It is never
         # a possible copy of a purchase.
+        return []
+    if passbook_detail(ev_detail):
         return []
     placeholders = ",".join("?" for _ in target_types)
     group = tuple(group_ids) if group_ids is not None else instrument_group_ids(conn, int(instrument_id))

@@ -4,6 +4,7 @@ from chavanni.core.ingest.parsers import (
     cas_pdf,
     cdsl_dpc9,
     chavanni_csv,
+    epfo_passbook,
     etrade,
     mapped,
     schwab,
@@ -22,6 +23,7 @@ from chavanni.core.ingest.parsers.interface import (
 PARSERS.extend(
     [
         cas_pdf.PARSER,
+        epfo_passbook.PARSER,
         etrade.PARSER,
         schwab.PARSER,
         zerodha.PARSER,
