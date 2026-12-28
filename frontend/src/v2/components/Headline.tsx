@@ -230,7 +230,7 @@ export const Returns: React.FC<{
   return (
     <section
       aria-label="Returns"
-      className="grid grid-cols-1 gap-3 sm:grid-cols-2 min-[1440px]:grid-cols-4"
+      className="grid grid-cols-1 gap-3 sm:grid-cols-2 min-[90rem]:grid-cols-4"
     >
       <Tile label="Gain on what you hold">
         <Figure>

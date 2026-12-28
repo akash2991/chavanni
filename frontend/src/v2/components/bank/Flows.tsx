@@ -190,11 +190,11 @@ export const Months: React.FC<{
     <Card as="section" className="flex min-w-0 flex-col gap-3 p-4" aria-busy={loading}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="text-base font-semibold tracking-tight">Invested and taken out, by month</h2>
+          <h2 className="text-base font-semibold tracking-tight">Money in and out, by month</h2>
           {data && <p className="text-xs text-ink-muted">{monthsText(data.range)}</p>}
         </div>
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-          <PanelRange of="Invested and taken out, by month" range={report} />
+          <PanelRange of="Money in and out, by month" range={report} />
           <Button size="sm" aria-label={`${other}: money in and out by month`} onClick={() => setAsTable(!asTable)}>
             {other}
           </Button>
