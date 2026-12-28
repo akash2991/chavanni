@@ -2,6 +2,7 @@ import React from "react";
 import type { components } from "../../api/schema";
 import { Money } from "../../components/money/Money";
 import { Card } from "../../components/ui";
+import { ShareBar } from "./drawings";
 
 type OverviewResponse = components["schemas"]["OverviewResponse"];
 type Slice = components["schemas"]["BreakdownSliceDto"];
@@ -35,7 +36,10 @@ const MixTable: React.FC<{ title: string; about: string; slices: Slice[]; empty:
           <tbody>
             {slices.map((s) => (
               <tr key={s.label}>
-                <td>{s.label}</td>
+                <td className="w-full space-y-1">
+                  <div>{s.label}</div>
+                  <ShareBar pct={Number(s.pct)} />
+                </td>
                 <td className="num">
                   <Money value={s.value} privacy={privacy} />
                 </td>

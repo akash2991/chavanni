@@ -10,11 +10,13 @@ from chavanni.core.analytics.holdings_split import (
     DepositFigures,
     PersonLine,
     deposit_figures,
+    group_returns,
     has_units,
     holding_group,
     latest_price_day,
     split_by_person,
 )
+from chavanni.core.analytics.returns import XirrResult, portfolio_totals
 from chavanni.core.ledger.engine import foreign_holding_breakdowns
 from chavanni.core.ledger.models import HoldingSummary
 from chavanni.core.log_redaction import redact_text
@@ -68,15 +70,33 @@ class HoldingRowDto(BaseModel):
     )
 
 
+class ReturnDto(BaseModel):
+    pct: str | None
+    annualised: bool
+    multi_root_warning: bool
+    left_out_count: int = Field(description="Holdings it leaves out.")
+
+
 class HoldingGroupDto(BaseModel):
     id: str
     label: str
     prices_as_of: str | None = Field(description="The newest price day in this group.")
+    xirr: ReturnDto = Field(description="With what was sold from the group since.")
     rows: list[HoldingRowDto]
 
 
 class HoldingsV2Response(BaseModel):
     groups: list[HoldingGroupDto] = Field(description="Every holding once, in the order to show.")
+    xirr: ReturnDto = Field(description="XIRR of everything in view, as on Summary.")
+
+
+def _return_dto(rate: XirrResult, left_out: int) -> ReturnDto:
+    return ReturnDto(
+        pct=_s(rate.rate_pct, 1),
+        annualised=rate.annualised,
+        multi_root_warning=rate.multi_root_warning,
+        left_out_count=left_out,
+    )
 
 
 def _deposit_dto(d: DepositFigures | None) -> DepositFiguresDto | None:
@@ -167,17 +187,23 @@ def get_holdings_v2(
         members: dict[str, list[HoldingSummary]] = {}
         for h, _native in whole.values():
             members.setdefault(holding_group(ledger, h), []).append(h)
+        total = portfolio_totals(
+            ledger, [h for h, _native in whole.values()], pan=pan, bucket=bucket, replay=replay
+        )
+        returns = group_returns(ledger, replay, members, pan=pan, bucket=bucket)
         return HoldingsV2Response(
             groups=[
                 HoldingGroupDto(
                     id=group,
                     label=label,
                     prices_as_of=day.isoformat() if (day := latest_price_day(held)) else None,
+                    xirr=_return_dto(returns[group].xirr, returns[group].left_out),
                     rows=[row(h.instrument_id) for h in held],
                 )
                 for group, label in GROUP_LABELS.items()
                 if (held := members.get(group))
-            ]
+            ],
+            xirr=_return_dto(total.xirr, total.xirr_excluded_count),
         )
 
     return ledger_cache.derived(ledger, ("holdings-v2", pan, bucket), build)

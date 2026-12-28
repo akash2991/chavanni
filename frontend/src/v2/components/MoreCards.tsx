@@ -52,12 +52,7 @@ const MoreCards: React.FC<MoreCardsProps> = ({
       <Contributions report={contributions} privacy={privacy} />
       <UsWallet panId={panId} bucket={bucket} refreshToken={data} privacy={privacy} />
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
-        <HoldingList
-          title="Largest holdings"
-          empty="No holdings with a price yet."
-          holdings={data.top_holdings ?? []}
-          {...lists}
-        />
+        <EquityMix data={data} privacy={privacy} />
         <OverviewMarginNotes
           data={data}
           privacy={privacy}
@@ -76,7 +71,6 @@ const MoreCards: React.FC<MoreCardsProps> = ({
           holdings={data.top_losers ?? []}
           {...lists}
         />
-        <EquityMix data={data} privacy={privacy} />
       </div>
       <OverviewPluginCards
         cards={data.plugin_cards ?? []}

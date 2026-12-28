@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
@@ -56,6 +57,12 @@ def test_preview_saves_nothing_and_confirming_does(client: TestClient) -> None:
     body = client.get("/api/bank/overview?period=fy:2025-26").json()
     assert body["totals"]["money_out"] == "10000.00"
     assert body["accounts"][0]["loops"][0]["closes"] is True
+    # The line ends at the closing balance, and every point on it is a balance the bank printed.
+    trend = [Decimal(p["value"]) for p in body["accounts"][0]["trend"]]
+    assert trend[-1] == Decimal(body["accounts"][0]["loops"][0]["closing"])
+    printed = {Decimal(t["balance"]) for t in client.get("/api/bank/transactions").json()["rows"]}
+    assert 1 < len(trend) <= 60
+    assert set(trend) <= printed | {Decimal(body["accounts"][0]["loops"][0]["opening"])}
     assert client.get("/api/bank/overview?period=month:2025-04").json()["totals"]["money_out"] == "5000.00"
 
 

@@ -5,7 +5,10 @@ import { holdingTotals, type HoldingsTotals } from "../../lib/holdingsTotals";
 export type Holding = components["schemas"]["HoldingDto"];
 export type Person = components["schemas"]["HoldingPersonDto"];
 export type Deposit = components["schemas"]["DepositFiguresDto"];
-export type Group = components["schemas"]["HoldingGroupDto"];
+export type Xirr = components["schemas"]["ReturnDto"];
+/** `xirr` is null for holdings the server hasn't grouped yet. */
+export type Group = Omit<components["schemas"]["HoldingGroupDto"], "xirr"> & { xirr: Xirr | null };
+export const groupTitleId = (groupId: string) => `holdings-${groupId}`;
 
 /** A holding with what `/api/holdings-v2` adds to it. */
 export interface Row {

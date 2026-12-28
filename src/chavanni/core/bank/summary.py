@@ -258,6 +258,33 @@ def account_loops(conn: sqlite3.Connection, book: BankBook) -> list[AccountLoop]
     return loops
 
 
+TREND_DAYS = 365
+TREND_POINTS = 60
+
+
+def balance_trend(book: BankBook, loop: AccountLoop) -> list[tuple[date, Decimal]]:
+    """The bank's own balance at the end of up to 60 days, over the last year of an unbroken run."""
+    by_day = {
+        t.posted: t.balance
+        for t in book.txns
+        if t.account.id == loop.account.id and loop.start <= t.posted < loop.end
+    }
+    first = max(loop.start, loop.end - timedelta(days=TREND_DAYS))
+    span = (loop.end - first).days
+    steps = min(span, TREND_POINTS - 1)
+    if steps < 1:
+        return []
+    known = sorted(by_day.items())
+    out: list[tuple[date, Decimal]] = []
+    balance, at = loop.opening, 0
+    for i in range(steps):
+        day = first + timedelta(days=i * span // steps)
+        while at < len(known) and known[at][0] <= day:
+            balance, at = known[at][1], at + 1
+        out.append((day, balance))
+    return [*out, (loop.end, loop.closing)]
+
+
 CLOSED = "closed"
 OPEN = "open"
 PARTLY_CHECKED = "partly_checked"

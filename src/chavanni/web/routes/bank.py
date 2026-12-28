@@ -51,6 +51,7 @@ from chavanni.core.bank.summary import (
     BankSummary,
     Flow,
     account_loops,
+    balance_trend,
     category_lines,
     load_snapshot,
     missing_statements,
@@ -69,6 +70,7 @@ from chavanni.web.bank_schemas import (
     BankAccountDto,
     BankAccountLoopDto,
     BankAlsoDto,
+    BankBalancePointDto,
     BankBrokerFundsDto,
     BankCategoryDto,
     BankCategoryTotalDto,
@@ -357,6 +359,11 @@ def _account_dtos(conn: sqlite3.Connection, book: BankBook) -> list[BankAccountD
                     },
                 )
                 for x in loops if x.account.id == a.id
+            ],
+            trend=[
+                BankBalancePointDto(as_of=day.isoformat(), value=_text(balance))
+                for x in [x for x in loops if x.account.id == a.id][-1:]
+                for day, balance in balance_trend(book, x)
             ],
             gaps=[
                 BankGapDto(start=g.start.isoformat(), end=g.end.isoformat(), latest=g.latest)

@@ -9,7 +9,11 @@ import { screenSwitchItems } from "../screens";
 import { versioned } from "../versioned";
 import { SummaryV2, type SummaryV2Props } from "./SummaryV2";
 
-vi.mock("../../charts/LedgerChart", () => ({ LedgerChart: () => null }));
+vi.mock("../../charts/LedgerChart", () => ({
+  LedgerChart: ({ title, tableRows }: { title: string; tableRows: string[][] }) => (
+    <section aria-label={title}>{tableRows.map((row) => row.join(" ")).join(" | ")}</section>
+  ),
+}));
 vi.mock("../../components/overview/UpdateNotice", () => ({ UpdateNotice: () => null }));
 
 type Overview = components["schemas"]["OverviewResponse"];
@@ -35,6 +39,7 @@ const person = (label: string, net_worth: string | null, share_pct: string | nul
   net_worth_quality: net_worth ? EXACT : { ...EXACT, state: "unknown", label: "No price", note: "Sync prices.", reasons: [{ code: "x", label: "No price", note: "n", count: 1, value: null, value_unknown: true, link_path: null }] },
   total_gain: null, total_gain_pct: null, gain_quality: EXACT,
   xirr_pct: null, xirr_annualised: true, xirr_quality: EXACT,
+  trend: [{ as_of: "2026-01-01", value: "10.00" }, { as_of: "2026-12-28", value: "20.00" }],
 });
 
 let answers: Record<string, unknown>;
@@ -86,7 +91,13 @@ const more = () => screen.getByRole("button", { name: "More" });
 describe("SummaryV2", () => {
   it("lists the family and opens the holdings of the person pressed", async () => {
     render(<SummaryV2 {...props()} />);
-    const people = await screen.findByRole("table", { name: "By person" });
+    const card = await screen.findByRole("group", { name: "Ravi" });
+    expect(card.textContent).toContain("—");
+    expect(card.textContent).toContain("No price");
+    expect(card.textContent).not.toContain("₹0");
+    expect(within(card).getByRole("img", { name: "Ravi's holdings over the past year" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show as table: By person" }));
+    const people = screen.getByRole("table", { name: "By person" });
     const ravi = within(people).getByRole("button", { name: "Ravi: open Holdings" }).closest("tr");
     expect(ravi?.textContent).toContain("—");
     expect(ravi?.textContent).toContain("No price");
@@ -103,11 +114,41 @@ describe("SummaryV2", () => {
     expect(actions.onNavigate).toHaveBeenCalledWith("holdings", { instrumentId: 7 });
   });
 
-  it("has no people table for one person", async () => {
+  it("says when a person has no past values, instead of drawing a line", async () => {
+    const asha = { ...person("Asha", "400000.00", "100.0"), trend: [] };
+    answers["/api/summary-v2"] = { people: [asha, person("Ravi", null, null)], no_owner_net_worth: null, asset_type_filters: {} };
+    render(<SummaryV2 {...props()} />);
+    const card = await screen.findByRole("group", { name: "Asha" });
+    expect(within(card).getByText("No past values yet")).toBeTruthy();
+    expect(within(card).queryByRole("img")).toBeNull();
+  });
+
+  it("draws the profit of each year with sales, oldest first", async () => {
+    const period = (gain: string, unknown_count = 0) => ({
+      inr: { gain, sale_value: "1.00", cost: "1.00", sale_count: 1, unknown_count }, native: null,
+    });
+    const row = {
+      native_currency: null, lifetime: period("900.00"),
+      by_fy: { "2026-27": period("1200.00", 1), "2024-25": period("-300.00") },
+    };
+    const sold = {
+      fys: ["2026-27", "2024-25"], current_fy: "2026-27", classes: [], holdings: [], stt_inr: null,
+      total: { key: "total", label: "Total", row, members: [] },
+    };
+    answers["/api/realized-profit"] = sold;
+    const { rerender } = render(<SummaryV2 {...props()} />);
+    const chart = await screen.findByRole("region", { name: "Profit on what you sold, by year" });
+    await waitFor(() => expect(chart.textContent).toBe("FY 2024-25 −300 | FY 2026-27 1,200"));
+    expect(screen.getByText(/\* Some sales are left out/)).toBeTruthy();
+    rerender(<SummaryV2 {...props({ privacy: true })} />);
+    expect(chart.textContent).toBe("FY 2024-25 ₹ ••••• | FY 2026-27 ₹ •••••");
+  });
+
+  it("has no people for one person", async () => {
     answers["/api/summary-v2"] = { people: [], no_owner_net_worth: null, asset_type_filters: {} };
     render(<SummaryV2 {...props({ panId: "id-Asha" })} />);
     await screen.findByText("Nothing needs your attention.");
-    expect(screen.queryByRole("table", { name: "By person" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "By person" })).toBeNull();
     expect(fetched.every((url) => url === "/api/meta" || url.includes("id-Asha"))).toBe(true);
   });
 
@@ -117,6 +158,8 @@ describe("SummaryV2", () => {
     expect(actions.onSelectBucket).toHaveBeenCalledWith("some_filter");
     expect(actions.onNavigate).toHaveBeenCalledWith("holdings");
     expect(screen.queryByRole("button", { name: /^Cash/ })).toBeNull();
+    expect(screen.getByRole("group", { name: "Cash" }).textContent).toContain("25.0%");
+    fireEvent.click(screen.getByRole("button", { name: "Show as table: By asset type" }));
     expect(screen.getAllByRole("table", { name: "By asset type" })).toHaveLength(1);
   });
 
@@ -144,7 +187,8 @@ describe("SummaryV2", () => {
       </QualityUiContext.Provider>
     );
     await screen.findByText(/Deposit 1/);
-    const rows = screen.getAllByRole("listitem").map((li) => li.textContent);
+    const attention = screen.getByRole("heading", { name: "Needs attention" }).closest("section")!;
+    const rows = within(attention).getAllByRole("listitem").map((li) => li.textContent);
     expect(rows).toHaveLength(7);
     expect(rows[0]).toContain("2 holdings have no price");
     expect(rows[1]).toContain("Fund prices");
@@ -173,11 +217,11 @@ describe("SummaryV2", () => {
     expect(more().getAttribute("aria-expanded")).toBe("false");
     expect(fetched.some((url) => url.startsWith("/api/us-wallet"))).toBe(false);
     fireEvent.click(more());
-    await screen.findByText("Largest holdings");
+    await screen.findByText("Up the most");
     unmount();
     render(<SummaryV2 {...props()} />);
     expect(more().getAttribute("aria-expanded")).toBe("true");
-    await screen.findByText("Largest holdings");
+    await screen.findByText("Up the most");
   });
 
   it("offers the first steps when there is nothing yet, and asks for no figures", () => {

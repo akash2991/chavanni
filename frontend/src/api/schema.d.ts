@@ -4060,6 +4060,8 @@ export interface components {
             owner_label: string;
             /** Loops */
             loops: components["schemas"]["BankAccountLoopDto"][];
+            /** Trend */
+            trend: components["schemas"]["BankBalancePointDto"][];
             /** Gaps */
             gaps: components["schemas"]["BankGapDto"][];
             /** Statements */
@@ -4093,6 +4095,13 @@ export interface components {
             category: string;
             /** Count */
             count: number;
+        };
+        /** BankBalancePointDto */
+        BankBalancePointDto: {
+            /** As Of */
+            as_of: string;
+            /** Value */
+            value: string;
         };
         /** BankBrokerFundsDto */
         BankBrokerFundsDto: {
@@ -8433,6 +8442,8 @@ export interface components {
              * @description The newest price day in this group.
              */
             prices_as_of: string | null;
+            /** @description With what was sold from the group since. */
+            xirr: components["schemas"]["ReturnDto"];
             /** Rows */
             rows: components["schemas"]["HoldingRowDto"][];
         };
@@ -8529,6 +8540,8 @@ export interface components {
              * @description Every holding once, in the order to show.
              */
             groups: components["schemas"]["HoldingGroupDto"][];
+            /** @description XIRR of everything in view, as on Summary. */
+            xirr: components["schemas"]["ReturnDto"];
         };
         /** IgnoredInstrumentDto */
         IgnoredInstrumentDto: {
@@ -11981,6 +11994,20 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** ReturnDto */
+        ReturnDto: {
+            /** Pct */
+            pct: string | null;
+            /** Annualised */
+            annualised: boolean;
+            /** Multi Root Warning */
+            multi_root_warning: boolean;
+            /**
+             * Left Out Count
+             * @description Holdings it leaves out.
+             */
+            left_out_count: number;
+        };
         /**
          * ReturnsLeftOutDto
          * @description One reason XIRR (and, when `twr` is true, TWR) leaves instruments out, with how many (issue #84).
@@ -13213,6 +13240,11 @@ export interface components {
             /** Xirr Annualised */
             xirr_annualised: boolean;
             xirr_quality: components["schemas"]["QualityDto"];
+            /**
+             * Trend
+             * @description Up to 60 days of the past year, from this person's own `twr_series`: the value of their holdings, which leaves out what the chart on Summary leaves out.
+             */
+            trend: components["schemas"]["TrendPointDto"][];
         };
         /** SummaryV2Response */
         SummaryV2Response: {
@@ -13637,6 +13669,13 @@ export interface components {
              * @default false
              */
             unsupported: boolean;
+        };
+        /** TrendPointDto */
+        TrendPointDto: {
+            /** As Of */
+            as_of: string;
+            /** Value */
+            value: string;
         };
         /** TwrPointDto */
         TwrPointDto: {

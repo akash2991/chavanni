@@ -2,9 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { components } from "../../api/schema";
 import { EmptyState } from "../../components/common/EmptyState";
 import { LoadError } from "../../components/common/LoadError";
-import { QualityBadge } from "../../components/common/QualityBadge";
 import type { PosFilter } from "../../components/holdings/HoldingsPositionsTab";
-import { Money } from "../../components/money/Money";
 import { Button, Card, IconButton, Input, SegmentedControl, Select } from "../../components/ui";
 import { Search, X } from "../../components/ui/icons";
 import { useLoaded } from "../../hooks/useLoaded";
@@ -19,13 +17,14 @@ import { unmatchedSectionTitle } from "../../lib/unmatched";
 import { COLUMN_NAMES, columnsOf, sortValue, type ColumnId } from "./holdingColumns";
 import { HoldingGroup, type Sort } from "./HoldingGroup";
 import { rowTotals, shownFigure, type Group, type Holding, type Row } from "./holdingFigures";
+import { GroupCards, HoldingsHeadline } from "./HoldingsCards";
 import { UsWallet } from "./UsWallet";
 
 type HoldingsV2Response = components["schemas"]["HoldingsV2Response"];
 type HoldingsSummary = components["schemas"]["HoldingsSummaryResponse"];
 type UnmatchedSale = components["schemas"]["UnmatchedSaleDto"];
 
-const LEFT_OVER: Omit<Group, "rows"> = { id: "other", label: "Other assets", prices_as_of: null };
+const LEFT_OVER: Omit<Group, "rows"> = { id: "other", label: "Other assets", prices_as_of: null, xirr: null };
 
 /** Every holding once, in the server's groups. One it hasn't grouped yet still shows, at the end. */
 function groupRows(holdings: Holding[], groups: Group[]): Array<{ group: Group; rows: Row[] }> {
@@ -92,13 +91,6 @@ const RateNote: React.FC<{ holdings: Holding[]; rate: Holding | undefined }> = (
   }
   return text ? <p className="text-sm text-ink-muted">{text}</p> : null;
 };
-
-const Total: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
-  <div className="min-w-0">
-    <dt className="text-sm font-semibold text-ink-muted">{label}</dt>
-    <dd className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-lg font-semibold tabular-nums">{children}</dd>
-  </div>
-);
 
 const SoldOut: React.FC<{
   sales: UnmatchedSale[];
@@ -192,10 +184,13 @@ export const Positions: React.FC<{
         .sort((a, b) => b.fx_rate_date!.localeCompare(a.fx_rate_date!))[0],
     [holdings]
   );
+  const allGroups = useMemo(
+    () => (split.data ? groupRows(holdings, split.data.groups) : []),
+    [split.data, holdings]
+  );
   const groups = useMemo(() => {
-    if (!split.data) return [];
     const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-    return groupRows(holdings, split.data.groups)
+    return allGroups
       .map(({ group, rows }) => ({
         group,
         rows: sorted(
@@ -211,7 +206,7 @@ export const Positions: React.FC<{
         ),
       }))
       .filter((g) => g.rows.length > 0);
-  }, [split.data, holdings, search, filter, sort, view]);
+  }, [allGroups, search, filter, sort, view]);
 
   const accountName = (s: UnmatchedSale) =>
     accountNameWithOwner(s.account_label, ownerByAccount.get(s.account_id));
@@ -224,11 +219,6 @@ export const Positions: React.FC<{
     );
   }
 
-  const money = {
-    currency: totals.currency,
-    decimals: totals.currency === "INR" ? 0 : 2,
-    privacy,
-  };
   const shownCount = groups.reduce((n, g) => n + g.rows.length, 0);
   const columns = [...new Set<ColumnId>(["value", "name", ...groups.flatMap((g) => columnsOf(g.group.id))])];
   const filters: Array<{ value: PosFilter; label: string }> = [
@@ -243,30 +233,19 @@ export const Positions: React.FC<{
   return (
     <div className="space-y-5">
       {holdings.length > 0 && (
-        <Card className="space-y-2 px-4 py-3">
-          <dl className="grid grid-cols-1 gap-x-6 gap-y-3 min-[360px]:grid-cols-2 lg:grid-cols-4">
-            <Total label="Value">
-              <Money value={totals.netWorth} {...money} />
-              <QualityBadge quality={summary?.market_value_quality} subject="Value" compact />
-            </Total>
-            <Total label="Invested">
-              <Money value={totals.invested} {...money} />
-              <QualityBadge quality={summary?.invested_quality} subject="Invested" compact />
-            </Total>
-            <Total label="Gain, not sold yet">
-              <Money value={totals.gain} pct={totals.gainPct} signed showArrow wrapPct {...money} />
-              <QualityBadge quality={summary?.gain_quality} subject="Gain" compact />
-            </Total>
-            <Total label="Holdings">{holdings.length}</Total>
-          </dl>
-          <RateNote holdings={holdings} rate={latestRate} />
-          {holdings.some((h) => h.xirr_left_out_reasons?.includes("fd_snapshot_only")) && (
-            <p className="text-sm text-ink-muted">
-              Value includes fixed deposits with only a bank balance. Invested and gain leave them out.
-            </p>
-          )}
-        </Card>
+        <HoldingsHeadline
+          totals={totals}
+          count={holdings.length}
+          xirr={split.data?.xirr ?? null}
+          xirrFailed={split.failed !== null}
+          summary={summary}
+          balanceOnly={holdings.some((h) => h.xirr_left_out_reasons?.includes("fd_snapshot_only"))}
+          rate={<RateNote holdings={holdings} rate={latestRate} />}
+          privacy={privacy}
+        />
       )}
+
+      {allGroups.length > 1 && <GroupCards groups={allGroups} totalValue={rupeeValue} privacy={privacy} />}
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="w-full md:max-w-xs">

@@ -1,14 +1,17 @@
 import React, { useMemo, useState } from "react";
 import type { components } from "../../api/schema";
 import { LedgerChart } from "../../charts/LedgerChart";
+import type { ChartTokens } from "../../charts/theme";
+import type { ScopedReport } from "../../hooks/useScopedReport";
 import { InfoTip } from "../../components/common/InfoTip";
-import { ReturnBadge } from "../../components/money/Money";
 import { Button, Callout, SegmentedControl } from "../../components/ui";
-import { pastAmountsNote, rupeeSymbol, tableRupees, useCurrency } from "../../lib/currency";
-import { fmtCompactInr, PERIODS, type OverviewNavigate } from "../../lib/overview";
+import { formatIndianNumber, ReturnBadge } from "../../components/money/Money";
+import { fromRupees, pastAmountsNote, rupeeSymbol, rupeesShownIn, showsNative, tableRupees, useCurrency } from "../../lib/currency";
+import { fmtCompact, fmtCompactInr, PERIODS, type OverviewNavigate } from "../../lib/overview";
 import { buildHeroChartOption, buildMonthlyCashflowOption } from "../../lib/overviewCharts";
 
 type OverviewResponse = components["schemas"]["OverviewResponse"];
+type RealizedProfitResponse = components["schemas"]["RealizedProfitResponse"];
 
 const PERIOD_ITEMS = PERIODS.map((p) => ({ value: p, label: p }));
 
@@ -173,6 +176,115 @@ export const CashflowChart: React.FC<{ data: OverviewResponse; themeKey: string;
           {m.label}: {m.note ?? "Some amounts are left out."}
         </p>
       ))}
+    </div>
+  );
+};
+
+/** What sales made or lost in each financial year. A year without a sale has no bar. */
+export const RealizedChart: React.FC<{
+  report: ScopedReport<RealizedProfitResponse>;
+  themeKey: string;
+  privacy: boolean;
+}> = ({ report, themeKey, privacy }) => {
+  const view = useCurrency();
+  const { data } = report;
+  const row = data?.total?.row;
+  const { currency, years } = useMemo(() => {
+    const found = Object.entries(row?.by_fy ?? {}).sort(([a], [b]) => a.localeCompare(b));
+    const native = showsNative(row?.native_currency, view) && found.every(([, p]) => p.native);
+    const amount = (p: (typeof found)[number][1]) =>
+      native ? Number(p.native!.gain) : fromRupees(Number(p.inr.gain), view);
+    return {
+      currency: native || rupeesShownIn(view) === "USD" ? ("USD" as const) : ("INR" as const),
+      years: found.map(([fy, p]) => ({
+        label: `FY ${fy}`,
+        gain: (native ? p.native!.gain : p.inr.gain) === null ? null : amount(p),
+        unknown: p.inr.unknown_count,
+      })),
+    };
+  }, [row, view]);
+  const option = useMemo(
+    () => (tokens: ChartTokens) => ({
+      tooltip: {
+        trigger: "axis" as const,
+        backgroundColor: tokens.surfaceRaised,
+        borderColor: tokens.rule,
+        textStyle: { color: tokens.ink, fontSize: 12 },
+        valueFormatter: (v: unknown) => (typeof v === "number" ? fmtCompact(v, privacy, currency) : "—"),
+      },
+      grid: { left: 62, right: 12, top: 28, bottom: 24 },
+      xAxis: {
+        type: "category" as const,
+        data: years.map((y) => (y.unknown > 0 ? `${y.label} *` : y.label)),
+        axisLine: { onZero: false, lineStyle: { color: tokens.rule } },
+        axisTick: { show: false },
+        axisLabel: { color: tokens.inkMuted, fontSize: 10 },
+      },
+      yAxis: {
+        type: "value" as const,
+        // Room for the amounts printed past the ends of the bars.
+        boundaryGap: [years.some((y) => (y.gain ?? 0) < 0) ? "15%" : 0, "10%"] as [string | number, string],
+        axisLabel: {
+          color: tokens.inkMuted,
+          fontSize: 10,
+          formatter: (v: number) => fmtCompact(v, privacy, currency),
+        },
+        splitLine: { lineStyle: { color: tokens.rule, type: "dashed" as const } },
+      },
+      series: [
+        {
+          name: "Profit",
+          type: "bar" as const,
+          barMaxWidth: 28,
+          label: {
+            show: true,
+            position: "top" as const,
+            color: tokens.ink,
+            fontSize: 10,
+            formatter: ({ value }: { value: unknown }) =>
+              typeof value === "number" ? fmtCompact(value, privacy, currency) : "—",
+          },
+          data: years.map(({ gain }) => ({
+            value: gain,
+            label: { position: (gain ?? 0) < 0 ? ("bottom" as const) : ("top" as const) },
+            itemStyle: {
+              color: (gain ?? 0) < 0 ? tokens.loss : tokens.gain,
+              borderRadius: (gain ?? 0) < 0 ? [0, 0, 4, 4] : [4, 4, 0, 0],
+            },
+          })),
+        },
+      ],
+    }),
+    [years, privacy, currency]
+  );
+  if (report.failed || (data && years.length === 0)) return null;
+  const symbol = currency === "USD" ? "$" : "₹";
+  return (
+    <div className="min-w-0">
+      <LedgerChart
+        title="Profit on what you sold, by year"
+        subtitle={`Before tax${currency === "USD" ? pastAmountsNote(view) : ""}`}
+        ariaSummary="Bar chart of the profit or loss on sales in each financial year."
+        height={236}
+        headingLevel={2}
+        themeKey={`${themeKey}-sold-${privacy}-${currency}`}
+        buildOption={option}
+        emptyMessage="Loading…"
+        tableHeaders={["Year", `Profit (${symbol})`]}
+        tableRows={years.map((y) => [
+          y.label,
+          y.gain === null
+            ? "—"
+            : privacy
+              ? `${symbol} •••••`
+              : `${y.gain < 0 ? "−" : ""}${formatIndianNumber(y.gain)}`,
+        ])}
+      />
+      {years.some((y) => y.unknown > 0) && (
+        <p role="note" className="mt-1.5 text-sm text-warning">
+          * Some sales are left out: a cost, price or exchange rate isn&apos;t known.
+        </p>
+      )}
     </div>
   );
 };

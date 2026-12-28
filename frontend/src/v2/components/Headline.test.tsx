@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
 import type { ScopedReport } from "../../hooks/useScopedReport";
 import { REALIZED_CARD_ID } from "./cards";
-import { Headline } from "./Headline";
+import { NetWorthCard, Returns } from "./Headline";
 
 type Contributions = components["schemas"]["ContributionsResponse"];
 type Realized = components["schemas"]["RealizedProfitResponse"];
@@ -75,23 +75,29 @@ const headline = (
   privacy = false,
   data: object = {}
 ) => (
-  <Headline
-    data={{ ...DATA, ...data }}
-    contributions={contributions}
-    realized={realized}
-    privacy={privacy}
-    syncing={false}
-    sampleMode={false}
-    onNavigate={vi.fn()}
-    onSyncAll={vi.fn()}
-    onDetails={onDetails}
-  />
+  <>
+    <NetWorthCard
+      data={{ ...DATA, ...data }}
+      privacy={privacy}
+      syncing={false}
+      sampleMode={false}
+      onNavigate={vi.fn()}
+      onSyncAll={vi.fn()}
+    />
+    <Returns
+      data={{ ...DATA, ...data }}
+      contributions={contributions}
+      realized={realized}
+      privacy={privacy}
+      onDetails={onDetails}
+    />
+  </>
 );
 const tile = (name: string) => screen.getByRole("group", { name }).textContent;
 
 afterEach(cleanup);
 
-describe("Headline", () => {
+describe("Net worth and returns", () => {
   it("tells gain on what is held apart from profit on what was sold", () => {
     render(headline(report(MONEY), report(SOLD)));
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("₹2,50,000");
@@ -102,7 +108,7 @@ describe("Headline", () => {
     expect(tile("Profit on what you sold")).toContain("2 sales are left out");
     expect(tile("Return on your money (XIRR)")).toContain("+11.2% p.a.");
     expect(tile("Money put in")).toContain("₹20,000");
-    expect(tile("Money put in")).toContain("SIP ₹15,000 · lump sum ₹5,000");
+    expect(tile("Money put in")).toContain("SIP₹15,000 75.0%Lump sum₹5,000 25.0%");
     expect(tile("Money put in")).toContain("US purchases aren't included for Ravi");
   });
 

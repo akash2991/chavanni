@@ -3,7 +3,9 @@ import { Rupees } from "../../../components/bank/bankShared";
 import { Badge, Button, Card } from "../../../components/ui";
 import { Upload } from "../../../components/ui/icons";
 import { formatDayMonth, todayIst } from "../../../lib/istDate";
-import { accountText, dayRange, type BankAccount, type BankOverview } from "./bankText";
+import { accountName, accountText, dayRange, type BankAccount, type BankOverview } from "./bankText";
+import { TrendLine } from "../drawings";
+import { FigureCard } from "../FigureCard";
 import { ImportStatements } from "./ImportStatements";
 import { SourceFile } from "./SourceFile";
 
@@ -51,60 +53,126 @@ const LoopFigures: React.FC<{ loop: Loop; privacy: boolean }> = ({ loop, privacy
   </div>
 );
 
+const Balance: React.FC<{ account: BankAccount; privacy: boolean }> = ({ account: a, privacy }) => (
+  <div className="text-lg font-semibold sm:text-xl">
+    <Rupees value={a.loops.at(-1)?.closing ?? null} privacy={privacy} whole />
+  </div>
+);
+
+const Trend: React.FC<{ account: BankAccount; privacy: boolean }> = ({ account: a, privacy }) => (
+  <TrendLine label={`${accountText(a, privacy)}: balance over its newest statements, up to a year`} points={a.trend} />
+);
+
+/** One card per account: its last balance on record, and the shape of its past year. */
+export const AccountBalances: React.FC<{
+  data: BankOverview;
+  owner: string;
+  privacy: boolean;
+  onOpen: (accountId: number) => void;
+}> = ({ data, owner, privacy, onOpen }) => {
+  const accounts = data.accounts.filter((a) => !owner || a.owner_id === owner);
+  if (accounts.length === 0) return null;
+  return (
+    <section className="min-w-0 space-y-2">
+      <h2 className="text-lg font-semibold tracking-tight">Accounts</h2>
+      <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
+        {accounts.map((a) => (
+          <li key={a.id} className="min-w-0">
+            <FigureCard
+              strong
+              label={accountText(a, privacy)}
+              title={
+                <span className="min-w-0">
+                  <span className="block break-words">{a.owner_label}</span>
+                  <span className="block text-xs font-normal">{accountName(a, privacy)}</span>
+                </span>
+              }
+              className="h-full"
+              figure={<Balance account={a} privacy={privacy} />}
+              drawing={<Trend account={a} privacy={privacy} />}
+              footer={
+                <Button
+                  variant="link"
+                  size="sm"
+                  aria-label={`Transactions: ${accountText(a, privacy)}`}
+                  onClick={() => onOpen(a.id)}
+                >
+                  Transactions →
+                </Button>
+              }
+            >
+              <p className="text-sm text-ink-muted">
+                {a.loops.length > 0 ? `Balance on ${formatDayMonth(a.loops.at(-1)!.end)}` : "No balance yet"}
+              </p>
+              {a.gaps.length > 0 && <p className="text-sm text-warning">Statements missing</p>}
+            </FigureCard>
+          </li>
+        ))}
+      </ul>
+      <p className="text-sm text-ink-muted">Each line is up to a year of balances, on its own scale.</p>
+    </section>
+  );
+};
+
 const AccountCard: React.FC<{ account: BankAccount; from: string; to: string; privacy: boolean }> = ({
   account: a, from, to, privacy,
 }) => {
-  const last = a.loops.at(-1);
   const closes = a.loops.every((x) => x.closes);
   return (
-    <Card as="li" className="space-y-3 p-4 text-sm">
-      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-        <div className="min-w-0">
-          <h2 className="text-md font-semibold">{accountText(a, privacy)}</h2>
-          {last && (
-            <div className="text-ink-muted">
-              Balance <Rupees value={last.closing} privacy={privacy} /> on {formatDayMonth(last.end)}
+    <li className="min-w-0">
+      <FigureCard
+        strong
+        label={accountText(a, privacy)}
+        title={<h2>{accountText(a, privacy)}</h2>}
+        figure={<Balance account={a} privacy={privacy} />}
+        drawing={<Trend account={a} privacy={privacy} />}
+        className="h-full"
+      >
+        <div className="space-y-3 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <span className="text-ink-muted">
+              {a.loops.length > 0 ? `Balance on ${formatDayMonth(a.loops.at(-1)!.end)}` : "No balance yet"}
+            </span>
+            <Badge tone={closes ? "gain" : "loss"}>{closes ? "Balances add up" : "Balances don't add up"}</Badge>
+          </div>
+          <Timeline account={a} from={from} to={to} />
+          <p>
+            Statements for {a.loops.map((x) => dayRange(x.start, x.end)).join(" and ")}
+            {a.gaps.length === 0 && ", with no gaps"}.
+          </p>
+          {a.gaps.length > 0 && (
+            <div className="text-warning">
+              Download from {a.bank}:
+              <ul className="list-disc pl-5">
+                {a.gaps.map((g) => (
+                  <li key={g.start}>
+                    {dayRange(g.start, g.end)}
+                    {g.latest && ", the newest months"}
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
+          <details>
+            <summary className="cursor-pointer py-1">Opening, in, out and closing</summary>
+            <div className="space-y-3 pt-1">
+              {a.loops.map((x) => <LoopFigures key={x.start} loop={x} privacy={privacy} />)}
+            </div>
+          </details>
+          <details>
+            <summary className="cursor-pointer py-1">Statement files ({a.statements.length})</summary>
+            <ul className="space-y-1.5 pt-1">
+              {a.statements.map((s) => (
+                <li key={s.file_id + s.start}>
+                  <SourceFile name={s.file_name} fileId={s.file_id} privacy={privacy} />
+                  <div className="text-xs text-ink-muted">{dayRange(s.start, s.end)}</div>
+                </li>
+              ))}
+            </ul>
+          </details>
         </div>
-        <Badge tone={closes ? "gain" : "loss"}>{closes ? "Balances add up" : "Balances don't add up"}</Badge>
-      </div>
-      <Timeline account={a} from={from} to={to} />
-      <p>
-        Statements for {a.loops.map((x) => dayRange(x.start, x.end)).join(" and ")}
-        {a.gaps.length === 0 && ", with no gaps"}.
-      </p>
-      {a.gaps.length > 0 && (
-        <div className="text-warning">
-          Download from {a.bank}:
-          <ul className="list-disc pl-5">
-            {a.gaps.map((g) => (
-              <li key={g.start}>
-                {dayRange(g.start, g.end)}
-                {g.latest && ", the newest months"}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <details>
-        <summary className="cursor-pointer py-1">Opening, in, out and closing</summary>
-        <div className="space-y-3 pt-1">
-          {a.loops.map((x) => <LoopFigures key={x.start} loop={x} privacy={privacy} />)}
-        </div>
-      </details>
-      <details>
-        <summary className="cursor-pointer py-1">Statement files ({a.statements.length})</summary>
-        <ul className="space-y-1.5 pt-1">
-          {a.statements.map((s) => (
-            <li key={s.file_id + s.start}>
-              <SourceFile name={s.file_name} fileId={s.file_id} privacy={privacy} />
-              <div className="text-xs text-ink-muted">{dayRange(s.start, s.end)}</div>
-            </li>
-          ))}
-        </ul>
-      </details>
-    </Card>
+      </FigureCard>
+    </li>
   );
 };
 

@@ -193,7 +193,39 @@ def test_rounding_is_shared_out_but_a_difference_is_not() -> None:
 
 def test_strangers_are_refused(world: World) -> None:
     client = world.client()
-    assert client.get("/api/holdings-v2").json() == {"groups": []}
+    assert client.get("/api/holdings-v2").json()["groups"] == []
     assert client.get("/api/holdings-v2", params={"pan_id": "nobody"}).status_code == 404
     client.cookies.clear()
     assert client.get("/api/holdings-v2").status_code == 401
+
+
+def test_a_group_has_the_return_of_everything_that_was_in_it(world: World) -> None:
+    kept = world.instrument("equity", "Sample Ltd", "INE000A01018")
+    sold = world.instrument("equity", "Sample Two Ltd", "INE000A01026")
+    fund = world.instrument("mutual_fund", "Sample Flexi Cap Fund", "INF000A01012")
+    for held in (kept, sold, fund):
+        world.buy(world.acc_a, held, "2024-05-02", "10", "500")
+    world.sell(world.acc_a, sold, "2025-05-02", "10", "300")
+    world.price(kept, "60")
+    world.price(fund, "90", source="amfi_nav")
+    client = world.client()
+
+    def summary(bucket: str) -> str:
+        return client.get("/api/overview", params={"bucket": bucket}).json()["xirr_pct"]
+
+    body = client.get("/api/holdings-v2").json()
+    groups = {g["id"]: g["xirr"] for g in body["groups"]}
+    assert set(groups) == {"india_stocks", "mutual_funds"}
+    for group, xirr in groups.items():
+        assert xirr["pct"] == summary(group)
+        assert xirr["left_out_count"] == 0
+    assert body["xirr"]["pct"] == summary("all")
+    assert Decimal(groups["india_stocks"]["pct"]) < 0 < Decimal(groups["mutual_funds"]["pct"])
+
+
+def test_a_group_says_how_many_holdings_its_return_leaves_out(world: World) -> None:
+    share = world.instrument()
+    world.event(world.acc_a, share, "OPENING_LOT", "2024-05-02", "5", "0", detail={"cost_known": False})
+    world.price(share, "60")
+    (group,) = world.client().get("/api/holdings-v2").json()["groups"]
+    assert (group["xirr"]["pct"], group["xirr"]["left_out_count"]) == (None, 1)

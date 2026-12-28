@@ -34,9 +34,15 @@ def test_each_row_is_that_persons_own_summary(world: World) -> None:
     assert [p["share_pct"] for p in got["people"]] == ["75.0", "25.0"]
     assert got["no_owner_net_worth"] is None
     for person in got["people"]:
-        own = client.get("/api/overview", params={"pan_id": person["pan_id"]}).json()
-        same = set(person) - {"pan_id", "label", "share_pct"}
+        asked = {"pan_id": person["pan_id"], "period": "1Y"}
+        own = client.get("/api/overview", params=asked).json()
+        same = set(person) - {"pan_id", "label", "share_pct", "trend"}
         assert {k: person[k] for k in same} == {k: own[k] for k in same}
+        drawn = [(p["as_of"], p["portfolio_value"]) for p in own["twr_series"]]
+        trend = [(p["as_of"], p["value"]) for p in person["trend"]]
+        assert 2 <= len(trend) <= 60
+        assert set(trend) <= set(drawn)
+        assert (trend[0], trend[-1]) == (drawn[0], drawn[-1])
     family = client.get("/api/overview").json()
     assert sum(Decimal(p["net_worth"]) for p in got["people"]) == Decimal(family["net_worth"])
 
