@@ -18,6 +18,7 @@ BROKER = "broker"
 LEDGER = "ledger"
 DEPOSITS = "deposits"
 TAX = "tax"
+INSURANCE = "insurance"
 
 # How a value may be shown: amounts are masked in privacy mode, and the bank's text is hidden.
 MONEY = "money"

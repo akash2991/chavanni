@@ -107,10 +107,10 @@ def _property(conn: sqlite3.Connection, name: str) -> int:
     return int(found[0][0])
 
 
-def _find_payment(payments: Payments, entry: Entry) -> int:
+def find_payment(payments: Payments, entry: Entry, direction: str = "out") -> int:
     day, amount = day_of(entry, "date"), number_of(entry, "amount")
     balance = number_of(entry, "balance") if entry.get("balance") else None
-    wanted = {n: entry[n] for n in _NAMES if entry.get(n)} | {"date": day.isoformat(), "direction": "out"}
+    wanted = {n: entry[n] for n in _NAMES if entry.get(n)} | {"date": day.isoformat(), "direction": direction}
     fits = [
         (txn_id, p)
         for txn_id, p in payments
@@ -152,7 +152,7 @@ def load_loan(
         for name, linked in (("payments", True), ("not_payments", False)):
             for p in entries_of(e, name):
                 try:
-                    set_payments(conn, loan_id, [_find_payment(payments, p)], linked)
+                    set_payments(conn, loan_id, [find_payment(payments, p)], linked)
                 except LoanError as exc:
                     # The rest of the loan is still right without it.
                     missed.append(str(exc))

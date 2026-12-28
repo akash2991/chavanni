@@ -24,10 +24,11 @@ Data commands default to real data and print `Data source: real data (...)`; pas
 | `chavanni source-files repair [--from <folder>] [--apply]` | Save originals that older imports didn't keep, found in the folder by content, and the row number of each bank row. The file of saved US broker deposits is found by its name and must have every one of them in it. Says what it would do unless `--apply` is given; a row that differs from its file is left alone. |
 | `chavanni source-files dates [--apply]` | How old your data is: the last day each statement or export covers, oldest first. `--apply` first keeps the days stated in saved originals that older imports left out. |
 | `chavanni source-files set-date <file> <YYYY-MM-DD>` | Say up to which day an imported file goes, when neither the file nor its name says it. The file is recognised by its content. No figure changes. |
-| `chavanni bank-choices export <file> [--overwrite]` | Save what you decided about bank payments (categories, payee rules, investment links, loan answers, family names, HUF PANs, what repeats, insurance types, premiums of separate policies, premiums entered by hand and claims, rent within the family) and your loans and the properties you loaded from a file to one JSON file. It has payees and amounts in plain text. |
+| `chavanni bank-choices export <file> [--overwrite]` | Save what you decided about bank payments (categories, payee rules, investment links, loan answers, family names, HUF PANs, what repeats, insurance types, premiums of separate policies, premiums entered by hand, claims and what policy papers say, rent within the family) and your loans and the properties you loaded from a file to one JSON file. It has payees and amounts in plain text. |
 | `chavanni bank-choices restore <file> [--apply]` | Put them back after a rebuild. Payments are found by bank, last four digits, date, amount, balance and reference. Says what it would do unless `--apply` is given; names every entry that fits nothing, and then exits with 1. |
 | `chavanni loans list [--person <person>] [--json]` | What is owed on each loan, and net worth before and after loans. Read-only. |
 | `chavanni loans load <file> [--apply]` | Add or change properties, and loans with balances and repayments, from a JSON file ([format](#loans-file)). Says what it would save unless `--apply` is given; names what didn't fit, and then exits with 1. |
+| `chavanni insurance import <file or folder>... [--apply]` | Save what policy papers say, one JSON file per policy ([format](#policy-file)), with their PDFs and bank payments. Says what it would save unless `--apply` is given; the same policy again replaces what was saved. Names what didn't fit, and then exits with 1. |
 | `chavanni tax-documents import <folder> [--apply]` | Read every Form 26AS, AIS, TIS, ITR acknowledgment and tax computation in the folder. Says what it would save, and which documents don't add up; saves only with `--apply` |
 | `chavanni bank-statements import <file or folder>... [--owner <person>] [--names <file>] [--apply] [--json]` | Read bank and Zerodha funds statements, oldest first, with the same checks as the **Bank & tax papers** tab. Says what it would save unless `--apply` is given; exits with 1 if a file has a problem, though the others are still saved. `--owner` says whose Zerodha account it is; `--names` is a JSON file of spellings a bank prints, such as `{"ASHA SHRMA": "Asha"}`. `--json` adds each file's totals and balances. |
 | `chavanni export <what> <file or folder> [--person <person>] [--fy 2025-26] [--overwrite] [--json]` | Save `transactions`, `archive`, `income`, `schedule-112a` or `tax-pack`: the same files as the **Export** tab. `recurring` saves the payments on **Recurring** as CSV. An export only reads your data. `schedule-112a` and `tax-pack` need `--person`, a name or id from `chavanni pans`. Without `--fy`, it's this financial year. The files have personal data in plain text; only you can read them. |
@@ -142,6 +143,42 @@ A file can have either list, or both. People are named by their label or id from
 - `property` is the name of a property in this file, or one you already added in Chavanni. Name a `family_lender` when a member of the family lent the money: the loan then cancels out in the family's net worth.
 - `payees` link every payment a borrower makes to that payee: the payee as **Bank** names it, or `EMI` and the loan's number when the bank prints only that. `payments` link single ones; add `bank`, `last4` or `balance` when more than one has that date and amount. `not_payments` leaves payments out.
 - A loan is known by its lender, kind and start date. Loading it again replaces its other fields, and adds balances, payees and payments to those saved.
+
+### Policy file
+
+One file for each insurance policy. Only `format`, `version`, `person`, `type`, `insurer`, `name` and `source` are needed; leave out what isn't known.
+
+```json
+{
+  "format": "chavanni-insurance-policy",
+  "version": 1,
+  "person": "Asha",
+  "type": "lic",
+  "insurer": "LIC",
+  "name": "Sample Endowment",
+  "last4": "1234",
+  "source": "policy",
+  "premium": {"amount": "12000", "every": "yearly", "first_due": "2010-01-15", "last_due": "2024-01-15"},
+  "covers": [{"name": "Life", "start": "2010-01-15", "end": "2025-01-15", "sum_insured": "200000", "document": "schedule.pdf", "page": 1}],
+  "facts": [{"key": "maturity_date", "value": "2025-01-15", "document": "schedule.pdf", "page": 1}],
+  "payments": [{"bank": "HDFC Bank", "last4": "0001", "date": "2025-01-20", "direction": "in", "amount": "260000"}],
+  "documents": [{"file": "schedule.pdf", "kind": "schedule"}],
+  "review": {
+    "date": "2025-02-01", "by": "Asha",
+    "covers": [{"text": "Pays on death or at the end.", "document": "schedule.pdf", "page": 1}],
+    "watch": [{"text": "Late premiums cost interest."}],
+    "alternatives": []
+  }
+}
+```
+
+- `person` is who is insured. Whoever paid is known from `payments`; one bank payment belongs to one policy.
+- `type`: `health`, `car`, `term` or `lic`. `source`: `policy`, `proposal` or `wording` (the insurer's general terms).
+- `every`: `monthly`, `quarterly`, `half_yearly`, `yearly` or `once`. `amount` can be `null` when only the dates are known.
+- Fact keys with an amount: `sum_insured`, `death_cover`, `maturity_sum`, `bonus`. With a date: `maturity_date`, `renewal_date`. With text: `covered`, `waiting_period`, `room_rent`, `co_pay`, `deductible`, `no_claim_bonus`, `nominee`, `add_ons`, `claim_rules`, `note`. A key can come more than once.
+- `documents` are PDFs, by their path from the file's own folder. `kind`: `schedule`, `terms`, `renewal`, `receipt`, `proposal` or `other`.
+- Text is shown as it is written. A file with what looks like a full policy, PAN or Aadhaar number is refused.
+- The app takes the same as `POST /api/bank/insurance/policies` with `{"policy": {...}, "apply": true}`, without new documents, and `POST /api/bank/insurance/policies/remove` with `{"id": 1}`.
 
 ## MCP server
 

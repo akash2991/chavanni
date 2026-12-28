@@ -14,12 +14,13 @@ import { SheetView } from "./SheetView";
 
 type Info = components["schemas"]["OriginalInfoDto"];
 
-const WINDOW = "top-[4vh] flex h-[92vh] max-h-[92vh] w-[min(1100px,calc(100vw-16px))] max-w-none flex-col p-4";
-const WHOLE_SCREEN = "top-0 flex h-dvh max-h-dvh w-screen max-w-none flex-col rounded-none p-3";
+// Some themes centre a dialog by moving it up by half its height; these set their own top.
+const WINDOW = "top-[4vh] translate-y-0 flex h-[92vh] max-h-[92vh] w-[min(1100px,calc(100vw-16px))] max-w-none flex-col p-4";
+const WHOLE_SCREEN = "top-0 translate-y-0 flex h-dvh max-h-dvh w-screen max-w-none flex-col rounded-none p-3";
 
 /** The original file, read-only. The server sends text and pictures, so nothing in the file can run. */
-const OriginalViewer: React.FC<{ fileId: string; row?: number; sheet?: string; onClose: () => void }> = ({
-  fileId, row, sheet, onClose,
+const OriginalViewer: React.FC<{ fileId: string; row?: number; sheet?: string; page?: number; onClose: () => void }> = ({
+  fileId, row, sheet, page, onClose,
 }) => {
   const { privacy } = useContext(QualityUiContext);
   const { data: info, failed, retry } = useLoaded<Info>(`/api/originals/${encodeURIComponent(fileId)}`, 0);
@@ -61,7 +62,7 @@ const OriginalViewer: React.FC<{ fileId: string; row?: number; sheet?: string; o
         The original shows PANs, account numbers and amounts in full.
       </Callout>
     );
-  } else if (info.format === "pdf") body = <PdfView fileId={fileId} full={full} />;
+  } else if (info.format === "pdf") body = <PdfView fileId={fileId} startAt={page} full={full} />;
   else body = <SheetView fileId={fileId} row={row} sheet={sheet} />;
 
   return (

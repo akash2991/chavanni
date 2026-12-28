@@ -50,13 +50,14 @@ def into(day: str, words: str, amount: str) -> Row:
 
 def page(world: World, today: date = TODAY) -> work.Insurance:
     book = world.book()
-    return work.work_out(book, work.find_payments(world.conn, book, today), work.load_said(world.conn))
+    return work.work_out(book, work.find_payments(world.conn, book, today), work.load_said(world.conn), today)
 
 
 def hand(world: World, amount: str = "12000", day: date = date(2026, 6, 10), **more: str) -> int:
     fields = {"type": "car", "insurer": "Sample Motor", "every": "yearly", **more}
     return add_premium(world.conn, checked_premium(
-        HandPremium(world.ids["Asha"], fields["type"], fields["insurer"], Decimal(amount), day, fields["every"]), TODAY
+        HandPremium(world.ids["Asha"], fields["type"], fields["insurer"], Decimal(amount), day, fields["every"],
+                    fields.get("last4", "")), TODAY
     ))
 
 

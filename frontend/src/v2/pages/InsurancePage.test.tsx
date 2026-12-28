@@ -1,11 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { Insurance, InsuranceRow, Policy } from "../components/insurance/insuranceText";
+import type { Insurance, InsuranceRow, Paper, Policy } from "../components/insurance/insuranceText";
 import { InsurancePage } from "./InsurancePage";
 
 const policy = (over: Partial<Policy>): Policy => ({
   id: 1, type: "lic", chosen: false, insurer: "LIC", last4: "", owner_id: "a", owner_label: "Asha", state: "current", every: "yearly",
-  last_amount: "9000.00", last_paid: "2026-03-05", amount: "9000.00", yearly: "9000.00", next_expected: "2027-03-05", standing: "on_time", due_unseen: null, said_month: null, separated: false,
+  last_amount: "9000.00", last_paid: "2026-03-05", amount: "9000.00", yearly: "9000.00", next_expected: "2027-03-05", standing: "on_time", due_unseen: null, said_month: null, separated: false, due_exact: false, paper: null,
   statements_end: null, estimated: false, payments: [], ...over,
 });
 const row = (over: Partial<InsuranceRow>): InsuranceRow => ({
@@ -90,6 +90,56 @@ it("tells the premiums of two policies apart", async () => {
   fireEvent.click(screen.getByRole("checkbox", { name: /5 Mar 2025/ }));
   fireEvent.click(screen.getByRole("button", { name: "Make them another policy" }));
   await waitFor(() => expect(posted).toEqual([{ txn_ids: [7], clear: false }]));
+});
+
+const paper = (over: Partial<Paper>): Paper => ({
+  id: 3, name: "Sample Plan", insured_id: "b", insured_label: "Ravi", source: "policy", covers: [], files: [], review: null,
+  premium: { amount: "12000.00", every: "yearly", first_due: "2020-01-15", last_due: "2025-01-15" },
+  facts: [{ key: "nominee", money: false, text: "Sample Nominee", document: "schedule.pdf", file_id: "policy-1", page: 2 }],
+  due_count: 6, due_total: "72000.00", seen_count: 1, seen_total: "12000.00", missing_years: [], received: "90000.00", gain: "18000.00",
+  matured: true, cover_ended: null, later_policy: false, ...over,
+});
+
+it("sets maturity money against the premiums the papers tell, and names who paid", async () => {
+  served = { ...DATA, policies: [policy({ state: "ended", paper: paper({}), last4: "1234" })] };
+  await show();
+  const card = screen.getByRole("group", { name: "LIC, Sample Plan ••1234, Ravi" });
+  expect(card.textContent).toMatch(/Ravi, paid by Asha/);
+  expect(card.textContent).toMatch(/6 premiums due by the papers₹72,000.*1 premium seen in the bank₹12,000.*Received₹90,000.*less premiums₹18,000/);
+});
+
+it("shows no gain, and which years are missing, when a premium isn't known", async () => {
+  served = { ...DATA, policies: [policy({ state: "ended", paper: paper({ due_total: null, gain: null, missing_years: [2023, 2024] }) })] };
+  await show();
+  const card = screen.getByRole("group", { name: "LIC, Sample Plan, Ravi" }).textContent;
+  expect(card).toMatch(/less premiums—/);
+  expect(card).toContain("Not known: the premium of 2023, 2024.");
+});
+
+it("marks points to watch, and shows them as plain text with their page", async () => {
+  const review = {
+    date: "2026-12-01", by: "Sample Reader", covers: [], alternatives: [],
+    watch: [{ text: "<b>Room</b> limit", document: "terms.pdf", file_id: "policy-1", page: 23 }],
+  };
+  served = { ...DATA, policies: [policy({
+    id: null, type: "health", state: "paper", last_amount: null, last_paid: null, amount: null, yearly: null, next_expected: null, standing: null,
+    paper: paper({ review, source: "wording", premium: null, due_count: 0, due_total: null, seen_count: 0, received: null, gain: null, matured: false }),
+  })] };
+  await show();
+  const card = screen.getByRole("group", { name: "LIC, Sample Plan, Ravi" });
+  expect(card.textContent).toContain("1 point to watch");
+  expect(card.textContent).toContain("doesn't say who is covered");
+  fireEvent.click(within(card).getByRole("button", { name: /^Details/ }));
+  expect(card.textContent).toContain("<b>Room</b> limit");
+  expect(card.textContent).toContain("Not professional advice");
+  expect(within(card).getByRole("button", { name: "View page 23" })).toBeTruthy();
+});
+
+it("hides what the papers say in privacy mode", async () => {
+  served = { ...DATA, policies: [policy({ state: "current", paper: paper({}), last4: "1234" })] };
+  await show(true);
+  fireEvent.click(screen.getAllByRole("button", { name: /^Details/ })[0]);
+  expect(document.body.textContent).not.toMatch(/₹\s?\d|Sample Nominee|Sample Plan|1234/);
 });
 
 it("filters by type and by what a payment is, and doesn't call an unproven payout maturity money", async () => {

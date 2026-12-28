@@ -8,9 +8,9 @@ import { postOriginal } from "./postOriginal";
 type Page = components["schemas"]["OriginalPageDto"];
 
 /** A PDF, one page at a time, as pictures drawn by the server. */
-export const PdfView: React.FC<{ fileId: string; full: boolean }> = ({ fileId, full }) => {
+export const PdfView: React.FC<{ fileId: string; startAt?: number; full: boolean }> = ({ fileId, startAt, full }) => {
   // The password lives only here: closing the file forgets it.
-  const [ask, setAsk] = useState<{ page?: number; password?: string }>({});
+  const [ask, setAsk] = useState<{ page?: number; password?: string }>({ page: startAt });
   const [page, setPage] = useState<Page | null>(null);
   const [found, setFound] = useState<number[]>([]);
   const [typed, setTyped] = useState("");
@@ -44,7 +44,7 @@ export const PdfView: React.FC<{ fileId: string; full: boolean }> = ({ fileId, f
         className="max-w-sm space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
-          setAsk({ password: typed });
+          setAsk({ ...ask, password: typed });
           setTyped("");
         }}
       >

@@ -5,7 +5,7 @@ from __future__ import annotations
 import secrets
 from datetime import date
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
@@ -13,11 +13,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from chavanni.core.analytics.date_range import date_range
 from chavanni.core.bank import insurance as work
 from chavanni.core.bank import insurance_claims as claims
+from chavanni.core.bank import insurance_papers as papers
 from chavanni.core.bank import insurance_store as ins
 from chavanni.core.bank import store
 from chavanni.core.bank.book import BankBook, Txn
 from chavanni.core.bank.display import masked
+from chavanni.core.bank.insurance_import import import_policy
 from chavanni.core.bank.recurring import Cost
+from chavanni.core.bank.schema import bank_schema_version
 from chavanni.core.clock import today_ist
 from chavanni.core.ledger.models import ZERO
 from chavanni.web.auth import require_full_session
@@ -51,23 +54,95 @@ class InsurancePaymentDto(BaseModel):
     owner_label: str
 
 
+class PaperPointDto(BaseModel):
+    text: str
+    document: str | None
+    file_id: str | None = Field(description="For `GET /api/originals/{file_id}`.")
+    page: int | None
+
+
+class PaperFactDto(PaperPointDto):
+    key: str = Field(description="As in the policy file, such as `room_rent`. A key can come more than once.")
+    money: bool = Field(description="The text is an amount in rupees.")
+
+
+class PaperCoverDto(BaseModel):
+    name: str
+    start: str | None
+    end: str | None
+    sum_insured: str | None
+    document: str | None
+    file_id: str | None
+    page: int | None
+
+
+class PaperReviewDto(BaseModel):
+    """A reading of the papers by a person or their assistant, not professional advice."""
+
+    date: str
+    by: str
+    covers: list[PaperPointDto]
+    watch: list[PaperPointDto]
+    alternatives: list[PaperPointDto]
+
+
+class PaperPremiumDto(BaseModel):
+    amount: str | None
+    every: PremiumEvery
+    first_due: str | None
+    last_due: str | None
+
+
+class PaperFileDto(BaseModel):
+    file_id: str
+    name: str
+    kind: Literal["schedule", "terms", "renewal", "receipt", "proposal", "other"]
+
+
+class InsurancePaperDto(BaseModel):
+    """What the policy's papers say, and what that comes to with its linked bank payments."""
+
+    id: int
+    name: str
+    insured_id: str
+    insured_label: str
+    source: Literal["policy", "proposal", "wording"]
+    premium: PaperPremiumDto | None
+    covers: list[PaperCoverDto]
+    facts: list[PaperFactDto]
+    review: PaperReviewDto | None
+    files: list[PaperFileDto]
+    due_count: int = Field(description="Premiums due so far by the papers.")
+    due_total: str | None = Field(description="What those come to by the papers; null when they don't say.")
+    seen_count: int = Field(description="Premiums linked to it in the bank.")
+    seen_total: str
+    missing_years: list[int] = Field(description="Years whose premium neither the papers nor the bank tell.")
+    received: str | None = Field(description="Null while no money from the insurer is linked.")
+    gain: str | None = Field(description="Only once it has matured and every premium is known.")
+    matured: bool
+    cover_ended: str | None = Field(description="The last day of any cover, when that has passed.")
+    later_policy: bool = Field(description="Whether another policy of this type covers the same person now.")
+
+
 class InsurancePolicyDto(BaseModel):
-    id: int = Field(description="One of its payments. Below zero when all of them were entered by hand.")
+    id: int | None = Field(description="One of its payments. Below zero when all of them were entered by hand; null when it is known only from its papers.")
     type: InsuranceType | None = Field(description="Null when nothing says what it insures.")
     chosen: bool = Field(description="Whether a person said the type.")
     insurer: str
     last4: str
     owner_id: str
     owner_label: str
-    state: Literal["current", "maybe", "not_seen", "once", "ended"] = Field(
-        description="`maybe`: too few payments to count. `not_seen`: no longer in the bank, and may be paid by card. `once`: one premium entered by hand, in no yearly total."
+    state: Literal["current", "maybe", "not_seen", "once", "ended", "paper"] = Field(
+        description="`maybe`: too few payments to count. `not_seen`: no longer in the bank, and may be paid by card. `once`: one premium entered by hand, in no yearly total. `paper`: known only from its papers."
     )
+    paper: InsurancePaperDto | None
     every: str | None = Field(description="Null when its payments show no rhythm.")
-    last_amount: str
-    last_paid: str
-    amount: str = Field(description="What each premium costs now, as far as it is known.")
+    last_amount: str | None
+    last_paid: str | None
+    amount: str | None = Field(description="What each premium costs now, as far as it is known.")
     yearly: str | None
     next_expected: str | None = Field(description="Never a day that has passed.")
+    due_exact: bool = Field(description="Whether the days due are the papers' own, not worked out from payments.")
     due_unseen: str | None = Field(description="A day that has passed on which one was due: no payment was found, and nobody said it was paid.")
     said_month: str | None = Field(description="The month a person says it was last paid, such as 2026-01.")
     separated: bool = Field(description="Whether a person told its premiums apart from another policy's.")
@@ -219,8 +294,33 @@ class ClaimIdRequest(HandPremiumIdRequest):
     pass
 
 
+class PolicyPaperIdRequest(HandPremiumIdRequest):
+    pass
+
+
+class PolicyPaperRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    policy: dict[str, Any] = Field(description="A policy file, as in docs/cli-and-mcp.md. Its documents must be saved already: only the command adds some.")
+    apply: bool = Field(default=False, description="Without it, only says what it would save.")
+
+
+class PolicyPaperResponse(BaseModel):
+    state: Literal["new", "changed", "same"]
+    payments: int
+    missed: list[str] = Field(description="Payments that didn't fit. The rest is saved without them.")
+
+
 def _load(request: Request, conn: DbDep, book: BankBook) -> work.Insurance:
-    return work.work_out(book, recurring_payments(request, conn, book), work.load_said(conn))
+    return work.work_out(book, recurring_payments(request, conn, book), work.load_said(conn), today_ist())
+
+
+def _known(value: Decimal | None) -> str | None:
+    return None if value is None else _text(value)
+
+
+def _day_text(day: date | None) -> str | None:
+    return None if day is None else day.isoformat()
 
 
 def _sum_dto(kind: str, sums: list[work.Sums]) -> InsuranceSumDto:
@@ -243,7 +343,9 @@ def get_insurance(
     today = today_ist()
     snapshot, days = _snapshot(request, conn), date_range(period, today)
     book = snapshot.book if snapshot else BankBook()
-    page = work.of_owner(_load(request, conn, book) if snapshot else work.Insurance([], [], {}, []), owner)
+    page = work.of_owner(
+        _load(request, conn, book) if bank_schema_version(conn) else work.Insurance([], [], {}, []), owner
+    )
     people = {str(r[0]): masked(str(r[1])) for r in conn.execute("SELECT pan_id, label FROM pans ORDER BY rowid")}
     labels = {a.owner_id: masked(a.owner_label) for a in book.accounts} | people
     last4 = {p.id: p.last4 for p in page.premiums}
@@ -258,16 +360,54 @@ def get_insurance(
             "owner_label": labels.get(t.account.owner_id, ""),
         }
 
+    def paper(f: work.PaperFigures) -> InsurancePaperDto:
+        p, ids = f.paper, {file.name: f"policy-{file.id}" for file in f.paper.files}
+
+        def place(x: papers.Point | papers.Cover) -> dict[str, Any]:
+            return {"document": x.document, "file_id": ids.get(x.document or ""), "page": x.page}
+
+        def points(found: tuple[papers.Point, ...]) -> list[PaperPointDto]:
+            return [PaperPointDto(text=masked(x.text), **place(x)) for x in found]
+
+        premium, review = p.premium, p.review
+        return InsurancePaperDto(
+            id=p.id, name=masked(p.name), insured_id=p.owner_id, insured_label=labels.get(p.owner_id, ""), source=p.source,
+            premium=premium and PaperPremiumDto(
+                amount=_known(premium.amount), every=premium.every, first_due=_day_text(premium.first_due),
+                last_due=_day_text(premium.last_due),
+            ),
+            covers=[
+                PaperCoverDto(
+                    name=c.name, start=_day_text(c.start), end=_day_text(c.end), sum_insured=_known(c.sum_insured), **place(c)
+                )
+                for c in p.covers
+            ],
+            facts=[
+                PaperFactDto(key=x.key, money=x.key in papers.AMOUNT_FACTS, text=masked(x.value.text), **place(x.value))
+                for x in p.facts
+            ],
+            review=review and PaperReviewDto(
+                date=review.day.isoformat(), by=masked(review.by), covers=points(review.covers),
+                watch=points(review.watch), alternatives=points(review.alternatives),
+            ),
+            files=[PaperFileDto(file_id=ids[x.name], name=x.name, kind=x.kind) for x in p.files],
+            due_count=f.due_count, due_total=_known(f.due_total), seen_count=f.seen_count, seen_total=_text(f.seen_total),
+            missing_years=f.missing_years, received=_known(f.received), gain=_known(f.gain), matured=f.matured,
+            cover_ended=_day_text(f.cover_ended), later_policy=f.later_policy,
+        )
+
     def policy(p: work.Policy) -> InsurancePolicyDto:
-        i, last = p.item, p.payments[0]
+        i, last = p.item, p.payments[0] if p.payments else None
+        by_paper = p.paper is not None and p.paper.dues_known
+        following = p.paper.next_due if p.paper and by_paper else i and i.next
         return InsurancePolicyDto(
             id=p.id, type=p.type or None, chosen=p.chosen, insurer=masked(p.name),
-            last4=next((n for t in p.payments if (n := last4.get(-t.id))), ""),
+            last4=p.paper.paper.last4 if p.paper else next((n for t in p.payments if (n := last4.get(-t.id))), ""),
             owner_id=p.owner_id, owner_label=labels.get(p.owner_id, ""), state=p.state,
-            every=i and i.every.key, last_amount=_text(last.amount), last_paid=last.posted.isoformat(),
-            amount=_text(i.amount if i else last.amount), yearly=_text(i.yearly) if i else None,
-            next_expected=i.next.isoformat() if i and i.next and i.next >= today else None,
-            due_unseen=due.isoformat() if (due := p.due_unseen(today)) else None, said_month=(i and i.said_month) or None,
+            every=i and i.every.key, last_amount=last and _text(last.amount), last_paid=last and last.posted.isoformat(),
+            amount=_text(i.amount) if i else last and _text(last.amount), paper=p.paper and paper(p.paper), yearly=_text(i.yearly) if i else None,
+            next_expected=_day_text(following) if following and following >= today else None,
+            due_exact=by_paper, due_unseen=_day_text(p.due_unseen(today)), said_month=(i and i.said_month) or None,
             separated=any(t.id in parts for t in p.payments),
             standing=i and i.standing,
             statements_end=i.statements_end.isoformat() if i and i.statements_end else None,
@@ -281,14 +421,11 @@ def get_insurance(
         )
 
     def claim(o: claims.Outcome) -> InsuranceClaimDto:
-        def money(value: Decimal | None) -> str | None:
-            return None if value is None else _text(value)
-
         c = o.claim
         return InsuranceClaimDto(
             id=c.id, owner_id=c.owner_id, owner_label=labels.get(c.owner_id, ""), type=c.type, insurer=masked(c.insurer),
-            about=masked(c.about), day=c.made_on.isoformat(), status=c.status, amount=money(c.amount),
-            received=money(o.received), waiting=money(o.waiting), less=money(o.less),
+            about=masked(c.about), day=c.made_on.isoformat(), status=c.status, amount=_known(c.amount),
+            received=_known(o.received), waiting=_known(o.waiting), less=_known(o.less),
             payments=[InsurancePaymentDto(**payment(t)) for t in o.payments],
             suggested=[InsurancePaymentDto(**payment(t)) for t in o.suggested],
         )
@@ -298,7 +435,7 @@ def get_insurance(
 
     rows = [r for r in page.rows if days.has(r.txn.posted)]
     by_type, yearly = work.sums(rows), page.yearly()
-    newest = {p.payments[0].id for p in page.policies}
+    newest = {p.payments[0].id for p in page.policies if p.payments}
     total = Cost(sum((c.yearly for c in yearly.values()), ZERO), sum(c.count for c in yearly.values()))
     return InsuranceResponse(
         has_statements=bool(book.accounts), range=range_dto(days, days.first(r.txn.posted for r in page.rows)),
@@ -335,6 +472,8 @@ def answer_insurance(body: InsuranceAnswerRequest, request: Request, conn: DbDep
     page = _load(request, conn, snapshot.book)
     everything = work.load_said(conn)
     said = everything.payments
+    if body.type and not body.all_of_payee and everything.paper_of([t]):
+        raise HTTPException(status_code=400, detail="This policy's papers say what it insures. Change its file and import it again.")
     if given.kind not in ("", ins.CLAIM) and everything.claim_of(t):
         raise HTTPException(status_code=400, detail="This payment belongs to a claim. Take it off the claim first.")
     payee = next(r.payee for r in page.rows if r.txn.id == t.id)
@@ -365,6 +504,8 @@ def separate_policies(body: SeparatePoliciesRequest, request: Request, conn: DbD
     policy = next((p for p in page.policies if chosen <= {t.id for t in p.payments}), None)
     if policy is None:
         raise HTTPException(status_code=400, detail="These premiums aren't shown as one policy.")
+    if policy.paper:
+        raise HTTPException(status_code=400, detail="This policy's papers say which premiums are its own. Change its file and import it again.")
     ids = {t.id for t in policy.payments if t.id > 0}
     if body.clear:
         return _decide(request, conn, store.Decisions(policy_parts=dict.fromkeys(ids & said.parts.keys())), len(ids))
@@ -438,4 +579,25 @@ def remove_claim(body: ClaimIdRequest, request: Request, conn: DbDep) -> BankDon
     require_full_session(request, conn, get_config(request))
     if not claims.remove_claim(conn, body.id):
         raise HTTPException(status_code=404, detail="This claim isn't here any more.")
+    return BankDoneResponse(changed=1)
+
+
+@router.post("/api/bank/insurance/policies", response_model=PolicyPaperResponse)
+def save_policy_paper(body: PolicyPaperRequest, request: Request, conn: DbDep) -> PolicyPaperResponse:
+    """Save what a policy's papers say, or a new review of them. It replaces what is saved about that policy."""
+    config = get_config(request)
+    require_full_session(request, conn, config)
+    try:
+        done = import_policy(conn, config, body.policy, None, apply=body.apply)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return PolicyPaperResponse(state=done.state, payments=done.payments, missed=done.missed)
+
+
+@router.post("/api/bank/insurance/policies/remove", response_model=BankDoneResponse)
+def remove_policy_paper(body: PolicyPaperIdRequest, request: Request, conn: DbDep) -> BankDoneResponse:
+    """Forget what the papers said. The saved originals and the bank payments stay."""
+    require_full_session(request, conn, get_config(request))
+    if not papers.remove_paper(conn, body.id):
+        raise HTTPException(status_code=404, detail="This policy isn't here any more.")
     return BankDoneResponse(changed=1)

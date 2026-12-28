@@ -4,6 +4,7 @@ import { payeeText } from "../bank/bankText";
 export type Insurance = components["schemas"]["InsuranceResponse"];
 export type Policy = components["schemas"]["InsurancePolicyDto"];
 export type InsuranceRow = components["schemas"]["InsuranceRowDto"];
+export type Paper = NonNullable<Policy["paper"]>;
 export type Claim = components["schemas"]["InsuranceClaimDto"];
 export type ClaimFields = components["schemas"]["ClaimRequest"];
 export type ClaimStatus = Claim["status"];
@@ -52,6 +53,6 @@ const WHAT_TEXT: Record<InsuranceRow["what"], string> = {
 export const whatText = (row: InsuranceRow) =>
   row.what === "maturity" && !row.sure ? "From a life insurer" : WHAT_TEXT[row.what];
 
-/** The insurer, with the end of the policy number where it is known. */
+/** The insurer and the policy, with the end of the policy number where it is known. */
 export const policyName = (p: Policy, privacy: boolean) =>
-  payeeText(p.insurer, privacy) + (p.last4 && !privacy ? ` ••${p.last4}` : "");
+  payeeText(p.insurer, privacy) + (p.paper && !privacy ? `, ${p.paper.name}` : "") + (p.last4 && !privacy ? ` ••${p.last4}` : "");

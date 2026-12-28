@@ -22,7 +22,15 @@ import httpx
 import uvicorn
 
 from chavanni import __version__
-from chavanni.cli import bank_choices, bank_statements, export, loans, source_files, tax_documents
+from chavanni.cli import (
+    bank_choices,
+    bank_statements,
+    export,
+    insurance,
+    loans,
+    source_files,
+    tax_documents,
+)
 from chavanni.core.clock import now_utc, to_ist_date
 from chavanni.core.config import Config, ConfigError
 from chavanni.core.data_mode import DataModeError
@@ -433,6 +441,7 @@ def _main(argv: list[str] | None = None) -> None:
     bank_statements.add_parser(sub)
     export.add_parser(sub)
     loans.add_parser(sub)
+    insurance.add_parser(sub)
 
     p_ext = sub.add_parser("ext", help="Test local WASM plugins offline in the sandbox")
     ext_sub = p_ext.add_subparsers(dest="ext_command", required=True)
@@ -1406,7 +1415,7 @@ def _run_command(
             raise SystemExit(1)
         return
 
-    if args.command in ("source-files", "bank-choices", "tax-documents", "bank-statements", "export"):
+    if args.command in ("source-files", "bank-choices", "tax-documents", "bank-statements", "export", "insurance"):
         if args.command == "export":
             # It only reads, so it can't create or upgrade anything.
             _require_existing_database(cfg)
@@ -1419,6 +1428,8 @@ def _run_command(
                 code = bank_choices.run(args, conn)
             elif args.command == "tax-documents":
                 code = tax_documents.run(args, cfg, conn)
+            elif args.command == "insurance":
+                code = insurance.run(args, cfg, conn)
             elif args.command == "bank-statements":
                 code = bank_statements.run(args, cfg, conn)
             elif args.command == "export":

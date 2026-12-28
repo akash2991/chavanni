@@ -15,14 +15,16 @@ interface OriginalFileButtonProps {
   /** Counts from 1, as in Excel. */
   row?: number;
   sheet?: string;
+  /** The page of a PDF to open at. */
+  page?: number;
   /** Only the icon, for a table's Action column. */
   compact?: boolean;
 }
 
 /** Opens the file something came from, as it was imported. */
-export const OriginalFileButton: React.FC<OriginalFileButtonProps> = ({ fileId, row, sheet, compact }) => {
+export const OriginalFileButton: React.FC<OriginalFileButtonProps> = ({ fileId, row, sheet, page, compact }) => {
   const [open, setOpen] = useState(false);
-  const label = row ? `View row ${row} in the original` : "View original";
+  const label = row ? `View row ${row} in the original` : page ? `View page ${page}` : "View original";
   return (
     <>
       {compact ? (
@@ -37,7 +39,7 @@ export const OriginalFileButton: React.FC<OriginalFileButtonProps> = ({ fileId, 
       {open && (
         <PageLoadErrorBoundary>
           <Suspense fallback={null}>
-            <OriginalViewer fileId={fileId} row={row} sheet={sheet} onClose={() => setOpen(false)} />
+            <OriginalViewer fileId={fileId} row={row} sheet={sheet} page={page} onClose={() => setOpen(false)} />
           </Suspense>
         </PageLoadErrorBoundary>
       )}

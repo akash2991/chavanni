@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from chavanni.core.bank.schema import bank_schema_version
+from chavanni.core.bank.schema import bank_schema_version, has_table
 from chavanni.core.ledger.epf_passbook import passbook_detail, printed_day
 from chavanni.core.source_files.clues import Clues
 from chavanni.core.source_files.deposit_files import (
@@ -21,10 +21,10 @@ from chavanni.core.source_files.deposit_files import (
     deposit_key,
     kept_deposit_files,
 )
-from chavanni.core.source_files.model import BANK, BROKER, DEPOSITS, LEDGER, TAX
+from chavanni.core.source_files.model import BANK, BROKER, DEPOSITS, INSURANCE, LEDGER, TAX
 from chavanni.core.tax_docs.schema import tax_docs_schema_version
 
-_ID_RE = re.compile(r"(import|event|bank|txn|broker|transfer|tax)-([1-9][0-9]{0,17})|deposits-([0-9a-f]{32})")
+_ID_RE = re.compile(r"(import|event|bank|txn|broker|transfer|tax|policy)-([1-9][0-9]{0,17})|deposits-([0-9a-f]{32})")
 # An edit of an edit of an edit; more would be a loop in damaged data.
 _MAX_EDITS = 100
 
@@ -65,6 +65,11 @@ def find_original(conn: sqlite3.Connection, file_id: str) -> OriginalRef | Typed
         return OriginalRef(TAX, row["file_name"], row["file_sha256"]) if row else None
     if not bank_schema_version(conn):
         return None
+    if name == "policy":
+        row = has_table(conn, "bank_policy_files") and conn.execute(
+            "SELECT file_name, sha256 FROM bank_policy_files WHERE id = ?", (number,)
+        ).fetchone()
+        return OriginalRef(INSURANCE, row["file_name"], row["sha256"]) if row else None
     if name == "txn":
         row = conn.execute(
             "SELECT s.file_name, s.file_sha256, t.source_row FROM bank_transactions t "

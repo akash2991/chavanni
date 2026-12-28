@@ -221,6 +221,27 @@ _STEPS = (
         claim_id INTEGER NOT NULL REFERENCES bank_claims(id)
     ) STRICT;
     """,
+    # What policy papers say, as the file that told it has it, with the policy's bank payments and
+    # documents (`insurance_papers.py`). The documents themselves are in `imports/`.
+    """
+    CREATE TABLE bank_policies (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        owner_id TEXT NOT NULL,
+        details TEXT NOT NULL,
+        imported_at TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE bank_policy_payments (
+        txn_id INTEGER PRIMARY KEY REFERENCES bank_transactions(id),
+        policy_id INTEGER NOT NULL REFERENCES bank_policies(id)
+    ) STRICT;
+    CREATE TABLE bank_policy_files (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        policy_id INTEGER NOT NULL REFERENCES bank_policies(id),
+        file_name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        sha256 TEXT NOT NULL
+    ) STRICT;
+    """,
 )
 BANK_SCHEMA_VERSION = len(_STEPS)
 # Reading works from here on without an upgrade: later steps only add tables and columns that may be missing.

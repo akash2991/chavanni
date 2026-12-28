@@ -9,12 +9,13 @@ rebuild. An entry that fits nothing, or more than one thing, is reported and lef
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import sqlite3
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -24,6 +25,15 @@ from chavanni.core.bank.family_rent import RentRuleError, checked_rule
 from chavanni.core.bank.huf_links import HufLinkError, link_huf
 from chavanni.core.bank.insurance import shape_fault
 from chavanni.core.bank.insurance_claims import Claim, checked_claim, load_claims, save_claim
+from chavanni.core.bank.insurance_papers import (
+    FILE_KINDS,
+    PaperError,
+    PaperFile,
+    entry_of,
+    load_papers,
+    read_paper,
+    save_paper,
+)
 from chavanni.core.bank.insurance_store import (
     TYPES,
     HandPremium,
@@ -86,6 +96,7 @@ INSURANCE = "insurance"
 INSURERS = "insurers"
 PREMIUMS = "insurance_premiums"
 CLAIMS = "insurance_claims"
+POLICIES = "insurance_policies"
 PARTS = "insurance_policy_parts"
 
 LABELS = {
@@ -96,11 +107,12 @@ LABELS = {
     RENT_RULES: "Rules for rent within the family", FAMILY_RENT: "Family transfers that are rent, or aren't",
     INSURANCE: "What insurance payments are for", INSURERS: "What an insurer covers",
     PREMIUMS: "Premiums entered by hand", PARTS: "Premiums of separate policies",
-    CLAIMS: "Claims on insurance",
+    CLAIMS: "Claims on insurance", POLICIES: "What policy papers say",
     PROPERTIES: "Properties", LOANS: "Loans you owe",
 }
 
 Entry = dict[str, Any]
+_SHA_RE = re.compile(r"[0-9a-f]{64}")
 
 
 class ChoicesFileError(ValueError):
@@ -144,7 +156,7 @@ class _DryRun(Exception):  # noqa: N818 -- not an error: it leaves the transacti
 
 
 @contextmanager
-def _kept_only_if(keep: bool, conn: sqlite3.Connection) -> Iterator[None]:
+def dry_run_unless(keep: bool, conn: sqlite3.Connection) -> Iterator[None]:
     """One transaction with the bank tables there. Without `keep` all of it is taken back, the making
     or upgrading of those tables too."""
     try:
@@ -179,7 +191,7 @@ _PAYMENT = ("bank", "last4", "date", "direction", "amount", "balance")
 _RECORD = ("kind", "owner", "date", "direction", "amount", "name")
 
 
-def _payments(conn: sqlite3.Connection) -> list[tuple[int, Entry]]:
+def payment_entries(conn: sqlite3.Connection) -> list[tuple[int, Entry]]:
     rows = conn.execute(
         "SELECT t.id, a.bank, a.last4, t.txn_date, t.debit, t.credit, t.balance, t.reference "
         "FROM bank_transactions t JOIN bank_accounts a ON a.id = t.account_id "
@@ -234,13 +246,13 @@ def _records(conn: sqlite3.Connection) -> list[tuple[Movement, Entry]]:
 
 def export_choices(conn: sqlite3.Connection) -> Entry:
     """The whole file, as JSON takes it. Changes nothing, not even the version of the tables."""
-    with _kept_only_if(False, conn):
+    with dry_run_unless(False, conn):
         found = _choices(conn)
     return found
 
 
 def _choices(conn: sqlite3.Connection) -> Entry:
-    payments, people = dict(_payments(conn)), _people(conn)
+    payments, people = dict(payment_entries(conn)), _people(conn)
     links = conn.execute(
         "SELECT txn_id, movement, link_group, state FROM bank_links ORDER BY link_group, txn_id, movement"
     ).fetchall()
@@ -318,6 +330,15 @@ def _choices(conn: sqlite3.Connection) -> Entry:
             }
             for c in reversed(load_claims(conn))
         ],
+        POLICIES: [
+            {
+                "owner": people.get(p.owner_id, {"id": p.owner_id}), "policy": entry_of(p),
+                "payments": [payments[i] for i in p.payments],
+                # The files are in the backups' `imports/`, by this hash.
+                "documents": [{"file": f.name, "kind": f.kind, "sha256": f.sha256} for f in p.files],
+            }
+            for p in load_papers(conn)
+        ],
         LOANS: export_loans(conn, payments, people),
     }
 
@@ -337,6 +358,7 @@ def read_choices(raw: bytes) -> Entry:
         raise ChoicesFileError("Another version of Chavanni wrote this file, in a form this one can't read.")
     later = (
         RECURRING, LOANS, PROPERTIES, FAMILY_RENT, RENT_RULES, INSURANCE, INSURERS, PREMIUMS, PARTS, CLAIMS,
+        POLICIES,
     )
     for name in later:
         data.setdefault(name, [])
@@ -388,7 +410,7 @@ def restore_choices(conn: sqlite3.Connection, data: Entry, *, apply: bool) -> Re
     same is done and then taken back, so the report is what would really happen.
     """
     done = Restored()
-    with _kept_only_if(apply, conn):
+    with dry_run_unless(apply, conn):
         # HUFs early: a link changes whose accounts, names and records the rest is about.
         _names(conn, data, done, before_huf_link=True)
         _huf_pans(conn, data, done)
@@ -396,7 +418,7 @@ def restore_choices(conn: sqlite3.Connection, data: Entry, *, apply: bool) -> Re
         _rules(conn, data, done)
         _not_loans(conn, data, done)
         _limit(conn, data, done)
-        payments = _Finder(_payments(conn), _PAYMENT)
+        payments = _Finder(payment_entries(conn), _PAYMENT)
         _categories(conn, data, done, payments)
         _recurring(conn, data, done, payments)
         _rent_rules(conn, data, done)
@@ -405,6 +427,7 @@ def restore_choices(conn: sqlite3.Connection, data: Entry, *, apply: bool) -> Re
         _policy_parts(conn, data, done, payments)
         _premiums(conn, data, done)
         _claims(conn, data, done, payments)
+        _papers(conn, data, done, payments)
         if data[LINKS]:
             _links(conn, data, done, payments)
         _loans(conn, data[PROPERTIES], data[LOANS], done)
@@ -416,7 +439,7 @@ def restore_loans(
 ) -> Restored:
     """Only properties and loans, such as those of a file written by hand."""
     done = Restored()
-    with _kept_only_if(apply, conn):
+    with dry_run_unless(apply, conn):
         _loans(conn, properties, loans, done)
     return done
 
@@ -443,7 +466,7 @@ def _loans(
         if parts_come_to_less(now):
             done.notes.append(f"{LABELS[PROPERTIES]}, entry {n}: its parts come to less than the price, so only "
                               "the part paid counts.")
-    payments = _payments(conn) if entries else []
+    payments = payment_entries(conn) if entries else []
     for n, e in enumerate(entries, 1):
         try:
             before, now, missed = load_loan(conn, e, payments, person)
@@ -716,6 +739,34 @@ def _claims(conn: sqlite3.Connection, data: Entry, done: Restored, payments: _Fi
             done.miss(CLAIMS, n, str(exc).removesuffix("."))
         except (KeyError, TypeError, ValueError, AttributeError, InvalidOperation):
             done.miss(CLAIMS, n, "the entry is damaged")
+
+
+def _papers(conn: sqlite3.Connection, data: Entry, done: Restored, payments: _Finder[int]) -> None:
+    for n, e in enumerate(data[POLICIES], 1):
+        owner = _find_owner(conn, e.get("owner"))
+        if owner is None:
+            done.miss(POLICIES, n, "this family member isn't here")
+            continue
+        try:
+            found = [payments.find(p) for p in e["payments"]]
+            if why := next((why for txn_id, why in found if txn_id is None), ""):
+                done.miss(POLICIES, n, f"one of its payments: {why}")
+                continue
+            files = [PaperFile(f["file"], f["kind"], f["sha256"]) for f in e["documents"]]
+            if not all(isinstance(f.name, str) and f.kind in FILE_KINDS and _SHA_RE.fullmatch(f.sha256) for f in files):
+                raise KeyError
+            paper = read_paper(e["policy"], owner, files)
+            state = save_paper(conn, replace(paper, payments=tuple(i for i, _ in found if i is not None)))
+        except (KeyError, TypeError, AttributeError):
+            done.miss(POLICIES, n, "the entry is damaged")
+        except (PaperError, LoanError) as exc:
+            done.miss(POLICIES, n, str(exc).removesuffix("."))
+        else:
+            if state == "same":
+                done.already[POLICIES] += 1
+            else:
+                done.saved[POLICIES] += 1
+                done.replaced[POLICIES] += state == "changed"
 
 
 def _links(conn: sqlite3.Connection, data: Entry, done: Restored, payments: _Finder[int]) -> None:

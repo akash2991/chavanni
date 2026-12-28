@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -19,6 +19,7 @@ from chavanni.core.bank import insurance_claims as claims
 from chavanni.core.bank import insurance_store as ins
 from chavanni.core.bank import recurring_payees as who
 from chavanni.core.bank.book import BankBook, Txn
+from chavanni.core.bank.insurance_papers import Paper, load_papers
 from chavanni.core.bank.narration import Party
 from chavanni.core.bank.recurring import (
     IRREGULAR,
@@ -44,6 +45,8 @@ MAYBE = "maybe"
 NOT_SEEN = "not_seen"
 PAID_ONCE = "once"
 ENDED = "ended"
+# Known only from its papers: no payment is linked to it.
+PAPER_ONLY = "paper"
 
 # What Recurring calls a type that a person chose.
 _KIND = {ins.HEALTH: "Medical", ins.CAR: "Car", ins.TERM: "Term", ins.LIC: "LIC"}
@@ -60,14 +63,27 @@ class Said:
     parts: dict[int, str] = field(default_factory=dict)
     claims: list[claims.Claim] = field(default_factory=list)
 
+    papers: list[Paper] = field(default_factory=list)
+
+    def paper_of(self, txns: Iterable[Txn]) -> Paper | None:
+        """The policy whose papers name one of these payments, or the end of a premium's policy number."""
+        ids = {t.id for t in txns}
+        ends = {(p.owner_id, p.type, p.last4) for p in self.premiums if -p.id in ids and p.last4}
+        return next(
+            (p for p in self.papers if ids & set(p.payments) or (p.owner_id, p.type, p.last4) in ends), None
+        )
+
     def claim_of(self, t: Txn) -> claims.Claim | None:
         return next((c for c in self.claims if t.id in c.payments), None)
 
 
 def load_said(conn: sqlite3.Connection) -> Said:
+    papers = load_papers(conn)
+    # A policy's papers say which payments are its own, so they win over what was said by hand.
+    by_paper = {t: f"paper-{p.id}" for p in papers for t in p.payments}
     return Said(
-        ins.load_insurance(conn), ins.load_insurers(conn), ins.load_premiums(conn), ins.load_policy_parts(conn),
-        claims.load_claims(conn),
+        ins.load_insurance(conn), ins.load_insurers(conn), ins.load_premiums(conn),
+        ins.load_policy_parts(conn) | by_paper, claims.load_claims(conn), papers,
     )
 
 
@@ -135,6 +151,8 @@ def _insurance_items(found: Found) -> list[Item]:
 
 def _type_of(txns: Sequence[Txn], payee: str, words: str, said: Said) -> tuple[str, bool]:
     """The type, and whether a person said so; "" when nothing says it."""
+    if paper := said.paper_of(txns):
+        return paper.type, True
     chosen = [a for t in txns if (a := said.payments.get(t.id)) and a.type]
     by_hand = [p for t in txns if t.id < 0 for p in said.premiums if p.id == -t.id]
     if chosen:
@@ -156,6 +174,8 @@ def _kind_received(t: Txn, said: Said) -> tuple[str, bool]:
     """What money from an insurer is, and whether that is sure: said by a person, or by the payment."""
     if said.claim_of(t):
         return ins.CLAIM, True
+    if (paper := said.paper_of([t])) and paper.type in (ins.LIC, ins.TERM):
+        return ins.MATURITY, True
     answer = said.payments.get(t.id)
     if answer and answer.kind:
         return answer.kind, True
@@ -168,6 +188,70 @@ def _kind_received(t: Txn, said: Said) -> tuple[str, bool]:
 
 
 # --- The page --------------------------------------------------------------------------------
+
+
+@dataclass(slots=True)
+class PaperFigures:
+    """What a policy's papers and its linked bank payments come to together."""
+
+    paper: Paper
+    # Premiums due so far by the papers, and what they come to; None when the papers don't say.
+    due_count: int
+    due_total: Decimal | None
+    # The same, from the bank payments linked to it.
+    seen_count: int
+    seen_total: Decimal
+    # The years without a known premium, for one whose papers give no amount.
+    missing_years: list[int]
+    received: Decimal | None
+    # Money received less premiums, once the policy has matured and every premium is known.
+    gain: Decimal | None
+    matured: bool
+    dues_known: bool
+    due_unseen: date | None
+    next_due: date | None
+    # The last day of any cover, when that has passed.
+    cover_ended: date | None
+    later_policy: bool = False
+
+    @property
+    def premiums(self) -> Decimal | None:
+        """All of them so far, or None when one isn't known."""
+        if self.due_total is not None:
+            return self.due_total
+        return self.seen_total if self.due_count and not self.missing_years else None
+
+
+def _figures(paper: Paper, book: BankBook, today: date, *, said_paid: bool) -> PaperFigures:
+    linked = [t for t in book.txns if t.id in paper.payments]
+    paid = [t for t in linked if t.debit and t.category == who.INSURANCE]
+    got = [t for t in linked if t.credit and t.category == cat.INSURANCE_IN]
+    premium = paper.premium
+    dues = premium.dues(today) if premium else []
+    # A premium paid a little early is still the one due next.
+    early = timedelta(days=min(45, (dues[1] - dues[0]).days // 4)) if len(dues) > 1 else timedelta(45)
+    unpaid = [
+        d for d, after in zip(dues, [*dues[1:], date.max][:len(dues)], strict=True)
+        if not any(d - early <= t.posted and (after == date.max or t.posted < after - early) for t in paid)
+    ]
+    matured = paper.matures is not None and paper.matures <= today
+    ends = [c.end for c in paper.covers if c.end]
+    ended = max(ends) if ends and len(ends) == len(paper.covers) and paper.matures is None else None
+    found = PaperFigures(
+        paper, due_count=len(dues),
+        due_total=premium.amount * len(dues) if premium and premium.amount is not None and dues else None,
+        seen_count=len(paid), seen_total=sum((t.debit for t in paid), ZERO),
+        missing_years=sorted({d.year for d in unpaid}) if premium and premium.amount is None else [],
+        received=sum((t.credit for t in got), ZERO) if got else None, gain=None, matured=matured,
+        dues_known=bool(dues) and premium is not None and premium.every != ins.ONCE,
+        # Said only of a policy whose payments are followed here.
+        due_unseen=dues[-1] if paid and not said_paid and dues and dues[-1] in unpaid else None,
+        next_due=premium.next_due(today) if premium else None,
+        cover_ended=ended if ended and ended < today else None,
+    )
+    if matured and found.received is not None and found.premiums is not None:
+        found.gain = found.received - found.premiums
+    return found
 
 
 @dataclass(slots=True)
@@ -184,14 +268,18 @@ class Policy:
     payments: list[Txn]
     # What Recurring worked out; None for payments that show no rhythm.
     item: Item | None = None
+    paper: PaperFigures | None = None
 
     @property
-    def id(self) -> int:
-        return self.item.id if self.item else self.payments[0].id
+    def id(self) -> int | None:
+        """None for one known only from its papers."""
+        return self.item.id if self.item else self.payments[0].id if self.payments else None
 
     def due_unseen(self, today: date) -> date | None:
         """The first day one was due after the last payment, when that has passed and no one said it was paid."""
         item = self.item
+        if self.paper and self.paper.dues_known:
+            return self.paper.due_unseen
         if not item or self.state == ENDED or item.every is IRREGULAR or item.summed or item.standing == UNSEEN:
             return None
         due = item.next or add_months(self.payments[0].posted, item.every.months)
@@ -235,24 +323,51 @@ class Insurance:
     premiums: list[ins.HandPremium]
     # Newest first.
     claims: list[claims.Outcome] = field(default_factory=list)
+    # The person chosen: what someone else pays for them is shown, not added.
+    owner: str = ""
+
+    def _counted(self) -> Iterator[tuple[Policy, Item]]:
+        for p in self.policies:
+            if p.state == CURRENT and p.item and self.owner in ("", p.owner_id):
+                yield p, p.item
 
     def yearly(self) -> dict[str, Cost]:
         """What the current policies cost a year, by type; "" for those without one."""
         by_type: dict[str, list[Item]] = defaultdict(list)
-        for p in self.policies:
-            if p.state == CURRENT and p.item:
-                by_type[p.type].append(p.item)
+        for p, item in self._counted():
+            by_type[p.type].append(item)
         return {t: cost_of(items) for t, items in by_type.items()}
 
     def yearly_by_owner(self) -> dict[str, Cost]:
         by_owner: dict[str, list[Item]] = defaultdict(list)
-        for p in self.policies:
-            if p.state == CURRENT and p.item:
-                by_owner[p.owner_id].append(p.item)
+        for p, item in self._counted():
+            by_owner[p.owner_id].append(item)
         return {o: cost_of(items) for o, items in by_owner.items()}
 
 
-def work_out(book: BankBook, found: Found, said: Said) -> Insurance:
+def _add_papers(policies: list[Policy], book: BankBook, said: Said, today: date) -> None:
+    left = {p.id: p for p in said.papers}
+    for p in policies:
+        if (paper := said.paper_of(p.payments)) and left.pop(paper.id, None):
+            p.paper = _figures(paper, book, today, said_paid=bool(p.item and p.item.standing == UNSEEN))
+    policies += [
+        Policy(p.type, True, p.insurer, p.insurer, p.owner_id, PAPER_ONLY, [], paper=_figures(p, book, today, said_paid=False))
+        for p in left.values()
+    ]
+    for p in policies:
+        if p.paper and p.paper.cover_ended:
+            p.paper.later_policy = any(
+                o is not p and o.type == p.type and _insured(o) == _insured(p)
+                and (o.state in (CURRENT, MAYBE) or (o.paper and any(c.end and c.end >= today for c in o.paper.paper.covers)))
+                for o in policies
+            )
+
+
+def _insured(policy: Policy) -> str:
+    return policy.paper.paper.owner_id if policy.paper else policy.owner_id
+
+
+def work_out(book: BankBook, found: Found, said: Said, today: date) -> Insurance:
     """`found` is what `find_payments` returned for the same data."""
     policies: list[Policy] = []
     for state, items in (
@@ -279,6 +394,7 @@ def work_out(book: BankBook, found: Found, said: Said) -> Insurance:
         if t.id in once:
             kind, chosen = _type_of([t], who.insurer_of(t), t.narration, said)
             policies.append(Policy(kind, chosen, who.insurer_of(t), t.party.name, t.account.owner_id, PAID_ONCE, [t]))
+    _add_papers(policies, book, said, today)
     rows = [
         Row(t, ins.PREMIUM, True, p.type, p.chosen, p.payee, p.name) for p in policies for t in p.payments
     ]
@@ -297,10 +413,10 @@ def of_owner(insurance: Insurance, owner: str | None) -> Insurance:
     if not owner:
         return insurance
     return Insurance(
-        [p for p in insurance.policies if p.owner_id == owner],
+        [p for p in insurance.policies if owner in (p.owner_id, _insured(p))],
         [r for r in insurance.rows if r.txn.account.owner_id == owner],
         insurance.seen_in_bank, [p for p in insurance.premiums if p.owner_id == owner],
-        [c for c in insurance.claims if c.claim.owner_id == owner],
+        [c for c in insurance.claims if c.claim.owner_id == owner], owner,
     )
 
 
@@ -317,6 +433,11 @@ def answer_fault(t: Txn, answer: ins.InsuranceAnswer) -> str:
     if t.category != (who.INSURANCE if t.debit else cat.INSURANCE_IN):
         return "This payment isn't filed as insurance. Change its category in Bank first."
     return shape_fault(t.direction, answer)
+
+
+def linkable(t: Txn) -> str:
+    """Why a payment can't belong to a policy; "" when it can."""
+    return answer_fault(t, ins.InsuranceAnswer())
 
 
 def shape_fault(direction: str, answer: ins.InsuranceAnswer) -> str:

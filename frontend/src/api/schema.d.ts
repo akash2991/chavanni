@@ -1515,6 +1515,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bank/insurance/policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save Policy Paper
+         * @description Save what a policy's papers say, or a new review of them. It replaces what is saved about that policy.
+         */
+        post: operations["save_policy_paper_api_bank_insurance_policies_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bank/insurance/policies/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove Policy Paper
+         * @description Forget what the papers said. The saved originals and the bank payments stay.
+         */
+        post: operations["remove_policy_paper_api_bank_insurance_policies_remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bank/family-rent": {
         parameters: {
             query?: never;
@@ -10655,6 +10695,77 @@ export interface components {
             /** Owner Label */
             owner_label: string;
         };
+        /**
+         * InsurancePaperDto
+         * @description What the policy's papers say, and what that comes to with its linked bank payments.
+         */
+        InsurancePaperDto: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Insured Id */
+            insured_id: string;
+            /** Insured Label */
+            insured_label: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "policy" | "proposal" | "wording";
+            premium: components["schemas"]["PaperPremiumDto"] | null;
+            /** Covers */
+            covers: components["schemas"]["PaperCoverDto"][];
+            /** Facts */
+            facts: components["schemas"]["PaperFactDto"][];
+            review: components["schemas"]["PaperReviewDto"] | null;
+            /** Files */
+            files: components["schemas"]["PaperFileDto"][];
+            /**
+             * Due Count
+             * @description Premiums due so far by the papers.
+             */
+            due_count: number;
+            /**
+             * Due Total
+             * @description What those come to by the papers; null when they don't say.
+             */
+            due_total: string | null;
+            /**
+             * Seen Count
+             * @description Premiums linked to it in the bank.
+             */
+            seen_count: number;
+            /** Seen Total */
+            seen_total: string;
+            /**
+             * Missing Years
+             * @description Years whose premium neither the papers nor the bank tell.
+             */
+            missing_years: number[];
+            /**
+             * Received
+             * @description Null while no money from the insurer is linked.
+             */
+            received: string | null;
+            /**
+             * Gain
+             * @description Only once it has matured and every premium is known.
+             */
+            gain: string | null;
+            /** Matured */
+            matured: boolean;
+            /**
+             * Cover Ended
+             * @description The last day of any cover, when that has passed.
+             */
+            cover_ended: string | null;
+            /**
+             * Later Policy
+             * @description Whether another policy of this type covers the same person now.
+             */
+            later_policy: boolean;
+        };
         /** InsurancePaymentDto */
         InsurancePaymentDto: {
             /**
@@ -10690,9 +10801,9 @@ export interface components {
         InsurancePolicyDto: {
             /**
              * Id
-             * @description One of its payments. Below zero when all of them were entered by hand.
+             * @description One of its payments. Below zero when all of them were entered by hand; null when it is known only from its papers.
              */
-            id: number;
+            id: number | null;
             /**
              * Type
              * @description Null when nothing says what it insures.
@@ -10713,24 +10824,25 @@ export interface components {
             owner_label: string;
             /**
              * State
-             * @description `maybe`: too few payments to count. `not_seen`: no longer in the bank, and may be paid by card. `once`: one premium entered by hand, in no yearly total.
+             * @description `maybe`: too few payments to count. `not_seen`: no longer in the bank, and may be paid by card. `once`: one premium entered by hand, in no yearly total. `paper`: known only from its papers.
              * @enum {string}
              */
-            state: "current" | "maybe" | "not_seen" | "once" | "ended";
+            state: "current" | "maybe" | "not_seen" | "once" | "ended" | "paper";
+            paper: components["schemas"]["InsurancePaperDto"] | null;
             /**
              * Every
              * @description Null when its payments show no rhythm.
              */
             every: string | null;
             /** Last Amount */
-            last_amount: string;
+            last_amount: string | null;
             /** Last Paid */
-            last_paid: string;
+            last_paid: string | null;
             /**
              * Amount
              * @description What each premium costs now, as far as it is known.
              */
-            amount: string;
+            amount: string | null;
             /** Yearly */
             yearly: string | null;
             /**
@@ -10738,6 +10850,11 @@ export interface components {
              * @description Never a day that has passed.
              */
             next_expected: string | null;
+            /**
+             * Due Exact
+             * @description Whether the days due are the papers' own, not worked out from payments.
+             */
+            due_exact: boolean;
             /**
              * Due Unseen
              * @description A day that has passed on which one was due: no payment was found, and nobody said it was paid.
@@ -12745,6 +12862,103 @@ export interface components {
              */
             is_primary: boolean;
         };
+        /** PaperCoverDto */
+        PaperCoverDto: {
+            /** Name */
+            name: string;
+            /** Start */
+            start: string | null;
+            /** End */
+            end: string | null;
+            /** Sum Insured */
+            sum_insured: string | null;
+            /** Document */
+            document: string | null;
+            /** File Id */
+            file_id: string | null;
+            /** Page */
+            page: number | null;
+        };
+        /** PaperFactDto */
+        PaperFactDto: {
+            /** Text */
+            text: string;
+            /** Document */
+            document: string | null;
+            /**
+             * File Id
+             * @description For `GET /api/originals/{file_id}`.
+             */
+            file_id: string | null;
+            /** Page */
+            page: number | null;
+            /**
+             * Key
+             * @description As in the policy file, such as `room_rent`. A key can come more than once.
+             */
+            key: string;
+            /**
+             * Money
+             * @description The text is an amount in rupees.
+             */
+            money: boolean;
+        };
+        /** PaperFileDto */
+        PaperFileDto: {
+            /** File Id */
+            file_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "schedule" | "terms" | "renewal" | "receipt" | "proposal" | "other";
+        };
+        /** PaperPointDto */
+        PaperPointDto: {
+            /** Text */
+            text: string;
+            /** Document */
+            document: string | null;
+            /**
+             * File Id
+             * @description For `GET /api/originals/{file_id}`.
+             */
+            file_id: string | null;
+            /** Page */
+            page: number | null;
+        };
+        /** PaperPremiumDto */
+        PaperPremiumDto: {
+            /** Amount */
+            amount: string | null;
+            /**
+             * Every
+             * @enum {string}
+             */
+            every: "monthly" | "quarterly" | "half_yearly" | "yearly" | "once";
+            /** First Due */
+            first_due: string | null;
+            /** Last Due */
+            last_due: string | null;
+        };
+        /**
+         * PaperReviewDto
+         * @description A reading of the papers by a person or their assistant, not professional advice.
+         */
+        PaperReviewDto: {
+            /** Date */
+            date: string;
+            /** By */
+            by: string;
+            /** Covers */
+            covers: components["schemas"]["PaperPointDto"][];
+            /** Watch */
+            watch: components["schemas"]["PaperPointDto"][];
+            /** Alternatives */
+            alternatives: components["schemas"]["PaperPointDto"][];
+        };
         /** PasskeyDto */
         PasskeyDto: {
             /** Id */
@@ -13112,6 +13326,42 @@ export interface components {
             plugins_enabled: boolean;
             /** Plugins */
             plugins: components["schemas"]["PluginDto"][];
+        };
+        /** PolicyPaperIdRequest */
+        PolicyPaperIdRequest: {
+            /** Id */
+            id: number;
+        };
+        /** PolicyPaperRequest */
+        PolicyPaperRequest: {
+            /**
+             * Policy
+             * @description A policy file, as in docs/cli-and-mcp.md. Its documents must be saved already: only the command adds some.
+             */
+            policy: {
+                [key: string]: unknown;
+            };
+            /**
+             * Apply
+             * @description Without it, only says what it would save.
+             * @default false
+             */
+            apply: boolean;
+        };
+        /** PolicyPaperResponse */
+        PolicyPaperResponse: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "new" | "changed" | "same";
+            /** Payments */
+            payments: number;
+            /**
+             * Missed
+             * @description Payments that didn't fit. The rest is saved without them.
+             */
+            missed: string[];
         };
         /**
          * PossibleDoubleCountDto
@@ -19807,6 +20057,72 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ClaimIdRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankDoneResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_policy_paper_api_bank_insurance_policies_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyPaperRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyPaperResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_policy_paper_api_bank_insurance_policies_remove_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyPaperIdRequest"];
             };
         };
         responses: {

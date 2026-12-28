@@ -8,8 +8,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from tests.support.bank_files import Row, hdfc_cells, sbi_cells, xlsx
+from tests.support.tax_files import pdf
 
 from chavanni.core.bank import intake
+from chavanni.core.bank.insurance_import import import_policy
 from chavanni.core.bank.periods import month_start
 from chavanni.core.bank.schema import ensure_bank_schema
 from chavanni.core.clock import add_months, today_ist
@@ -60,6 +62,33 @@ def main() -> None:
             raw = xlsx(cells)
             done = intake.save(conn, intake.read_file(raw), raw=raw, filename=name, config=cfg)
             print(f"{name}: {done.new_count} saved for {done.owner_label}")
+        paper = pdf([[[(20, "Sample policy schedule")]], [[(20, "Sample terms")]]])
+
+        def place(page: int) -> dict[str, object]:
+            return {"document": "sample-policy.pdf", "page": page}
+
+        first = {"format": "chavanni-insurance-policy", "version": 1, "insurer": "LIC", "source": "policy",
+                 "documents": [{"file": "sample-policy.pdf", "kind": "schedule"}]}
+        started = add_months(today, -150)
+        policies = [
+            {**first, "person": "Aarav", "type": "lic", "name": "Sample Endowment", "last4": "1234",
+             "premium": {"amount": "11000", "every": "yearly", "first_due": started.isoformat(), "last_due": add_months(started, 132).isoformat()},
+             "facts": [{"key": "maturity_date", "value": add_months(started, 144).isoformat(), **place(1)}, {"key": "nominee", "value": "Meera", **place(1)}],
+             "payments": [{"date": day(3, 18), "amount": "185000", "direction": "in"}]},
+            {**first, "person": "Aarav", "type": "health", "insurer": "Sample Health", "name": "Sample Family Cover", "last4": "",
+             "covers": [{"name": "Hospital", "start": day(7, 9), "end": add_months(today, 5).isoformat(), "sum_insured": "1000000", **place(1)}],
+             "facts": [{"key": "room_rent", "value": "Up to a single private room.", **place(2)}, {"key": "sum_insured", "value": "1000000", **place(1)}],
+             "review": {"date": today.isoformat(), "by": "Sample Reader",
+                        "covers": [{"text": "Hospital costs, with 60 days before and 90 days after.", **place(2)}],
+                        "watch": [{"text": "A dearer room cuts the whole claim by 10%.", **place(2)}, {"text": "Existing diseases wait 36 months.", **place(2)}],
+                        "alternatives": [{"text": "A cover without a room limit costs a little more."}]}},
+            {**first, "person": "Meera", "type": "car", "insurer": "Sample Motor", "name": "Sample Car Cover", "last4": "5678", "source": "proposal",
+             "premium": {"amount": "9000", "every": "once", "first_due": day(30, 3)},
+             "covers": [{"name": "Own damage", "start": day(30, 3), "end": day(18, 2)}, {"name": "Third party", "start": day(30, 3), "end": day(2, 2)}]},
+        ]
+        for policy in policies:
+            saved = import_policy(conn, cfg, policy, {"sample-policy.pdf": paper}, apply=True)
+            assert not saved.missed, saved.missed
     finally:
         conn.close()
 

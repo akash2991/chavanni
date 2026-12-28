@@ -23,8 +23,9 @@ test("it fits a phone and a desktop, and passes the accessibility checks", async
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 6000 });
       await page.goto(`${server.url}/insurance`);
-      await expect(page.getByRole("region", { name: "Car" })).toContainText("No car premium found");
+      await expect(page.getByRole("region", { name: "Term" })).toContainText("No term premium found");
       await page.getByRole("button", { name: /^Details.*: Star Health/ }).click();
+      await page.getByRole("button", { name: /^Details.*Sample Family Cover/ }).click();
       await page.getByRole("button", { name: "One at a time: Tata AIG" }).click();
       await page.getByRole("button", { name: /Reimbursement received/ }).first().click();
       await expect(page.getByText("Where this came from")).toBeVisible();
@@ -56,18 +57,18 @@ test("a premium entered by hand counts here and in Recurring, until it is remove
   await page.getByRole("button", { name: "Add a premium" }).click();
   const form = page.getByRole("form", { name: "Add a premium" });
   await form.getByRole("combobox", { name: "Type" }).click();
-  await page.getByRole("option", { name: "Car" }).click();
-  await form.getByLabel("Insurer").fill("Sample Motor");
+  await page.getByRole("option", { name: "Term" }).click();
+  await form.getByLabel("Insurer").fill("Sample Life");
   await form.getByLabel(/^Premium/).fill("11,250");
   await form.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("region", { name: "Car" })).toContainText("₹11,250");
+  await expect(page.getByRole("region", { name: "Term" })).toContainText("₹11,250");
   expect(await total.innerText()).not.toBe(before);
   await page.goto(`${server.url}/recurring`);
-  await expect(page.getByRole("group", { name: "Sample Motor · Car" })).toContainText("₹11,250");
+  await expect(page.getByRole("group", { name: "Sample Life · Term" })).toContainText("₹11,250");
   await page.goto(`${server.url}/insurance`);
-  await page.getByRole("button", { name: /^Remove Sample Motor/ }).click();
-  await page.getByRole("button", { name: /^Yes, remove Sample Motor/ }).click();
-  await expect(page.getByRole("region", { name: "Car" })).toContainText("No car premium found");
+  await page.getByRole("button", { name: /^Remove Sample Life/ }).click();
+  await page.getByRole("button", { name: /^Yes, remove Sample Life/ }).click();
+  await expect(page.getByRole("region", { name: "Term" })).toContainText("No term premium found");
   await expect.poll(() => total.innerText()).toBe(before);
 });
 
@@ -94,6 +95,30 @@ test("a claim recorded from its payment shows what was claimed and received", as
   await claims.getByRole("button", { name: /^Remove/ }).click();
   await claims.getByRole("button", { name: /^Yes, remove/ }).click();
   await expect(claims).toContainText("No claim recorded here");
+});
+
+test("a policy's papers show its gain and points to watch, and open at their page", async ({ page }) => {
+  await page.goto(`${server.url}/insurance`);
+  await expect(page.getByRole("group", { name: /Sample Endowment/ })).toContainText("₹53,000");
+  const health = page.getByRole("group", { name: /Sample Family Cover/ });
+  await expect(health).toContainText("2 points to watch");
+  await health.getByRole("button", { name: /^Details/ }).click();
+  await health.getByRole("region", { name: /^Review/ }).getByRole("button", { name: "View page 2" }).first().click();
+  await expect(page.getByText("Page 2 of 2", { exact: true })).toBeVisible();
+});
+
+test("a document opens inside the window in every theme", async ({ page }) => {
+  await page.goto(`${server.url}/insurance`);
+  for (const look of ["passbook", "sodium", "glaze", "lime", "quartz"]) {
+    await page.evaluate((name) => localStorage.setItem("chavanni_look", name), look);
+    await page.reload();
+    await page.getByRole("button", { name: /^Details.*Sample Family Cover/ }).click();
+    await page.getByRole("button", { name: "View page 2" }).first().click();
+    await expect(page.getByText("Page 2 of 2", { exact: true })).toBeVisible();
+    await expect.poll(async () => Math.round((await page.getByRole("dialog").boundingBox())?.y ?? -1), look).toBeGreaterThanOrEqual(0);
+    await page.getByRole("button", { name: "Open full size" }).click();
+    await expect.poll(async () => Math.round((await page.getByRole("dialog").boundingBox())?.y ?? -1), look).toBe(0);
+  }
 });
 
 test("premiums of two policies are told apart, here and in Recurring", async ({ page }) => {

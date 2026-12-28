@@ -413,7 +413,11 @@ def _twice_a_month(series: list[_Series]) -> list[_Series]:
 def _policies(paid: list[Paid]) -> list[_Series]:
     """One insurer can have several policies, told apart by their premiums and the time of year."""
     by_payee: dict[str, list[Paid]] = defaultdict(list)
-    for p in who.insurer_known(paid):
+    known = who.insurer_known(paid)
+    # One policy can be paid through several names.
+    payees = {p.part: p.payee for p in known if p.part}
+    for p in known:
+        p.payee = payees.get(p.part, p.payee)
         by_payee[p.payee].append(p)
     out: list[list[Paid]] = []
     for ps in by_payee.values():
