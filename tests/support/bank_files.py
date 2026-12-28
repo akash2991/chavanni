@@ -96,6 +96,31 @@ def axis_cells(
     ]
 
 
+def icici_cells(
+    rows: Sequence[Row], *, opening: str = "10000", start: str = "2025-04-01",
+    end: str = "2026-03-31", number: str = "300000004444", holder: str = "RAVI SHARMA",
+) -> Cells:
+    """A narration with a line break in it goes on in a row of its own, as at the end of a page."""
+    lines: Cells = [
+        [None, "DETAILED STATEMENT"],
+        [None, "Account Number", None, f"{number} ( INR )  - {holder}"],
+        [None, "Transaction Date from", None, _day(start, "%d/%m/%Y"), "to", _day(end, "%d/%m/%Y")],
+        [None, "Transaction Period", None, "NA"],
+        [None, f"Transactions List - {holder} - {number}"],
+        [None, "S No.", "Value Date", "Transaction Date", "Cheque Number", "Transaction Remarks",
+         "Withdrawal Amount(INR)", "Deposit Amount(INR)", "Balance(INR)"],
+    ]
+    for i, (r, balance) in enumerate(with_balances(opening, rows), 1):
+        text, *more = r[1].split("\n")
+        day = _day(r[0], "%d/%m/%Y")
+        lines.append(
+            [None, str(i), day, day, r[2] or None, text, f"{Decimal(r[3] or 0):.2f}",
+             f"{Decimal(r[4] or 0):.2f}", f"{balance:.2f}"]
+        )
+        lines += [[None, None, None, None, None, rest] for rest in more]
+    return [*lines, [None, "Legends Used in Account Statement"], [None, "1. INFT - Internal Fund Transfer"]]
+
+
 def funds_cells(
     entries: Sequence[tuple[str, str, str, str, str]], *, start: str = "2025-04-01",
     end: str = "2026-03-31", rounding: str = "0",

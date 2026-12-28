@@ -11,7 +11,7 @@ from chavanni.core.bank.grid import read_grid
 from chavanni.core.bank.statement import BankStatement, BankStatementError, parse_grid
 from chavanni.core.ingest.models import IngestionError
 from tests.bank.world import grid
-from tests.support.bank_files import axis_cells, hdfc_cells, sbi_cells, xls, xlsx
+from tests.support.bank_files import axis_cells, hdfc_cells, icici_cells, sbi_cells, xls, xlsx
 
 ROWS = [
     ("2025-04-03", "UPI-CORNER SHOP-SHOP@OKAXIS-UTIB0000001-500000000001-UPI", "500000000001", "250.10", ""),
@@ -30,6 +30,7 @@ def read_bank_statement(raw: bytes) -> BankStatement:
         (hdfc_cells, "HDFC Bank", "50100000001111"),
         (sbi_cells, "SBI", "20000000002222"),
         (axis_cells, "Axis Bank", "920000000003333"),
+        (icici_cells, "ICICI Bank", "300000004444"),
     ],
 )
 @pytest.mark.parametrize("pack", [xlsx, xls])
@@ -143,3 +144,26 @@ def test_files_that_are_not_statements(raw: bytes) -> None:
 def test_another_table_is_not_taken_for_a_statement() -> None:
     with pytest.raises(BankStatementError, match="layout"):
         parse_grid([["Name", "Amount"], ["x", "1"]])
+
+
+def test_icici_narration_that_goes_on_after_a_page_is_joined() -> None:
+    text = "NEFT-AXISP00000000001-SAMPLE SOFTWARE \nPRIVATE LIMITED-SALARY-300000000001-UTIB0000001"
+    found = parse_grid(grid(icici_cells([("2025-04-03", text, "", "", "10"), *ROWS[:1]])))
+    assert [r.narration for r in found.rows] == [text.replace("\n", ""), ROWS[0][1]]
+
+
+def test_icici_rows_of_one_day_are_put_in_the_order_of_their_balances() -> None:
+    rows = [("2025-04-02", "a", "", "5", ""), ("2025-04-03", "b", "", "7", ""),
+            ("2025-04-03", "c", "", "", "20"), ("2025-04-03", "d", "", "1", ""), ("2025-04-04", "e", "", "2", "")]
+    cells = icici_cells(rows)
+    cells[7], cells[9] = cells[9], cells[7]
+    found = parse_grid(grid(cells))
+    assert [r.narration for r in found.rows] == ["a", "b", "c", "d", "e"]
+    # Another day's row can't be moved, and a changed amount is still refused.
+    cells[9][6] = "8.00"
+    with pytest.raises(BankStatementError, match="add up"):
+        parse_grid(grid(cells))
+    cells = icici_cells(rows)
+    cells[9], cells[10] = cells[10], cells[9]
+    with pytest.raises(BankStatementError, match="add up"):
+        parse_grid(grid(cells))

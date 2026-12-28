@@ -1,12 +1,13 @@
 """What a bank's narration says: who was paid or paid you, how, and with which reference.
 
-Built from the formats HDFC Bank, SBI and Axis Bank print. Nothing here knows any private name.
+Built from the formats HDFC Bank, SBI, Axis Bank and ICICI Bank print. Nothing here knows any private name.
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from decimal import Decimal
 
 _WALLETS = {"PAYTM", "GPAY", "BHARATPE", "AMZN", "BOIM", "AIRTEL", "AUTOPAY"}
 _TITLES = {"MR", "MRS", "MS", "MISS", "DR", "M", "SMT", "SHRI", "SH"}
@@ -27,6 +28,8 @@ class Party:
     # The other account's visible digits: all of them, or the last few.
     account_digits: str = ""
     note: str = ""
+    # What the bank charged for this transfer, when it is part of the amount: the other side gets less.
+    fee: Decimal = Decimal(0)
 
     @property
     def payee(self) -> str:
@@ -43,9 +46,11 @@ def payee_key(name: str) -> str:
 
 def references(narration: str, reference: str) -> frozenset[str]:
     """Payment numbers (UPI, IMPS, NEFT, RTGS) that the other side's records may also hold."""
-    if narration.upper().startswith("ACH ") or "ACHDR" in narration.upper():
+    if narration.upper().startswith(("ACH ", "ACH/")) or "ACHDR" in narration.upper():
         return frozenset()  # These hold a mandate number, the same on every payment.
-    text = f"{narration} {reference}".upper()
+    # ICICI joins the number to the date, "REV UPI 500000000001DT09 11 2025", or to the word before it.
+    text = re.sub(r"^(REV UPI \d{12})DT", r"\1 DT", f"{narration} {reference}".upper())
+    text = text.replace("UPI/RVSL", "UPI/")
     found = {m.lstrip("0") for m in _REFERENCE_RE.findall(text)}
     return frozenset(r for r in found if len(r) >= 9)
 
@@ -69,6 +74,8 @@ def read_party(narration: str) -> Party:
         return _sbi(_SBI_BRANCH_RE.sub("", text) or text, text)
     if upper.startswith("UPI-"):
         return _hdfc_upi(text)
+    if (icici := _icici(text, upper)) is not None:
+        return icici
     if upper.startswith(("NEFT/", "RTGS/", "IMPS/")):
         return _axis(text)
     return _hdfc(text, upper)
@@ -152,3 +159,106 @@ def _axis(text: str) -> Party:
     start = next((i for i, p in enumerate(parts[1:], 1) if re.search(r"\d{8,}", p)), 1)
     name = parts[start + 1] if len(parts) > start + 1 else ""
     return Party(how, name, note=" ".join(p for p in parts[start + 2:] if p))
+
+
+_IFSC_RE = re.compile(r"([A-Z]{4})0[A-Z0-9]{6}")
+_ICICI_FEE_RE = re.compile(r"/?chgRs([\d.]+)GSTRs([\d.]+)", re.IGNORECASE)
+# Banks ICICI names in words, cut short, where others print an IFSC code.
+_BANK_WORDS = {
+    "HDFC BANK": "HDFC", "STATE BANK OF I": "SBIN", "AXIS BANK": "UTIB", "CITI BANK": "CITI",
+    "CITIBANK": "CITI", "IDBI": "IBKL", "KOTAK MAHINDRA": "KKBK", "YES BANK": "YESB",
+}
+# Where ICICI breaks an RTGS narration with a space, in the middle of a word or not.
+_RTGS_BREAK = 49
+
+
+def _bank_code(text: str) -> str:
+    if m := _IFSC_RE.fullmatch(text.upper()):
+        return m[1]
+    return next((code for words, code in _BANK_WORDS.items() if text.upper().startswith(words)), "")
+
+
+def _icici(text: str, upper: str) -> Party | None:
+    """None when this isn't a format only ICICI Bank prints."""
+    if upper.startswith(("UPI/", "UPL/")):
+        return _icici_upi(text)
+    if upper.startswith("MMT/"):
+        return _icici_imps(text)
+    if m := re.match(r"(NEFT|RTGS)-([A-Z0-9]{12,})-(.*)", text, re.IGNORECASE):
+        # NEFT-REFERENCE-NAME-what they typed-ACCOUNT-IFSC, cut short at the end.
+        name, _, rest = m[3].partition("-")
+        tail = re.search(r"(?:^|-)(\d{9,18})\s*-([A-Z]{4})0?[A-Z0-9]*$", rest)
+        return Party(
+            m[1].lower(), name.strip(), bank=tail[2].upper() if tail else "",
+            account_digits=tail[1] if tail else "", note=rest[: tail.start()] if tail else rest,
+        )
+    if upper.startswith("RTGS/ICICR"):
+        if text[_RTGS_BREAK:_RTGS_BREAK + 1] == " ":
+            text = text[:_RTGS_BREAK] + text[_RTGS_BREAK + 1:]
+        parts = _parts(text)
+        return Party("rtgs", " ".join(parts[3:]), bank=_bank_code(parts[2]) if len(parts) > 2 else "")
+    if upper.startswith("BIL/"):
+        return _icici_bill(_parts(text))
+    parts = _parts(text)
+    if upper.startswith(("MPS/", "VPS/", "IPS/", "MIN/", "IIN/", "CLG/")) and len(parts) > 1:
+        skip = 2 if parts[1].upper() == "I-DEBIT" and len(parts) > 2 else 1
+        return Party("other", parts[skip].removeprefix("WWW ").strip(), note=" ".join(parts[skip + 1:]))
+    if m := re.match(r"CMS/ ?CMS\d+/(.*)", text, re.IGNORECASE):
+        return Party("other", m[1].strip())
+    if upper.startswith("ACH/") and len(parts) > 1:
+        return Party("ach", parts[1])
+    return None
+
+
+def _parts(text: str) -> list[str]:
+    return [p.strip() for p in text.split("/")]
+
+
+def _icici_upi(text: str) -> Party | None:
+    """The payment's number says which format it is: ICICI moved it, and later added the name."""
+    # RVSL marks a payment that came back.
+    parts = _parts(re.sub(r"^UPI/RVSL", "UPI/", text))
+    at = next((i for i, p in enumerate(parts) if re.fullmatch(r"\d{12}", p)), 0)
+    if at == 1 and len(parts) > 3:
+        # UPI/NUMBER/what was typed/address/bank/...
+        name, address, note = "", parts[3], parts[2]
+    elif at == 4:
+        # UPI/address/what was typed/bank/NUMBER/...
+        name, address, note = "", parts[1], parts[2]
+    elif at > 4:
+        # UPI/NAME/address/what was typed/bank/NUMBER/...
+        name, address, note = parts[1], parts[2], " ".join(parts[3:at - 1])
+    else:
+        return None
+    return Party(
+        "upi", name, upi_id=address.partition("@")[0].lower(),
+        note="" if note == "UPI" else note,
+    )
+
+
+def _icici_imps(text: str) -> Party:
+    """MMT/IMPS/NUMBER/what was typed/NAME/IFSC or bank/chgRs5.00GSTRs0.90, some parts left out."""
+    fee = _ICICI_FEE_RE.search(text)
+    parts = _parts(_ICICI_FEE_RE.sub("", text))
+    at = next((i for i, p in enumerate(parts) if re.fullmatch(r"\d{12}", p)), len(parts))
+    rest = [p for p in parts[at + 1:] if p]
+    bank = _bank_code(rest[-1]) if rest else ""
+    named = len(rest) > 1
+    return Party(
+        "imps", re.sub(r"[\s.]+$", "", rest[-2]) if named else "", bank=bank,
+        note=" ".join(rest[:-2] if named else rest),
+        fee=Decimal(fee[1]) + Decimal(fee[2]) if fee else Decimal(0),
+    )
+
+
+def _icici_bill(parts: list[str]) -> Party:
+    """BIL/ONL/NUMBER/SHOP/its number, BIL/INFT/NUMBER/what was typed/NAME, BIL/NUMBER/SHOP/..."""
+    kind = parts[1].upper() if len(parts) > 1 else ""
+    after = [p for p in parts[3:] if p] if kind in ("ONL", "INFT", "NEFT", "BPAY", "PAVC") else [
+        p for p in parts[2:] if p and not re.fullmatch(r"-\d+", p)
+    ]
+    if kind == "NEFT" and len(after) > 1:
+        return Party("neft", after[-2], bank=_bank_code(after[-1]), note=" ".join(after[:-2]))
+    if kind == "INFT" and after:
+        return Party("transfer", after[-1], bank="ICIC", note=" ".join(after[:-1]))
+    return Party("other", after[0] if after else "", note=" ".join(after[1:]))

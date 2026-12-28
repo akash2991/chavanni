@@ -129,8 +129,8 @@ export const ImportStatements: React.FC<{
         }}
       >
         <p className="max-w-xl text-ink-muted">
-          Drop bank statements here: Excel or CSV files from HDFC Bank, SBI or Axis Bank, or a Zerodha
-          equity funds statement. You see the checks before anything is saved.
+          Drop bank statements here: Excel or CSV files from HDFC Bank, SBI, Axis Bank or ICICI Bank,
+          or a Zerodha equity funds statement. You see the checks before anything is saved.
         </p>
         <input
           ref={input}

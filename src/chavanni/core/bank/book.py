@@ -73,6 +73,11 @@ class Txn:
         return self.debit or self.credit
 
     @property
+    def moved(self) -> Decimal:
+        """What reached the other side, without the bank's charge."""
+        return self.amount - self.party.fee
+
+    @property
     def direction(self) -> str:
         return cat.OUT if self.debit else cat.IN
 
@@ -306,7 +311,7 @@ def _find_family_transfers(book: BankBook) -> None:
 
     def rank(a: Txn, b: Txn) -> tuple[int, ...] | None:
         days = (b.posted - a.posted).days
-        if a.account.id == b.account.id or a.amount != b.amount or abs(days) > FAMILY_WINDOW_DAYS:
+        if a.account.id == b.account.id or a.moved != b.amount or abs(days) > FAMILY_WINDOW_DAYS:
             return None
         same_reference = bool(a.refs & b.refs)
         # A name on one side must be the other account's owner; an unnamed side can't object.
@@ -339,7 +344,8 @@ def _pair(out: list[Txn], back: list[Txn], rank) -> None:  # noqa: ANN001 -- see
         return (t.account.id, t.posted, t.amount, t.party.payee, t.refs)
 
     for lefts, rights in pair_best(
-        out, back, rank, twin_left=twin, twin_right=twin, near=lambda t: by_amount[t.amount]
+        out, back, rank, twin_left=twin, twin_right=twin,
+        near=lambda t: by_amount[t.amount] + (by_amount[t.moved] if t.party.fee else []),
     ):
         for i, j in zip(lefts, rights, strict=True):
             out[i].pair_id, back[j].pair_id = back[j].id, out[i].id

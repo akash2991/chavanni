@@ -33,6 +33,8 @@ class FamilyNames:
     accounts: list[BankAccount] = field(default_factory=list)
     # The owner ids that are HUFs, with a PAN or without: never matched as the person they're named for.
     hufs: set[str] = field(default_factory=set)
+    # UPI address -> whose it is, from payments that name them too.
+    addresses: dict[str, set[str]] = field(default_factory=dict)
 
     def account_for(self, party: Party) -> BankAccount | None:
         """The saved account behind the visible digits, when the name agrees with its holder."""
@@ -53,7 +55,7 @@ class FamilyNames:
             return account.owner_id
         key = party.payee
         if not key:
-            return None
+            return self._owner_of_address(party)
         is_huf = "HUF" in key.split()
         key = " ".join(w for w in key.split() if w != "HUF")
         found = {
@@ -62,6 +64,21 @@ class FamilyNames:
             if (owner in self.hufs) == is_huf
             and any(self._same(key, party, full) for full in names)
         }
+        return found.pop() if len(found) == 1 else None
+
+    def _owner_of_address(self, party: Party) -> str | None:
+        """ICICI can print a UPI address without a name. It is a member's when another payment named
+        them with it, or when it holds their name and surname.
+        """
+        if known := self.addresses.get(party.upi_id):
+            return next(iter(known)) if len(known) == 1 else None
+        address = re.sub(r"[^a-z]", "", party.upi_id)
+        found = {
+            owner for owner, names in self.names.items() if owner not in self.hufs
+            for words in (n.lower().split() for n in names)
+            if len(words) > 1 and len(words[0]) > 3 and words[0] in address
+            and _sound(address.replace(words[0], "", 1)) == _sound(words[-1])
+        } if party.how == "upi" and address else set()
         return found.pop() if len(found) == 1 else None
 
     def _same(self, key: str, party: Party, full: str) -> bool:
@@ -80,10 +97,16 @@ class FamilyNames:
         )
 
     def learn(self, parties: Iterable[Party]) -> None:
-        """Add a differently spelled name when its UPI address holds a member's name and surname."""
+        """Note the UPI addresses of members, and add a differently spelled name when its address
+        holds a member's name and surname.
+        """
         for party in parties:
             address = re.sub(r"[^a-z]", "", party.upi_id)
-            if party.how != "upi" or len(party.payee.split()) < 2 or self.owner_of(party):
+            if party.how != "upi" or len(party.payee.split()) < 2:
+                continue
+            if owner := self.owner_of(party):
+                if party.upi_id:
+                    self.addresses.setdefault(party.upi_id, set()).add(owner)
                 continue
             for owner, label in self.labels.items():
                 first = re.sub(r"[^a-z]", "", label.lower())
