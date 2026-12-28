@@ -36,7 +36,7 @@ from chavanni.core.bank.providers import (
 from chavanni.core.bank.store import covers
 from chavanni.core.broker_deposits import BrokerDepositsError, load_broker_deposits
 from chavanni.core.clock import indian_fy
-from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND
+from chavanni.core.ledger.cash import DEPOSIT_TDS_KEY, FIXED_DEPOSIT_KIND
 from chavanni.core.ledger.engine import event_facts
 from chavanni.core.ledger.fixed_deposits import deposit_terms
 from chavanni.core.ledger.models import ZERO, Ledger, LedgerEvent
@@ -198,7 +198,7 @@ def _matched_category(item: Item, payment: Payment, direction: str) -> str:
     if direction == cat.OUT:
         return cat.INVESTMENTS
     # A group may hold both a deposit's interest and its principal: the amount says which this is.
-    paid_out = [m for m in item.movements if m.amount == payment.amount] or item.movements
+    paid_out = [m for m in item.movements if payment.amount in (m.amount, *m.other_amounts)] or item.movements
     return "interest" if all(m.interest for m in paid_out) else cat.INVESTMENT_SOLD
 
 
@@ -251,7 +251,7 @@ def _event_movement(ledger: Ledger, ev: LedgerEvent) -> Movement | None:
     owner = ledger.pans.get(account.owner_pan) if account.owner_pan else None
     if amount <= ZERO or owner is None:
         return None
-    tds = ev.detail.get("tds")
+    tds = ev.detail.get(DEPOSIT_TDS_KEY)
     refs = references(str(ev.detail.get("description") or ""), "")
     if channel == cat.DEPOSITS:
         refs = references(deposit_terms(inst.metadata).get("reference", ""), "")

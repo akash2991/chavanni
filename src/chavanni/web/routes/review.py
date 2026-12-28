@@ -27,6 +27,7 @@ from chavanni.core.ingest.pipeline.common import (
     pan_confirmation_required,
     pan_required_message,
 )
+from chavanni.core.ledger.cash import DEPOSIT_TDS_KEY
 from chavanni.core.ledger.corporate_actions import (
     CorporateActionConflict,
     CorporateActionError,
@@ -396,6 +397,7 @@ def api_preview_review_item(
                         d.fx_missing_date.isoformat() if d.fx_missing_date is not None else None
                     ),
                     fx_not_fetched=d.fx_not_fetched,
+                    tds=str(d.event.detail[DEPOSIT_TDS_KEY]) if d.event.detail.get(DEPOSIT_TDS_KEY) else None,
                     foreign_tax_withheld=(
                         str(d.event.detail["foreign_tax_withheld"])
                         if isinstance(d.event.detail, dict)

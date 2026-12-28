@@ -100,7 +100,7 @@ from chavanni.core.ingest.pipeline.common import (
     rows_cancelled_by_statement,
 )
 from chavanni.core.ledger.action_notes import share_action_statement_notes
-from chavanni.core.ledger.cash import CASH_LEDGER_KINDS, FIXED_DEPOSIT_KIND
+from chavanni.core.ledger.cash import CASH_LEDGER_KINDS, DEPOSIT_TDS_KEY, FIXED_DEPOSIT_KIND
 from chavanni.core.ledger.fixed_deposits import (
     deposit_dedup_key,
     deposit_identity,
@@ -453,7 +453,8 @@ def _epf_duplicate_reason(
         if ev.event_type == "RSU_VEST"
         else []
     )
-    if not split_keys and not has_taxable and not foreign_div_keys and not rsu_detail_keys:
+    tds = detail.get(DEPOSIT_TDS_KEY)
+    if not split_keys and not has_taxable and not foreign_div_keys and not rsu_detail_keys and not tds:
         return base_reason
     row = conn.execute("SELECT detail FROM ledger_events WHERE id = ?", (held_id,)).fetchone()
     try:
@@ -489,6 +490,15 @@ def _epf_duplicate_reason(
                 "The taxable-corpus part in this file won't be saved because this opening "
                 "balance is already in your ledger. Edit the opening balance under "
                 f"Holdings → Ledger events to {verb} it."
+            )
+    if tds:
+        if DEPOSIT_TDS_KEY in existing and _same_decimal(existing[DEPOSIT_TDS_KEY], tds):
+            notes.append("The TDS matches the saved withdrawal.")
+        else:
+            verb = "change" if DEPOSIT_TDS_KEY in existing else "add"
+            notes.append(
+                "The TDS in this file won't be saved because this withdrawal is already in your "
+                f"ledger. Edit the withdrawal under Holdings → Ledger events to {verb} it."
             )
     if foreign_div_keys:
         same_div = True

@@ -54,6 +54,7 @@ from chavanni.core.ingest.pipeline.common import (
 )
 from chavanni.core.ingest.pipeline.reread import edits_lost_by_undo
 from chavanni.core.ingest.recipes.contribute import build_contribution_for_import
+from chavanni.core.ledger.cash import DEPOSIT_TDS_KEY
 from chavanni.core.ledger.fixed_deposits import deposit_terms, masked_reference
 from chavanni.core.log_redaction import (
     mask_pans_in_filename,
@@ -513,6 +514,7 @@ def _cache_preview_response(
                     d.fx_missing_date.isoformat() if d.fx_missing_date is not None else None
                 ),
                 fx_not_fetched=d.fx_not_fetched,
+                tds=str(d.event.detail[DEPOSIT_TDS_KEY]) if d.event.detail.get(DEPOSIT_TDS_KEY) else None,
                 foreign_tax_withheld=(
                     str(d.event.detail["foreign_tax_withheld"])
                     if isinstance(d.event.detail, dict)

@@ -568,6 +568,10 @@ class RecentEventDto(BaseModel):
         default=None,
         description="Country that withheld tax on a DIVIDEND (e.g. 'US'), when recorded.",
     )
+    tds: str | None = Field(
+        default=None,
+        description="Tax (TDS) a bank held back from a fixed deposit's WITHDRAWAL, in INR, when recorded.",
+    )
     rsu_vest_key: str | None = Field(
         default=None,
         description="Stable source key identifying an RSU_VEST lot, when recorded.",
@@ -1491,6 +1495,7 @@ class FixedDepositDto(BaseModel):
     principal: str | None
     interest_credited: str | None
     withdrawals: str | None
+    tds: str | None = Field(default=None, description="Tax held back from the withdrawals, when recorded.")
     balance: str
     tracking: Literal["summary", "detailed"] = "detailed"
     as_of: str | None = None
@@ -2867,6 +2872,7 @@ class DiffEventDto(BaseModel):
     foreign_tax_withheld: str | None = None
     dividend_tax_date: str | None = None
     dividend_tax_country: str | None = None
+    tds: str | None = None
     rsu_vest_key: str | None = None
     linked_vest_key: str | None = None
     vested_shares: str | None = None
@@ -3490,6 +3496,10 @@ class ManualEventRequest(BaseModel):
     dividend_tax_country: str | None = Field(
         default=None,
         description="Optional country that withheld tax on a DIVIDEND (e.g. 'US').",
+    )
+    tds: str | None = Field(
+        default=None,
+        description="Optional tax (TDS) held back from a fixed deposit's WITHDRAWAL, in INR (<= amount, which is before tax).",
     )
     rsu_vest_key: str | None = Field(
         default=None,
@@ -4294,6 +4304,7 @@ class ReviewStatementDiffEventDto(BaseModel):
     foreign_tax_withheld: str | None = None
     dividend_tax_date: str | None = None
     dividend_tax_country: str | None = None
+    tds: str | None = None
 
 
 class ReviewStatementPreviewDto(BaseModel):
@@ -4572,6 +4583,10 @@ class EventUpdateRequest(BaseModel):
     dividend_tax_country: str | None = Field(
         default=None,
         description="Country that withheld tax on a DIVIDEND (e.g. 'US'); empty string clears it.",
+    )
+    tds: str | None = Field(
+        default=None,
+        description="Tax (TDS) held back from a fixed deposit's WITHDRAWAL, in INR; empty string clears it.",
     )
     vested_shares: str | None = Field(
         default=None,

@@ -18,6 +18,7 @@ from chavanni.core.analytics.overview import _s
 from chavanni.core.config import Config
 from chavanni.core.labels import join_notes as _join_notes
 from chavanni.core.ledger import corporate_actions as corp_actions
+from chavanni.core.ledger.cash import DEPOSIT_TDS_KEY
 from chavanni.core.ledger.engine import (
     fy_bounds,
     latest_price,
@@ -471,6 +472,7 @@ def _event_dto(ledger: Ledger, ev: LedgerEvent, *, replay=None) -> RecentEventDt
             if raw_detail.get("dividend_tax_country")
             else None
         ),
+        tds=_raw_money(DEPOSIT_TDS_KEY),
         rsu_vest_key=(
             str(raw_detail["rsu_vest_key"]) if raw_detail.get("rsu_vest_key") else None
         ),

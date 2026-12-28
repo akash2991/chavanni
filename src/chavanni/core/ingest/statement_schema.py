@@ -135,6 +135,7 @@ EVENT_FIELD_SPECS: tuple[FieldSpec, ...] = (
     FieldSpec("foreign_tax_withheld", "decimal_string", "Foreign tax withheld on a DIVIDEND in the row's currency (<= amount). DIVIDEND only."),
     FieldSpec("dividend_tax_date", "date", "Date foreign tax was withheld or paid on a DIVIDEND (YYYY-MM-DD). DIVIDEND only."),
     FieldSpec("dividend_tax_country", "string", "Country that withheld tax on a DIVIDEND (e.g. 'US'). DIVIDEND only.", max_length=64),
+    FieldSpec("tds", "decimal_string", "Indian tax (TDS) the bank held back, in INR (<= amount, which is before tax). Fixed deposit WITHDRAWAL only."),
     FieldSpec("rsu_vest_key", "string", "Stable source key identifying an RSU_VEST lot (e.g. grant:vest_date). RSU_VEST only.", max_length=120),
     FieldSpec("linked_vest_key", "string", "Stable rsu_vest_key targeted by a sell-to-cover SELL. SELL only.", max_length=120),
     FieldSpec("vested_shares", "decimal_string", "Gross shares vested before tax withholding (quantity = vested_shares - withheld_shares). RSU_VEST only."),
@@ -924,7 +925,10 @@ def build_parsed_statement(
                     raise ValueError("Include only one snapshot for this FD on each as-of date.")
                 fd_summary_dates.add(key)
                 detail["fd_summary_terms"] = summary_terms(row, as_of=t_date)
-            from chavanni.core.ledger.mutations import validate_foreign_dividend_fields
+            from chavanni.core.ledger.mutations import (
+                validate_deposit_tds,
+                validate_foreign_dividend_fields,
+            )
             from chavanni.core.rsu import (
                 RSU_ALL_DETAIL_KEYS,
                 rsu_linked_vest_key,
@@ -939,6 +943,11 @@ def build_parsed_statement(
                     foreign_tax_withheld=row.get("foreign_tax_withheld"),
                     dividend_tax_date=row.get("dividend_tax_date"),
                     dividend_tax_country=row.get("dividend_tax_country"),
+                )
+            )
+            detail.update(
+                validate_deposit_tds(
+                    event_type=ev_type, instrument_kind=inst_kind, amount=amount, tds=row.get("tds")
                 )
             )
             rsu_inputs = {k: row.get(k) for k in RSU_ALL_DETAIL_KEYS if row.get(k) not in (None, "")}

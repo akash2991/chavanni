@@ -245,6 +245,19 @@ def test_a_closed_deposit_pays_interest_and_principal_apart(world: World) -> Non
     assert filed(world) == ["investments", "interest", "investment_sold"]
 
 
+def test_tax_held_back_from_a_deposit_is_not_a_difference(world: World) -> None:
+    world.deposit("2025-11-06", "1000", NUMBERS[0], event_type="INTEREST")
+    world.deposit("2025-11-06", "1000", NUMBERS[0], event_type="WITHDRAWAL", tds="100.50")
+    world.deposit("2025-11-06", "31000", NUMBERS[1], event_type="WITHDRAWAL", tds="99.90")
+    world.bank([
+        received("2025-11-06", "899.50", f"INT. AUTO_REDEMPTION {NUMBERS[0]}"),
+        received("2025-11-06", "30900.10", f"MATURED RD. TRANSFER CR {NUMBERS[1]}"),
+    ])
+    assert world.statuses("deposits") == ["matched"] * 2
+    assert [i.difference for i in world.items("deposits")] == [0, 0]
+    assert filed(world) == ["interest", "investment_sold"]
+
+
 def test_interest_of_another_deposit_is_interest_but_not_matched(world: World) -> None:
     pay_out(world, "2025-11-06", "1047", NUMBERS[0])
     world.bank([received("2025-11-06", "1047", f"INT. AUTO_REDEMPTION {NUMBERS[1]}")])

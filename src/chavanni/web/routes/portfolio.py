@@ -33,6 +33,7 @@ from chavanni.core.ledger import corporate_actions as corp_actions
 from chavanni.core.ledger.account_links import broker_link_fields
 from chavanni.core.ledger.asset_types import clean_asset_type, save_asset_type
 from chavanni.core.ledger.cash import (
+    DEPOSIT_TDS_KEY,
     FIXED_DEPOSIT_KIND,
     is_summary_deposit,
     validate_fixed_deposit_event,
@@ -1015,11 +1016,14 @@ def _fixed_deposit_details(ledger, replay, instrument_id: int, pan: str | None) 
     identity = deposit_terms(instrument.metadata)
     summary = is_summary_deposit(instrument.kind, instrument.metadata)
     withdrawals: dict[int, Decimal] = {}
+    tds: dict[int, Decimal] = {}
     for ev in ledger.listed_events:
         if ev.instrument_id != instrument_id:
             continue
         if ev.event_type == "WITHDRAWAL":
             withdrawals[ev.account_id] = withdrawals.get(ev.account_id, ZERO) + ev.amount
+            held_back = Decimal(str(ev.detail.get(DEPOSIT_TDS_KEY) or "0"))
+            tds[ev.account_id] = tds.get(ev.account_id, ZERO) + held_back
     rows: list[FixedDepositDto] = []
     for (account_id, iid), state in replay.cash_balances.items():
         acc = ledger.accounts.get(account_id)
@@ -1038,6 +1042,7 @@ def _fixed_deposit_details(ledger, replay, instrument_id: int, pan: str | None) 
             ),
             interest_credited=None if summary else format_event_decimal(state.taxable_interest, 2),
             withdrawals=None if summary else format_event_decimal(withdrawals.get(account_id, ZERO), 2),
+            tds=format_event_decimal(tds[account_id], 2) if tds.get(account_id) else None,
             balance=format_event_decimal(state.balance, 2),
             tracking="summary" if summary else "detailed",
             as_of=state.valuation_date.isoformat() if summary and state.valuation_date else None,
@@ -1304,6 +1309,7 @@ def patch_event(
             "foreign_tax_withheld",
             "dividend_tax_date",
             "dividend_tax_country",
+            "tds",
             "vested_shares",
             "withheld_shares",
             "salary_tax_withheld",
@@ -1392,6 +1398,7 @@ def patch_event(
             foreign_tax_withheld=body.foreign_tax_withheld,
             dividend_tax_date=body.dividend_tax_date,
             dividend_tax_country=body.dividend_tax_country,
+            tds=body.tds,
             vested_shares=body.vested_shares,
             withheld_shares=body.withheld_shares,
             salary_tax_withheld=body.salary_tax_withheld,
@@ -1586,6 +1593,7 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
             "foreign_tax_withheld",
             "dividend_tax_date",
             "dividend_tax_country",
+            "tds",
             "rsu_vest_key",
             "linked_vest_key",
             "vested_shares",
@@ -2097,7 +2105,10 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
             ):
                 # Entering 0 in the amount field says nothing was paid: a known zero cost.
                 epf_detail["cost_known"] = True
-        from chavanni.core.ledger.mutations import validate_foreign_dividend_fields
+        from chavanni.core.ledger.mutations import (
+            validate_deposit_tds,
+            validate_foreign_dividend_fields,
+        )
 
         epf_detail.update(
             validate_foreign_dividend_fields(
@@ -2106,6 +2117,11 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
                 foreign_tax_withheld=body.foreign_tax_withheld,
                 dividend_tax_date=body.dividend_tax_date,
                 dividend_tax_country=body.dividend_tax_country,
+            )
+        )
+        epf_detail.update(
+            validate_deposit_tds(
+                event_type=ev_type, instrument_kind=kind, amount=amt_d, tds=body.tds
             )
         )
         rsu_payload = {

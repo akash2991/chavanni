@@ -63,6 +63,7 @@ export function duplicateForm(
     foreign_tax_withheld: ev.foreign_tax_withheld ? plain(ev.foreign_tax_withheld) : "",
     dividend_tax_date: "",
     dividend_tax_country: ev.dividend_tax_country ?? "",
+    tds: ev.tds ? plain(ev.tds) : "",
     employee_amount: ev.employee_amount ? plain(ev.employee_amount) : "",
     employer_amount: ev.employer_amount ? plain(ev.employer_amount) : "",
   };

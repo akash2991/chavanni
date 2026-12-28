@@ -12,12 +12,12 @@ const GLOSSARY = {
   TWR: {
     term: "TWR (Time-Weighted Return)",
     explanation:
-      "Return ignoring deposit and withdrawal timing. Compare directly with Nifty 50.",
+      "Return ignoring deposit and withdrawal timing. Compare directly with Nifty 50. Before tax (TDS) held back from fixed deposits.",
   },
   XIRR: {
     term: "XIRR (Extended Internal Rate of Return)",
     explanation:
-      "Annualised return on your money, weighted by the dates and amounts of each cashflow.",
+      "Annualised return on your money, weighted by the dates and amounts of each cashflow. Before tax (TDS) held back from fixed deposits.",
   },
   SEC_112A: {
     term: "Equity LTCG (s.112A / s.198)",

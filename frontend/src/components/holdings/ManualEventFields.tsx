@@ -1,6 +1,6 @@
 import React from "react";
 import type { components } from "../../api/schema";
-import { beforeEpfTaxableStart } from "../../lib/eventEdit";
+import { beforeEpfTaxableStart, takesTds } from "../../lib/eventEdit";
 import {
   chosenAccountId,
   eventTypesForKind,
@@ -17,7 +17,7 @@ import {
   showsInstrumentIdentifiers,
 } from "../../lib/manualEntry";
 import { panOptionLabel } from "../../lib/pan";
-import { EMPLOYER_VALUE_HELP, EMPLOYER_VALUE_LABEL } from "../../lib/tax";
+import { EMPLOYER_VALUE_HELP, EMPLOYER_VALUE_LABEL, TDS_HELP, TDS_LABEL } from "../../lib/tax";
 import { monthOf } from "../../lib/monthly";
 import { formatDayMonth, todayIst } from "../../lib/istDate";
 import { X } from "../ui/icons";
@@ -45,6 +45,7 @@ export interface ManualFormState {
   foreign_tax_withheld: string;
   dividend_tax_date: string;
   dividend_tax_country: string;
+  tds: string;
   rsu_tax_mode: "none" | "withheld" | "sell_to_cover";
   withheld_shares: string;
   employer_tax_inr_per_share: string;
@@ -144,6 +145,7 @@ export const ManualEventFields: React.FC<{
       foreign_tax_withheld: nextEvent === "DIVIDEND" ? prev.foreign_tax_withheld : "",
       dividend_tax_date: nextEvent === "DIVIDEND" ? prev.dividend_tax_date : "",
       dividend_tax_country: nextEvent === "DIVIDEND" ? prev.dividend_tax_country : "",
+      tds: takesTds(prev.kind, nextEvent) ? prev.tds : "",
       rsu_tax_mode: nextEvent === "RSU_VEST" ? prev.rsu_tax_mode : "none",
       withheld_shares: nextEvent === "RSU_VEST" ? prev.withheld_shares : "",
       employer_tax_inr_per_share:
@@ -676,6 +678,17 @@ export const ManualEventFields: React.FC<{
                   })}`}
             </span>
           </div>
+        )}
+
+        {takesTds(mForm.kind, mForm.event_type) && (
+          <Field label={TDS_LABEL} description={TDS_HELP}>
+            <Input
+              inputMode="decimal"
+              value={mForm.tds}
+              onChange={(e) => setMForm({ ...mForm, tds: e.target.value })}
+              placeholder="Optional"
+            />
+          </Field>
         )}
 
         {mForm.event_type === "DIVIDEND" &&
