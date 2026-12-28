@@ -78,6 +78,9 @@ const HoldingsV2 = lazyPage(() => import("../pages/HoldingsV2").then((m) => ({ d
 const ReconcileV2 = lazyPage(() => import("../pages/ReconcileV2").then((m) => ({ default: m.ReconcileV2 })));
 const Units = lazyPage(() => import("../components/reconcile/Units").then((m) => ({ default: m.Units })));
 const BankPage = lazyPage(() => import("../pages/BankPage").then((m) => ({ default: m.BankPage })));
+const RecurringPage = lazyPage(() =>
+  import("../pages/RecurringPage").then((m) => ({ default: m.RecurringPage }))
+);
 const AttentionPage = lazyPage(() =>
   import("../pages/AttentionPage").then((m) => ({ default: m.AttentionPage }))
 );
@@ -111,6 +114,7 @@ function loadPageFile(tab: NavTab) {
     files: FilesPage,
     reconcile: ReconcileV2,
     bank: BankPage,
+    recurring: RecurringPage,
     overlap: OverlapRiskPage,
     settings: SettingsPage,
   };
@@ -136,6 +140,7 @@ const TAB_LOADING_LABELS: Record<NavTab, string> = {
   files: "Loading Import & export…",
   reconcile: "Comparing ledger balances against statements…",
   bank: "Loading bank transactions…",
+  recurring: "Finding payments that repeat…",
   overlap: "Computing fund overlap & look-through exposure…",
   settings: "Loading settings & access configuration…",
 };
@@ -229,6 +234,7 @@ const NAV_TABS: readonly NavTab[] = [
   "files",
   "reconcile",
   "bank",
+  "recurring",
   "overlap",
   "settings",
 ];
@@ -352,7 +358,7 @@ const AppRoot: React.FC = () => {
   // query strings without reaching access logs or browser history.
   const [selectedPan, setSelectedPan] = useState("");
   const bankScope = useBankScope(
-    tab === "bank" || (tab === "reconcile" && reconcileView !== "units"),
+    tab === "bank" || tab === "recurring" || (tab === "reconcile" && reconcileView !== "units"),
     selectedPan,
     setSelectedPan
   );
@@ -463,9 +469,10 @@ const AppRoot: React.FC = () => {
   }, [dataMode]);
 
   // Import & export works with the Inbox's data, the files imported so far; Attention with Summary's.
-  // The Bank page loads its own.
+  // Bank and Recurring load their own.
+  const loadsItself = tab === "bank" || tab === "recurring";
   const dataTab =
-    tab === "files" || tab === "bank" ? "inbox" : tab === "attention" ? "overview" : tab;
+    tab === "files" || loadsItself ? "inbox" : tab === "attention" ? "overview" : tab;
   const { syncFailed, setLedgerError, runSync } = useSyncOutcome(setBannerError);
   const {
     meta,
@@ -521,7 +528,7 @@ const AppRoot: React.FC = () => {
     buckets: ASSET_BUCKETS,
   });
   const handleSyncAll = useCallback(() => runSync(syncAll), [runSync, syncAll]);
-  const tabReady = tab === "bank" || loadedTabs[dataTab];
+  const tabReady = loadsItself || loadedTabs[dataTab];
   // The session can end while the app is open: signed out from another browser, or expired. `auth`
   // stays as it was, so the pages and drafts stay; this is what the sign-in screen works with.
   const [sessionEnded, setSessionEnded] = useState<{
@@ -928,6 +935,7 @@ const AppRoot: React.FC = () => {
           i: "inbox",
           r: "reconcile",
           b: "bank",
+          c: "recurring",
           l: "overlap",
           e: "files",
           s: "settings",
@@ -1037,6 +1045,7 @@ const AppRoot: React.FC = () => {
       files: "files",
       reconcile: "reconcile",
       bank: "bank",
+      recurring: "recurring",
       overlap: "overlap",
       settings: "settings",
     };
@@ -1669,7 +1678,7 @@ const AppRoot: React.FC = () => {
             )
           ) : (
             <>
-          {tab !== "bank" && tabDataStaleForChoice && tabError ? (
+          {!loadsItself && tabDataStaleForChoice && tabError ? (
             <PageErrorCard message={tabError} onRetry={() => void refreshData()} />
           ) : null}
           {tabDataStaleForChoice && !tabError && (
@@ -1901,6 +1910,11 @@ const AppRoot: React.FC = () => {
             </KeepsCurrency>
           )}
 
+          {tab === "recurring" && (
+            <KeepsCurrency note="Bank amounts are always in rupees.">
+              <RecurringPage privacy={privacy} themeKey={themeKey} owner={bankScope.owner} />
+            </KeepsCurrency>
+          )}
           {tab === "bank" && (
             <KeepsCurrency note="Bank amounts are always in rupees.">
               <BankPage

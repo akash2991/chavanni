@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import re
 import sqlite3
 from dataclasses import dataclass
 
 from chavanni.core.analytics.income import compute_income, export_income_csv
+from chavanni.core.bank.display import masked
+from chavanni.core.bank.recurring import find_recurring
+from chavanni.core.bank.schema import bank_tables_readable
+from chavanni.core.bank.store import load_recurring
+from chavanni.core.bank.summary import load_snapshot
+from chavanni.core.clock import today_ist
 from chavanni.core.ledger.cache import LedgerCache
+from chavanni.core.ledger.engine import load_ledger
 from chavanni.core.ledger_export import export_ledger_archive, export_ledger_csv
 from chavanni.core.tax.foreign_assets import ForeignAssetsWorksheet, foreign_assets_worksheet
-from chavanni.core.tax.gains import export_schedule_112a_csv, realized_gains
+from chavanni.core.tax.gains import _csv_safe, export_schedule_112a_csv, realized_gains
 from chavanni.core.tax.pack import build_tax_pack
 
 _PAN_SHAPED_RE = re.compile(r"[A-Za-z]{5}[0-9]{4}[A-Za-z]")
@@ -76,6 +85,33 @@ def schedule_112a_file(
         export_schedule_112a_csv(report).encode(),
         excluded_sales=report.excluded_sales_count,
     )
+
+
+def recurring_file(conn: sqlite3.Connection, pan: str | None, *, sample: bool) -> ExportFile:
+    """Every payment that repeats, may repeat or has stopped, one row each."""
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow([
+        "Status", "Payee", "Group", "Kind", "Person", "Every", "Latest amount", "Average amount",
+        "Cost a month", "Cost a year", "Last paid", "Next expected",
+    ])
+    if bank_tables_readable(conn):
+        book = load_snapshot(conn, load_ledger(conn)).book
+        found = find_recurring(book, load_recurring(conn), today_ist())
+        names = {a.owner_id: a.owner_label for a in book.accounts}
+        owner = conn.execute("SELECT pan_id FROM pans WHERE pan = ?", (pan,)).fetchone() if pan else None
+        for status, items in (("current", found.items), ("maybe", found.maybe), ("stopped", found.stopped)):
+            for i in items:
+                if owner is not None and i.owner_id != str(owner[0]):
+                    continue
+                writer.writerow([
+                    status if status != "current" else i.standing, _csv_safe(masked(i.name)), i.group, i.kind,
+                    _csv_safe(masked(names.get(i.owner_id, ""))), i.every.key, f"{i.latest:.2f}",
+                    "" if i.average is None else f"{i.average:.2f}", f"{i.yearly / 12:.2f}", f"{i.yearly:.2f}",
+                    i.last.isoformat(), i.next.isoformat() if i.next else "",
+                ])
+    name = f"recurring_{'sample_' if sample else ''}{_person_part(conn, pan)}.csv"
+    return ExportFile(name, out.getvalue().encode())
 
 
 def tax_pack_file(cache: LedgerCache, fy: str, pan: str) -> ExportFile:

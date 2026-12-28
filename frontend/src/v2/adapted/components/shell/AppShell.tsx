@@ -12,7 +12,7 @@ import {
   Settings,
   Upload,
 } from "../../../../components/ui/icons";
-import { Landmark } from "../../../components/icons";
+import { Landmark, Repeat } from "../../../components/icons";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ASSET_BUCKETS, METAL_BUCKETS, topBucket, type AssetBucket } from "../../../lib/buckets";
 import { panOptionLabel } from "../../../../lib/pan";
@@ -39,6 +39,7 @@ export type NavTab =
   | "files"
   | "reconcile"
   | "bank"
+  | "recurring"
   | "overlap"
   | "settings";
 
@@ -112,6 +113,7 @@ const NAV_GROUPS: Array<{
       { id: "inbox", label: "Inbox", shortLabel: "Inbox", icon: Inbox },
       { id: "reconcile", label: "Reconcile", shortLabel: "Reconcile", icon: ArrowLeftRight },
       { id: "bank", label: "Bank", shortLabel: "Bank", icon: Landmark },
+      { id: "recurring", label: "Recurring", shortLabel: "Recurring", icon: Repeat },
       { id: "files", label: "Import & export", shortLabel: "Files", icon: Upload },
     ],
   },

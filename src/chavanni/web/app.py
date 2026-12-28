@@ -65,6 +65,7 @@ from chavanni.web.routes import (
     portfolio,
     realized,
     reconcile,
+    recurring,
     review,
     sample,
     settings,
@@ -517,6 +518,7 @@ def create_app(
     app.include_router(tax.instrument_router)
     app.include_router(reconcile.router)
     app.include_router(bank.router)
+    app.include_router(recurring.router)
     app.include_router(source_files.router)
     app.include_router(originals.router)
     app.include_router(tax_documents.router)

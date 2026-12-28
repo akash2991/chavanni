@@ -5,15 +5,34 @@ from __future__ import annotations
 import os
 import shutil
 import sqlite3
+import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 
+from chavanni.core.config import _default_config_dir, _default_data_dir
 from chavanni.core.db.connect import EARLY_SCHEMA_VERSION
 from chavanni.core.db.connect import SCHEMA_VERSION as CURRENT_SCHEMA_VERSION
 from chavanni.core.db.migrate import MIGRATIONS_DIR as REAL_MIGRATIONS_DIR
+
+# Found now, before any test changes the home folder.
+_REAL_DIRS = tuple(os.path.realpath(d) for d in (_default_data_dir(), _default_config_dir()))
+
+
+def _refuse_the_real_ledger(event: str, args: tuple[object, ...]) -> None:
+    """The person's own ledger is in the default folders: a test that opens a file there fails."""
+    if event not in ("open", "sqlite3.connect", "os.mkdir") or not isinstance(args[0], (str, bytes, os.PathLike)):
+        return
+    path = unquote(os.fsdecode(args[0]).removeprefix("file:").partition("?")[0])
+    if path.startswith("/") and os.path.realpath(path).startswith(_REAL_DIRS):
+        raise RuntimeError("A test tried to open Chavanni's default folder, which has real data.")
+
+
+sys.addaudithook(_refuse_the_real_ledger)
+
 
 SYNTHETIC_MIGRATION_SQL = """
 -- A synthetic next schema version for the migration-safety tests.
@@ -100,6 +119,16 @@ def pytest_collection_modifyitems(
     if deselected:
         config.hook.pytest_deselected(items=deselected)
         items[:] = selected
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _own_default_folders(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """A test, or a command it starts, that names no folder gets an empty one."""
+    empty = tmp_path_factory.mktemp("default-folders")
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("CHAVANNI_DATA_DIR", str(empty / "data"))
+        mp.setenv("CHAVANNI_CONFIG_DIR", str(empty / "config"))
+        yield
 
 
 @pytest.fixture(scope="session", autouse=True)

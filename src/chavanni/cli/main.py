@@ -31,6 +31,7 @@ from chavanni.core.db.connect import (
     SCHEMA_VERSION,
     DatabaseNeedsRecoveryError,
     SchemaVersionError,
+    connect_ro,
     connect_rw,
     run_read_only,
 )
@@ -1405,8 +1406,13 @@ def _run_command(
         return
 
     if args.command in ("source-files", "bank-choices", "tax-documents", "bank-statements", "export"):
-        _prepare_nonservice_database(cfg, state=db_state)
-        conn = connect_rw(cfg.db_path)
+        if args.command == "export":
+            # It only reads, so it can't create or upgrade anything.
+            _require_existing_database(cfg)
+            conn = connect_ro(cfg.db_path)
+        else:
+            _prepare_nonservice_database(cfg, state=db_state)
+            conn = connect_rw(cfg.db_path)
         try:
             if args.command == "bank-choices":
                 code = bank_choices.run(args, conn)

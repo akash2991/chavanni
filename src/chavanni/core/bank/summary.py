@@ -393,7 +393,7 @@ _BANK_CODES = {
     "KKBK": "Kotak Mahindra Bank", "UBIN": "Union Bank", "PUNB": "Punjab National Bank",
     "IDFB": "IDFC First Bank", "YESB": "Yes Bank", "INDB": "IndusInd Bank", "BARB": "Bank of Baroda",
     "CNRB": "Canara Bank", "DBSS": "DBS Bank", "FDRL": "Federal Bank",
-    "CITI": "Citibank", "IBKL": "IDBI Bank",
+    "CITI": "Citibank", "IBKL": "IDBI Bank", "MAHB": "Bank of Maharashtra",
 }
 
 
