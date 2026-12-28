@@ -645,6 +645,11 @@ export const InboxPreviewItem: React.FC<{
                                                     ) : null}
                                                   </span>
                                                 )}
+                                                {d.tds && (
+                                                  <span className="text-2xs text-ink-muted whitespace-nowrap">
+                                                    TDS: <Money value={d.tds} privacy={privacy} decimals={2} />
+                                                  </span>
+                                                )}
                                                 {d.foreign_tax_withheld && (
                                                   <span className="text-2xs text-ink-muted whitespace-nowrap">
                                                     Tax withheld:{" "}

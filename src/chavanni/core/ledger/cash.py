@@ -6,6 +6,8 @@ from collections.abc import Mapping
 from decimal import Decimal
 
 FIXED_DEPOSIT_KIND = "fixed_deposit"
+# Event detail: the tax a bank held back from a deposit's withdrawal.
+DEPOSIT_TDS_KEY = "tds"
 CASH_LEDGER_KINDS = frozenset({"epf", "ppf", FIXED_DEPOSIT_KIND})
 
 

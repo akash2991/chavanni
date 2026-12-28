@@ -2001,6 +2001,11 @@ const InboxReviewTab: React.FC<{
                                       ) : null}
                                     </span>
                                   )}
+                                  {ev.tds && (
+                                    <span className="text-xs text-ink-muted whitespace-nowrap">
+                                      TDS: <Money value={ev.tds} privacy={privacy} decimals={2} />
+                                    </span>
+                                  )}
                                   {ev.foreign_tax_withheld && (
                                     <span className="text-xs text-ink-muted whitespace-nowrap">
                                       Tax withheld:{" "}

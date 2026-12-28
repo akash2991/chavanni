@@ -55,7 +55,11 @@ from chavanni.core.ingest.models import (
 )
 from chavanni.core.ingest.parsers.chavanni_csv import ALLOWED_EVENT_TYPES, ALLOWED_KINDS
 from chavanni.core.ledger.account_links import account_role_of_fields
-from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND, validate_fixed_deposit_event
+from chavanni.core.ledger.cash import (
+    DEPOSIT_TDS_KEY,
+    FIXED_DEPOSIT_KIND,
+    validate_fixed_deposit_event,
+)
 from chavanni.core.ledger.corporate_actions import (
     MAX_RATIO_PART,
     MIN_RATIO_PART,
@@ -1698,7 +1702,10 @@ def _validate_archive_references(tables: dict[str, list[dict[str, Any]]]) -> Non
             and int(ev["id"]) not in reversed_event_ids
         ):
             from chavanni.core.ledger.models import validate_event_currency_and_detail
-            from chavanni.core.ledger.mutations import validate_foreign_dividend_fields
+            from chavanni.core.ledger.mutations import (
+                validate_deposit_tds,
+                validate_foreign_dividend_fields,
+            )
 
             inst_row = instrument_rows[int(ev["instrument_id"])]
             try:
@@ -1719,6 +1726,13 @@ def _validate_archive_references(tables: dict[str, list[dict[str, Any]]]) -> Non
                         dividend_tax_date=detail_obj.get("dividend_tax_date"),
                         dividend_tax_country=detail_obj.get("dividend_tax_country"),
                         allow_future_date=True,
+                    )
+                if isinstance(detail_obj, dict):
+                    validate_deposit_tds(
+                        event_type=str(ev.get("event_type") or ""),
+                        instrument_kind=str(inst_row.get("kind") or ""),
+                        amount=Decimal(str(ev.get("amount") or "0")),
+                        tds=detail_obj.get(DEPOSIT_TDS_KEY),
                     )
             except (ValueError, InvalidOperation) as exc:
                 raise IngestionError(f"The ledger archive is damaged: {exc}") from exc

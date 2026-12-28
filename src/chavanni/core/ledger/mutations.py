@@ -16,7 +16,11 @@ from typing import Any
 from chavanni.core.account_labels import account_label as format_account_label
 from chavanni.core.clock import today_ist
 from chavanni.core.db.connect import write_tx
-from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND, validate_fixed_deposit_event
+from chavanni.core.ledger.cash import (
+    DEPOSIT_TDS_KEY,
+    FIXED_DEPOSIT_KIND,
+    validate_fixed_deposit_event,
+)
 from chavanni.core.ledger.engine import ACQUISITION_EVENTS as ACQUISITION_EVENT_TYPES
 from chavanni.core.ledger.engine import DISPOSAL_EVENTS as DISPOSAL_EVENT_TYPES
 from chavanni.core.ledger.engine import (
@@ -859,6 +863,26 @@ def validate_foreign_dividend_fields(
     return out
 
 
+def validate_deposit_tds(
+    *, event_type: str, instrument_kind: str, amount: Decimal, tds: object = None
+) -> dict[str, str]:
+    """The tax (TDS) a bank held back from a fixed deposit's withdrawal, as event detail.
+
+    The withdrawal's amount is before the tax, so the bank account received `amount - tds`.
+    """
+    text = "" if tds is None else str(tds).strip()
+    if not text:
+        return {}
+    if instrument_kind != FIXED_DEPOSIT_KIND or event_type.strip().upper() != "WITHDRAWAL":
+        raise ValueError("TDS applies only to a WITHDRAWAL from a fixed deposit.")
+    held_back = parse_event_decimal("tds", text)
+    if held_back < ZERO:
+        raise ValueError("TDS cannot be negative.")
+    if held_back > amount:
+        raise ValueError("TDS cannot be more than the withdrawal amount before tax.")
+    return {DEPOSIT_TDS_KEY: format(held_back, "f")} if held_back else {}
+
+
 def _require_positive_quantity(event_type: str, quantity: Decimal) -> None:
     if event_type in QUANTITY_REQUIRED_EVENT_TYPES and quantity <= ZERO:
         if event_type in _BUY_SELL_EVENT_TYPES:
@@ -1302,6 +1326,7 @@ def _event_result(
         "dividend_tax_country": (
             str(detail["dividend_tax_country"]) if detail.get("dividend_tax_country") else None
         ),
+        "tds": _amount_field(DEPOSIT_TDS_KEY),
         "rsu_vest_key": str(detail["rsu_vest_key"]) if detail.get("rsu_vest_key") else None,
         "linked_vest_key": (
             str(detail["linked_vest_key"]) if detail.get("linked_vest_key") else None
@@ -1366,6 +1391,7 @@ def edit_event(
     foreign_tax_withheld: str | None = None,
     dividend_tax_date: str | None = None,
     dividend_tax_country: str | None = None,
+    tds: str | None = None,
     vested_shares: str | None = None,
     withheld_shares: str | None = None,
     salary_tax_withheld: str | None = None,
@@ -1881,6 +1907,18 @@ def edit_event(
         if old_foreign_div_values:
             foreign_div_detail_changed = True
             new_foreign_div_values = {}
+    old_tds = {k: v for k, v in old_detail.items() if k == DEPOSIT_TDS_KEY}
+    # A withdrawal keeps its TDS unless another is sent; any other type drops it.
+    kept_tds = old_tds.get(DEPOSIT_TDS_KEY) if ev_type == "WITHDRAWAL" else None
+    new_tds = validate_deposit_tds(
+        event_type=ev_type,
+        instrument_kind=instrument_kind,
+        amount=amt_d,
+        tds=kept_tds if tds is None else tds,
+    )
+    tds_changed = [Decimal(str(v)) for v in new_tds.values()] != [
+        Decimal(str(v)) for v in old_tds.values()
+    ]
     epf_detail_changed = False
     new_epf_values: dict[str, str] = {}
     new_epf_opening_values: dict[str, str] = {}
@@ -2319,6 +2357,7 @@ def edit_event(
         or epf_detail_changed
         or nps_detail_changed
         or foreign_div_detail_changed
+        or tds_changed
         or rsu_detail_changed
     ):
         facts = (
@@ -2371,6 +2410,8 @@ def edit_event(
     new_detail.pop("dividend_tax_date", None)
     new_detail.pop("dividend_tax_country", None)
     new_detail.update(new_foreign_div_values)
+    new_detail.pop(DEPOSIT_TDS_KEY, None)
+    new_detail.update(new_tds)
     for k in RSU_ALL_DETAIL_KEYS:
         new_detail.pop(k, None)
     new_detail.update(new_rsu_values)
@@ -2503,6 +2544,7 @@ def edit_event(
                 "foreign_tax_withheld": foreign_tax_withheld,
                 "dividend_tax_date": dividend_tax_date,
                 "dividend_tax_country": dividend_tax_country,
+                "tds": tds,
                 "vested_shares": vested_shares,
                 "withheld_shares": withheld_shares,
                 "salary_tax_withheld": salary_tax_withheld,

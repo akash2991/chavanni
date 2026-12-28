@@ -48,6 +48,7 @@ from chavanni.core.ledger.account_links import (
     broker_link_fields,
 )
 from chavanni.core.ledger.cache import LedgerCache
+from chavanni.core.ledger.cash import DEPOSIT_TDS_KEY
 from chavanni.core.ledger.corporate_actions import units_text
 from chavanni.core.ledger.engine import (
     ACQUISITION_EVENTS,
@@ -2042,6 +2043,7 @@ def create_ext_read_service(
                     "foreign_tax_withheld": plain_detail_decimal(
                         raw_detail, "foreign_tax_withheld"
                     ),
+                    "tds": plain_detail_decimal(raw_detail, DEPOSIT_TDS_KEY),
                     "dividend_tax_date": (
                         str(raw_detail.get("dividend_tax_date"))
                         if raw_detail.get("dividend_tax_date")
@@ -3141,7 +3143,7 @@ def create_mcp_server(
           `taxable_corpus`, `vested_shares`, `withheld_shares`, `salary_tax_withheld`,
           `employer_tax_inr_per_share`, `rsu_vest_key`, `linked_vest_key`, `grant_number`,
           `vest_date`). A foreign dividend's tax (`foreign_tax_withheld`, `dividend_tax_date`,
-          `dividend_tax_country`) can't be edited this way.
+          `dividend_tax_country`) and a deposit's `tds` can't be edited this way.
         """
         conn, scope = _open_rw_for_write("propose")
         try:

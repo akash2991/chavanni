@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { components } from "../../api/schema";
 import { ApiError, apiFetch, type Shortfall } from "../../lib/api";
 import { todayIst } from "../../lib/istDate";
+import { takesTds } from "../../lib/eventEdit";
 import { makeSaveKey } from "../../lib/saveKey";
 import { ShortfallNotice } from "../common/ShortfallNotice";
 import { RightPanel } from "../shell/RightPanel";
@@ -81,6 +82,7 @@ function emptyForm(pan: string): ManualFormState {
     foreign_tax_withheld: "",
     dividend_tax_date: "",
     dividend_tax_country: "",
+    tds: "",
     rsu_tax_mode: "none",
     withheld_shares: "",
     employer_tax_inr_per_share: "",
@@ -183,6 +185,7 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
           foreign_tax_withheld: "",
           dividend_tax_date: "",
           dividend_tax_country: "",
+          tds: "",
           rsu_tax_mode: "none",
           withheld_shares: "",
           employer_tax_inr_per_share: "",
@@ -345,6 +348,9 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
         payload.cover_sale_fees = mForm.cover_sale_fees.trim() || "0";
       }
     }
+    if (takesTds(mForm.kind, mForm.event_type) && mForm.tds.trim()) {
+      payload.tds = mForm.tds.trim();
+    }
     if (mForm.event_type === "DIVIDEND") {
       if (mForm.foreign_tax_withheld.trim()) {
         payload.foreign_tax_withheld = mForm.foreign_tax_withheld.trim();
@@ -431,6 +437,7 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
         foreign_tax_withheld: "",
         dividend_tax_date: "",
         dividend_tax_country: "",
+        tds: "",
         employee_amount:
           nextKind === "epf" && nextEvent === "CONTRIBUTION" ? prev.employee_amount : "",
         employer_amount:

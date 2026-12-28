@@ -53,7 +53,7 @@ class World:
 
     def event(
         self, day: str, amount: str, *, who: str = "Asha", event_type: str = "BUY",
-        words: str = "Purchase", instrument: int | None = None,
+        words: str = "Purchase", instrument: int | None = None, tds: str = "",
     ) -> None:
         self.seq += 1
         with write_tx(self.conn):
@@ -64,7 +64,7 @@ class World:
                 "VALUES (?, ?, ?, ?, '10', '1', ?, '0', 'INR', 'cas_cams', ?, 0, ?, ?)",
                 (
                     event_type, self.accounts[who], instrument or self.fund, day, amount, f"k{self.seq}",
-                    json.dumps({"description": words}), NOW,
+                    json.dumps({"description": words} | ({"tds": tds} if tds else {})), NOW,
                 ),
             )
 
@@ -91,7 +91,7 @@ class World:
 
     def deposit(
         self, day: str, amount: str, number: str, *, event_type: str = "CONTRIBUTION",
-        kind: str = "fixed_deposit", bank: str = "Sample Bank",
+        kind: str = "fixed_deposit", bank: str = "Sample Bank", tds: str = "",
     ) -> None:
         """Money into, or out of, Asha's deposit with this number."""
         with write_tx(self.conn):
@@ -101,4 +101,4 @@ class World:
                     "INSERT INTO instruments (kind, name, metadata) VALUES (?, ?, ?)",
                     (kind, f"{bank} FD ••{number[-4:]}", terms),
                 ).lastrowid
-        self.event(day, amount, event_type=event_type, instrument=self.deposits[number])
+        self.event(day, amount, event_type=event_type, instrument=self.deposits[number], tds=tds)

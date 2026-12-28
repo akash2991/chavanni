@@ -35,6 +35,8 @@ export interface EventEditPayload {
   dividend_tax_date?: string;
   /** Country that withheld tax on a DIVIDEND (e.g. "US"); "" clears it. */
   dividend_tax_country?: string;
+  /** Tax (TDS) held back from a fixed deposit WITHDRAWAL; "" clears it. */
+  tds?: string;
   /** Gross shares vested on an RSU_VEST; "" clears it. */
   vested_shares?: string;
   /** Shares withheld for tax on an RSU_VEST; "" clears it. */
@@ -63,6 +65,7 @@ export interface EventFormValues {
   foreign_tax_withheld: string;
   dividend_tax_date: string;
   dividend_tax_country: string;
+  tds?: string;
   vested_shares?: string;
   withheld_shares?: string;
   employer_tax_inr_per_share?: string;
@@ -83,12 +86,18 @@ export interface EventFormSource {
   foreign_tax_withheld?: string | null;
   dividend_tax_date?: string | null;
   dividend_tax_country?: string | null;
+  tds?: string | null;
   vested_shares?: string | null;
   withheld_shares?: string | null;
   employer_tax_inr_per_share?: string | null;
   linked_vest_key?: string | null;
 }
 
+
+/** Whether a transaction can have tax (TDS) held back: only money taken out of a fixed deposit. */
+export function takesTds(kind: string | null | undefined, eventType: string): boolean {
+  return kind === "fixed_deposit" && eventType === "WITHDRAWAL";
+}
 
 /** Whether an ISO date is before 1 April 2021, when EPF opening balances become split. */
 export function beforeEpfTaxableStart(dateText: string): boolean {
@@ -115,6 +124,7 @@ export function eventFormValues(ev: EventFormSource): EventFormValues {
     foreign_tax_withheld: ev.foreign_tax_withheld ?? "",
     dividend_tax_date: ev.dividend_tax_date ?? "",
     dividend_tax_country: ev.dividend_tax_country ?? "",
+    tds: ev.tds ?? "",
     vested_shares: ev.vested_shares ?? "",
     withheld_shares: ev.withheld_shares ?? "",
     employer_tax_inr_per_share: ev.employer_tax_inr_per_share ?? "",
@@ -287,6 +297,7 @@ export function editEventChanges(
     delete out.dividend_tax_date;
     delete out.dividend_tax_country;
   }
+  if (!takesTds(kind, evType)) delete out.tds;
   if (evType !== "RSU_VEST") {
     delete out.vested_shares;
     delete out.withheld_shares;

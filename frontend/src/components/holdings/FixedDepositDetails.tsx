@@ -85,6 +85,7 @@ export function FixedDepositDetails({
           ["Principal recorded", deposit.principal],
           ["Interest credited", deposit.interest_credited],
           ["Withdrawals recorded", deposit.withdrawals],
+          ...(deposit.tds ? [["Tax held back (TDS)", deposit.tds] as const] : []),
           ["Current balance", deposit.balance],
         ]).map(([label, value]) => (
           <div key={label}>

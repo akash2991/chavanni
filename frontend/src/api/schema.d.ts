@@ -6820,6 +6820,8 @@ export interface components {
             dividend_tax_date?: string | null;
             /** Dividend Tax Country */
             dividend_tax_country?: string | null;
+            /** Tds */
+            tds?: string | null;
             /** Rsu Vest Key */
             rsu_vest_key?: string | null;
             /** Linked Vest Key */
@@ -6983,6 +6985,11 @@ export interface components {
              * @description Country that withheld tax on a DIVIDEND (e.g. 'US'); empty string clears it.
              */
             dividend_tax_country?: string | null;
+            /**
+             * Tds
+             * @description Tax (TDS) held back from a fixed deposit's WITHDRAWAL, in INR; empty string clears it.
+             */
+            tds?: string | null;
             /**
              * Vested Shares
              * @description Gross shares vested on an RSU_VEST; empty string clears it.
@@ -7238,6 +7245,11 @@ export interface components {
             interest_credited: string | null;
             /** Withdrawals */
             withdrawals: string | null;
+            /**
+             * Tds
+             * @description Tax held back from the withdrawals, when recorded.
+             */
+            tds?: string | null;
             /** Balance */
             balance: string;
             /**
@@ -9494,6 +9506,11 @@ export interface components {
              */
             dividend_tax_country?: string | null;
             /**
+             * Tds
+             * @description Optional tax (TDS) held back from a fixed deposit's WITHDRAWAL, in INR (<= amount, which is before tax).
+             */
+            tds?: string | null;
+            /**
              * Rsu Vest Key
              * @description Optional stable source key for an RSU_VEST (auto-generated for manual vests when omitted).
              */
@@ -11610,6 +11627,11 @@ export interface components {
              */
             dividend_tax_country?: string | null;
             /**
+             * Tds
+             * @description Tax (TDS) a bank held back from a fixed deposit's WITHDRAWAL, in INR, when recorded.
+             */
+            tds?: string | null;
+            /**
              * Rsu Vest Key
              * @description Stable source key identifying an RSU_VEST lot, when recorded.
              */
@@ -12633,6 +12655,8 @@ export interface components {
             dividend_tax_date?: string | null;
             /** Dividend Tax Country */
             dividend_tax_country?: string | null;
+            /** Tds */
+            tds?: string | null;
         };
         /** ReviewStatementPreviewDto */
         ReviewStatementPreviewDto: {

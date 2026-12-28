@@ -128,6 +128,13 @@ def find_owner(conn: sqlite3.Connection, statement: BankStatement) -> tuple[str,
     matches = [p for p in people if not is_huf_pan(p[0]) and set(str(p[2]).upper().split()) <= words]
     if len(matches) == 1:
         return PERSON, str(matches[0][1]), str(matches[0][2])
+    # A bank can misspell its customer: a name already said to be someone's is theirs here too.
+    named = conn.execute(
+        "SELECT p.pan, p.pan_id, p.label FROM bank_names n JOIN pans p ON p.pan_id = n.owner_id "
+        "WHERE n.name = ?", (payee_key(holder),)
+    ).fetchone()
+    if named and not is_huf_pan(named[0]):
+        return PERSON, str(named[1]), str(named[2])
     return OTHER, f"other:{holder.casefold()}", holder.title()
 
 

@@ -54,7 +54,7 @@ CONVERTED_DETAIL_MONEY_KEYS: frozenset[str] = frozenset(
 )
 # Indian-only monetary detail keys that cannot appear on a non-INR event.
 REFUSED_FOREIGN_DETAIL_MONEY_KEYS: frozenset[str] = frozenset(
-    {"employee_amount", "employer_amount", "voluntary_amount", "taxable_corpus", "change_amount"}
+    {"employee_amount", "employer_amount", "voluntary_amount", "taxable_corpus", "change_amount", "tds"}
 )
 # Indian-only balance/pension/gold-bond instrument kinds that cannot be recorded in a foreign currency.
 INR_ONLY_INSTRUMENT_KINDS: frozenset[str] = frozenset({"epf", "ppf", "nps", "fixed_deposit", "sgb"})

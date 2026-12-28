@@ -99,6 +99,25 @@ def test_a_file_that_does_not_prove_itself_is_refused(
         parse_grid(grid(cells))
 
 
+def test_a_payment_undone_as_a_negative_withdrawal_is_money_in() -> None:
+    undone = [("2025-04-04", "POS 400000XXXXXX0000 SAMPLE STORE", "", amount, "") for amount in ("80", "-80")]
+    # The bank's own totals leave the pair out, and count both rows as withdrawals.
+    cells = hdfc_cells([*undone, ROWS[2]])
+    found = parse_grid(grid(cells))
+    assert [(r.debit, r.credit) for r in found.rows[:2]] == [(80, 0), (0, 80)]
+    assert found.closing == found.opening + Decimal("50000.35")
+    cells[6][6] = 1.0
+    with pytest.raises(BankStatementError, match="add up"):
+        parse_grid(grid(cells))
+
+
+def test_a_negative_amount_beside_another_is_refused() -> None:
+    cells = hdfc_cells(ROWS)
+    cells[6][4], cells[6][5] = -5.0, 5.0
+    with pytest.raises(BankStatementError, match="not both"):
+        parse_grid(grid(cells))
+
+
 def test_a_formula_in_the_banks_columns_is_refused() -> None:
     cells = hdfc_cells(ROWS)
     cells[6][6] = "=G6-E7"

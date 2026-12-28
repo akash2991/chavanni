@@ -207,6 +207,11 @@ export const HoldingDetailTransactions: React.FC<{
                             ) : (
                               <span className="text-ink-muted">—</span>
                             )}
+                            {ev.tds && (
+                              <span className="text-2xs text-ink-muted">
+                                TDS: <Money value={ev.tds} privacy={privacy} decimals={2} />
+                              </span>
+                            )}
                             <QualityBadge
                               quality={ev.quality}
                               subject={`${eventTypeLabel(ev.event_type)} on ${ev.trade_date}`}
