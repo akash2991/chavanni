@@ -1,11 +1,27 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
-import { TaxReturns as Returns, useTaxReturns } from "./TaxReturns";
+import type { LedgerChartProps } from "../../charts/LedgerChart";
+import { readChartTokens } from "../../charts/theme";
+import { GroupReturns, TaxReturns as Returns, useTaxReturns } from "./TaxReturns";
 
-const TaxReturns = ({ panId, year = "", privacy }: { panId: string; year?: string; privacy: boolean }) => (
-  <Returns returns={useTaxReturns(panId, true)} panId={panId} year={year} privacy={privacy} />
-);
+let chart: LedgerChartProps | null = null;
+vi.mock("../../charts/LedgerChart", () => ({
+  LedgerChart: (props: LedgerChartProps) => {
+    chart = props;
+    return <section aria-label={props.title}>{props.headerExtra}</section>;
+  },
+}));
+
+const TaxReturns = ({ panId, year = "", privacy }: { panId: string; year?: string; privacy: boolean }) => {
+  const returns = useTaxReturns(panId, true);
+  return (
+    <>
+      <GroupReturns returns={returns} year={year} />
+      <Returns returns={returns} panId={panId} year={year} privacy={privacy} />
+    </>
+  );
+};
 
 type Row = components["schemas"]["TaxReturnRowDto"];
 type Detail = components["schemas"]["TaxReturnDetailResponse"];
@@ -20,6 +36,8 @@ const ROW: Row = {
   form: "ITR-2",
   regime: "old",
   regime_note: null,
+  total_income: "1031500.00",
+  total_income_note: null,
   taxable_income: "872500.00",
   tax: "83200.00",
   at_filing: { outcome: "refund", amount: "6000.00", reason: null },
@@ -43,6 +61,12 @@ const DETAIL: Detail = {
   row: ROW,
   disagreements: [],
   notes: [],
+  income_steps: [
+    { code: "income", label: "Total income", amount: "1031500.00" },
+    { code: "income", label: "Less: deductions", amount: "159000.00" },
+    { code: "income", label: "Taxable income", amount: "872500.00" },
+  ],
+  exempt_income: "1700.00",
   filing_steps: [
     { code: "filing", label: "Tax with interest and fee", amount: "83200.00" },
     { code: "filing", label: "Less: tax deducted (TDS and TCS)", amount: "89200.00" },
@@ -104,6 +128,8 @@ const cells = (table: HTMLElement, name: RegExp) =>
 
 afterEach(() => {
   cleanup();
+  chart = null;
+  localStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -112,12 +138,12 @@ describe("TaxReturns", () => {
     answer();
     render(<TaxReturns panId="" privacy={false} />);
     const table = await screen.findByRole("table", { name: "Tax returns of Asha" });
-    const [year, filed, regime, income, , refund, papers] = cells(table, /2024-25/);
-    expect([year, regime, income, refund]).toEqual(["FY 2024-25", "Old", "₹8,72,500", "₹6,000 refund"]);
+    const [year, filed, regime, total, income, , refund, papers] = cells(table, /2024-25/);
+    expect([year, regime, total, income, refund]).toEqual(["FY 2024-25", "Old", "₹10,31,500", "₹8,72,500", "₹6,000 refund"]);
     expect(filed).toContain("ITR-2");
     const huf = await screen.findByRole("table", { name: "Tax returns of Ravi HUF" });
     expect(cells(huf, /2024-25/)[2]).toBe("—The computation doesn't say.");
-    expect(cells(huf, /2024-25/)[5]).toBe("₹1,200 to pay");
+    expect(cells(huf, /2024-25/)[6]).toBe("₹1,200 to pay");
     expect(papers).toContain("Missing: AIS, Form 26AS");
     expect(papers).toContain("1 income line is lower in the return");
     expect(screen.getByText("PAN not in Chavanni")).toBeTruthy();
@@ -147,23 +173,87 @@ describe("TaxReturns", () => {
     const table = await screen.findByRole("table", { name: "Tax returns of Asha" });
     expect(within(table).getAllByRole("row")).toHaveLength(3);
     rerender(<TaxReturns panId="" year="2023-24" privacy={false} />);
-    expect(within(screen.getByRole("table", { name: "Tax returns of Asha" })).getAllByRole("row")).toHaveLength(2);
+    expect(within(screen.getByRole("table", { name: "Tax returns for FY 2023-24" })).getAllByRole("row")).toHaveLength(2);
+    expect(chart).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Year on year" })).toBeNull();
     expect(screen.queryByText("Ravi HUF")).toBeNull();
     // Choosing another year closes the one that is open.
     fireEvent.click(screen.getAllByRole("button", { name: "Open FY 2023-24 of Asha" })[0]);
-    expect(screen.queryByRole("table", { name: "Tax returns of Asha" })).toBeNull();
+    expect(screen.queryByRole("table", { name: /^Tax returns/ })).toBeNull();
     rerender(<TaxReturns panId="" year="2030-31" privacy={false} />);
     expect(screen.getByText("No tax papers here for FY 2030-31.")).toBeTruthy();
   });
 
   it.each([
-    [{ outcome: "paid", amount: "4500.00", reason: null }, "₹4,500 extra tax paid"],
-    [{ outcome: "nothing", amount: "0.00", reason: null }, "Nothing due"],
-    [{ outcome: "not_known", amount: null, reason: "Needs the tax computation." }, "— Needs the tax computation."],
-  ] as const)("says what was settled at filing (%o)", async (at_filing, text) => {
+    [{ outcome: "refund", amount: "6000.00", reason: null }, "₹6,000 refund", "text-gain"],
+    [{ outcome: "paid", amount: "4500.00", reason: null }, "₹4,500 extra tax paid", "text-loss"],
+    [{ outcome: "to_pay", amount: "1200.00", reason: null }, "₹1,200 to pay", "text-loss"],
+    [{ outcome: "nothing", amount: "0.00", reason: null }, "Nothing due", null],
+    [{ outcome: "not_known", amount: null, reason: "Needs the tax computation." }, "— Needs the tax computation.", null],
+  ] as const)("says what was settled at filing, a refund in green and tax paid in red (%o)", async (at_filing, text, look) => {
     answer({ owners: [{ ...LIST.owners[0], years: [{ ...ROW, at_filing }] }] });
     render(<TaxReturns panId="" privacy={false} />);
-    expect(cells(await screen.findByRole("table", { name: "Tax returns of Asha" }), /2024-25/)[5]).toBe(text);
+    const table = await screen.findByRole("table", { name: "Tax returns of Asha" });
+    expect(cells(table, /2024-25/)[6]).toBe(text);
+    const cell = within(table).getAllByRole("cell")[6];
+    expect(cell.querySelector(".text-gain, .text-loss")?.className.match(/text-(gain|loss)/)?.[0] ?? null).toBe(look);
+    // An arrow says it without the colour.
+    expect(cell.querySelectorAll("svg")).toHaveLength(look ? 1 : 0);
+  });
+
+  it("says why the total income isn't known, and doesn't repeat that the computation differs", async () => {
+    const years = [
+      { ...ROW, total_income: null, total_income_note: "Needs the tax computation." },
+      { ...ROW, id: 5, financial_year: "2023-24", status: "differs", regime_note: "From a computation that isn't quite what was filed." },
+    ];
+    answer({ owners: [{ ...LIST.owners[0], years }] });
+    render(<TaxReturns panId="" privacy={false} />);
+    const table = await screen.findByRole("table", { name: "Tax returns of Asha" });
+    expect(cells(table, /2024-25/)[3]).toBe("— Needs the tax computation.");
+    expect(cells(table, /2023-24/).slice(1, 3)).toEqual(["Filed, computation differs20 Jul 2025 · ITR-2", "Old"]);
+  });
+
+  const TWO_YEARS = {
+    owners: [
+      { ...LIST.owners[0], years: [ROW, { ...ROW, id: 5, financial_year: "2022-23", taxable_income: "500500.00" }] },
+      LIST.owners[1],
+    ],
+  };
+
+  it("groups by person or by year, and remembers it", async () => {
+    answer(TWO_YEARS);
+    const { unmount } = render(<TaxReturns panId="" privacy={false} />);
+    fireEvent.click(within(await screen.findByLabelText("Group by")).getByText("Year"));
+    const tables = screen.getAllByRole("table").map((t) => t.getAttribute("aria-label"));
+    expect(tables).toEqual(["Tax returns for FY 2024-25", "Tax returns for FY 2022-23"]);
+    const latest = screen.getByRole("table", { name: "Tax returns for FY 2024-25" });
+    expect(within(latest).getAllByRole("columnheader")[0].textContent).toBe("Person");
+    expect(cells(latest, /^Asha/)[0]).toBe("Asha");
+    expect(cells(latest, /^Ravi HUF/)[0]).toBe("Ravi HUFPAN not in Chavanni");
+    unmount();
+    const again = render(<TaxReturns panId="" privacy={false} />);
+    expect(await screen.findByRole("table", { name: "Tax returns for FY 2024-25" })).toBeTruthy();
+    // One person is one table, whatever was chosen for the family.
+    again.rerender(<TaxReturns panId="asha" privacy={false} />);
+    expect(screen.getByRole("table", { name: "Tax returns of Asha" })).toBeTruthy();
+    expect(screen.queryByLabelText("Group by")).toBeNull();
+  });
+
+  it("draws one person's figures side by side, or the family's stacked, with a gap where one isn't known", async () => {
+    answer(TWO_YEARS);
+    const { rerender } = render(<TaxReturns panId="" privacy={false} />);
+    await screen.findByRole("region", { name: "Year on year" });
+    fireEvent.click(within(screen.getByLabelText("Show")).getByText("Taxable income"));
+    expect(chart?.tableHeaders).toEqual(["Financial year", "Asha (₹)", "Ravi HUF (₹)"]);
+    expect(chart?.tableRows).toEqual([["FY 2022-23", "5,00,500", "—"], ["FY 2023-24", "—", "—"], ["FY 2024-25", "8,72,500", "8,72,500"]]);
+    const drawn = () => chart!.buildOption(readChartTokens()).series as { stack?: string; data: unknown[] }[];
+    expect(drawn().map((s) => [s.stack, s.data])).toEqual([["people", [500500, "-", 872500]], ["people", ["-", "-", 872500]]]);
+    rerender(<TaxReturns panId="asha" privacy={false} />);
+    expect(chart?.tableHeaders).toEqual(["Financial year", "Total income (₹)", "Taxable income (₹)", "Tax (₹)"]);
+    expect(drawn().every((s) => s.stack === undefined)).toBe(true);
+    expect(screen.queryByLabelText("Show")).toBeNull();
+    rerender(<TaxReturns panId="asha" privacy />);
+    expect(JSON.stringify(chart?.tableRows)).not.toMatch(/8,72,500/);
   });
 
   it("gives every person's table the same columns", async () => {
@@ -180,10 +270,14 @@ describe("TaxReturns", () => {
     render(<TaxReturns panId="" privacy={false} />);
     fireEvent.click((await screen.findAllByRole("button", { name: "Open FY 2024-25 of Asha" }))[0]);
     const text = (await screen.findByRole("region", { name: "At filing" })).textContent;
+    expect(screen.getByRole("region", { name: "At filing" }).querySelectorAll(".text-loss")).toHaveLength(1);
     expect(text).toContain("Tax with interest and fee₹83,200Less: tax deducted (TDS and TCS)₹89,200");
     expect(text).toContain("Seen in the bank, 19 Jul 2025.");
     expect(text).toContain("The computation has ₹4,700 as paid at filing.");
-    expect(screen.getByText(/The return calls it “Total income”/)).toBeTruthy();
+    const income = (await screen.findByRole("region", { name: "Income" })).textContent;
+    expect(income).toContain("Total income₹10,31,500Less: deductions₹1,59,000Taxable income₹8,72,500");
+    expect(income).toContain("The return itself calls the taxable income “Total income”.");
+    expect(income).toContain("Exempt income, not included: ₹1,700");
   });
 
   it("shows only the chosen person", async () => {
@@ -213,10 +307,10 @@ describe("TaxReturns", () => {
     answer();
     const { container } = render(<TaxReturns panId="" privacy />);
     const [open] = await screen.findAllByRole("button", { name: "Open FY 2024-25 of Asha" });
-    expect(container.textContent).not.toMatch(/8,72,500|83,200|6,000|1,200/);
+    expect(container.textContent).not.toMatch(/10,31,500|8,72,500|83,200|6,000|1,200/);
     fireEvent.click(open);
     await screen.findByRole("table", { name: "Side by side" });
-    expect(container.textContent).not.toMatch(/2,500|2,000|2,480|1,59,000|₹10|₹20|1000000002/);
+    expect(container.textContent).not.toMatch(/2,500|2,000|2,480|1,700|1,59,000|₹10|₹20|1000000002/);
   });
 
   it("says how to add documents when there are none, and offers a retry when loading fails", async () => {

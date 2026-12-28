@@ -105,3 +105,27 @@ def test_a_bank_payment_of_the_same_amount_is_proof(world: World, rows: list[tup
     assert (got.outcome, got.seen_on) == ("paid" if seen else "to_pay", seen)
     # Another person's payment is no proof.
     assert settled(None, unpaid, Owner(world.ids["Ravi"], "Ravi", True), payments).seen_on is None
+
+
+@pytest.mark.parametrize(("ack", "computation", "status", "steps", "note"), [
+    (None, comp(0, gross_total_income=812344, deductions=52000, total_income_rounded=760340), "assumed",
+     [("Total income", 812344), ("Less: deductions", 52000), ("Rounding", -4), ("Taxable income", 760340)], None),
+    # A computation prints no deductions when there are none.
+    (None, comp(0, gross_total_income=300000, total_income_rounded=300000), "assumed",
+     [("Total income", 300000), ("Less: deductions", 0), ("Taxable income", 300000)], None),
+    (None, comp(0, gross_total_income=300000, deductions=None, total_income_rounded=300000), "assumed", [], None),
+    # The return that was filed has another income, so these parts don't lead to it.
+    (paper(ACKNOWLEDGMENT, total_income_rounded=790000), comp(0, gross_total_income=812344, deductions=52000, total_income_rounded=760340),
+     "differs", [], "isn't quite what was filed"),
+    (None, comp(0, gross_total_income=300000, total_income_rounded=300000), "which_not_known",
+     [("Total income", 300000), ("Less: deductions", 0), ("Taxable income", 300000)], "may not be what was filed"),
+    (paper(ACKNOWLEDGMENT, total_income_rounded=790000), None, "no_computation", [], "Needs the tax computation"),
+    (None, comp(0, total_income_rounded=300000), "assumed", [], "doesn't say"),
+])
+def test_how_total_income_becomes_taxable_income(
+    ack: SavedDocument | None, computation: SavedDocument | None, status: str, steps: list[tuple[str, int]], note: str | None,
+) -> None:
+    year = TaxYear(Owner("asha", "Asha", True), "2025-26", [], status=status, computation=computation, acknowledgment=ack)
+    assert [(s.label, s.amount) for s in year.income_steps()] == steps
+    said = year.gross_income_note()
+    assert said is None if note is None else note in (said or "")

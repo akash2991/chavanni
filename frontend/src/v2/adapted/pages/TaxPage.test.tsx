@@ -265,7 +265,7 @@ describe("TaxPage financial year", () => {
   it("is one choice for all tabs, with every year and years without trades only for tax returns", async () => {
     const row = {
       id: 1, financial_year: "2019-20", assessment_year: "2020-21", status: "assumed", filed_on: null, revised: false,
-      form: null, regime: "old", regime_note: null, taxable_income: "500000.00", tax: "0.00",
+      form: null, regime: "old", regime_note: null, total_income: "500000.00", total_income_note: null, taxable_income: "500000.00", tax: "0.00",
       at_filing: { outcome: "nothing", amount: "0.00", reason: null }, held: [], missing: [], lower_lines: 0, not_adding_up: 0,
     };
     vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(
@@ -285,7 +285,7 @@ describe("TaxPage financial year", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Realized gains/ }));
     expect(screen.getByRole("combobox", { name: "Financial Year" }).textContent).toContain(FY);
     fireEvent.click(screen.getByRole("tab", { name: "Tax returns" }));
-    await screen.findByRole("table", { name: "Tax returns of Asha" });
+    await screen.findByRole("table", { name: "Tax returns for FY 2019-20" });
     expect(screen.getByRole("combobox", { name: "Financial Year" }).textContent).toContain("2019-20");
     await pick(`FY ${FY}`);
     expect(onSelectFy).toHaveBeenCalledWith(FY);
