@@ -80,7 +80,7 @@ export const CashflowChart: React.FC<{
   );
 };
 
-/** "FY 2025-26", and from which day when the range starts inside that year. */
+/** The financial year, and from which day when the range starts inside that year. */
 export const fyLabel = (fy: string, data: Pick<RealizedProfitResponse, "partial_fy" | "range">) =>
   fy === data.partial_fy && data.range.start
     ? `FY ${fy}, from ${formatDayMonth(data.range.start)}`
