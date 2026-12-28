@@ -6,6 +6,7 @@ import { Badge, Button, Callout, Card } from "../../components/ui";
 import type { Tone } from "../../components/ui/Badge";
 import { useLoaded } from "../hooks/useLoaded";
 import { formatDayMonth } from "../../lib/istDate";
+import { IncomeSteps } from "./IncomeSteps";
 import { ArrowDownLeft, ArrowUpRight } from "./icons";
 import { maskPanText } from "../../lib/pan";
 
@@ -167,24 +168,42 @@ const Amounts: React.FC<{
   </Card>
 );
 
-/** How the total income becomes the taxable income. */
+/** How everything earned becomes the taxable income, and the tax on it. */
 const Income: React.FC<{ data: Detail; privacy: boolean }> = ({ data, privacy }) => {
-  const { row, income_steps, exempt_income } = data;
-  const lines = income_steps.length > 0 ? income_steps : [
-    { code: "income", label: "Total income", amount: row.total_income },
-    { code: "income", label: "Taxable income", amount: row.taxable_income },
+  const { row, income_steps, no_income_steps, business_receipts, other_exempt_income } = data;
+  const why = row.total_income_note ?? no_income_steps;
+  const notes = (
+    <>
+      {why && <p>{why}</p>}
+      {business_receipts !== null && (
+        <p>
+          Business receipts: <Money value={business_receipts} privacy={privacy} keepCurrency />. Only the income from
+          them counts.
+        </p>
+      )}
+      {other_exempt_income !== null && (
+        <p>
+          Other exempt income, not included: <Money value={other_exempt_income} privacy={privacy} keepCurrency />
+        </p>
+      )}
+    </>
+  );
+  if (income_steps.length > 0) {
+    return (
+      <div className="min-w-0 space-y-1">
+        <IncomeSteps steps={income_steps} tax={row.tax} privacy={privacy} />
+        <div className="px-3 text-sm text-ink-muted">{notes}</div>
+      </div>
+    );
+  }
+  const lines = [
+    { code: "total", label: "Total income", amount: row.total_income },
+    { code: "taxable", label: "Taxable income", amount: row.taxable_income },
+    { code: "tax", label: "Tax", amount: row.tax },
   ];
   return (
-    <Amounts title="Income" lines={lines} privacy={privacy}>
-      <div className="space-y-1 px-3 py-2 text-sm text-ink-muted">
-        <p>The return itself calls the taxable income “Total income”.</p>
-        {row.total_income_note && <p>{row.total_income_note}</p>}
-        {exempt_income !== null && (
-          <p>
-            Exempt income, not included: <Money value={exempt_income} privacy={privacy} keepCurrency />
-          </p>
-        )}
-      </div>
+    <Amounts title="From income to tax" lines={lines} privacy={privacy}>
+      <div className="space-y-1 px-3 py-2 text-sm text-ink-muted">{notes}</div>
     </Amounts>
   );
 };

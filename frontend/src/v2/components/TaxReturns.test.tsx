@@ -62,11 +62,16 @@ const DETAIL: Detail = {
   disagreements: [],
   notes: [],
   income_steps: [
-    { code: "income", label: "Total income", amount: "1031500.00" },
-    { code: "income", label: "Less: deductions", amount: "159000.00" },
-    { code: "income", label: "Taxable income", amount: "872500.00" },
+    { code: "total", label: "Total income", amount: "1081500.00" },
+    { code: "less", label: "Exempt salary, such as HRA", amount: "50000.00" },
+    { code: "gross", label: "Gross Total Income", amount: "1031500.00" },
+    { code: "less", label: "80C", amount: "159003.00" },
+    { code: "rounding", label: "Rounding", amount: "3.00" },
+    { code: "taxable", label: "Taxable income", amount: "872500.00" },
   ],
-  exempt_income: "1700.00",
+  no_income_steps: null,
+  business_receipts: "4400.00",
+  other_exempt_income: "1700.00",
   filing_steps: [
     { code: "filing", label: "Tax with interest and fee", amount: "83200.00" },
     { code: "filing", label: "Less: tax deducted (TDS and TCS)", amount: "89200.00" },
@@ -274,10 +279,35 @@ describe("TaxReturns", () => {
     expect(text).toContain("Tax with interest and fee₹83,200Less: tax deducted (TDS and TCS)₹89,200");
     expect(text).toContain("Seen in the bank, 19 Jul 2025.");
     expect(text).toContain("The computation has ₹4,700 as paid at filing.");
-    const income = (await screen.findByRole("region", { name: "Income" })).textContent;
-    expect(income).toContain("Total income₹10,31,500Less: deductions₹1,59,000Taxable income₹8,72,500");
-    expect(income).toContain("The return itself calls the taxable income “Total income”.");
-    expect(income).toContain("Exempt income, not included: ₹1,700");
+  });
+
+  it("draws every step from what was earned to the tax", async () => {
+    answer();
+    const { container } = render(<TaxReturns panId="" privacy={false} />);
+    fireEvent.click((await screen.findAllByRole("button", { name: "Open FY 2024-25 of Asha" }))[0]);
+    await screen.findByRole("region", { name: "From income to tax" });
+    expect(chart?.tableRows).toEqual([
+      ["Total income", "10,81,500"], ["Less: Exempt salary, such as HRA", "50,000"], ["Gross Total Income", "10,31,500"],
+      ["Less: 80C", "1,59,003"], ["Rounding", "3"], ["Taxable income", "8,72,500"], ["Tax", "83,200"],
+    ]);
+    const [offset, bars] = chart!.buildOption(readChartTokens()).series as unknown as [
+      { data: number[] }, { data: { value: number }[]; label: { formatter: (p: { dataIndex: number }) => string } },
+    ];
+    // Each part hangs from where the one before it ended. Rounding is too small to draw.
+    expect(offset.data).toEqual([0, 1031500, 0, 872497, 0, 0]);
+    expect(bars.data.map((b) => b.value)).toEqual([1081500, 50000, 1031500, 159003, 872500, 83200]);
+    expect([0, 1].map((dataIndex) => bars.label.formatter({ dataIndex }))).toEqual(["₹10,81,500", "−₹50,000"]);
+    expect(container.textContent).toContain("Business receipts: ₹4,400. Only the income from them counts.");
+    expect(container.textContent).toContain("Other exempt income, not included: ₹1,700");
+  });
+
+  it("shows no steps where they don't add up, and says why", async () => {
+    answer(LIST, { ...DETAIL, income_steps: [], no_income_steps: "A made-up reason for no steps." });
+    render(<TaxReturns panId="" privacy={false} />);
+    fireEvent.click((await screen.findAllByRole("button", { name: "Open FY 2024-25 of Asha" }))[0]);
+    const text = (await screen.findByRole("region", { name: "From income to tax" })).textContent;
+    expect(text).toContain("Total income₹10,31,500Taxable income₹8,72,500Tax₹83,200");
+    expect(text).toContain("A made-up reason for no steps.");
   });
 
   it("shows only the chosen person", async () => {
@@ -310,7 +340,8 @@ describe("TaxReturns", () => {
     expect(container.textContent).not.toMatch(/10,31,500|8,72,500|83,200|6,000|1,200/);
     fireEvent.click(open);
     await screen.findByRole("table", { name: "Side by side" });
-    expect(container.textContent).not.toMatch(/2,500|2,000|2,480|1,700|1,59,000|₹10|₹20|1000000002/);
+    expect(JSON.stringify(chart?.tableRows)).not.toMatch(/10,81,500|50,000/);
+    expect(container.textContent).not.toMatch(/2,500|2,000|2,480|1,700|4,400|1,59,000|₹10|₹20|1000000002/);
   });
 
   it("says how to add documents when there are none, and offers a retry when loading fails", async () => {

@@ -38,6 +38,8 @@ class Step:
 
     label: str
     amount: Decimal
+    # What the line does, where that isn't only another one taken off.
+    code: str = "filing"
 
 
 @dataclass(slots=True)
@@ -86,41 +88,6 @@ class TaxYear:
         if self.status == WHICH_NOT_KNOWN:
             return "From a computation that may not be what was filed."
         return None
-
-    def gross_income(self) -> Decimal | None:
-        """Income before deductions, without exempt income. Only a computation has it."""
-        return self.computation.doc.total("gross_total_income") if self.computation else None
-
-    def gross_income_note(self) -> str | None:
-        """What to know before relying on the income before deductions, or why there is none."""
-        if self.computation is None:
-            return "Needs the tax computation."
-        if self.gross_income() is None:
-            return "The computation doesn't say."
-        if self.status == DIFFERS:
-            return "Total income is from a computation that isn't quite what was filed."
-        if self.status == WHICH_NOT_KNOWN:
-            return "Total income is from a computation that may not be what was filed."
-        return None
-
-    def income_steps(self) -> list[Step]:
-        """From income before deductions to the taxable income that was filed; empty when they don't lead there."""
-        gross, taxable = self.gross_income(), self.filed("total_income_rounded")
-        if self.computation is None or gross is None or taxable is None:
-            return []
-        paper = self.computation.doc
-        less = paper.total("deductions")
-        if less is None:
-            if any(f.code == "deductions" for f in paper.figures):
-                return []
-            less = ZERO
-        rounding = taxable - (gross - less)
-        if abs(rounding) > _ROUNDING:
-            return []
-        steps = [Step("Total income", gross), Step("Less: deductions", less)]
-        if rounding:
-            steps.append(Step("Rounding", rounding))
-        return [*steps, Step("Taxable income", taxable)]
 
     def filed(self, code: str) -> Decimal | None:
         """A total of the filed return: the acknowledgment's own figure where it prints one."""

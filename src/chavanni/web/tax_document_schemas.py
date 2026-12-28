@@ -38,8 +38,10 @@ class TaxReturnRowDto(BaseModel):
     regime_note: str | None = Field(
         description="What to know before relying on `regime`, or why it is missing."
     )
-    total_income: str | None = Field(description="Before deductions, from the tax computation; without exempt income.")
-    total_income_note: str | None = Field(description="Why it isn't known, or may not be what was filed.")
+    total_income: str | None = Field(
+        description="Everything earned, before exemptions and deductions, from the tax computation."
+    )
+    total_income_note: str | None = Field(description="Why it isn't known.")
     taxable_income: str | None = Field(description="After deductions. A return calls it “Total income”.")
     tax: str | None
     at_filing: TaxAtFilingDto
@@ -113,9 +115,12 @@ class TaxReturnDetailResponse(BaseModel):
     disagreements: list[str]
     notes: list[str]
     income_steps: list[TaxReturnLineDto] = Field(
-        description="From total to taxable income; empty when a part isn't known or they don't lead there."
+        description="From total to taxable income, by code: `total`, `less`, `gross` (the computation's own Gross "
+        "Total Income), `rounding`, `taxable`. Empty when they don't lead there."
     )
-    exempt_income: str | None = Field(description="Exempt under section 10, which isn't in the total income.")
+    no_income_steps: str | None = Field(description="Why there is a total income and no steps.")
+    business_receipts: str | None = Field(description="What a business received. Only its income is in the total.")
+    other_exempt_income: str | None = Field(description="Exempt income that isn't part of the total income.")
     filing_steps: list[TaxReturnLineDto] = Field(
         description="From the year's tax to what was settled at filing; empty when a part isn't known."
     )
