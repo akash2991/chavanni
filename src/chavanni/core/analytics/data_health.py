@@ -483,6 +483,7 @@ def _feed_facts(
     limits: Mapping[str, int],
     today: date,
     pan_id: str | None,
+    everyones: tuple[Ledger, ReplayResult] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     from chavanni.core.feeds.historical_equity import (
         has_us_equity_holdings,
@@ -495,7 +496,10 @@ def _feed_facts(
     ca_sync_enabled = settings.get("sched_sync_corporate_actions_enabled", "true") == "true"
     fx_needed = has_foreign_trades(conn)
     fx_sync_enabled = settings.get("sched_sync_fx_rates_enabled", "true") == "true"
-    us_prices_needed = has_us_equity_holdings(conn, open_only=True, as_of=today)
+    ledger, replay = everyones or (None, None)
+    us_prices_needed = has_us_equity_holdings(
+        conn, open_only=True, as_of=today, ledger=ledger, replay=replay
+    )
     us_prices_enabled = us_price_feed_enabled(conn)
     fund_costs_enabled = settings.get("sched_sync_fund_costs_enabled", "true") == "true"
     feeds: list[dict[str, Any]] = []
@@ -1697,8 +1701,13 @@ def build_data_health(
     today: date | None = None,
     replay: ReplayResult | None = None,
     include_token_warnings: bool = False,
+    has_everyone: bool = False,
 ) -> dict[str, Any]:
-    """Build the complete Data Health payload shared by the Web API and MCP."""
+    """Build the complete Data Health payload shared by the Web API and MCP.
+
+    `has_everyone` says that `ledger` isn't limited to some people. Whether US prices are needed is
+    then read from it; otherwise the whole ledger is loaded for that.
+    """
     from chavanni.core.ledger.models import require_rupee_ledger
 
     require_rupee_ledger(ledger, "build_data_health")
@@ -1743,7 +1752,13 @@ def build_data_health(
     sources, source_items = _statement_sources(
         ledger, pan=pan, limits=limits, today=today, pan_id=pan_id
     )
-    feeds, feed_items = _feed_facts(conn, limits=limits, today=today, pan_id=pan_id)
+    feeds, feed_items = _feed_facts(
+        conn,
+        limits=limits,
+        today=today,
+        pan_id=pan_id,
+        everyones=(ledger, rep) if has_everyone and ledger.as_of == today else None,
+    )
     backup, backup_items = _backup_facts(conn, cfg, today=today, pan_id=pan_id)
 
     mismatch_rows = [r for r in reconcile_rows if r.status == "mismatch"]

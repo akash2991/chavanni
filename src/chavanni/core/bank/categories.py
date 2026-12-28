@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from decimal import Decimal
+from functools import lru_cache
 
 IN = "in"
 OUT = "out"
@@ -142,10 +143,13 @@ _SALARY_RE = re.compile(r"\bSALARY\b|\bSAL CREDIT\b", re.IGNORECASE)
 _COMPANY_RE = re.compile(r"\b(?:PVT|PRIVATE|PRIV|LTD|LIMITED|LLP|INC|LIM)\b", re.IGNORECASE)
 
 
+# The same few thousand payments are read again after every price sync.
+@lru_cache(maxsize=16384)
 def bank_rule(narration: str, direction: str) -> tuple[str, str] | None:
     return _first(_BANK_RULES, narration, direction)
 
 
+@lru_cache(maxsize=16384)
 def merchant_rule(name: str, upi_id: str, note: str, direction: str) -> tuple[str, str] | None:
     found = _first(_MERCHANT_RULES, f"{name} {upi_id}", direction)
     if found is not None:

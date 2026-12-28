@@ -73,6 +73,7 @@ from chavanni.core.ledger.quality import (
     UNRECORDED_US_SPLIT,
 )
 from chavanni.core.ledger.settlement import event_source_natural_key, is_market_sale
+from chavanni.core.ledger.shared import shared
 from chavanni.core.rsu import rsu_linked_vest_key
 
 INFLOW_TYPES = frozenset(
@@ -1322,6 +1323,15 @@ def returns_left_out(
 ) -> ReturnsLeftOut:
     """Which instruments XIRR and TWR leave out for a PAN/bucket (or one instrument) scope."""
     rep = replay or _replay_for(ledger)
+    pan, bucket = pan or None, bucket or "all"
+    # One instrument's reasons don't depend on the filter it is seen through.
+    key = ("left_out", pan, bucket if instrument_id is None else None, instrument_id)
+    return shared(ledger, rep, key, lambda: _left_out(ledger, rep, pan, bucket, instrument_id))
+
+
+def _left_out(
+    ledger: Ledger, rep: ReplayResult, pan: str | None, bucket: str, instrument_id: int | None
+) -> ReturnsLeftOut:
     xirr_reasons, _xirr_internal = _scope_return_reasons(
         ledger,
         rep,
@@ -1584,6 +1594,18 @@ def xirr_for_instrument(
     pan: str | None = None,
     current_value: Decimal | None = None,
 ) -> XirrResult:
+    pan = pan or None
+    return shared(
+        ledger,
+        None,
+        ("xirr", instrument_id, pan, current_value),
+        lambda: _xirr_for_instrument(ledger, instrument_id, pan, current_value),
+    )
+
+
+def _xirr_for_instrument(
+    ledger: Ledger, instrument_id: int, pan: str | None, current_value: Decimal | None
+) -> XirrResult:
     left = returns_left_out(ledger, pan=pan, instrument_id=instrument_id).reasons.get(
         instrument_id, ()
     )
@@ -1685,6 +1707,7 @@ def _portfolio_values_on_dates(
     fx_missing_by_date: dict[int, set[int]] | None = None,
     split_unsafe: dict[int, set[int]] | None = None,
     split_missing_by_date: dict[int, set[int]] | None = None,
+    prices: dict[date, dict[tuple[int, int], tuple[Decimal | None, bool]]] | None = None,
 ) -> list[tuple[Decimal, Decimal]]:
     """Return (market_value, net_invested) for each sorted unique date using ONE replay pass.
 
@@ -1697,6 +1720,7 @@ def _portfolio_values_on_dates(
     conflict withholds the price: `split_unsafe[i]` records the instrument.
     Likewise where an unrecorded split leaves units that no price fits, even none counted any more:
     `split_missing_by_date[i]` records the instrument.
+    `prices` keeps the prices found, for a second call with the same scope and `next_day_price_on`.
     """
     require_rupee_ledger(ledger, "_portfolio_values_on_dates")
     if not dates:
@@ -1717,7 +1741,7 @@ def _portfolio_values_on_dates(
     for i, d in enumerate(dates):
         total_val = ZERO
         total_cost = ZERO
-        px_cache: dict[tuple[int, int], tuple[Decimal | None, bool]] = {}
+        px_cache = prices.setdefault(d, {}) if prices is not None else {}
         for acc_id, inst_id, series in scoped:
             units, cost, cash_val, known_cost, pending_units = series[i]
             if cash_val is not None:
@@ -2335,11 +2359,13 @@ def _twr_and_series_impl(
             chart_fx_missing: dict[int, set[int]] = {}
             chart_split_unsafe: dict[int, set[int]] = {}
             chart_split_missing: dict[int, set[int]] = {}
+            prices: dict[date, dict[tuple[int, int], tuple[Decimal | None, bool]]] = {}
             values = _portfolio_values_on_dates(
                 ledger,
                 dates,
                 pan=pan,
                 bucket=bucket,
+                prices=prices,
                 # The price on the last day has its own `price_stale` rule.
                 price_needed_on=(
                     {eff_start}
@@ -2362,6 +2388,7 @@ def _twr_and_series_impl(
                     pan=pan,
                     bucket=bucket,
                     exclude_instruments=twr_left_out,
+                    prices=prices,
                     next_day_price_on=before_inflows,
                     fx_missing_by_date=chain_fx_missing,
                     split_unsafe=chain_split_unsafe,

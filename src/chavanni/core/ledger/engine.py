@@ -8,7 +8,7 @@ import re
 import sqlite3
 from bisect import bisect_left, bisect_right
 from collections import defaultdict, deque
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import (
@@ -163,6 +163,7 @@ from chavanni.core.ledger.settlement import (
     produced_lot_key,
     safe_row_index,
 )
+from chavanni.core.ledger.shared import is_shared, shared
 from chavanni.core.ledger.us_wallet import (
     UsWallet,
     build_us_wallets,
@@ -758,12 +759,101 @@ def tax_basis_replay(ledger: Ledger, as_of: date | None = None) -> ReplayResult:
     return cached[1]
 
 
+def _load_prices(
+    conn: sqlite3.Connection,
+    as_of_iso: str,
+    price_ids: Sequence[int],
+    instruments: Mapping[int, Instrument],
+    canon_of: Callable[[int], int],
+) -> dict[int, list[PricePoint]]:
+    """Prices as published, oldest first, by surviving instrument."""
+    # Prices: old and new instruments are one share. When both have a price on one day the
+    # survivor's price wins; otherwise the newest linked instrument with a price that day is used.
+    raw_price_series: dict[int, dict[date, dict[int, list[PricePoint]]]] = defaultdict(
+        lambda: defaultdict(lambda: defaultdict(list))
+    )
+    if price_ids:
+        where_sql = f" AND instrument_id IN ({','.join('?' for _ in price_ids)})"
+        days: dict[str, date] = {}  # Most instruments have a price on the same days.
+        for stored, as_of, source, price, prev_close, currency in conn.execute(
+            f"""
+            SELECT instrument_id, as_of, source, price, prev_close, currency
+            FROM prices WHERE as_of <= ?{where_sql}
+            ORDER BY instrument_id ASC, as_of ASC,
+                     CASE source
+                         WHEN 'manual' THEN 4
+                         WHEN 'amfi_nav' THEN 3
+                         WHEN 'nse_bhavcopy' THEN 3
+                         WHEN 'bse_bhavcopy' THEN 3
+                         WHEN 'protean_nps_nav' THEN 3
+                         WHEN 'mfapi_nifty50_tri' THEN 2
+                         ELSE 1
+                     END ASC,
+                     source ASC
+            """,
+            (as_of_iso, *price_ids),
+        ):
+            stored_iid = int(stored)
+            canon = canon_of(stored_iid)
+            day = days.get(as_of)
+            if day is None:
+                day = days[as_of] = date.fromisoformat(as_of)
+            raw_price_series[canon][day][stored_iid].append(
+                PricePoint(
+                    instrument_id=canon,
+                    as_of=day,
+                    source=source,
+                    price=Decimal(price),
+                    prev_close=Decimal(prev_close) if prev_close is not None else None,
+                    currency=currency,
+                )
+            )
+    prices_by_inst: dict[int, list[PricePoint]] = defaultdict(list)
+    for canon, by_date in raw_price_series.items():
+        inst = instruments.get(canon)
+        hide_indian_prices = (
+            inst is not None and instrument_listing_status(inst) == LISTING_STATUS_NOT_INDIAN
+        )
+        inst_ccy = normalize_currency(inst.currency) if inst is not None else "INR"
+        for day in sorted(by_date):
+            by_stored = by_date[day]
+            chosen_stored = canon if canon in by_stored else max(by_stored)
+            pts = by_stored[chosen_stored]
+            if hide_indian_prices:
+                pts = [p for p in pts if p.source not in INDIAN_EQUITY_PRICE_SOURCES]
+            if inst_ccy != "INR":
+                pts = [p for p in pts if normalize_currency(p.currency) == inst_ccy]
+            if pts:
+                prices_by_inst[canon].extend(pts)
+
+    # SGB exchange prices are published dirty (accrued coupon included). Clean them in one place
+    # when loaded for use, using the ISIN tranche table or later-entered user details, so stored
+    # prices stay exactly as published and details saved later apply without another sync.
+    for inst_id, series in list(prices_by_inst.items()):
+        inst = instruments.get(inst_id)
+        if inst is None or inst.kind != "sgb" or not series:
+            continue
+        raw_points = [(p.as_of, p.source, p.price, p.prev_close) for p in series]
+        cleaned, estimated = clean_sgb_exchange_prices(inst.isin, inst.metadata, raw_points)
+        prices_by_inst[inst_id] = [
+            replace(
+                p,
+                price=clean_price,
+                prev_close=clean_prev,
+                sgb_price_estimated=(estimated and p.source in EXCHANGE_PRICE_SOURCES),
+            )
+            for p, (clean_price, clean_prev) in zip(series, cleaned, strict=True)
+        ]
+    return prices_by_inst
+
+
 def load_ledger(
     conn: sqlite3.Connection,
     as_of: date | None = None,
     *,
     instrument_ids: list[int] | tuple[int, ...] | set[int] | None = None,
     basis: str = LEDGER_BASIS_BOOK,
+    prices_from: Ledger | None = None,
 ) -> Ledger:
     """Load all facts and reference data as of `as_of` in a single read transaction.
 
@@ -780,6 +870,9 @@ def load_ledger(
 
     `instrument_ids` is an optional internal filter for snapshot captures; it never changes the
     result for the selected instruments.
+
+    `prices_from` is the whole ledger of the same rows and day on another basis. Its prices are
+    used again, since every basis keeps them as published and converts when one is read.
     """
     clean_basis = str(basis or LEDGER_BASIS_BOOK).strip().lower()
     if clean_basis not in VALID_LEDGER_BASES:
@@ -1260,78 +1353,11 @@ def load_ledger(
     for actions_of_instrument in corporate_actions.values():
         actions_of_instrument.sort(key=corporate_action_order)
 
-    # Prices: old and new instruments are one share. When both have a price on one day the
-    # survivor's price wins; otherwise the newest linked instrument with a price that day is used.
-    raw_price_series: dict[int, dict[date, dict[int, list[PricePoint]]]] = defaultdict(
-        lambda: defaultdict(lambda: defaultdict(list))
+    prices_by_inst = (
+        prices_from.prices_by_inst
+        if prices_from is not None
+        else _load_prices(conn, as_of_iso, price_ids, instruments, _canon)
     )
-    if price_ids:
-        price_where_sql = f" AND instrument_id IN ({','.join('?' for _ in price_ids)})"
-        for r in conn.execute(
-            f"""
-            SELECT * FROM prices WHERE as_of <= ?{price_where_sql}
-            ORDER BY instrument_id ASC, as_of ASC,
-                     CASE source
-                         WHEN 'manual' THEN 4
-                         WHEN 'amfi_nav' THEN 3
-                         WHEN 'nse_bhavcopy' THEN 3
-                         WHEN 'bse_bhavcopy' THEN 3
-                         WHEN 'protean_nps_nav' THEN 3
-                         WHEN 'mfapi_nifty50_tri' THEN 2
-                         ELSE 1
-                     END ASC,
-                     source ASC
-            """,
-            (as_of_iso, *price_ids),
-        ):
-            stored_iid = int(r["instrument_id"])
-            canon = _canon(stored_iid)
-            raw_price_series[canon][date.fromisoformat(r["as_of"])][stored_iid].append(
-                PricePoint(
-                    instrument_id=canon,
-                    as_of=date.fromisoformat(r["as_of"]),
-                    source=r["source"],
-                    price=Decimal(r["price"]),
-                    prev_close=Decimal(r["prev_close"]) if r["prev_close"] is not None else None,
-                    currency=r["currency"],
-                )
-            )
-    prices_by_inst: dict[int, list[PricePoint]] = defaultdict(list)
-    for canon, by_date in raw_price_series.items():
-        inst = instruments.get(canon)
-        hide_indian_prices = (
-            inst is not None and instrument_listing_status(inst) == LISTING_STATUS_NOT_INDIAN
-        )
-        inst_ccy = normalize_currency(inst.currency) if inst is not None else "INR"
-        for day in sorted(by_date):
-            by_stored = by_date[day]
-            chosen_stored = canon if canon in by_stored else max(by_stored)
-            pts = by_stored[chosen_stored]
-            if hide_indian_prices:
-                pts = [p for p in pts if p.source not in INDIAN_EQUITY_PRICE_SOURCES]
-            if inst_ccy != "INR":
-                pts = [p for p in pts if normalize_currency(p.currency) == inst_ccy]
-            if pts:
-                prices_by_inst[canon].extend(pts)
-
-    # SGB exchange prices are published dirty (accrued coupon included). Clean them in one place
-    # when loaded for use, using the ISIN tranche table or later-entered user details, so stored
-    # prices stay exactly as published and details saved later apply without another sync.
-    for inst_id, series in list(prices_by_inst.items()):
-        inst = instruments.get(inst_id)
-        if inst is None or inst.kind != "sgb" or not series:
-            continue
-        raw_points = [(p.as_of, p.source, p.price, p.prev_close) for p in series]
-        cleaned, estimated = clean_sgb_exchange_prices(inst.isin, inst.metadata, raw_points)
-        prices_by_inst[inst_id] = [
-            replace(
-                p,
-                price=clean_price,
-                prev_close=clean_prev,
-                sgb_price_estimated=(estimated and p.source in EXCHANGE_PRICE_SOURCES),
-            )
-            for p, (clean_price, clean_prev) in zip(series, cleaned, strict=True)
-        ]
 
     # Scheme classification: read the rows of every linked instrument as the survivor's.
     scheme_classes: dict[int, list[SchemeClassRow]] = defaultdict(list)
@@ -1592,11 +1618,10 @@ def load_ledger(
         c = normalize_currency(ev.currency)
         if c != "INR":
             foreign_bases.add(c)
-    for series in prices_by_inst.values():
-        for pt in series:
-            c = normalize_currency(pt.currency)
-            if c != "INR":
-                foreign_bases.add(c)
+    for raw in {pt.currency for series in prices_by_inst.values() for pt in series}:
+        c = normalize_currency(raw)
+        if c != "INR":
+            foreign_bases.add(c)
     has_foreign_currency = bool(foreign_bases)
     effective_basis = clean_basis if has_foreign_currency else LEDGER_BASIS_BOOK
     fx_store: FxRateStore | None = None
@@ -3912,7 +3937,34 @@ def replay_checkpoints(
         return {}
     if any(dates[i] >= dates[i + 1] for i in range(len(dates) - 1)):
         raise ValueError("replay_checkpoints requires sorted, unique dates")
+    if carry_moves and is_shared(ledger):
+        return _shared_checkpoints(ledger, dates)
     return _replay(ledger, dates[-1], dates, carry_moves=carry_moves)[1]
+
+
+# More days than this (a chart of many years) aren't kept: the states would take too much memory.
+_MAX_SHARED_DAYS = 500
+
+
+def _shared_checkpoints(
+    ledger: Ledger, dates: list[date]
+) -> dict[tuple[int, int], list[Checkpoint]]:
+    """Take `dates` out of one replay that also covers the days other people and filters ask for."""
+    cutoff = dates[-1]
+    key = ("checkpoints", cutoff)
+    kept = ledger.memo.get(key)
+    if kept is None or not kept[0].keys() >= set(dates):
+        days = {*dates, *(kept[0] if kept else ())}
+        for ev in ledger.events:
+            if dates[0] <= ev.trade_date <= cutoff:
+                days.update((ev.trade_date, max(dates[0], ev.trade_date - timedelta(days=1))))
+        if len(days) > _MAX_SHARED_DAYS:
+            return _replay(ledger, cutoff, dates)[1]
+        ordered = sorted(days)
+        states = _replay(ledger, cutoff, ordered)[1]
+        kept = ledger.memo[key] = ({day: i for i, day in enumerate(ordered)}, states)
+    at = [kept[0][day] for day in dates]
+    return {holding: [series[i] for i in at] for holding, series in kept[1].items()}
 
 
 def _lots_checkpoint(lots: deque[OpenLot], pending_units: Decimal = ZERO) -> Checkpoint:
@@ -10919,9 +10971,20 @@ def compute_holdings(
     bucket: str | None = None,
 ) -> list[HoldingSummary]:
     """Aggregate open lots and cash balances into per-instrument holdings."""
+    rep = replay or replay_lots(ledger)
+    pan, bucket = pan or None, bucket or "all"
+    return list(
+        shared(
+            ledger, rep, ("holdings", pan, bucket), lambda: _holdings(ledger, rep, pan, bucket)
+        )
+    )
+
+
+def _holdings(
+    ledger: Ledger, rep: ReplayResult, pan: str | None, bucket: str
+) -> list[HoldingSummary]:
     from chavanni.core.analytics.returns import XirrResult, returns_left_out, xirr_for_instrument
 
-    rep = replay or replay_lots(ledger)
     lots_by_inst: dict[int, list[OpenLot]] = defaultdict(list)
     for lot in rep.open_lots:
         if pan and lot.owner_pan != pan:
@@ -11614,6 +11677,20 @@ def compute_reconcile(
     R. Balances from different dates are never summed silently (issue #79). A broker linked to a demat
     that isn't in Chavanni is left out, because no statement here can show its units (issue #191).
     """
+    pan, bucket = pan or None, bucket or "all"
+    return list(
+        shared(
+            ledger,
+            None,
+            ("reconcile", pan, bucket, carry_moves),
+            lambda: _reconcile_rows(ledger, pan, bucket, carry_moves),
+        )
+    )
+
+
+def _reconcile_rows(
+    ledger: Ledger, pan: str | None, bucket: str, carry_moves: bool
+) -> list[ReconcileRow]:
     latest_by_key: dict[tuple[int, int], StatementSnapshot] = {}
     for snap in ledger.snapshots:
         key = (snap.account_id, snap.instrument_id)

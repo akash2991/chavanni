@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 import math
@@ -88,6 +89,7 @@ from chavanni.web.security_headers import (
     internal_error_response,
     send_response_for_scope,
 )
+from chavanni.web.warm_up import WarmUp
 
 log = logging.getLogger(__name__)
 
@@ -191,6 +193,7 @@ def create_app(
     startup_sync: bool = False,
     launch_mode: Literal["web", "start"] = "web",
     run_scheduler: bool = False,
+    warm_up: bool = False,
     expected_host: str | None = None,
     held_web_lock: WebProcessLock | None = None,
     held_db_lock: DatabaseAccessLock | None = None,
@@ -266,6 +269,7 @@ def create_app(
 
         effective_instance_id = _app.state.instance_id
         active_heartbeat: RuntimeHeartbeat | None = heartbeat
+        warmer: WarmUp | None = None
 
         try:
             cur_cfg = config_holder.current
@@ -349,9 +353,15 @@ def create_app(
                     target=_startup_sync, name="startup-sync", daemon=True
                 ).start()
 
+            if warm_up:
+                warmer = WarmUp(data_mode, _app.state.restore_coordinator)
+                warmer.start()
+
             async with mcp_server.session_manager.run():
                 yield
         finally:
+            if warmer is not None:
+                await asyncio.to_thread(warmer.stop)
             if managed_scheduler is not None:
                 managed_scheduler.stop()
             end_cfg = config_holder.current

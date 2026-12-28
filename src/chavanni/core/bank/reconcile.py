@@ -111,10 +111,11 @@ class Payment:
     usd: Decimal | None = None
     # Set when this could be a loan's payment: only a deposit with this company makes it an investment.
     lender: str = ""
+    # The payment itself; the matching reads it millions of times.
+    first: Txn = field(init=False)
 
-    @property
-    def first(self) -> Txn:
-        return self.txns[0]
+    def __post_init__(self) -> None:
+        self.first = self.txns[0]
 
     @property
     def amounts(self) -> tuple[Decimal, ...]:
@@ -398,9 +399,14 @@ class _Matcher:
         self.guessed: set[int] = set()
         # Whether a payment to an app may now be for a deposit: only once funds and US are matched.
         self.last_resorts = False
+        # Payment -> whether its payer has a record of nearly this amount, until one is taken.
+        self.payer_has_near: dict[Payment, bool] = {}
 
     def in_window(self, m: Movement, p: Payment) -> bool:
         if m.channel not in p.channels or m.direction != p.first.direction:
+            return False
+        before, after = WINDOWS[(m.channel, m.direction)]
+        if not -before <= (p.first.posted - m.day).days <= after:
             return False
         # A payment to one share broker is never a deposit with another.
         if m.channel == cat.BROKER and m.provider.casefold() != p.provider.casefold():
@@ -415,16 +421,19 @@ class _Matcher:
             printed = deposit_numbers(p.first.narration)
             if printed and not printed & m.refs:
                 return False  # The bank names another deposit.
-        before, after = WINDOWS[(m.channel, m.direction)]
-        return -before <= (p.first.posted - m.day).days <= after
+        return True
 
     def trusted(self, m: Movement, p: Payment) -> bool:
         """Whether this pair may be made without asking, as far as who paid goes."""
         if p.first.account.owner_id == m.owner_id or m.refs & p.refs:
             return True
-        if any(
-            o.owner_id == p.first.account.owner_id and self.near_miss(o, p) for o in self.movements
-        ):
+        near = self.payer_has_near.get(p)
+        if near is None:
+            payer = p.first.account.owner_id
+            near = self.payer_has_near[p] = any(
+                o.owner_id == payer and self.near_miss(o, p) for o in self.movements
+            )
+        if near:
             return False
         if _covered(self.book, m.owner_id, *_window(m)):
             return True
@@ -463,6 +472,7 @@ class _Matcher:
         gone_m, gone_p = {id(m) for m in movements}, {id(p) for p in payments}
         self.movements = [m for m in self.movements if id(m) not in gone_m]
         self.payments = [p for p in self.payments if id(p) not in gone_p]
+        self.payer_has_near.clear()
 
     def one_to_one(
         self, allowed: Callable[[tuple[int, ...]], bool], without: Collection[int] = ()
@@ -494,7 +504,8 @@ class _Matcher:
         days: dict[tuple[object, ...], list[Movement]] = defaultdict(list)
         for m in self.movements:
             days[(m.channel, m.direction, m.day)].append(m)
-        for group in days.values():
+        for (_channel, direction, _day), group in days.items():
+            start, end = _window(group[0])
             by_owner: dict[str, list[Movement]] = defaultdict(list)
             for m in group:
                 by_owner[m.owner_id].append(m)
@@ -503,7 +514,12 @@ class _Matcher:
                     continue
                 paid: dict[tuple[int, date], list[Payment]] = defaultdict(list)
                 for p in self.payments:
-                    if p.channels[0] == wanted[0].channel and all(self.may_pair(m, p) for m in wanted):
+                    if (
+                        p.channels[0] == wanted[0].channel
+                        and p.first.direction == direction
+                        and start <= p.first.posted <= end
+                        and all(self.may_pair(m, p) for m in wanted)
+                    ):
                         paid[(p.first.account.id, p.first.posted)].append(p)
                 total = sum((m.amount for m in wanted), ZERO)
                 equal = [
@@ -562,6 +578,7 @@ class _Matcher:
             id(p) for p in self.payments if any(self.rank(m, p) is not None for m in self.movements)
         }
         self.last_resorts = True
+        self.payer_has_near.clear()
         self.one_to_one(lambda _r: True, without=fits_better)
 
     def twin_movement(self, m: Movement) -> tuple[object, ...]:

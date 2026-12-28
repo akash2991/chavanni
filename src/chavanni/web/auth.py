@@ -525,7 +525,7 @@ def current_session(
             stale = True
         if stale:
             try:
-                with write_tx(conn):
+                with request.app.state.ledger_cache.harmless_write(conn):
                     conn.execute("UPDATE sessions SET last_seen_at = ? WHERE id = ?", (now, row["id"]))
             except sqlite3.OperationalError:
                 pass  # a busy database must not sign anyone out; try again on the next request

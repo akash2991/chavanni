@@ -25,6 +25,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **US wallet:** **Summary** now shows the dollar cash at your US broker, worked out from your saved deposits and withdrawals, trades and dividends, with a dated statement. It counts toward net worth and replaces cash you entered by hand at that broker.
 
 ### Changed
+- **Faster pages:** Chavanni now works out your figures when it starts and after each change, so **Summary** and the other pages usually open without waiting. A page you open again shows its figures at once while it checks for newer ones.
 - **Inbox → To review** shows every request in the same order, without boxes inside boxes. Its buttons stay in one place, holdings and transactions in it are links, and on a phone it opens over the list. By [Vijay Singh](https://github.com/vijayksingh) (#498).
 
 ### Fixed

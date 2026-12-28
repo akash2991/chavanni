@@ -25,14 +25,15 @@ import hashlib
 import sqlite3
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Hashable
+from collections.abc import Callable, Hashable, Iterator
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 from typing import Any, TypeVar
 
 from chavanni.core.broker_deposits import BROKER_DEPOSITS_KEY
 from chavanni.core.clock import today_ist
-from chavanni.core.db.connect import connect_rw
+from chavanni.core.db.connect import connect_rw, write_tx
 from chavanni.core.ledger.engine import load_ledger, replay_lots
 from chavanni.core.ledger.exit_loads import TERMS_DOWNLOADED_SQL
 from chavanni.core.ledger.expense_ratios import LEDGER_FUND_ROWS_SQL
@@ -47,20 +48,35 @@ from chavanni.core.ledger.models import (
 )
 from chavanni.core.ledger.reported_sales import ETRADE_BENEFIT_HISTORY_SQL
 from chavanni.core.ledger.scope import instruments_that_matter
+from chavanni.core.ledger.shared import mark_shared
 
 _MAX_ENTRIES = 8
-_MAX_DERIVED = 128
+# About a dozen answers for each person and asset filter.
+_MAX_DERIVED = 512
 T = TypeVar("T")
 
 
 def _hash_query(
-    h: Any, conn: sqlite3.Connection, table: str, sql: str, params: tuple[object, ...]
+    h: Any,
+    conn: sqlite3.Connection,
+    table: str,
+    sql: str,
+    params: tuple[object, ...],
+    *,
+    currencies: set[str | None] | None = None,
 ) -> None:
+    """Hash every row, and collect the `currency` column in `currencies` when given."""
     h.update(table.encode("utf-8"))
     h.update(b"\x00")
-    for row in conn.execute(sql, params):
-        h.update(repr(tuple(row)).encode("utf-8", "backslashreplace"))
-        h.update(b"\x1e")
+    # Plain tuples a thousand at a time: there can be hundreds of thousands of prices.
+    cursor = conn.cursor()
+    cursor.row_factory = None
+    cursor.execute(sql, params)
+    at = [d[0] for d in cursor.description].index("currency") if currencies is not None else None
+    while rows := cursor.fetchmany(1000):
+        h.update("".join([f"{row!r}\x1e" for row in rows]).encode("utf-8", "backslashreplace"))
+        if currencies is not None:
+            currencies.update({row[at] for row in rows})
     h.update(b"\x1f")
 
 
@@ -85,15 +101,9 @@ def _fingerprint_and_foreign(conn: sqlite3.Connection) -> tuple[bytes, bool]:
     foreign_bases: set[str] = set()
 
     def _hash_with_currency(table: str, sql: str, params: tuple[object, ...]) -> None:
-        h.update(table.encode("utf-8"))
-        h.update(b"\x00")
-        for row in conn.execute(sql, params):
-            ccy = normalize_currency(row["currency"])
-            if ccy != "INR":
-                foreign_bases.add(ccy)
-            h.update(repr(tuple(row)).encode("utf-8", "backslashreplace"))
-            h.update(b"\x1e")
-        h.update(b"\x1f")
+        currencies: set[str | None] = set()
+        _hash_query(h, conn, table, sql, params, currencies=currencies)
+        foreign_bases.update({normalize_currency(c) for c in currencies} - {"INR"})
 
     _hash_query(h, conn, "accounts", 'SELECT * FROM "accounts" ORDER BY rowid', ())
     _hash_query(h, conn, "account_links", 'SELECT * FROM "account_links" ORDER BY rowid', ())
@@ -227,6 +237,14 @@ def _stat_identity(path: Path) -> tuple[int, int] | None:
     return (st.st_dev, st.st_ino)
 
 
+def _data_version(conn: sqlite3.Connection) -> int:
+    return int(conn.execute("PRAGMA data_version").fetchone()[0])
+
+
+def _file_of(conn: sqlite3.Connection) -> tuple[int, int] | None:
+    return _stat_identity(Path(conn.execute("PRAGMA database_list").fetchone()[2]))
+
+
 class _Inflight:
     """One in-progress derived computation that concurrent callers can wait on."""
 
@@ -280,7 +298,7 @@ class LedgerCache:
 
     def _refresh_fingerprint(self, conn: sqlite3.Connection) -> None:
         """Rehash the ledger inputs when SQLite reports a commit since the last check."""
-        version = int(conn.execute("PRAGMA data_version").fetchone()[0])
+        version = _data_version(conn)
         if version != self._version:
             fingerprint, has_foreign = _fingerprint_and_foreign(conn)
             if fingerprint != self._fingerprint or has_foreign != self._has_foreign:
@@ -289,6 +307,53 @@ class LedgerCache:
                 self._fingerprint = fingerprint
                 self._has_foreign = has_foreign
             self._version = version
+
+    def _load(self, conn: sqlite3.Connection, day: date, basis: str) -> Ledger:
+        # Prices are as published on every basis, and reading them is most of the work.
+        same_day = next((led for (d, _b), led in self._entries.items() if d == day), None)
+        ledger = load_ledger(conn, as_of=day, basis=basis, prices_from=same_day)
+        mark_shared(ledger)
+        return ledger
+
+    def commits(self) -> tuple[object, int]:
+        """Changes with every commit to the database, and costs next to nothing to read."""
+        with self._lock:
+            conn = self._connection()
+            return self._file_identity, _data_version(conn)
+
+    @contextmanager
+    def harmless_write(self, conn: sqlite3.Connection) -> Iterator[None]:
+        """A write transaction on `conn` to a table that no figure is read from, like `sessions`.
+
+        Any commit makes the next request hash all the ledger's rows again. When this was the only
+        commit since the last check, that is skipped. `conn` sees every commit but its own, which
+        tells whether somebody else saved something in between.
+        """
+        with write_tx(conn):
+            # Nobody else can commit now, so an up-to-date cache stays so until this commit.
+            known = self._checked_version(conn)
+            others = _data_version(conn)
+            yield
+        if known is None or not self._lock.acquire(blocking=False):
+            return
+        try:
+            if self._conn is not None and self._version == known:
+                now = _data_version(self._conn)
+                if _data_version(conn) == others:
+                    self._version = now
+        finally:
+            self._lock.release()
+
+    def _checked_version(self, conn: sqlite3.Connection) -> int | None:
+        """The last commit checked, if that is the latest one and `conn` is to the same database."""
+        if not self._lock.acquire(blocking=False):
+            return None
+        try:
+            if self._conn is None or _file_of(conn) != _file_of(self._conn):
+                return None
+            return self._version if _data_version(self._conn) == self._version else None
+        finally:
+            self._lock.release()
 
     def version(self) -> str:
         """Return a cheap content token for the current ledger snapshot.
@@ -330,7 +395,7 @@ class LedgerCache:
                 key = (day, effective_basis)
                 cached = self._entries.get(key)
                 if cached is None:
-                    cached = load_ledger(conn, as_of=day, basis=effective_basis)
+                    cached = self._load(conn, day, effective_basis)
                     if len(self._entries) >= _MAX_ENTRIES:
                         old_ledger = self._entries.pop(next(iter(self._entries)))
                         old_id = id(old_ledger)
@@ -361,7 +426,7 @@ class LedgerCache:
                     key = (day, basis)
                     entry = self._entries.get(key)
                     if entry is None:
-                        entry = load_ledger(conn, as_of=day, basis=basis)
+                        entry = self._load(conn, day, basis)
                         if len(self._entries) >= _MAX_ENTRIES:
                             old_ledger = self._entries.pop(next(iter(self._entries)))
                             old_id = id(old_ledger)
@@ -385,7 +450,13 @@ class LedgerCache:
         Concurrent first misses may each compute once (see `derived`). The returned value is
         shared and must be treated as read-only.
         """
-        return self.derived(ledger, ("replay",), lambda: replay_lots(ledger))
+
+        def build() -> ReplayResult:
+            # The one the return figures keep with the ledger, so there is a single replay.
+            key = ("returns_replay", ledger.as_of)
+            return ledger.memo.get(key) or ledger.memo.setdefault(key, replay_lots(ledger))
+
+        return self.derived(ledger, ("replay",), build)
 
     def derived(
         self,
