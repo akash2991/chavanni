@@ -864,6 +864,72 @@ def credit_slices(
     ]
 
 
+def combine_nps_lots(lots: list[OpenLot]) -> list[OpenLot]:
+    """Reunite parts of one purchase that reached this credit through different schemes."""
+    combined: dict[tuple, OpenLot] = {}
+    for lot in lots:
+        key = (
+            lot.origin_event_id, lot.acq_date, lot.recorded_on, lot.queue_date, lot.fifo_key,
+            lot.cost_known, lot.acquired_known, lot.quality_note, lot.transfer_rule_ids,
+            lot.split_date, lot.bonus_action_id, lot.bonus_stripping_note, lot.cost_fx_missing_date,
+        )
+        first = combined.get(key)
+        if first is None:
+            combined[key] = lot
+            continue
+        first.original_units += lot.original_units
+        first.remaining_units += lot.remaining_units
+        first.remaining_cost += lot.remaining_cost
+        first.remaining_fees += lot.remaining_fees
+        first.bonus_stripping_adjustment += lot.bonus_stripping_adjustment
+        first.unit_cost = first.remaining_cost / first.remaining_units
+    return list(combined.values())
+
+
+def circular_nps_credits(
+    ledger: Ledger,
+    matches: EventPairMatches,
+    funding: Mapping[int, set[int]],
+    events: Mapping[int, LedgerEvent],
+) -> set[tuple[int, int]]:
+    """Debits that must run before a same-day credit they indirectly paid for."""
+    # Use actual FIFO consumption, not just links between schemes. A funded round trip
+    # has no circular dependency, even when every row has the same trade date.
+    consumers: dict[int, set[int]] = defaultdict(set)
+    for debit, credits in funding.items():
+        for credit in credits:
+            for source in matches.in_to_outs[credit]:
+                consumers[source].add(debit)
+
+    # Only break loops through a split. Process competing splits in scheme order,
+    # independent of the order in which their rows were imported.
+    splits = sorted(
+        (d for d in funding if len(matches.out_to_ins[d]) > 1),
+        key=lambda d: (
+            ledger.instruments[events[d].instrument_id].ticker or "",
+            str(events[d].detail["change_id"]),
+        ),
+    )
+    deferred: set[tuple[int, int]] = set()
+    for debit in splits:
+        downstream: set[int] = set()
+        stack = list(consumers[debit])
+        while stack:
+            current = stack.pop()
+            if current not in downstream:
+                downstream.add(current)
+                stack.extend(consumers.get(current, ()))
+        if debit not in downstream:
+            continue
+        for credit in funding[debit]:
+            sources = matches.in_to_outs[credit]
+            if not downstream.isdisjoint(sources):
+                deferred.add((debit, credit))
+                for source in sources:
+                    consumers[source].discard(debit)
+    return deferred
+
+
 def carried_incoming_lots(
     ledger: Ledger,
     ev: LedgerEvent,

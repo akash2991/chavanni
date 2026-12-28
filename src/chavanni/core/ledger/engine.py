@@ -91,6 +91,8 @@ from chavanni.core.ledger.moves import (
     acquisition_transfer_rules,
     build_matched_moves,
     carried_incoming_lots,
+    circular_nps_credits,
+    combine_nps_lots,
     credit_slices,
     incoming_main_lot,
     incoming_sources,
@@ -4027,6 +4029,7 @@ def _reorder_matched_day(
     day_events: list[LedgerEvent],
     matches: EventPairMatches,
     same_day_ids: set[int],
+    deferred: Collection[tuple[int, int]] = (),
 ) -> list[LedgerEvent]:
     """Reorder matched rows: out after the sender's own purchases, before any same-day credit.
 
@@ -4073,6 +4076,9 @@ def _reorder_matched_day(
 
     for out_id, in_id in links:
         add_edge(out_id, in_id)
+    for debit, credit in deferred:
+        if debit in day_ids and credit in day_ids:
+            add_edge(debit, credit)
     for in_id in dict.fromkeys(in_id for _, in_id in links):
         in_ev = by_id[in_id]
         for out_id in day_ids.intersection(matches.out_to_ins):
@@ -4197,6 +4203,7 @@ def _ordered_replay_events(
     same_day_ids: set[int] | None = None,
     *,
     keys: Mapping[int, tuple[object, ...]] | None = None,
+    deferred: Collection[tuple[int, int]] = (),
 ) -> list[LedgerEvent]:
     by_day: dict[date, list[LedgerEvent]] = defaultdict(list)
     for ev in events_all:
@@ -4225,7 +4232,7 @@ def _ordered_replay_events(
         )
         for part in ([*cats[0], *cats[1], *cats[2], *cats[3]], cats[4]):
             if matches is not None:
-                part = _reorder_matched_day(part, matches, same_day_ids or set())
+                part = _reorder_matched_day(part, matches, same_day_ids or set(), deferred)
             out.extend(part)
     return out
 
@@ -6006,6 +6013,7 @@ def _replay_core(
     preset_nps_slices: Mapping[int, Sequence[CarriedSlice]] | None = None,
     nps_slice_sink: dict[int, tuple[CarriedSlice, ...]] | None = None,
     nps_fallback_used: list[bool] | None = None,
+    nps_deferred: set[tuple[int, int]] | None = None,
     forced_unknown: Mapping[tuple[int, int, int | None, int], tuple[Decimal, int, str]] | None = None,
     links: object | None = None,
     part_settled: Mapping[int, Decimal] | None = None,
@@ -6115,6 +6123,7 @@ def _replay_core(
         if parent_id is not None:
             seg_dates_by_parent[parent_id][seg_ev.account_id].add(seg_ev.trade_date)
     carried_slices: dict[int, list[CarriedSlice]] = {}
+    nps_funding: dict[int, set[int]] = defaultdict(set)
     preset_slices = preset_nps_slices or {}
 
     # All accounts of one PAN and instrument are replayed on one timeline, so a statement
@@ -6702,7 +6711,7 @@ def _replay_core(
             events_all = transformed
         event_keys = _event_keys_map(ledger, events_all)
         events_all = _ordered_replay_events(
-            ledger, events_all, matches, same_day_ids, keys=event_keys
+            ledger, events_all, matches, same_day_ids, keys=event_keys, deferred=nps_deferred or ()
         )
         actions = [
             ca
@@ -7462,6 +7471,8 @@ def _replay_core(
                             )
                             new_lots.extend(source_lots)
                         if instrument_kind == "nps":
+                            if len(sources) > 1:
+                                new_lots = combine_nps_lots(new_lots)
                             # Synthetic IDs from different schemes or a prior replay pass
                             # can coincide. A later debit joins slices with the same ID.
                             credit_id_used = False
@@ -8101,6 +8112,13 @@ def _replay_core(
                         closed_matches.append(sl.match)
                         group_slices.append(sl)
                         if sl.carried:
+                            if (
+                                matches.credit_shares
+                                and instrument_kind == "nps"
+                                and sl.moved_in in matched_in_ids
+                                and sl.queued_on == ev.trade_date
+                            ):
+                                nps_funding[ev.id].add(sl.moved_in)
                             carried_slices[matches.slice_key(ev.id)].append(
                                 CarriedSlice.from_match(
                                     sl.match,
@@ -8326,6 +8344,8 @@ def _replay_core(
                     quality_note=cycle_note,
                 )
 
+    if nps_deferred is not None and nps_funding:
+        nps_deferred.update(circular_nps_credits(ledger, matches, nps_funding, events_by_id))
     if nps_slice_sink is not None:
         for out_id in matches.out_to_ins:
             if matches.kinds.get(out_id) == "nps_scheme_change":
@@ -8426,6 +8446,7 @@ def _replay_passes(
     while True:
         temp_adj: dict[int, tuple[Decimal, Decimal]] = {}
         preset: dict[int, tuple[CarriedSlice, ...]] | None = None
+        deferred: set[tuple[int, int]] = set()
         for _pass in range(nps_passes):
             pre_sink: dict[
                 tuple[object, date], tuple[dict[int, Decimal], dict[int, Decimal]]
@@ -8435,6 +8456,7 @@ def _replay_passes(
             ] = {}
             fresh: dict[int, tuple[CarriedSlice, ...]] = {}
             fallback_used = [False]
+            previous_deferred = len(deferred)
             if balances is not None:
                 balances.clear()
             rep, cp = _replay_core(
@@ -8450,10 +8472,15 @@ def _replay_passes(
                 preset_nps_slices=preset,
                 nps_slice_sink=fresh,
                 nps_fallback_used=fallback_used,
+                nps_deferred=deferred,
                 links=links,
                 part_settled=part_settled,
                 balances=balances,
             )
+            if len(deferred) != previous_deferred:
+                # The old slices include units that funded their own debit.
+                preset = None
+                continue
             if not fallback_used[0]:
                 break
             if preset is not None and fresh == preset:
@@ -8501,6 +8528,7 @@ def _replay_passes(
                 schedule=schedule,
                 carry_moves=carry_moves,
                 preset_nps_slices=preset,
+                nps_deferred=deferred,
                 forced_unknown=forced,
                 links=links,
                 part_settled=part_settled,

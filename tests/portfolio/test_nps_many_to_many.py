@@ -160,6 +160,42 @@ def test_rounding_a_small_fee_never_gives_a_credit_negative_fees() -> None:
     assert sorted(fees) == [D("0"), D("0"), D("0.01"), D("0.01")]
 
 
+def test_repeated_rebalances_keep_one_lot_per_purchase_per_destination() -> None:
+    ledger, paid = _nps_direct_ledger(
+        [(iid, date(2025, 1, day), D("1"), D("100")) for iid in (1, 2, 3) for day in range(1, 13)],
+        [], accounts=6,
+    )
+    ledger.events[:] = [replace(ev, fees=D("0.07")) for ev in ledger.events]
+    origins = {ev.id for ev in ledger.events}
+    sources, destinations = (1, 2, 3), (4, 5, 6)
+    for day in range(1, 9):
+        for iid in (*sources, *destinations):
+            ledger.events.append(replace(
+                ledger.events[0], id=len(ledger.events) + 1, account_id=iid, instrument_id=iid,
+                event_type="TRANSFER_OUT" if iid in sources else "TRANSFER_IN",
+                trade_date=date(2025, 2, day), quantity=D("12"), price=D(0), amount=D(0), fees=D(0),
+                detail={"change_id": str(day), "nps_scheme_change": True, "change_amount": "1200"},
+            ))
+        sources, destinations = destinations, sources
+
+    rep = replay_lots(ledger)
+    lots = rep.open_lots
+    assert not rep.unmatched_disposals
+    assert len(lots) == len(origins) * len(sources)
+    assert len({lot.lot_id for lot in lots}) == len(lots)
+    assert sum(lot.remaining_cost for lot in lots) == paid
+    for iid in sources:
+        held = [lot for lot in lots if lot.instrument_id == iid]
+        assert {lot.origin_event_id for lot in held} == origins
+        assert sum(lot.remaining_units for lot in held) == D("12")
+    for origin in origins:
+        parts = [lot for lot in lots if lot.origin_event_id == origin]
+        assert sum(lot.remaining_cost for lot in parts) == D("100")
+        assert sum(lot.remaining_fees for lot in parts) == D("0.07")
+        assert all(lot.original_units == lot.remaining_units for lot in parts)
+        assert all(lot.unit_cost == lot.remaining_cost / lot.remaining_units for lot in parts)
+
+
 def test_fifo_unknowns_and_missing_history_stay_with_their_own_share() -> None:
     day = date(2025, 2, 1)
     ledger = _ledger(
@@ -271,6 +307,46 @@ SCHEMES = {
 }
 
 
+@pytest.mark.parametrize("purchases", [{}, {"E": 1}, {"E": 10}, {"G": 5, "A": 5}])
+def test_same_day_round_trip_cannot_supply_its_own_missing_units(
+    tmp_path: Path, purchases: dict[str, int],
+) -> None:
+    cfg = _cfg(tmp_path)
+    client = _client(cfg)
+    recorded = sum(purchases.values())
+    for asset, qty in purchases.items():
+        code, name = SCHEMES[asset]
+        _contribute(
+            client, day="2025-01-01", qty=str(qty), price="10", scheme_code=code,
+            asset_class=asset, name=name,
+        )
+    text = NPS_CSV_HEADER.rstrip("\n") + ",change_id,change_amount\n"
+    for cid, sending in (("split", {"E"}), ("return", {"G", "A"})):
+        for asset, qty in (("E", 10), ("G", 5), ("A", 5)):
+            code, name = SCHEMES[asset]
+            row = _csv_row(
+                scheme_code=code, name=name, manager="SBI Pension Funds", asset_class=asset,
+                event_type="TRANSFER_OUT" if asset in sending else "TRANSFER_IN",
+                day="2025-02-01", qty=str(qty), price="0", amount="0",
+            )
+            text += row.rstrip("\n") + f",{cid},{qty * 10}\n"
+    _csv_import(client, text, "round-trip.csv")
+    conn = connect_rw(cfg.db_path)
+    try:
+        ledger = load_ledger(conn)
+    finally:
+        conn.close()
+    rep = replay_lots(ledger)
+    lots = rep.open_lots
+    assert sum(lot.remaining_units for lot in lots) == 10
+    assert sum(lot.remaining_cost for lot in lots if lot.cost_known) == recorded * 10
+    assert sum(lot.remaining_units for lot in lots if not lot.cost_known) == 10 - recorded
+    assert sum(row.units for row in rep.unmatched_disposals) == 10 - recorded
+    assert len(lots) <= 4  # At most two purchases in each destination.
+    held = {ledger.instruments[lot.instrument_id].ticker for lot in lots}
+    assert held == {SCHEMES[asset][0] for asset in purchases or {"E"}}
+
+
 def _change_csv(change_id: str = "move", *, multi_manager: bool = False) -> str:
     """E and C send ₹100 on 1 Feb. The new schemes receive it on 5 Feb."""
     legs = [
@@ -326,6 +402,7 @@ def test_csv_change_carries_purchases_and_returns_across_the_gap(tmp_path: Path)
         before = load_ledger(conn, as_of=gap)
         settled = load_ledger(conn, as_of=settlement)
         scoped = load_ledger(conn, instrument_ids=[ids["G"]])
+        source = load_ledger(conn, instrument_ids=[ids["E"]])
     finally:
         conn.close()
     # E's ₹60 is split 3 : 3 between its two purchases; C's ₹40 is its one purchase.
@@ -351,6 +428,7 @@ def test_csv_change_carries_purchases_and_returns_across_the_gap(tmp_path: Path)
     assert _lots(ledger, gap) == _lots(before) == {ids["E"]: expected[ids["E"]]}
     assert _lots(ledger, settlement) == _lots(settled) == expected
     assert _lots(scoped)[ids["G"]] == expected[ids["G"]]
+    assert _lots(source) == expected
     holdings = _holdings(client).values()
     assert sum(D(h["cost_basis"]) for h in holdings) == D("207")
     assert not any(D(h["cost_unknown_units"] or "0") for h in holdings)
