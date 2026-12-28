@@ -17,6 +17,7 @@ from chavanni.core.bank.categories import (
     DIVIDENDS,
     MUTUAL_FUNDS,
     OTHER_INVESTMENT,
+    PF_PAYMENT,
     PROVIDENT,
     US,
 )
@@ -83,7 +84,7 @@ PROVIDERS = (
     _provider("Upstox", (BROKER,), r"UPSTOX"),
     _provider("Angel One", (BROKER,), r"ANGEL ?ONE"),
     _provider("Portfolio management", (OTHER_INVESTMENT,), r"CAPITAL ?MIND|\bPMS\b"),
-    _provider(PROVIDENT_NAME, (PROVIDENT,), r"^ACH/PAYMENT FOR PF |\bEPFO\b"),
+    _provider(PROVIDENT_NAME, (PROVIDENT,), PF_PAYMENT + r"|\bEPFO\b"),
     _provider("NPS", (OTHER_INVESTMENT,), r"\bNPS TRUST\b"),
     _provider(DIVIDEND_NAME, (DIVIDENDS,), r"^ACH C-|^CEMTEX DEP ACHCR|\bDIV\b|DIVIDEND|FIN ?DIV"),
     # After dividends: a listed company also pays those. The bank may cut the name short.

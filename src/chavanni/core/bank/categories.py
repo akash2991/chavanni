@@ -92,13 +92,16 @@ def _rule(category: str, direction: str, words: str, reason: str) -> _Rule:
     return _Rule(category, direction, re.compile(words, re.IGNORECASE), reason)
 
 
+# How ICICI ("ACH/Payment for PF ...") and HDFC ("ACH C- CLAIM PAYMENT FOR PF-...") print an EPF withdrawal.
+PF_PAYMENT = r"^ACH(?:/| C- CLAIM )PAYMENT FOR PF\b"
+
 # What the bank itself did. Matched against the whole narration.
 _BANK_RULES = (
     _rule("tax", OUT, r"^TAX RECOVERY|\bTCS (?:CHARGES|RECOVERY)\b", "Tax the bank deducted"),
     _rule("tax", OUT, r"^CBDT/|^GIB/\d+/[DI]?TAX\b", "Tax payment"),
     _rule("interest", IN, r"^INT(?:\.|EREST) ?AUTO", "Interest from the bank"),
     _rule(INVESTMENT_SOLD, IN, r"^MATURED [RF]D|AUTO[_ ]REDE(?:EM|MPTION)|^[RF]D CLOSURE|^\d{9,} [RF]D CLOS\b|: CLOSURE PROCEEDS|^ACCT CLOSURE", "Deposit paid out"),
-    _rule(INVESTMENT_SOLD, IN, r"^ACH/PAYMENT FOR PF ", "Paid out of the provident fund"),
+    _rule(INVESTMENT_SOLD, IN, PF_PAYMENT, "Paid out of the provident fund"),
     _rule("interest", IN, r"\bINTEREST\b|\bINT\. ?PD\b", "Interest from the bank"),
     _rule(INVESTMENTS, OUT, r"^[FR]D (?:THROUGH|BOOKED)|\b[RF]D INSTALL?MENT", "Fixed or recurring deposit"),
     _rule("dividend", IN, r"\bDIV\b|DIVIDEND|FIN ?DIV|^ACH C-|^CEMTEX DEP ACHCR", "Paid by a company to its shareholders"),
