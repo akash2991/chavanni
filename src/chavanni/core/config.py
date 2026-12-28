@@ -39,6 +39,7 @@ DEFAULT_STALENESS_DAYS: dict[str, int] = {
     "zerodha_tradebook": 35,
     "cdsl_dpc9": 35,
     "chavanni_csv": 90,
+    "epfo_passbook": 90,
     "amfi_nav": 3,
     "nse_bhavcopy": 4,
     "corporate_actions": 4,

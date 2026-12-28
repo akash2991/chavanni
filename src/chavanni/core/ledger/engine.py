@@ -39,6 +39,7 @@ from chavanni.core.ledger.account_links import (
 from chavanni.core.ledger.account_links import account_role as _account_role
 from chavanni.core.ledger.action_rows import ACTION_WORDS_RE, settle_replaced_share_rows
 from chavanni.core.ledger.cash import CASH_LEDGER_KINDS, FIXED_DEPOSIT_KIND, is_summary_deposit
+from chavanni.core.ledger.epf_passbook import apply_passbook_rows
 from chavanni.core.ledger.exit_loads import load_fund_exit_loads
 from chavanni.core.ledger.expense_ratios import load_fund_expense_ratios
 from chavanni.core.ledger.fmv_2018 import listed_fmv_for_isin
@@ -1745,6 +1746,7 @@ def load_ledger(
         # Still listed as transactions, so the person can delete them.
         ledger.moved_rows = {**ledger.moved_rows, **replaced_cash}
         ledger.events = [ev for ev in ledger.events if ev.id not in replaced_cash]
+    apply_passbook_rows(ledger)
     adjustments: dict[int, tuple[Decimal, Decimal]] = {}
     if any(_is_statement_opening(ev) for ev in ledger.events):
         # Only a statement balance has units to work out from the other rows.

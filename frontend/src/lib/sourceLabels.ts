@@ -8,6 +8,7 @@ export function sourceKindLabel(kind: string): string {
   if (k.startsWith("cas_cdsl")) return "CDSL demat statement";
   if (k.startsWith("zerodha")) return "Zerodha tradebook";
   if (k.startsWith("cdsl")) return "CDSL transaction file";
+  if (k === "epfo_passbook") return "EPFO member passbook";
   if (k === "chavanni_csv") return "Chavanni CSV";
   if (k === "statement_v1") return "Statement (statement-v1)";
   if (k === "etrade_benefit_history") return "E*TRADE Benefit History";

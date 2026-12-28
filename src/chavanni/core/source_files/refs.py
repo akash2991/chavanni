@@ -14,6 +14,7 @@ from datetime import date
 from decimal import Decimal
 
 from chavanni.core.bank.schema import bank_schema_version
+from chavanni.core.ledger.epf_passbook import passbook_detail, printed_day
 from chavanni.core.source_files.clues import Clues
 from chavanni.core.source_files.deposit_files import (
     deposit_groups,
@@ -112,6 +113,11 @@ def _event(conn: sqlite3.Connection, event_id: int) -> OriginalRef | TypedByHand
             break
         row, detail = earlier, json.loads(earlier["detail"])
     figures = {abs(Decimal(row[c])) for c in ("quantity", "price", "amount")} - {Decimal(0)}
+    day = date.fromisoformat(row["trade_date"])
+    if book := passbook_detail(detail):
+        day = printed_day(book, day)
+        # A passbook prints the two shares apart, never their sum.
+        figures |= {abs(Decimal(book[k])) for k in ("employee", "employer_part")} - {Decimal(0)}
     # A deposit is saved as 1 unit, which any row could have.
     figures = figures - {Decimal(1)} or figures
     deposit = json.loads(row["metadata"] or "{}").get("fixed_deposit") or {}
@@ -119,6 +125,6 @@ def _event(conn: sqlite3.Connection, event_id: int) -> OriginalRef | TypedByHand
     return OriginalRef(
         LEDGER, row["filename"], row["sha256"],
         clues=Clues(
-            date.fromisoformat(row["trade_date"]), tuple(sorted(figures)), tuple(str(c) for c in codes if c)
+            day, tuple(sorted(figures)), tuple(str(c) for c in codes if c)
         ),
     )

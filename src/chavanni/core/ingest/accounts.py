@@ -20,6 +20,7 @@ from chavanni.core.ingest.models import (
     UnconfirmedAccount,
 )
 from chavanni.core.ledger.cash import CASH_LEDGER_KINDS
+from chavanni.core.ledger.epf_passbook import PASSBOOK_KEY
 from chavanni.core.ledger.quality import (
     folio_parts,
     normalize_dashes,
@@ -1604,8 +1605,16 @@ def match_accounts(
                 or (acc.kind == "nps" and PRAN_ACCOUNT_RE.match(str(acc.external_id).strip()))
             )
             generic_account = _is_placeholder_account_name(acc.external_id) or not real_number
+        passbook = parsed.source_facts.get(PASSBOOK_KEY)
+        other_uan = False
+        if passbook and real_row is not None:
+            # The account's name has only the UAN's last digits. The whole UAN decides.
+            from chavanni.core.ingest.epf_preview import account_has_uan
+
+            other_uan = not account_has_uan(conn, int(real_row["id"]), str(passbook["uan"]))
+            generic_account = other_uan
         owner_choice = bool(
-            (len(known_pans) > 1 or names_no_account(parsed.source_kind))
+            (len(known_pans) > 1 or names_no_account(parsed.source_kind) or other_uan)
             and confirmed is None
             and real_row is not None
             and existing_pan is not None

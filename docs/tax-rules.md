@@ -117,6 +117,17 @@ Boundaries: exactly 35% domestic equity is specified under the old test; exactly
 - **Unverified:** interest credited in a later financial year is split using the credit date's fund year and account composition, not a recomputed earlier year.
 - App: only contributions from 1 Apr 2021 enter the taxable account; a pre-2021 opening balance is wholly non-taxable. ₹5 L applies only when every contribution of the whole fund year has both employee and employer amounts recorded and employer part is 0 in all; otherwise ₹2.5 L. A missing employee amount counts the whole contribution as the person's own (marked estimated, with edit link). Withdrawals reduce non-taxable first, then unknown composition, then taxable. A post-2021 opening balance may record `taxable_corpus`; an unknown split is shown unknown (never 0) with `epf_split_unknown`, excluded from totals, and a full withdrawal/stated 0 resets composition for new money.
 
+<a id="epf-passbook-rows"></a>
+### EPF passbooks: what each row counts as
+
+One UAN is one EPF holding, with every member ID's rows in it. Transfers and yearly openings are saved as printed, and what they add is worked out on each load, so import order doesn't matter.
+
+- **Transfer in or out:** adds nothing while the sending member ID's rows explain it. It is not a contribution, so it doesn't use the ₹2.5 L limit, and not a withdrawal. Debits under para 57 and 43(1)(i) are read as transfers. **Unverified:** 43(1)(i) was seen only on accounts emptied into the same person's next member ID.
+- **Opening balance:** adds only what that member ID's earlier rows, then transfers sent since its last imported year, don't explain. From 1 April 2021 the taxable part of that amount is unknown.
+- **Closing balance above the passbook's rows:** the difference is a contribution on the last day of the year, with the printed employee and employer parts, so tax isn't understated.
+- **Closing balance below zero:** contributions and transfers are always listed, so the excess paid out is interest, dated the day it was paid out.
+- **Example:** member A has ₹15,000 and earns ₹400, then sends ₹15,400 to member B, which adds ₹2,350 of contributions. The balance is ₹17,750, not ₹33,150; invested is ₹17,350.
+
 <a id="sgb-redemption-exemption"></a>
 ## Sovereign Gold Bond redemption (s.47(viic) / s.70(1)(x))
 

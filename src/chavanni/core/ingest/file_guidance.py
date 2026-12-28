@@ -116,6 +116,12 @@ SUPPORTED_FORMATS: tuple[SupportedFormat, ...] = (
         "Download the monthly consolidated demat CAS PDF from NSDL or CDSL.",
     ),
     SupportedFormat(
+        "EPFO member passbook",
+        "PDF",
+        "On EPFO's passbook site, open each member ID, choose a financial year and download the "
+        "passbook. Import every year of every member ID, in any order.",
+    ),
+    SupportedFormat(
         "CDSL Easi DPC9 / CSV",
         "DPC9 or CSV",
         "CDSL Easi → Transaction-cum-Holding CSV, or download the DPC9 transaction file.",
@@ -929,6 +935,7 @@ def _recommended_for(inspection: FileInspection) -> tuple[SupportedFormat, ...]:
         return (
             _BY_NAME["CAMS / KFintech / MFCentral mutual fund CAS"],
             _BY_NAME["NSDL / CDSL demat CAS"],
+            _BY_NAME["EPFO member passbook"],
             _BY_NAME["Chavanni CSV"],
         )
     if inspection.kind in ("csv", "excel"):
