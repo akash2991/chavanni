@@ -145,16 +145,6 @@ def _no_real_network() -> Iterator[None]:
 
 
 @pytest.fixture(scope="session", autouse=True)
-def _no_real_data_folder(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
-    """A test or a command that names no data folder gets an empty one, never the user's ledger."""
-    with pytest.MonkeyPatch.context() as mp:
-        root = tmp_path_factory.mktemp("default-folders")
-        mp.setenv("CHAVANNI_DATA_DIR", str(root / "data"))
-        mp.setenv("CHAVANNI_CONFIG_DIR", str(root / "config"))
-        yield
-
-
-@pytest.fixture(scope="session", autouse=True)
 def _no_sign_in_file_in_the_real_home(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> Iterator[None]:

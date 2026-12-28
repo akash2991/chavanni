@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
 import { NO_DATA, YEAR } from "../testRange";
 import { SummaryV2, type SummaryV2Props } from "./SummaryV2";
@@ -12,6 +12,11 @@ vi.mock("../../charts/LedgerChart", () => ({
 vi.mock("../../components/overview/UpdateNotice", () => ({ UpdateNotice: () => null }));
 
 type Overview = components["schemas"]["OverviewResponse"];
+
+// Their first load takes longer than a test waits on a busy computer.
+beforeAll(async () => {
+  await Promise.all([import("../components/MoreCards"), import("../components/FlowCharts")]);
+}, 60_000);
 
 const EXACT = { state: "exact", label: "Exact", note: null, link_path: null, reasons: [] };
 const DATA = {
