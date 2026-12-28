@@ -197,6 +197,7 @@ def test_mcp_readonly_tools(tmp_path: Path) -> None:
             "epf",
             "ppf",
             "fixed",
+            "cash",
             "metals",
             "gold",
             "silver",

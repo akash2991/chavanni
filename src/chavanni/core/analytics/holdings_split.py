@@ -189,7 +189,7 @@ def _returns(
 
 def has_units(h: HoldingSummary) -> bool:
     """False for a balance, whose stored "1 unit" means nothing."""
-    return not h.us_wallet and h.kind not in _NO_UNITS_KINDS
+    return not h.is_cash and h.kind not in _NO_UNITS_KINDS
 
 
 def latest_price_day(holdings: Iterable[HoldingSummary]) -> date | None:

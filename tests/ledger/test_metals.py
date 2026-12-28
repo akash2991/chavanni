@@ -107,7 +107,7 @@ def test_gold_and_silver_holdings(inst: Instrument, metal: str) -> None:
 def test_holdings_that_only_sound_like_metal(inst: Instrument) -> None:
     assert inst.metal is None
     assert not any(inst.matches_bucket(b) for b in ("metals", "gold", "silver"))
-    assert inst.matches_bucket("fixed") == inst.matches_bucket("fixed_gold")
+    assert (inst.matches_bucket("fixed") or inst.matches_bucket("cash")) == inst.matches_bucket("fixed_gold")
     assert inst.allocation_label("other") not in ("Gold", "Silver", "Gold & Silver")
 
 

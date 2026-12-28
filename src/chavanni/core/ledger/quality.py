@@ -2980,6 +2980,11 @@ def holding_quality(
     """Quality of one holding row: every reason its own lots/events/mismatches have."""
     from chavanni.core.ledger.engine import due_bonuses, replay_lots
 
+    if getattr(h, "cash_in_hand", False):
+        return build_quality(
+            [make_reason(PRICE_MISSING, detail=h.quality_note)] if h.quality_note else [],
+            instrument_id=h.instrument_id,
+        )
     if getattr(h, "us_wallet", False):
         # Worked out from transfers and trades: it has no lots, price or cost to doubt.
         missing = h.fx_missing_date

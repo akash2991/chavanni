@@ -16,7 +16,7 @@ router = APIRouter()
 
 class AssetTypeRequest(BaseModel):
     asset_type: str | None = Field(
-        default=None, description="'property', 'esop' or 'pms'. None for a plain custom asset."
+        default=None, description="'property', 'esop', 'pms' or 'cash'. None for a plain custom asset."
     )
     manager: str | None = Field(default=None, description="Who runs a PMS account.")
 

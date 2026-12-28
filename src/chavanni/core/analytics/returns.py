@@ -2712,11 +2712,12 @@ class PortfolioTotals:
 
 
 def wallets_left_out(holdings_list: Iterable[HoldingSummary]) -> frozenset[int]:
-    """Cash at US brokers without a rupee cost or value: the trades beside it are the flows then."""
+    """Cash at US brokers without a rupee cost or value: the trades beside it are the flows then.
+    Cash in hand too, as nothing says where it came from."""
     return frozenset(
         h.instrument_id
         for h in holdings_list
-        if h.us_wallet and (h.cost_basis is None or h.market_value is None)
+        if h.is_cash and (h.cost_basis is None or h.market_value is None)
     )
 
 
@@ -2743,7 +2744,7 @@ def _portfolio_totals_impl(
     # A holding with no price counts only in unpriced_count, whatever its cost; unknown cost
     # then counts only priced holdings, and its value is the value of those priced holdings.
     cost_unknown_h = [h for h in valued if h.cost_basis is None and not h.balance_only]
-    snapshots = [h.market_value for h in valued if h.balance_only and not h.us_wallet]
+    snapshots = [h.market_value for h in valued if h.balance_only and not h.is_cash]
     wallets = [h.market_value for h in valued if h.us_wallet]
     wallets_without_cost = [h.market_value for h in valued if h.us_wallet and h.cost_basis is None]
     # Invested and gain cover exactly the priced holdings whose cost is known: an unpriced

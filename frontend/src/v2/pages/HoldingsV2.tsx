@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { Suspense, useMemo, useState } from "react";
 import { HoldingsEventsTab } from "../../components/holdings/HoldingsEventsTab";
 import { HoldingsLotsTab } from "../../components/holdings/HoldingsLotsTab";
 import type { PosFilter } from "../../components/holdings/HoldingsPositionsTab";
@@ -11,8 +11,14 @@ import type { HoldingsPageProps } from "../../pages/HoldingsPage";
 import { Positions } from "../components/Positions";
 import { ALL_FUNDS } from "../components/holdingFigures";
 import { DataAgeProvider } from "../components/UpdatedOn";
+import type { OverviewNavigate } from "../lib/navigate";
 
-type Props = Omit<HoldingsPageProps, "sampleMode" | "onOpenManualPanel" | "onOpenInbox" | "onDataChanged">;
+const CashView = React.lazy(() => import("../components/CashView"));
+
+type Props = Omit<HoldingsPageProps, "sampleMode" | "onOpenManualPanel" | "onOpenInbox" | "onDataChanged"> & {
+  onDataChanged: () => Promise<void>;
+  onNavigate: OverviewNavigate;
+};
 
 /** Our Holdings: the same tabs and actions as the original, with our own Positions. */
 export const HoldingsV2: React.FC<Props> = ({
@@ -31,6 +37,8 @@ export const HoldingsV2: React.FC<Props> = ({
   summary = null,
   accounts = [],
   notice = null,
+  onDataChanged,
+  onNavigate,
 }) => {
   const ownerByAccount = useMemo(
     () => new Map(accounts.map((a) => [a.id, a.owner_pan])),
@@ -145,7 +153,22 @@ export const HoldingsV2: React.FC<Props> = ({
         />
       )}
 
-      {subTab === "positions" && (
+      {subTab === "positions" && bucket === "cash" && (
+        <Suspense fallback={<div className="h-64" />}>
+          <CashView
+            panId={selectedPan ?? ""}
+            token={holdings}
+            privacy={privacy}
+            onNavigate={(tab, options) =>
+              tab === "holdings" && options?.instrumentId
+                ? onSelectInstrument(options.instrumentId)
+                : onNavigate(tab, options)
+            }
+            onChanged={onDataChanged}
+          />
+        </Suspense>
+      )}
+      {subTab === "positions" && bucket !== "cash" && (
         <DataAgeProvider panId={selectedPan ?? ""} bucket={bucket} token={holdings} privacy={privacy}>
           <Positions
             holdings={holdings}

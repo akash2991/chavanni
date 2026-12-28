@@ -21,7 +21,6 @@ from chavanni.core.ledger.disclosure_rows import is_government_security_isin
 from chavanni.core.ledger.engine import automatic_fund_class, scheme_class_on
 from chavanni.core.ledger.metals import BOTH, GOLD, SGB_NAME_RE
 from chavanni.core.ledger.models import (
-    CASH_LABEL,
     ZERO,
     HoldingSummary,
     Instrument,
@@ -47,6 +46,9 @@ GOLD_BONDS = "Gold bonds (SGB)"
 PHYSICAL_METAL = "Physical gold & silver"
 BANK_ACCOUNTS = "Bank accounts"
 US_WALLET = "US wallet"
+CASH_IN_HAND = "Cash in hand"
+# What Liquid has besides funds.
+CASH_TYPES = (BANK_ACCOUNTS, US_WALLET, CASH_IN_HAND)
 OTHER = "Other"
 _OWN_TYPES = {PMS: "PMS", ESOP: "ESOPs", PROPERTY: "Property"}
 
@@ -80,10 +82,6 @@ class Asset:
     missing: str | None = None
 
 
-def _is_cash(inst: Instrument) -> bool:
-    return inst.allocation_label("other") == CASH_LABEL
-
-
 def investment_type(ledger: Ledger, instrument_id: int) -> str:
     """The one way a holding is held. Shares from an employer are RSUs, with any bought beside them."""
     inst = ledger.instruments[instrument_id]
@@ -101,15 +99,17 @@ def investment_type(ledger: Ledger, instrument_id: int) -> str:
         return _RETIREMENT_KINDS[kind]
     if kind == FIXED_DEPOSIT_KIND:
         return DEPOSITS
+    # The wallets Chavanni works out, and dollar cash typed in for a broker without one.
+    if inst.is_dollar_cash:
+        return US_WALLET
+    if inst.is_cash_in_hand:
+        return CASH_IN_HAND
     if inst.asset_type is not None:
         return _OWN_TYPES[inst.asset_type]
     if kind == "sgb" or (inst.metal == GOLD and SGB_NAME_RE.search(inst.name)):
         return GOLD_BONDS
     if inst.metal is not None:
         return PHYSICAL_METAL
-    # The wallets Chavanni works out, and dollar cash typed in for a broker without one.
-    if inst.is_dollar_cash:
-        return US_WALLET
     return OTHER
 
 
@@ -138,7 +138,7 @@ def asset_held(ledger: Ledger, instrument_id: int) -> Asset:
         return Asset(DEBT)
     if kind == "equity":
         return Asset(INDIAN_EQUITY)
-    return Asset(CASH if _is_cash(inst) else OTHER_ASSETS)
+    return Asset(CASH if inst.matches_bucket("cash") else OTHER_ASSETS)
 
 
 def _fund(ledger: Ledger, inst: Instrument) -> Asset:
@@ -176,6 +176,8 @@ def no_value_reason(h: HoldingSummary) -> str | None:
     """Why a holding has no value. None when it has one."""
     if h.market_value is not None:
         return None
+    if h.cash_in_hand:
+        return h.quality_note
     if h.fx_missing_date is not None:
         return "No exchange rate"
     if h.priced_part is not None:

@@ -90,7 +90,7 @@ const ASSETS = {
 const OLD = { ...EXACT, state: "estimated", label: "Old bank balance", note: "Made-up note on the old balance.", reasons: [{ code: "bank_balance_old", label: "Old bank balance", note: "n", count: 1, value: null, value_unknown: false, link_path: null }] };
 const CASH_ROW = { label: "Liquid", market_value: "70000.00", pct: "17.5", unrealized_gain: null, quality: OLD };
 const CASH = {
-  filter: null, split: null,
+  filter: null, split: null, group: { label: "Cash", parts: ["Bank accounts", "US wallet"], market_value: "70000.00", share_pct: "99.0" },
   parts: [
     { ...made("Bank accounts", "61000.00", "87.1", [
       part({ bank_account_id: 1, label: "Asha, Sample Bank ••1111", market_value: "11000.00", share_pct: "15.7", as_of: "2026-12-20", old: false }),
@@ -140,7 +140,7 @@ afterEach(() => {
 
 const actions = {
   onSelectBucket: vi.fn(), onNavigate: vi.fn(),
-  onEnterSample: vi.fn(), onDismissNote: vi.fn(),
+  onEnterSample: vi.fn(), onDismissNote: vi.fn(), onDataChanged: vi.fn(async () => {}),
 };
 const props = (over: Partial<SummaryV2Props> = {}): SummaryV2Props => ({
   data: DATA, panId: "", bucket: "all", privacy: false, themeKey: "t", range: { period: "1Y", setPeriod: vi.fn() },
@@ -335,6 +335,14 @@ describe("SummaryV2", () => {
     const text = within(table).getByRole("row", { name: /^US wallet/ }).textContent;
     expect(text).toContain(wallet);
     expect(text).not.toContain(other);
+  });
+
+  it("shows only cash under the Cash filter, even before there is any", async () => {
+    answers["/api/cash"] = { as_of: "2026-12-28", market_value: null, quality: EXACT, parts: [], people: [{ pan_id: "id-Asha", label: "Asha" }] };
+    render(<SummaryV2 {...props({ bucket: "cash", data: { ...DATA, holdings_count: 0 } as Overview })} />);
+    expect(await screen.findByRole("group", { name: "Total cash" })).toBeTruthy();
+    expect(screen.queryByText(/XIRR/)).toBeNull();
+    expect(fetched.every((url) => /cash|data-age/.test(url))).toBe(true);
   });
 
   it("says when a section couldn't be loaded", async () => {

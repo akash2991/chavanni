@@ -104,9 +104,9 @@ def bank_in_scope(
 ) -> list[BankMoney]:
     """A HUF's or another holder's account is only in the family's, never in a person's.
 
-    Bank money is no asset type, so any asset filter leaves it out.
+    Of the asset filters, only `cash` has bank money.
     """
-    if bucket not in (None, "", "all"):
+    if bucket not in (None, "", "all", "cash"):
         return []
     if pan is None:
         return list(ledger.bank_money)

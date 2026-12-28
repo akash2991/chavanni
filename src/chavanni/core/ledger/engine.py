@@ -41,6 +41,12 @@ from chavanni.core.ledger.account_links import account_role as _account_role
 from chavanni.core.ledger.action_rows import ACTION_WORDS_RE, settle_replaced_share_rows
 from chavanni.core.ledger.asset_types import PROPERTY
 from chavanni.core.ledger.cash import CASH_LEDGER_KINDS, FIXED_DEPOSIT_KIND, is_summary_deposit
+from chavanni.core.ledger.cash_in_hand import (
+    CashInHand,
+    build_cash_in_hand,
+    cash_in_hand_in_scope,
+    cash_in_hand_rows,
+)
 from chavanni.core.ledger.epf_passbook import apply_passbook_rows
 from chavanni.core.ledger.exit_loads import load_fund_exit_loads
 from chavanni.core.ledger.expense_ratios import load_fund_expense_ratios
@@ -1752,6 +1758,10 @@ def load_ledger(
         # Still listed as transactions, so the person can delete them.
         ledger.moved_rows = {**ledger.moved_rows, **replaced_cash}
         ledger.events = [ev for ev in ledger.events if ev.id not in replaced_cash]
+    if cash_rows := cash_in_hand_rows(instruments, ledger.events):
+        ledger.moved_rows = {**ledger.moved_rows, **cash_rows}
+        ledger.cash_in_hand = build_cash_in_hand(cash_rows.values(), accounts)
+        ledger.events = [ev for ev in ledger.events if ev.id not in cash_rows]
     apply_passbook_rows(ledger)
     adjustments: dict[int, tuple[Decimal, Decimal]] = {}
     if any(_is_statement_opening(ev) for ev in ledger.events):
@@ -11584,6 +11594,7 @@ def _holdings(
         )
 
     results += _us_wallet_holdings(ledger, pan=pan, bucket=bucket)
+    results += _cash_in_hand_holdings(ledger, pan=pan, bucket=bucket)
     results.sort(key=lambda h: (h.market_value if h.market_value is not None else ZERO), reverse=True)
     return results
 
@@ -11622,41 +11633,16 @@ def _us_wallet_holdings(
         )
         gain = value.price - cost if value is not None and cost is not None else None
         out.append(
-            HoldingSummary(
-                instrument_id=inst_id,
-                isin=None,
-                amfi_code=None,
-                ticker=None,
-                name=inst.name,
-                kind=inst.effective_kind,
-                bucket=inst.bucket,
-                amc=None,
-                category=None,
-                sub_category=None,
-                plan_type=None,
-                sector=None,
-                market_cap=None,
-                ter=None,
-                units=ONE,
-                avg_cost=None,
+            replace(
+                _cash_holding(
+                    inst, value.price if value is not None else None, day,
+                    account_ids={a for w in wallets for a in w.account_ids},
+                    owner_pans={w.owner_pan for w in wallets},
+                ),
                 cost_basis=cost,
-                latest_price=value.price if value is not None else None,
-                price_date=day,
-                price_source="ledger",
-                prev_close=None,
-                market_value=value.price if value is not None else None,
-                day_change=None,
-                day_change_pct=None,
                 unrealized_gain=gain,
                 unrealized_gain_pct=gain / cost * HUNDRED if gain is not None and cost else None,
-                xirr_pct=None,
-                xirr_annualised=True,
-                account_ids=tuple(sorted({a for w in wallets for a in w.account_ids})),
-                owner_pans=tuple(sorted({w.owner_pan for w in wallets})),
-                scheme_basis="other",
-                scheme_basis_source=SOURCE_KIND,
                 cost_known=cost is not None,
-                balance_only=True,
                 us_wallet=True,
                 currency="USD" if ledger.basis == LEDGER_BASIS_NATIVE else "INR",
                 fx_rate=value.fx_rate if value is not None else None,
@@ -11665,6 +11651,79 @@ def _us_wallet_holdings(
             )
         )
     return out
+
+
+def _cash_in_hand_holdings(
+    ledger: Ledger, *, pan: str | None, bucket: str | None
+) -> list[HoldingSummary]:
+    """Rupees in hand, one holding per asset. Someone who has said it is all gone has none."""
+    by_inst: dict[int, list[CashInHand]] = defaultdict(list)
+    for cash in cash_in_hand_in_scope(ledger, pan=pan, bucket=bucket):
+        if cash.balance != ZERO:
+            by_inst[cash.instrument_id].append(cash)
+    out: list[HoldingSummary] = []
+    for inst_id, held in by_inst.items():
+        amounts = [c.balance for c in held if c.balance is not None]
+        out.append(
+            replace(
+                _cash_holding(
+                    ledger.instruments[inst_id],
+                    sum(amounts, ZERO) if amounts else None,
+                    min(c.as_of for c in held),
+                    account_ids={c.account_id for c in held},
+                    owner_pans={c.owner_pan for c in held if c.owner_pan},
+                ),
+                cash_in_hand=True,
+                quality_note=(
+                    "More was taken out than there was, so what is left isn't known. Enter how much "
+                    "there is now."
+                    if len(amounts) < len(held)
+                    else None
+                ),
+            )
+        )
+    return out
+
+
+def _cash_holding(
+    inst: Instrument, value: Decimal | None, day: date, *, account_ids: set[int], owner_pans: set[str]
+) -> HoldingSummary:
+    return HoldingSummary(
+        instrument_id=inst.id,
+        isin=None,
+        amfi_code=None,
+        ticker=None,
+        name=inst.name,
+        kind=inst.effective_kind,
+        bucket=inst.bucket,
+        amc=None,
+        category=None,
+        sub_category=None,
+        plan_type=None,
+        sector=None,
+        market_cap=None,
+        ter=None,
+        units=ONE,
+        avg_cost=None,
+        cost_basis=None,
+        latest_price=value,
+        price_date=day,
+        price_source="ledger",
+        prev_close=None,
+        market_value=value,
+        day_change=None,
+        day_change_pct=None,
+        unrealized_gain=None,
+        unrealized_gain_pct=None,
+        xirr_pct=None,
+        xirr_annualised=True,
+        account_ids=tuple(sorted(account_ids)),
+        owner_pans=tuple(sorted(owner_pans)),
+        scheme_basis="other",
+        scheme_basis_source=SOURCE_KIND,
+        cost_known=False,
+        balance_only=True,
+    )
 
 
 def foreign_holding_breakdowns(

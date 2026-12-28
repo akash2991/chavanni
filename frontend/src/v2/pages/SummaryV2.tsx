@@ -28,6 +28,7 @@ const OverviewSectionEmpty = React.lazy(() =>
 // Below the first screen, so they load after it.
 const CashflowChart = React.lazy(() => import("../components/FlowCharts").then((m) => ({ default: m.CashflowChart })));
 const RealizedChart = React.lazy(() => import("../components/FlowCharts").then((m) => ({ default: m.RealizedChart })));
+const CashView = React.lazy(() => import("../components/CashView"));
 const MoreCards = React.lazy(() => import("../components/MoreCards"));
 
 type CashflowsResponse = components["schemas"]["CashflowsResponse"];
@@ -45,6 +46,7 @@ export interface SummaryV2Props extends Omit<
   panId: string;
   bucket: string;
   onSelectBucket: (bucket: string) => void;
+  onDataChanged: () => Promise<void>;
 }
 
 const FILTERS = [...new Set([...ASSET_BUCKETS, ...METAL_BUCKETS].map((b) => b.id))].join(",");
@@ -61,6 +63,19 @@ function savedMore(): boolean {
 /** Our Summary: net worth, returns, investment types and assets as cards and charts; the rest under More. */
 export const SummaryV2: React.FC<SummaryV2Props> = (props) => {
   const { data, privacy, onNavigate, pluginsRefresh = null } = props;
+  if (props.bucket === "cash") {
+    return (
+      <Suspense fallback={<div className="h-64" />}>
+        <CashView
+          panId={props.panId}
+          token={data}
+          privacy={privacy}
+          onNavigate={onNavigate}
+          onChanged={props.onDataChanged}
+        />
+      </Suspense>
+    );
+  }
   // Someone with only a bank account or a loan has a net worth to show.
   const empty = data.holdings_count === 0 && data.recent_events.length === 0 && !data.bank && !data.loans;
   if (empty) {

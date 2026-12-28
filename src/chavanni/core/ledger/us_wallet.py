@@ -381,6 +381,6 @@ def us_wallet_reasons(
 ) -> list[QualityReason]:
     """Why net worth is incomplete: a wallet that isn't counted, or a list that can't be read."""
     left_out = sum(not w.counted for w in wallets_in_scope(ledger, pan=pan, bucket=bucket))
-    if ledger.us_wallet_errors and bucket in (None, "all"):
+    if ledger.us_wallet_errors and bucket in (None, "all", "cash"):
         left_out += 1
     return [make_reason(US_WALLET_INCOMPLETE, count=left_out)] if left_out else []

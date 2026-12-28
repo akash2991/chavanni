@@ -13,6 +13,12 @@ export const ASSET_TYPES = [
     example: "e.g. Example PMS",
     note: "Add each payment to the manager as a buy of 1 unit, then a valuation of all the units whenever you get a new value.",
   },
+  {
+    id: "cash",
+    label: "Cash in hand",
+    example: "e.g. Cash in hand",
+    note: "It counts in net worth only. A buy adds to the cash there is, and a valuation says how much there is in all. The Cash filter on Summary has a shorter form.",
+  },
 ] as const;
 export type AssetType = (typeof ASSET_TYPES)[number]["id"];
 
@@ -20,6 +26,8 @@ export type AssetType = (typeof ASSET_TYPES)[number]["id"];
 export const BANK_ACCOUNTS = "Bank accounts";
 /** The server's label of dollar cash at US brokers. */
 export const US_WALLET = "US wallet";
+/** The server's label of rupees kept outside a bank. */
+export const CASH_IN_HAND = "Cash in hand";
 
 export const PMS_CONTENTS = "What's inside isn't known until its statement is added.";
 

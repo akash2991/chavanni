@@ -261,6 +261,7 @@ def restrict_ledger(ledger: Ledger, allowed_pans: set[str]) -> Ledger:
         events=[e for e in ledger.events if e.account_id in accounts],
         benefit_histories=tuple(b for b in ledger.benefit_histories if b.account_id in accounts),
         us_wallets=tuple(w for w in ledger.us_wallets if w.owner_pan in allowed_pans),
+        cash_in_hand=tuple(c for c in ledger.cash_in_hand if c.owner_pan in allowed_pans),
         bank_money=for_owners(
             ledger.bank_money,
             {info.pan_id for p, info in ledger.pans.items() if p in allowed_pans},
@@ -540,6 +541,7 @@ BucketFilter = Literal[
     "epf",
     "ppf",
     "fixed",
+    "cash",
     "metals",
     "gold",
     "silver",

@@ -182,7 +182,7 @@ def test_what_a_holding_is(
         ("sgb", "Sovereign Gold Bond", None, "Gold bonds (SGB)", "Gold"),
         ("custom", "Silver coins 1 kg", None, "Physical gold & silver", "Silver"),
         ("custom", "Sample painting", None, "Other", "Other assets"),
-        ("custom", "Cash at home", None, "Other", "Liquid"),
+        ("custom", "Cash at home", None, "Cash in hand", "Liquid"),
     ],
 )
 def test_how_a_holding_is_held(

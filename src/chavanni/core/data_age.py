@@ -45,6 +45,7 @@ from chavanni.core.config import Config
 from chavanni.core.db.connect import write_tx
 from chavanni.core.ingest.models import IngestionError
 from chavanni.core.ledger.asset_types import PMS
+from chavanni.core.ledger.cash_in_hand import cash_in_hand_in_scope
 from chavanni.core.ledger.models import ZERO, HoldingSummary, Ledger, ReplayResult
 from chavanni.core.log_redaction import mask_pans_in_filename, redact_text
 from chavanni.core.settings import source_staleness_limit
@@ -487,6 +488,11 @@ def build_data_age(
         if (source.basis == TYPED or own_csv) and valued and ledger.instruments[instrument_id].asset_type == PMS:
             source = replace(source, up_to=valued, basis=STATED if own_csv else TYPED)
         rests_on[instrument_id].add(source)
+    for cash in cash_in_hand_in_scope(ledger, pan=pan, bucket=bucket):
+        if cash.instrument_id in wanted and cash.balance != ZERO:
+            source = build.held(cash.account_id, cash.instrument_id)
+            # A count is as good as the day it is for, however lately it was typed.
+            rests_on[cash.instrument_id].add(replace(source, up_to=cash.as_of, basis=TYPED))
     for wallet in ledger.us_wallets:
         if wallet.instrument_id not in wanted or not wallet.counted or (pan and wallet.owner_pan != pan):
             continue

@@ -120,3 +120,29 @@ test("Attention has the problems and the notes, on a phone too", async ({ appSer
   await expect(page.locator("main")).toContainText("₹••••");
   await expect(page.locator("main")).not.toContainText(/[₹$]\s?\d/);
 });
+
+test("cash in hand is added and updated under the Cash filter", async ({ appServer, context, page }) => {
+  test.setTimeout(90_000);
+  await signInWithCreateSession(appServer, context);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`${appServer.url}/#overview`);
+  await choiceIn(page, "Cash").click();
+  const hand = page.getByRole("region", { name: "Cash in hand" });
+  await hand.getByRole("button", { name: "Add cash in hand" }).click();
+  await hand.getByLabel(/Cash there is now/).fill("12,500");
+  await page.keyboard.press("Enter");
+  await expect(hand).toContainText("₹12,500");
+  await hand.getByRole("button", { name: /^Enter a new amount/ }).click();
+  await hand.getByLabel(/Cash there is now/).fill("9000");
+  const failures: string[] = [];
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await addOverflowFailures(page, `Cash at ${width}`, failures);
+    await addAxeFailures(page, `Cash at ${width}`, failures);
+  }
+  expect(failures).toEqual([]);
+  await hand.getByRole("button", { name: "Save" }).click();
+  await expect(hand).toContainText("₹9,000");
+  await expect(page.getByRole("group", { name: "Total cash" })).toContainText("₹9,000");
+  await expectPrivacyHidesAmounts(page);
+});

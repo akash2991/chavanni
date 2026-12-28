@@ -11,7 +11,14 @@ from fractions import Fraction
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from chavanni.core.ledger.asset_types import ASSET_TYPE_LABELS, ESOP, PMS, PROPERTY, asset_type_of
+from chavanni.core.ledger.asset_types import (
+    ASSET_TYPE_LABELS,
+    CASH,
+    ESOP,
+    PMS,
+    PROPERTY,
+    asset_type_of,
+)
 from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND
 from chavanni.core.ledger.disclosure_rows import is_government_security_isin
 from chavanni.core.ledger.metals import BOTH, GOLD, SILVER, metal_held
@@ -28,6 +35,7 @@ from chavanni.core.tax.fund_class import company_share_answer, is_fof_heading
 
 if TYPE_CHECKING:
     from chavanni.core.bank.money import BankMoney
+    from chavanni.core.ledger.cash_in_hand import CashInHand
     from chavanni.core.ledger.reported_sales import BenefitHistory
     from chavanni.core.ledger.us_wallet import UsWallet
     from chavanni.core.loans.owed import Loan
@@ -331,7 +339,7 @@ def classify_asset_label(
     if kind in ("epf", "ppf"):
         return kind.upper()
     if asset_type is not None:
-        return ASSET_TYPE_LABELS[asset_type]
+        return CASH_LABEL if asset_type == CASH else ASSET_TYPE_LABELS[asset_type]
     if kind == "nps":
         return "NPS (Retirement)"
     # US dollars are the only foreign currency Chavanni supports.
@@ -501,15 +509,22 @@ class Instrument:
 
     @property
     def asset_type(self) -> str | None:
-        """Property, ESOP or PMS, when the owner of a custom asset says so."""
+        """Property, ESOP, PMS or cash, when the owner of a custom asset says so."""
         return asset_type_of(self.effective_kind, self.metadata)
+
+    @property
+    def _is_cash(self) -> bool:
+        return self.effective_kind == "custom" and self.allocation_label("other") == CASH_LABEL
 
     @property
     def is_dollar_cash(self) -> bool:
         """Cash at a US broker, as a wallet or typed in by hand."""
-        if self.effective_kind != "custom" or normalize_currency(self.currency) == "INR":
-            return False
-        return self.allocation_label("other") == CASH_LABEL
+        return self._is_cash and normalize_currency(self.currency) != "INR"
+
+    @property
+    def is_cash_in_hand(self) -> bool:
+        """Rupees kept outside a bank; see `cash_in_hand.py`."""
+        return self._is_cash and normalize_currency(self.currency) == "INR"
 
     @property
     def metal(self) -> str | None:
@@ -576,8 +591,8 @@ class Instrument:
         and `equity` (shares and ETFs in any currency).
 
         `metals` is every gold and silver holding. `epf`, `ppf`, `property`, `esops` and `pms` are those,
-        and `fixed` what is left of the older `fixed_gold`, without the cash at US brokers: that is
-        only under `all`, and the US wallet card shows it. `rsus` is every share with an RSU vest,
+        `cash` is cash at US brokers and in hand (bank balances, which are no holding, count under it
+        too), and `fixed` what is left of the older `fixed_gold`. `rsus` is every share with an RSU vest,
         bought shares of the same company included. A metal fund or ETF, and a share under `rsus`, is
         also under its own kind, so the filters can overlap.
         """
@@ -611,6 +626,8 @@ class Instrument:
             return self.asset_type == ESOP
         if bucket == "pms":
             return self.asset_type == PMS
+        if bucket == "cash":
+            return self._is_cash
         if bucket == "rsus":
             return self.has_rsu_vest
         if bucket == "fixed_gold":
@@ -621,7 +638,7 @@ class Instrument:
                 ek not in own_filter
                 and self.metal is None
                 and self.asset_type is None
-                and not self.is_dollar_cash
+                and not self._is_cash
             )
         return self.bucket == bucket
 
@@ -1262,6 +1279,8 @@ class Ledger:
     us_wallets: tuple[UsWallet, ...] = ()
     # What is wrong with the saved list of transfers. Then there are no wallets.
     us_wallet_errors: tuple[str, ...] = ()
+    # Rupees in hand, by asset and account. Their rows are in `moved_rows`, not in `events`.
+    cash_in_hand: tuple[CashInHand, ...] = ()
     # Each bank account's balance by day, in rupees on every basis. Only net worth uses it.
     bank_money: tuple[BankMoney, ...] = ()
     # What the family borrowed, in rupees on every basis. Only net worth uses it.
@@ -1413,6 +1432,8 @@ class HoldingSummary:
     balance_only: bool = False
     # Dollar cash worked out in `core/ledger/us_wallet.py`: no ledger rows, lots or price of its own.
     us_wallet: bool = False
+    # Rupees in hand (`core/ledger/cash_in_hand.py`): no cost, gain or return, only an amount.
+    cash_in_hand: bool = False
     cost_unknown_units: Decimal = ZERO
     quality_note: str | None = None
     unmatched_sales: tuple[UnmatchedSale, ...] = ()
@@ -1445,6 +1466,11 @@ class HoldingSummary:
     # When only some accounts have a price and the row shows none: (accounts without one, accounts
     # in all, value of the others).
     priced_part: tuple[int, int, Decimal] | None = None
+
+    @property
+    def is_cash(self) -> bool:
+        """It has no units, lots or price of its own."""
+        return self.us_wallet or self.cash_in_hand
 
     @property
     def xirr_note(self) -> str | None:

@@ -1,4 +1,5 @@
-"""What a custom asset is, when its owner says so: a property, an ESOP or a PMS. Kept in its metadata."""
+"""What a custom asset is, when its owner says so: a property, an ESOP, a PMS or cash in
+hand. Kept in its metadata."""
 
 from __future__ import annotations
 
@@ -13,7 +14,8 @@ MANAGER_MAX = 80
 PROPERTY = "property"
 ESOP = "esop"
 PMS = "pms"
-ASSET_TYPE_LABELS = {PROPERTY: "Property", ESOP: "ESOPs", PMS: "PMS"}
+CASH = "cash"
+ASSET_TYPE_LABELS = {PROPERTY: "Property", ESOP: "ESOPs", PMS: "PMS", CASH: "Cash in hand"}
 
 
 def asset_type_of(kind: str, metadata: object) -> str | None:

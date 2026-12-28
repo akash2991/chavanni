@@ -1797,6 +1797,7 @@ const AppRoot: React.FC = () => {
               privacy={privacy}
               themeKey={themeKey}
               range={{ period: selectedPeriod, setPeriod: setSelectedPeriod }}
+              onDataChanged={refreshData}
               sampleMode={dataMode === "sample"}
               launchMode={auth.launch_mode ?? "web"}
               onOpenBackups={() => {
@@ -1859,6 +1860,8 @@ const AppRoot: React.FC = () => {
               onBulkDeleteEvents={handleBulkDeleteEvents}
               summary={holdingsSummary}
               accounts={meta?.accounts || []}
+              onDataChanged={refreshData}
+              onNavigate={navigateFromSummary}
               notice={holdingsNotice}
             />
             </>

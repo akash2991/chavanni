@@ -42,6 +42,11 @@ from chavanni.core.bank.money import BANK_LABEL, BankMoney, bank_total_on
 from chavanni.core.clock import add_months
 from chavanni.core.config import Config
 from chavanni.core.jobs import latest_feed_check, latest_feed_data_date
+from chavanni.core.ledger.cash_in_hand import (
+    CashInHand,
+    cash_in_hand_in_scope,
+    cash_in_hand_on,
+)
 from chavanni.core.ledger.engine import (
     compute_holdings,
     compute_reconcile,
@@ -281,11 +286,19 @@ def period_start(period: str, today: date) -> date:
     return date(2000, 1, 1)
 
 
+def _money_on(
+    accounts: Sequence[BankMoney], cash: Sequence[CashInHand], day: date
+) -> Decimal | None:
+    known = [v for v in (bank_total_on(accounts, day), cash_in_hand_on(cash, day)) if v is not None]
+    return sum(known, ZERO) if known else None
+
+
 def _bank_only_series(
-    ledger: Ledger, accounts: Sequence[BankMoney], loans: Sequence[LoanPart], start: date, today: date
+    ledger: Ledger, accounts: Sequence[BankMoney], cash: Sequence[CashInHand],
+    loans: Sequence[LoanPart], start: date, today: date,
 ) -> list[TwrPointData]:
-    """Net worth over time of someone with money in a bank and no holding ever. Nothing is invested."""
-    known = [b.days[0] for b in accounts if b.days and b.days[0] <= today]
+    """Net worth over time of someone with only bank money or cash in hand, ever. Nothing is invested."""
+    known = [m.days[0] for m in (*accounts, *cash) if m.days and m.days[0] <= today]
     if not known:
         return []
     first = max(start, min(known))
@@ -293,11 +306,11 @@ def _bank_only_series(
     return [
         TwrPointData(
             as_of=day.isoformat(), portfolio_value=_s(value - (off.net if off is not None else ZERO)),
-            invested="0.00", twr_pct=None, benchmark_pct=None, bank_value=_s(value),
+            invested="0.00", twr_pct=None, benchmark_pct=None, bank_value=_s(bank_total_on(accounts, day)),
             loans_value=_s(off.net if off is not None else None),
         )
         for day in days
-        if (value := bank_total_on(accounts, day)) is not None
+        if (value := _money_on(accounts, cash, day)) is not None
         for off in (loan_totals(ledger, loans, day),)
     ]
 
@@ -686,6 +699,7 @@ def compute_overview(
     bank = bank_in_net_worth(
         ledger, today=today, staleness=staleness, pan=pan or None, bucket=bucket
     )
+    cash = cash_in_hand_in_scope(ledger, pan=pan or None, bucket=bucket)
     loan_parts = loans_in_scope(ledger, pan=pan or None, bucket=bucket)
     is_empty_ov = (
         not holdings_list and not has_events_ov and not scope_mismatches and not bank.accounts
@@ -788,7 +802,9 @@ def compute_overview(
             cost_txt = "all of it in bank accounts"
         elif holdings_list and all(h.balance_only for h in holdings_list):
             cost_txt = (
-                "gain is unknown on cash at US brokers"
+                "all of it in cash"
+                if any(h.cash_in_hand for h in holdings_list)
+                else "gain is unknown on cash at US brokers"
                 if all(h.us_wallet for h in holdings_list)
                 else "gain is unavailable for FD snapshots"
             )
@@ -940,8 +956,10 @@ def compute_overview(
             f" XIRR and TWR also leave out {n_price_missing} instrument"
             f"{'s' if n_price_missing != 1 else ''} with no price."
         )
-    if any(h.balance_only and not h.us_wallet for h in holdings_list):
+    if any(h.balance_only and not h.is_cash for h in holdings_list):
         lead += " FD snapshot balances count toward net worth. Invested, gain, XIRR and TWR omit them."
+    if any(h.cash_in_hand for h in holdings_list):
+        lead += " Cash in hand counts toward net worth. Invested, gain, XIRR and TWR omit it."
     if any(h.us_wallet for h in holdings_list):
         lead += (
             " Cash at US brokers counts in rupees, with the shares bought from it: money goes in when "
@@ -1111,7 +1129,7 @@ def compute_overview(
             TwrPointData(
                 as_of=p.as_of.isoformat(),
                 portfolio_value=_s(
-                    p.portfolio_value + (bank_total_on(bank.accounts, p.as_of) or ZERO)
+                    p.portfolio_value + (_money_on(bank.accounts, cash, p.as_of) or ZERO)
                     - (off.net if off is not None else ZERO)
                 )
                 or "0.00",
@@ -1124,7 +1142,7 @@ def compute_overview(
             for p in twr_res.points
             for off in (loan_totals(ledger, loan_parts, p.as_of),)
         ]
-        or _bank_only_series(ledger, bank.accounts, loan_parts, start_d, today),
+        or _bank_only_series(ledger, bank.accounts, cash, loan_parts, start_d, today),
         recent_events=recent,
         risk_notes=list(notes),
         holdings_count=len(holdings_list),

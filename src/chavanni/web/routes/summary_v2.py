@@ -5,12 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from chavanni.core.analytics.exposure import (
     BANK_ACCOUNTS,
     CASH,
+    CASH_TYPES,
     MUTUAL_FUNDS,
     US_WALLET,
     Money,
@@ -23,8 +24,10 @@ from chavanni.core.analytics.summary import filters_by_label, share_pct
 from chavanni.core.bank.money import bank_in_scope, without_pan
 from chavanni.core.clock import today_ist
 from chavanni.core.ledger.cache import LedgerCache
+from chavanni.core.ledger.cash_in_hand import set_cash_in_hand
 from chavanni.core.ledger.engine import foreign_holding_breakdowns
 from chavanni.core.ledger.models import ZERO, ForeignHoldingBreakdown, HoldingSummary
+from chavanni.core.ledger.mutations import parse_event_date, parse_event_decimal
 from chavanni.core.ledger.us_wallet import wallets_in_scope
 from chavanni.core.log_redaction import redact_text
 from chavanni.web.auth import require_full_session
@@ -37,6 +40,7 @@ from chavanni.web.schemas import (
     LoansInNetWorthDto,
     OverviewResponse,
     QualityDto,
+    SqliteId,
 )
 
 router = APIRouter()
@@ -93,7 +97,7 @@ class AssetPartDto(BaseModel):
     )
     bank_account_id: int | None = None
     as_of: str | None = Field(
-        default=None, description="Of a bank account: the last day its newest statement covers."
+        default=None, description="Of a bank account: the last day its newest statement covers. Of cash in hand: the day it was entered for."
     )
     old: bool = Field(default=False, description="Whether that statement is old.")
 
@@ -123,10 +127,22 @@ class AssetTypeSplitDto(BaseModel):
     )
 
 
+class ExposureGroupDto(BaseModel):
+    """Parts that belong together, such as the kinds of cash in Liquid."""
+
+    label: str
+    parts: list[str] = Field(description="Labels of `parts`, which come first there.")
+    market_value: str | None
+    share_pct: str | None
+
+
 class ExposureDto(BaseModel):
     filter: str | None = Field(description="The narrowest of `filters` that shows all of it.")
     parts: list[ExposurePartDto] = Field(description="Largest first. They add up to its value.")
     split: AssetTypeSplitDto | None = Field(description="By person or holding. Null for an asset.")
+    group: ExposureGroupDto | None = Field(
+        default=None, description="Set for Liquid when it has funds besides cash."
+    )
 
 
 class SummaryV2Response(BaseModel):
@@ -208,7 +224,7 @@ def get_summary_v2(
     held_parts = _held_parts(ledger_cache, whole, pan, bucket)
     qualities = {row.label: row.quality for row in whole.investment_rows}
 
-    def held_as(row: AllocationRowDto) -> list[ExposurePartDto]:
+    def held_as(row: AllocationRowDto) -> tuple[list[ExposurePartDto], ExposureGroupDto | None]:
         """An asset by investment type."""
         parts = _parts(row, [(h.investment, h) for h in held_parts if h.asset == row.label])
         for part in parts:
@@ -216,7 +232,7 @@ def get_summary_v2(
                 part.quality = qualities.get(part.label)
             if row.label == CASH and part.label == MUTUAL_FUNDS:
                 part.label = "Liquid mutual funds"
-        return parts
+        return (parts, None) if row.label != CASH else _with_cash_first(parts, row)
 
     if len(rows_of) + len(holders) > 1 or no_owner is not None:
         splits = {
@@ -255,10 +271,12 @@ def get_summary_v2(
         assets={
             row.label: ExposureDto(
                 filter=asset_filters.get(row.label),
-                parts=held_as(row),
+                parts=parts,
                 split=None,
+                group=group,
             )
             for row in whole.asset_rows
+            for parts, group in (held_as(row),)
         },
     )
 
@@ -287,20 +305,23 @@ def _held_parts(
         )
         return [(h, native.get(h.instrument_id)) for h in rows]
 
-    # A wallet is one holding for everyone at a broker, so in the family's view it is shown by person.
-    held = [("", h, own) for h, own in held_by(pan) if pan or not h.us_wallet]
-    if pan is None and ledger.us_wallets:
+    # A wallet, or cash in hand, is one holding for everyone, so in the family's view it is by person.
+    held = [(pan, h, own) for h, own in held_by(pan) if pan or not h.is_cash]
+    if pan is None and (ledger.us_wallets or ledger.cash_in_hand):
         held += [
-            (f"{redact_text(ledger.pans[owner].label)}, ", h, own)
+            (owner, h, own)
             for owner in _in_family_order(ledger, ledger.pans)
             for h, own in held_by(owner)
-            if h.us_wallet
+            if h.is_cash
         ]
     out = []
-    for whose, h, own in held:
+    for owner, h, own in held:
+        whose = f"{redact_text(ledger.pans[owner].label)}, " if owner and owner != pan else ""
         asset = asset_held(ledger, h.instrument_id)
         notes = [note for note in (no_value_reason(h), asset.missing) if note]
         dto = AssetPartDto(
+            pan_id=ledger.pans[owner].pan_id if h.cash_in_hand and owner else None,
+            as_of=h.price_date.isoformat() if h.cash_in_hand and h.price_date else None,
             instrument_id=h.instrument_id,
             label=whose + redact_text(h.name),
             market_value=_s(h.market_value),
@@ -377,6 +398,21 @@ def _parts(row: AllocationRowDto, held: list[tuple[str, _Held]]) -> list[Exposur
     return out
 
 
+def _with_cash_first(
+    parts: list[ExposurePartDto], row: AllocationRowDto
+) -> tuple[list[ExposurePartDto], ExposureGroupDto | None]:
+    """Liquid as cash and then funds. Only one of the two needs no total of its own."""
+    cash = [p for p in parts if p.label in CASH_TYPES]
+    rest = [p for p in parts if p.label not in CASH_TYPES]
+    if not cash or not rest:
+        return parts, None
+    known = [v for p in cash if (v := _decimal(p.market_value)) is not None]
+    total = sum(known, ZERO) if known else None
+    return cash + rest, ExposureGroupDto(
+        label="Cash", parts=[p.label for p in cash], market_value=_s(total), share_pct=_share_text(total, row)
+    )
+
+
 def _largest_first(parts: list[AssetPartDto]) -> list[AssetPartDto]:
     return sorted(parts, key=lambda p: (p.market_value is None, -(_decimal(p.market_value) or ZERO)))
 
@@ -437,3 +473,72 @@ def _by_holding(row: AllocationRowDto, held: list[_Held]) -> AssetTypeSplitDto:
         by="account" if row.label == BANK_ACCOUNTS else "holding",
         parts=[h for part in parts for h in part.holdings],
     )
+
+
+class CashPersonDto(BaseModel):
+    pan_id: str
+    label: str
+
+
+class CashResponse(BaseModel):
+    """Bank balances, dollar cash at US brokers and cash in hand."""
+
+    as_of: str
+    market_value: str | None
+    quality: QualityDto
+    parts: list[ExposurePartDto] = Field(description="Largest first. Only those with something in them.")
+    people: list[CashPersonDto] = Field(description="Who cash in hand can be entered for.")
+
+
+class CashInHandRequest(BaseModel):
+    pan_id: str
+    amount: str = Field(max_length=32, description="All the cash there is on `day`, in rupees.")
+    day: str = Field(description="YYYY-MM-DD")
+    instrument_id: SqliteId | None = Field(
+        default=None, description="The cash it is a new amount of, when it has a name of its own."
+    )
+
+
+class CashInHandSaved(BaseModel):
+    instrument_id: int
+
+
+@router.get("/api/cash", response_model=CashResponse, tags=["portfolio"])
+def get_cash(request: Request, conn: DbDep, pan_id: str | None = Query(default=None)) -> CashResponse:
+    """All cash, by where it is and whose."""
+    ledger_cache, cfg = get_ledger_cache(request), get_config(request)
+    require_full_session(request, conn, cfg)
+    pan = _scope_pan(conn, pan_id)
+    ledger = ledger_cache.get_with_native(today_ist())[0]
+    whole = build_overview(ledger_cache, conn, cfg, pan, "cash", _PERIOD)
+    held = _held_parts(ledger_cache, whole, pan, "cash")
+    qualities = {row.label: row.quality for row in whole.investment_rows}
+    parts = [part for row in whole.asset_rows for part in _parts(row, [(h.investment, h) for h in held])]
+    for part in parts:
+        part.quality = qualities.get(part.label)
+    return CashResponse(
+        as_of=whole.as_of,
+        market_value=whole.net_worth,
+        quality=whole.net_worth_quality,
+        parts=parts,
+        people=[
+            CashPersonDto(pan_id=ledger.pans[p].pan_id, label=redact_text(ledger.pans[p].label))
+            for p in ([pan] if pan else _in_family_order(ledger, ledger.pans))
+        ],
+    )
+
+
+@router.post("/api/cash-in-hand", response_model=CashInHandSaved, tags=["portfolio"])
+def post_cash_in_hand(body: CashInHandRequest, request: Request, conn: DbDep) -> CashInHandSaved:
+    """Enter how much cash someone has on a day. Every earlier amount stays in the records."""
+    require_full_session(request, conn, get_config(request))
+    try:
+        instrument_id = set_cash_in_hand(
+            conn, body.pan_id, parse_event_date(body.day), parse_event_decimal("amount", body.amount),
+            body.instrument_id,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return CashInHandSaved(instrument_id=instrument_id)

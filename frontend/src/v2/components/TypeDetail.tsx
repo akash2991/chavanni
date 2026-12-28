@@ -4,7 +4,7 @@ import { QualityBadge } from "../../components/common/QualityBadge";
 import { Money } from "../../components/money/Money";
 import { Badge, Button, Card } from "../../components/ui";
 import { formatDayMonth } from "../../lib/istDate";
-import { BANK_ACCOUNTS, US_WALLET } from "../lib/assetTypes";
+import { BANK_ACCOUNTS, CASH_IN_HAND, US_WALLET } from "../lib/assetTypes";
 import { useCurrency } from "../lib/currency";
 import type { OverviewNavigate } from "../lib/navigate";
 import { AssetTypeSplit } from "./AssetTypeSplit";
@@ -26,10 +26,12 @@ const share = (of: { share_pct: string | null }) => (of.share_pct === null ? "â€
 const HeldAs: React.FC<{
   row: Row;
   parts: Part[];
+  /** Parts that also have a total together, before the others. */
+  group: Made["group"];
   colour: string;
   privacy: boolean;
   onNavigate: OverviewNavigate;
-}> = ({ row, parts, colour, privacy, onNavigate }) => {
+}> = ({ row, parts, group, colour, privacy, onNavigate }) => {
   const [whole, setWhole] = useState<string[]>([]);
   const view = useCurrency();
   return (
@@ -43,13 +45,31 @@ const HeldAs: React.FC<{
             <th className="num hidden sm:table-cell">Gain, not sold yet</th>
           </tr>
         </thead>
+        {group && (
+          <tbody>
+            <tr>
+              <th scope="rowgroup" className="border-b! border-rule! bg-transparent! py-2! text-left text-md! font-semibold!">
+                {group.label}
+              </th>
+              <td className="num text-md font-semibold">
+                <Money value={group.market_value} privacy={privacy} />
+                <div className="text-xs font-normal text-ink-muted sm:hidden">{share(group)}</div>
+              </td>
+              <td className="num hidden font-semibold sm:table-cell">{share(group)}</td>
+              <td className="hidden sm:table-cell" />
+            </tr>
+          </tbody>
+        )}
         {parts.map((part) => {
+          const inGroup = group?.parts.includes(part.label);
+          // Money in a bank or in hand has no gain, which isn't the same as one that isn't known.
+          const noGain = part.label === BANK_ACCOUNTS || part.label === CASH_IN_HAND;
           const all = whole.includes(part.label);
           const more = part.holdings.length - FEW;
           return (
             <tbody key={part.label}>
               <tr>
-                <th scope="rowgroup" className="border-b! border-rule! bg-transparent! py-2! text-left text-sm! font-semibold! whitespace-normal!">
+                <th scope="rowgroup" className={`border-b! border-rule! bg-transparent! ${inGroup ? "pl-6!" : ""} py-2! text-left text-sm! font-semibold! whitespace-normal!`}>
                   <span className="flex flex-wrap items-center gap-x-3">
                     {part.label}
                     {part.quality && <QualityBadge quality={part.quality} subject={part.label} compact />}
@@ -78,7 +98,7 @@ const HeldAs: React.FC<{
               </tr>
               {(all || more <= 1 ? part.holdings : part.holdings.slice(0, FEW)).map((h, i) => (
                 <tr key={i}>
-                  <td className="pl-6! whitespace-normal!">
+                  <td className={`${inGroup ? "pl-9!" : "pl-6!"} whitespace-normal!`}>
                     {h.instrument_id != null ? (
                       <Button
                         variant="link"
@@ -105,18 +125,21 @@ const HeldAs: React.FC<{
                         }
                       />
                     )}
+                    {h.bank_account_id == null && h.as_of && (
+                      <p className="text-xs text-ink-muted">Entered for {formatDayMonth(h.as_of)}</p>
+                    )}
                     {h.note && <p className="text-xs text-warning">{h.note}</p>}
                   </td>
                   <td className="num">
                     <TypeValue of={h} privacy={privacy} />
                     <div className="text-xs sm:hidden">
                       <div className="text-ink-muted">{share(h)}</div>
-                      <TypeGain of={h} privacy={privacy} />
+                      {!noGain && <TypeGain of={h} privacy={privacy} />}
                     </div>
                   </td>
                   <td className="num hidden sm:table-cell">{share(h)}</td>
                   <td className="num hidden sm:table-cell">
-                    <TypeGain of={h} privacy={privacy} inColumn />
+                    {!noGain && <TypeGain of={h} privacy={privacy} inColumn />}
                   </td>
                 </tr>
               ))}
@@ -211,7 +234,7 @@ const TypeDetail: React.FC<{
       />
     </>
   ) : (
-    <HeldAs row={row} parts={made.parts} colour={colour} privacy={privacy} onNavigate={onNavigate} />
+    <HeldAs row={row} parts={made.parts} group={made.group} colour={colour} privacy={privacy} onNavigate={onNavigate} />
   );
 
 export default TypeDetail;

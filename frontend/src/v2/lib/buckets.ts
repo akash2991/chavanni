@@ -17,6 +17,7 @@ export const ASSET_BUCKETS: readonly AssetBucket[] = [
   { id: "epf", label: "EPF" },
   { id: "ppf", label: "PPF" },
   { id: "fixed", label: "Fixed" },
+  { id: "cash", label: "Cash" },
   { id: "metals", label: "Metals" },
   { id: "property", label: "Property" },
 ];
