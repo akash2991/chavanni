@@ -25,6 +25,7 @@ import { useHoldingDetail } from "./hooks/useHoldingDetail";
 import { useLedgerData } from "./hooks/useLedgerData";
 import { useTheme } from "./theme/store";
 import type { InboxSubTab } from "./pages/InboxPage";
+import { filesTabIn, type FilesTab } from "./lib/filesPage";
 import {
   DEFAULT_SETTINGS_TAB,
   parseSettingsSubTab,
@@ -88,6 +89,7 @@ const ReconcileViewsPage = lazyPage(() =>
   import("./pages/ReconcileViewsPage").then((m) => ({ default: m.ReconcileViewsPage }))
 );
 const BankPage = lazyPage(() => import("./v2/pages/BankPage").then((m) => ({ default: m.BankPage })));
+const FilesPage = lazyPage(() => import("./v2/pages/FilesPage").then((m) => ({ default: m.FilesPage })));
 const SettingsPage = lazyPage(() =>
   import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage }))
 );
@@ -113,6 +115,7 @@ function loadPageFile(tab: NavTab) {
     health: DataHealthPage,
     tax: TaxPage,
     inbox: InboxPage,
+    files: FilesPage,
     reconcile: ReconcileViewsPage,
     bank: BankPage,
     overlap: OverlapRiskPage,
@@ -136,6 +139,7 @@ const TAB_LOADING_LABELS: Record<NavTab, string> = {
   health: "Checking data quality, sources, feeds & backups…",
   tax: "Computing capital gains & income schedules…",
   inbox: "Loading your Inbox…",
+  files: "Loading Import & export…",
   reconcile: "Comparing ledger balances against statements…",
   bank: "Loading bank transactions…",
   overlap: "Computing fund overlap & look-through exposure…",
@@ -227,6 +231,7 @@ const NAV_TABS: readonly NavTab[] = [
   "health",
   "tax",
   "inbox",
+  "files",
   "reconcile",
   "bank",
   "overlap",
@@ -268,6 +273,13 @@ function isLegacyInboxJobsUrl(hash: string, searchText: string, pathname = ""): 
   return tabParam === "jobs" || Boolean(jobParam);
 }
 
+/** Import used to be a tab of the Inbox, and links in alerts and bookmarks still say so. */
+function isOldImportUrl(hash: string, searchText: string, pathname: string): boolean {
+  const page = hash.replace("#", "").split("?")[0] || pathname.replace(/^\/+/, "").split("/")[0];
+  const tab = new URLSearchParams(searchText).get("tab") ?? new URLSearchParams(hash.split("?")[1] ?? "").get("tab");
+  return page === "inbox" && tab === "upload";
+}
+
 /** `#reconcile?view=units` opens the units check, `files` the source files; else it starts on Bank and investments. */
 function reconcileViewIn(hash: string): ReconcileView {
   const view = new URLSearchParams(hash.split("?")[1] ?? "").get("view");
@@ -280,6 +292,12 @@ function initialTab(): NavTab {
     isLegacyInboxJobsUrl(INITIAL_URL_STATE.hash, window.location.search, window.location.pathname)
   ) {
     return "settings";
+  }
+  if (
+    typeof window !== "undefined" &&
+    isOldImportUrl(INITIAL_URL_STATE.hash, window.location.search, window.location.pathname)
+  ) {
+    return "files";
   }
   const fromHash = INITIAL_URL_STATE.hash.replace("#", "").split("?")[0] as NavTab;
   if (NAV_TABS.includes(fromHash)) return fromHash;
@@ -315,8 +333,12 @@ const AppRoot: React.FC = () => {
   const [reconcileView, setReconcileView] = useState<ReconcileView>(() =>
     reconcileViewIn(INITIAL_URL_STATE.hash)
   );
-  // Reconcile asked for bank statements, so Bank opens on Import.
-  const [bankImport, setBankImport] = useState(false);
+  const [filesTab, setFilesTab] = useState<FilesTab>(() =>
+    filesTabIn(
+      new URLSearchParams(window.location.search).get("tab") ??
+        new URLSearchParams(INITIAL_URL_STATE.hash.split("?")[1] ?? "").get("tab")
+    )
+  );
   // What to look for on Bank, from the quick search. Never in the URL: it can be a payment reference.
   const [bankFind, setBankFind] = useState("");
   const [newPanLabel, setNewPanLabel] = useState("");
@@ -369,14 +391,14 @@ const AppRoot: React.FC = () => {
     };
   });
   const [inboxSubTab, setInboxSubTab] = useState<InboxSubTab>(() => {
-    if (typeof window === "undefined") return "upload";
+    if (typeof window === "undefined") return "review";
     const search = new URLSearchParams(window.location.search);
     const hashQuery = window.location.hash.includes("?")
       ? new URLSearchParams(window.location.hash.split("?")[1])
       : null;
     const tab = search.get("tab") ?? hashQuery?.get("tab");
-    if (tab === "review" || tab === "alerts" || tab === "upload" || tab === "history") return tab;
-    return "upload";
+    if (tab === "review" || tab === "alerts" || tab === "history") return tab;
+    return "review";
   });
   const [inboxSubTabExplicit, setInboxSubTabExplicit] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
@@ -385,7 +407,7 @@ const AppRoot: React.FC = () => {
       ? new URLSearchParams(window.location.hash.split("?")[1])
       : null;
     const tab = search.get("tab") ?? hashQuery?.get("tab");
-    return tab === "review" || tab === "alerts" || tab === "upload" || tab === "history";
+    return tab === "review" || tab === "alerts" || tab === "history";
   });
   const [inboxJob, setInboxJob] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
@@ -445,6 +467,8 @@ const AppRoot: React.FC = () => {
     setApiDataMode(dataMode);
   }, [dataMode]);
 
+  // Import & export works with the Inbox's data: the files imported so far.
+  const dataTab = tab === "files" ? "inbox" : tab;
   const {
     meta,
     overview,
@@ -469,6 +493,7 @@ const AppRoot: React.FC = () => {
     recoveryKeyStatus,
     secretNames,
     syncing,
+    syncFailed,
     tabLoading,
     tabError,
     tabDataStaleForChoice,
@@ -489,7 +514,7 @@ const AppRoot: React.FC = () => {
     resetData,
   } = useLedgerData({
     auth,
-    tab,
+    tab: dataTab,
     selectedPan,
     selectedBucket,
     selectedPeriod,
@@ -563,7 +588,7 @@ const AppRoot: React.FC = () => {
     if (signedIn) loadPageFile(tab);
   }, [signedIn, tab]);
 
-  const firstPageReady = signedIn && loadedTabs[tab];
+  const firstPageReady = signedIn && loadedTabs[dataTab];
   useEffect(() => {
     if (!firstPageReady) return;
     const timer = window.setTimeout(() => void loadPageFiles(), 1000);
@@ -724,6 +749,7 @@ const AppRoot: React.FC = () => {
     if (tab === "inbox") {
       params.push(`tab=${inboxSubTab}`);
     }
+    if (tab === "files") params.push(`tab=${filesTab}`);
     if (tab === "settings") {
       if (settingsSubTabRequest) {
         params.push(`tab=${settingsSubTabRequest}`);
@@ -739,7 +765,7 @@ const AppRoot: React.FC = () => {
     // Never carry a stale `pan=`/`pan_id=` query forward; migrate Inbox/Settings query state to the hash.
     const { search } = splitPanFromSearch(window.location.search);
     const cleanSearch = new URLSearchParams(search);
-    if (tab === "inbox" || tab === "settings") {
+    if (tab === "inbox" || tab === "files" || tab === "settings") {
       cleanSearch.delete("tab");
       cleanSearch.delete("job");
     }
@@ -759,7 +785,7 @@ const AppRoot: React.FC = () => {
       }
     }
     syncedRef.current = { tab, url: nextUrl };
-  }, [tab, selectedInstrumentId, inboxSubTab, inboxJob, settingsSubTabRequest, reconcileView]);
+  }, [tab, selectedInstrumentId, inboxSubTab, filesTab, inboxJob, settingsSubTabRequest, reconcileView]);
 
   // Clean pasted fragments and apply any opaque scope they carry.
   const [hashPanTick, setHashPanTick] = useState(0);
@@ -821,21 +847,19 @@ const AppRoot: React.FC = () => {
           return;
         }
         setInboxJob(null);
-        if (
-          hashTab === "review" ||
-          hashTab === "alerts" ||
-          hashTab === "upload" ||
-          hashTab === "history"
-        ) {
+        if (hashTab === "upload") {
+          setFilesTab("import");
+          setTab("files");
+          setHashPanTick((n) => n + 1);
+          return;
+        }
+        if (hashTab === "review" || hashTab === "alerts" || hashTab === "history") {
           setInboxSubTab(hashTab);
           setInboxSubTabExplicit(true);
         }
       }
-      if (
-        ["overview", "holdings", "health", "tax", "inbox", "reconcile", "bank", "overlap", "settings"].includes(nextTab)
-      ) {
-        setTab(nextTab);
-      }
+      if (NAV_TABS.includes(nextTab)) setTab(nextTab);
+      if (nextTab === "files") setFilesTab(filesTabIn(hashQuery?.get("tab")));
       if (nextTab === "reconcile") setReconcileView(reconcileViewIn(hash));
       if (nextTab === "settings") {
         const parts = settingsPathParts(hash);
@@ -904,6 +928,7 @@ const AppRoot: React.FC = () => {
           r: "reconcile",
           b: "bank",
           l: "overlap",
+          e: "files",
           s: "settings",
         };
         const target = map[e.key.toLowerCase()];
@@ -914,8 +939,8 @@ const AppRoot: React.FC = () => {
             setSettingsSubTabRequest(null);
             setInboxJob(null);
             setReconcileView("bank");
-            setBankImport(false);
             setBankFind("");
+            setFilesTab("import");
             setTab(target);
             if (target !== "holdings") {
               setSelectedInstrumentId(null);
@@ -1007,14 +1032,15 @@ const AppRoot: React.FC = () => {
       health: "health",
       tax: "tax",
       inbox: "inbox",
+      files: "files",
       reconcile: "reconcile",
       bank: "bank",
       overlap: "overlap",
       settings: "settings",
     };
-    const target = map[clean];
-    if (!target) return;
     const params = new URLSearchParams(queryPart || hashPart);
+    const target = clean === "inbox" && params.get("tab") === "upload" ? "files" : map[clean];
+    if (!target) return;
     const pid = params.get("pan_id");
     if (pid && hasPan(pid)) setSelectedPan(pid);
     else if (params.get("scope") === "family") setSelectedPan("");
@@ -1026,8 +1052,8 @@ const AppRoot: React.FC = () => {
       const view = params.get("view");
       setReconcileView(view === "bank" || view === "files" ? view : "units");
     }
-    setBankImport(false);
     setBankFind("");
+    if (target === "files") setFilesTab(filesTabIn(tabParam));
     if (target === "inbox") {
       const jobParam = params.get("job");
       if (jobParam || tabParam === "jobs") {
@@ -1036,7 +1062,7 @@ const AppRoot: React.FC = () => {
         setTab("settings");
         return;
       }
-      if (tabParam === "review" || tabParam === "alerts" || tabParam === "upload" || tabParam === "history") {
+      if (tabParam === "review" || tabParam === "alerts" || tabParam === "history") {
         setInboxSubTab(tabParam);
         setInboxSubTabExplicit(true);
       }
@@ -1102,6 +1128,11 @@ const AppRoot: React.FC = () => {
     setPolledOtherAlertCount(otherCount);
     if (version) setPolledAlertsVersion(version);
   }, []);
+
+  const openFiles = (next: FilesTab) => {
+    setFilesTab(next);
+    setTab("files");
+  };
 
   const qualityUi = useMemo(
     () => ({ privacy, navigate: (path: string) => leavePanel(() => navigateQualityPath(path)) }),
@@ -1279,7 +1310,7 @@ const AppRoot: React.FC = () => {
       : "Holding details";
 
   const panelContent =
-    tab === "holdings" && manualPanelOpen ? (
+    (tab === "holdings" || tab === "files") && manualPanelOpen ? (
       <ManualEventPanel
         open={true}
         pans={pans}
@@ -1431,6 +1462,10 @@ const AppRoot: React.FC = () => {
     </PageLoadErrorBoundary>
   ) : undefined;
 
+  // The newest check of any feed, or null when none ever worked.
+  const feedChecks = dataHealth?.freshness_chips?.filter((c) => c.source_kind.startsWith("sync-")) ?? [];
+  const lastSync =
+    feedChecks.length > 0 ? feedChecks.map((c) => c.last_checked_at ?? "").sort().at(-1) || null : undefined;
   const loadedScopeParams = new URLSearchParams(loadedScope || "");
   const loadedScopePan = loadedScopeParams.get("pan_id") || "";
   const loadedScopeBucket = loadedScopeParams.get("bucket") || "all";
@@ -1443,6 +1478,20 @@ const AppRoot: React.FC = () => {
     bankScope.extraOwners?.find((o) => o.value === bankScope.owner)?.label;
   const pagePan = tabDataStaleForChoice ? loadedScopePan : selectedPan;
   const pageBucket = tabDataStaleForChoice ? loadedScopeBucket : selectedBucket;
+
+  // The import of investment files is part of the Inbox's code, so a file waiting there can move to it.
+  const inboxShown = Boolean(loadedTabs.inbox) && (tab === "inbox" || (tab === "files" && filesTab === "import"));
+  const fyChoices = meta?.available_fys?.length ? meta.available_fys : [currentFyIst()];
+  const fyShown = selectedFy || meta?.current_fy || currentFyIst();
+  const openManualForm = () =>
+    leavePanel(() => {
+      openFiles("add");
+      setSelectedInstrumentId(null);
+      setPendingFix(null);
+      setManualPrefill(null);
+      setHoldingsNotice(null);
+      setManualPanelOpen(true);
+    });
 
   const signInAgain = sessionEnded && (
     <PageLoadErrorBoundary resetKey="auth">
@@ -1482,9 +1531,9 @@ const AppRoot: React.FC = () => {
           setSettingsSubTabRequest(null);
           setInboxJob(null);
           setReconcileView("bank");
-          setBankImport(false);
           setBankFind("");
           setNewPanLabel("");
+          setFilesTab("import");
           setTab(t);
           if (t !== "holdings") {
             setSelectedInstrumentId(null);
@@ -1495,7 +1544,8 @@ const AppRoot: React.FC = () => {
           }
         })
       }
-      extraOwners={bankScope.extraOwners}
+      // On Import & export a person is chosen, but no asset type.
+      extraOwners={bankScope.extraOwners ?? (tab === "files" ? [] : undefined)}
       pans={pans}
       selectedPan={bankScope.owner}
       onSelectPan={(pan) => leavePanel(() => bankScope.selectOwner(pan))}
@@ -1507,6 +1557,14 @@ const AppRoot: React.FC = () => {
       privacy={privacy}
       onTogglePrivacy={() => setPrivacy((v) => !v)}
       currency={currency}
+      sync={{
+        syncing,
+        failed: syncFailed,
+        checkedAt: lastSync,
+        sampleMode: dataMode === "sample",
+        onSync: () => void handleSyncAll(),
+        onShowFeeds: () => leavePanel(() => navigateQualityPath("/settings?tab=system")),
+      }}
       onOpenCommandPalette={() => {
         setShortcutsOpen(false);
         setPaletteOpen(true);
@@ -1559,7 +1617,7 @@ const AppRoot: React.FC = () => {
       />
       <PageLoadErrorBoundary resetKey={tab}>
         <React.Suspense fallback={<LoadingCard message={TAB_LOADING_LABELS[tab]} />}>
-          {!loadedTabs[tab] ? (
+          {!loadedTabs[dataTab] ? (
             tabError ? (
               <PageErrorCard message={tabError} onRetry={() => void refreshData()} />
             ) : (
@@ -1667,7 +1725,6 @@ const AppRoot: React.FC = () => {
               pluginsRefresh={pluginsRefresh}
               privacy={privacy}
               themeKey={themeKey}
-              syncing={syncing}
               selectedPeriod={selectedPeriod}
               onSelectPeriod={setSelectedPeriod}
               sampleMode={dataMode === "sample"}
@@ -1680,17 +1737,14 @@ const AppRoot: React.FC = () => {
                 setManualPanelOpen(false);
                 setTab("settings");
               }}
-              onOpenManual={() => {
-                setTab("holdings");
-                setSelectedInstrumentId(null);
-                setManualPrefill(null);
-                setHoldingsNotice(null);
-                setManualPanelOpen(true);
-              }}
               onEnterSample={handleEnterSample}
               onNavigate={(nextTab, extra) => {
                 if (extra?.panId) setSelectedPan(extra.panId);
                 if (extra?.instrumentId) setSelectedInstrumentId(extra.instrumentId);
+                if (extra?.inboxTab === "upload") {
+                  openFiles("import");
+                  return;
+                }
                 if (extra?.inboxTab) {
                   setInboxSubTab(extra.inboxTab);
                   setInboxSubTabExplicit(true);
@@ -1713,7 +1767,6 @@ const AppRoot: React.FC = () => {
                   setBannerError(e instanceof Error ? e.message : "Failed to update note");
                 }
               }}
-              onSyncAll={handleSyncAll}
             />
           )}
 
@@ -1737,7 +1790,6 @@ const AppRoot: React.FC = () => {
               selectedInstrumentId={selectedInstrumentId}
               bucket={pageBucket}
               privacy={privacy}
-              sampleMode={dataMode === "sample"}
               onSelectInstrument={(id) =>
                 leavePanel(() => {
                   setManualPanelOpen(false);
@@ -1745,31 +1797,11 @@ const AppRoot: React.FC = () => {
                   setSelectedInstrumentId(id);
                 })
               }
-              onOpenManualPanel={() =>
-                leavePanel(() => {
-                  setSelectedInstrumentId(null);
-                  setPendingFix(null);
-                  setManualPrefill(null);
-                  setHoldingsNotice(null);
-                  setManualPanelOpen(true);
-                })
-              }
-              onOpenInbox={() =>
-                leavePanel(() => {
-                  setSelectedInstrumentId(null);
-                  setPendingFix(null);
-                  setManualPanelOpen(false);
-                  setInboxSubTab("upload");
-                  setInboxSubTabExplicit(true);
-                  setTab("inbox");
-                })
-              }
               onEditEvent={handleEditEvent}
               onDeleteEvent={handleDeleteEvent}
               onBulkDeleteEvents={handleBulkDeleteEvents}
               summary={holdingsSummary}
               accounts={meta?.accounts || []}
-              onDataChanged={refreshData}
               notice={holdingsNotice}
             />
           )}
@@ -1780,19 +1812,14 @@ const AppRoot: React.FC = () => {
               pans={pans}
               selectedPan={pagePan}
               onSelectPan={(pan) => leavePanel(() => setSelectedPan(pan))}
-              availableFys={
-                meta?.available_fys && meta.available_fys.length > 0
-                  ? meta.available_fys
-                  : [currentFyIst()]
-              }
-              selectedFy={selectedFy || meta?.current_fy || currentFyIst()}
+              availableFys={fyChoices}
+              selectedFy={fyShown}
               onSelectFy={setSelectedFy}
               gains={gains}
               harvest={harvest}
               income={income}
               taxLabels={taxLabels}
               privacy={privacy}
-              sampleMode={dataMode === "sample"}
               themeKey={themeKey}
               onEditEvent={handleEditEvent}
               onSaveResidency={handleSaveResidency}
@@ -1804,7 +1831,6 @@ const AppRoot: React.FC = () => {
                   setSelectedInstrumentId(instrumentId);
                 })
               }
-              onError={(message) => setBannerError(message)}
             />
             </KeepsCurrency>
           )}
@@ -1823,11 +1849,6 @@ const AppRoot: React.FC = () => {
                 privacy={privacy}
                 owner={bankScope.owner}
                 ownerLabel={ownerLabel}
-                onImportStatements={() => {
-                  setBankImport(true);
-                  setBankFind("");
-                  setTab("bank");
-                }}
                 units={
                   <ReconcilePage
                     rows={reconcileRows}
@@ -1850,8 +1871,6 @@ const AppRoot: React.FC = () => {
                 privacy={privacy}
                 themeKey={themeKey}
                 owner={bankScope.owner}
-                onImported={bankScope.refreshOwners}
-                startOnImport={bankImport}
                 findText={bankFind}
                 onOpenHolding={(instrumentId) => {
                   setSelectedInstrumentId(instrumentId);
@@ -1875,6 +1894,28 @@ const AppRoot: React.FC = () => {
                 await apiJson(`/api/jobs/${encodeURIComponent(jobName)}/run`, { method: "POST" });
                 await refreshData();
               }}
+            />
+          )}
+
+          {tab === "files" && (
+            <FilesPage
+              tab={filesTab}
+              onTab={(next) => leavePanel(() => {
+                setManualPanelOpen(false);
+                setFilesTab(next);
+              })}
+              pans={pans}
+              selectedPan={selectedPan}
+              onSelectPan={(pan) => leavePanel(() => setSelectedPan(pan))}
+              availableFys={fyChoices}
+              selectedFy={fyShown}
+              onSelectFy={setSelectedFy}
+              sampleMode={dataMode === "sample"}
+              privacy={privacy}
+              onAddManual={openManualForm}
+              notice={holdingsNotice}
+              onDataChanged={refreshData}
+              onBankImported={bankScope.refreshOwners}
             />
           )}
 
@@ -2073,10 +2114,8 @@ const AppRoot: React.FC = () => {
             </>
           )}
           {/* Unfinished import work stays, asleep, while the person looks at another page. */}
-          {((tab === "inbox" && loadedTabs.inbox) || inboxUnfinished) && (
-            <React.Activity
-              mode={tab === "inbox" && loadedTabs.inbox ? "visible" : "hidden"}
-            >
+          {(inboxShown || inboxUnfinished) && (
+            <React.Activity mode={inboxShown ? "visible" : "hidden"}>
             <KeepsCurrency note="Amounts here stay in the currency your files give.">
             <InboxPage
               unfinishedRef={unfinishedImport}
@@ -2085,12 +2124,16 @@ const AppRoot: React.FC = () => {
               pans={pans}
               accounts={meta?.accounts || []}
               staleChips={dataHealth?.freshness_chips?.filter((c) => c.stale) || []}
-              activeSubTab={inboxSubTab}
+              activeSubTab={tab === "files" ? "upload" : inboxSubTab}
               pendingReviewCount={pendingReviewCount}
               reviewQueueVersion={reviewQueueVersion}
               activeAlertCount={activeAlertCount}
               alertsVersion={alertsVersion}
               onChangeSubTab={(next) => {
+                if (next === "upload") {
+                  openFiles("import");
+                  return;
+                }
                 setInboxSubTab(next);
                 setInboxSubTabExplicit(true);
                 setInboxJob(null);
@@ -2199,15 +2242,7 @@ const AppRoot: React.FC = () => {
         })
       }
       onSelectPan={(pan) => leavePanel(() => setSelectedPan(pan))}
-      onOpenManual={() =>
-        leavePanel(() => {
-          setTab("holdings");
-          setSelectedInstrumentId(null);
-          setManualPrefill(null);
-          setHoldingsNotice(null);
-          setManualPanelOpen(true);
-        })
-      }
+      onOpenManual={openManualForm}
       onSyncAll={handleSyncAll}
       onTogglePrivacy={() => setPrivacy((v) => !v)}
       sampleMode={dataMode === "sample"}

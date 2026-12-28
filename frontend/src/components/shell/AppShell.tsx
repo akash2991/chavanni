@@ -10,6 +10,7 @@ import {
   PieChart,
   RefreshCw,
   Settings,
+  Upload,
 } from "../ui/icons";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ASSET_BUCKETS, METAL_BUCKETS, topBucket, type AssetBucket } from "../../lib/buckets";
@@ -24,6 +25,7 @@ import {
   SearchButton,
   SidebarFoot,
 } from "../../v2/components/shell/SidebarControls";
+import type { SyncState } from "../../v2/components/shell/SyncFeeds";
 import { Badge, Button, SegmentedControl, Select, Spinner } from "../ui";
 
 export type NavTab =
@@ -32,6 +34,7 @@ export type NavTab =
   | "health"
   | "tax"
   | "inbox"
+  | "files"
   | "reconcile"
   | "bank"
   | "overlap"
@@ -63,6 +66,7 @@ export interface AppShellProps {
   privacy: boolean;
   onTogglePrivacy: () => void;
   currency: CurrencySwitchState;
+  sync: SyncState;
   onLogout: () => void;
   dataMode?: "real" | "sample";
   sampleMode?: boolean;
@@ -105,6 +109,7 @@ const NAV_GROUPS: Array<{
       { id: "inbox", label: "Inbox", shortLabel: "Inbox", icon: Inbox },
       { id: "reconcile", label: "Reconcile", shortLabel: "Reconcile", icon: ArrowLeftRight },
       { id: "bank", label: "Bank", shortLabel: "Bank", icon: Landmark },
+      { id: "files", label: "Import & export", shortLabel: "Files", icon: Upload },
     ],
   },
   {
@@ -137,6 +142,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   privacy,
   onTogglePrivacy,
   currency,
+  sync,
   onLogout,
   dataMode = "real",
   sampleMode = dataMode === "sample",
@@ -348,7 +354,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   );
 
   const mobilePrimaryTabs: NavTab[] = ["overview", "holdings", "health", "tax", "inbox"];
-  const mobileMoreTabs: NavTab[] = ["reconcile", "bank", "overlap", "settings"];
+  const mobileMoreTabs: NavTab[] = ["files", "reconcile", "bank", "overlap", "settings"];
 
   return (
     <div
@@ -465,6 +471,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             onLogout={onLogout}
             onOpenShortcuts={onOpenShortcuts}
             loading={loading}
+            sync={sync}
           />
         )}
       </aside>
@@ -695,7 +702,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 );
               })}
               </div>
-              <PhoneMoreControls currency={currency} onLogout={onLogout} />
+              <PhoneMoreControls currency={currency} onLogout={onLogout} sync={sync} />
             </div>
           )}
         </div>

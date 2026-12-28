@@ -14,7 +14,7 @@ import {
   taxGain,
   unitsLabel,
 } from "./testData";
-import { choose, optionNames } from "./uiChecks";
+import { choose, openAddForm, openFiles, optionNames } from "./uiChecks";
 
 async function disableBackgroundPrefetch(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -116,8 +116,8 @@ test("import preview and commit update Holdings and Overview without reloading",
     inr(holdingCost(HOLDING.initialUnits))
   );
 
-  await primaryNav(page).getByRole("button", { name: "Inbox" }).click();
-  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+  await primaryNav(page).getByRole("button", { name: "Import & export" }).click();
+  await expect(page.getByRole("heading", { name: "Import & export" })).toBeVisible();
   await page.evaluate(() => {
     (window as unknown as { __chavanniSamePage?: string }).__chavanniSamePage = "kept";
   });
@@ -152,8 +152,8 @@ test("undo removes the trade from Ledger events and restores Holdings units", as
   let holdingRow = page.getByRole("row", { name: new RegExp(HOLDING.name) });
   await expect(holdingRow).toContainText(unitsLabel(HOLDING.initialUnits));
 
-  await primaryNav(page).getByRole("button", { name: "Inbox" }).click();
-  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+  await primaryNav(page).getByRole("button", { name: "Import & export" }).click();
+  await expect(page.getByRole("heading", { name: "Import & export" })).toBeVisible();
   await uploadCsv(page, "chavanni-e2e-add.csv", ADD_BUY_CSV);
 
   await primaryNav(page).getByRole("button", { name: "Holdings" }).click();
@@ -185,8 +185,8 @@ test("a skipped conflict is remembered and shown as skipped before", async ({
   await signInWithCreateSession(appServer, page.context());
   await page.goto(appServer.url);
   await selectPan(page, panLabel(HOLDING.pan));
-  await primaryNav(page).getByRole("button", { name: "Inbox" }).click();
-  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+  await primaryNav(page).getByRole("button", { name: "Import & export" }).click();
+  await expect(page.getByRole("heading", { name: "Import & export" })).toBeVisible();
 
   const header = "account,pan,kind,isin,ticker,name,event_type,trade_date,quantity,price,amount,fees";
   const conflictRow = `${HOLDING.account},${HOLDING.pan},equity,,${HOLDING.ticker},${HOLDING.name},BUY,${HOLDING.buyDate},${HOLDING.initialUnits},105.00,${(
@@ -227,7 +227,7 @@ test("reading a file again shows the new units as soon as an answer changes", as
   await signInWithCreateSession(appServer, page.context());
   await page.goto(appServer.url);
   await selectPan(page, panLabel(HOLDING.pan));
-  await primaryNav(page).getByRole("button", { name: "Inbox" }).click();
+  await primaryNav(page).getByRole("button", { name: "Import & export" }).click();
 
   const name = "read-again.csv";
   const csv = [
@@ -244,6 +244,7 @@ test("reading a file again shows the new units as soon as an answer changes", as
   await page.getByRole("button", { name: /Commit 0 transactions/ }).click();
   await expect(page.getByText(/Committed 1 file: 0 transactions inserted/)).toBeVisible();
 
+  await primaryNav(page).getByRole("button", { name: "Inbox" }).click();
   await page.getByRole("tab", { name: /^History \(/ }).click();
   await page
     .getByRole("row", { name: new RegExp(name) })
@@ -283,9 +284,9 @@ test("matches the columns of an unknown CSV by keyboard and imports it", async (
   await signInWithCreateSession(appServer, page.context());
   await page.goto(appServer.url);
   const nav = primaryNav(page);
-  await nav.getByRole("button", { name: "Inbox" }).focus();
+  await nav.getByRole("button", { name: "Import & export" }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Import & export" })).toBeVisible();
 
   const name = "mapped-e2e.csv";
   const csv = [
@@ -424,12 +425,6 @@ test("shows the tax worksheet for one PAN and switches to another", async ({
   const taxCard = page.getByTestId("estimated-tax-card");
   await expect(taxCard).toContainText(inr(firstTax));
   await expect(page.getByText(second.name)).toHaveCount(0);
-  const packLink = page.getByRole("link", { name: /Download tax pack/ });
-  await expect(packLink).toBeVisible();
-  expect(await packLink.getAttribute("href")).toContain("pan_id=");
-  expect(await packLink.getAttribute("href")).not.toMatch(/[A-Za-z]{5}\d{4}[A-Za-z]/);
-  await expect(page.getByTestId("tax-pack-status")).toHaveText("Complete");
-
   await selectPan(page, panLabel(second.pan));
   const secondRow = page.getByRole("row", { name: new RegExp(second.name) });
   await expect(secondRow).toBeVisible();
@@ -437,14 +432,21 @@ test("shows the tax worksheet for one PAN and switches to another", async ({
   await expect(secondRow).toContainText(`+${inr(secondGain, 2)}`);
   await expect(taxCard).toContainText(inr(secondTax));
   await expect(page.getByText(first.name)).toHaveCount(0);
-  await expect(page.getByTestId("tax-pack-status")).toHaveText("Complete");
 
   // A person whose only sale has an unknown cost shows unknown tax as —, never ₹0.
   await selectPan(page, panLabel(UNKNOWN_TAX_PERSON.pan));
   await expect(page.getByText(UNKNOWN_TAX_PERSON.name).first()).toBeVisible();
   await expect(taxCard).toContainText("—");
   await expect(taxCard).not.toContainText("₹0");
+
+  // The tax pack for the same person and year is on Import & export.
+  await openFiles(page, "export");
+  const packLink = page.getByRole("link", { name: "Download: Tax pack" });
+  await expect(packLink).toHaveAttribute("href", new RegExp(`fy=${TAX_FY}&pan_id=`));
+  expect(await packLink.getAttribute("href")).not.toMatch(/[A-Za-z]{5}\d{4}[A-Za-z]/);
   await expect(page.getByTestId("tax-pack-status")).toHaveText("Incomplete: 1 thing missing");
+  await selectPan(page, panLabel(first.pan));
+  await expect(page.getByTestId("tax-pack-status")).toHaveText("Complete");
   expect(page.url()).not.toMatch(/[A-Za-z]{5}\d{4}[A-Za-z]/);
 });
 
@@ -524,7 +526,7 @@ test("privacy mode hides amounts on the Tax page", async ({ page, appServer }) =
 test("opens the panel to add a transaction", async ({ page, appServer }) => {
   await signInWithCreateSession(appServer, page.context());
   await page.goto(`${appServer.url}/holdings`);
-  await page.getByRole("button", { name: "Add transaction / asset" }).click();
+  await openAddForm(page);
   const panel = page.getByRole("complementary", { name: "Add manual transaction or asset" });
   await expect(panel.getByLabel(/Quantity|Units/).first()).toBeVisible();
 });
@@ -651,6 +653,7 @@ test("loads every page from the navigation", async ({ page, appServer }) => {
     ["Holdings", "Positions ("],
     ["Quality", "Quality"],
     ["Inbox", "Inbox"],
+    ["Import & export", "Add by hand"],
     ["Tax", "Tax & Schedule 112A"],
     ["Reconcile", "Bank and investments"],
     ["Look-through", "Look-through"],

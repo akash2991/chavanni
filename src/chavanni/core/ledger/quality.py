@@ -679,7 +679,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
         "Sale price unknown",
         "No sale price on the depository statement. Import the broker's tradebook.",
         UNKNOWN,
-        "/inbox",
+        "/inbox?tab=upload",
         "Import tradebook",
         statement="No sale price is recorded.",
     ),

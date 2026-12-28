@@ -49,7 +49,7 @@ function figureItems(data: OverviewResponse): Item[] {
   const statements = stale.filter((c) => !c.source_kind.startsWith("sync-"));
   if (feeds.length > 0) add("feeds", `Prices are out of date: ${names(feeds)}`, "Open sync", "/settings?tab=system");
   if (statements.length > 0) {
-    add("statements", `Statements are out of date: ${names(statements)}`, "Import", "/inbox?tab=upload");
+    add("statements", `Statements are out of date: ${names(statements)}`, "Open Import & export", "/files?tab=import");
   }
   for (const note of data.risk_notes.filter((n) => n.link_path.startsWith("/reconcile"))) {
     add(note.note_key, note.title, note.link_label, note.link_path);

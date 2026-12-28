@@ -458,7 +458,7 @@ def _eval_statement_stale(
                     body=(
                         f"Could not determine statement import age for {source_label} "
                         f"({acc_label}) because no import date is recorded. Import a fresh "
-                        "statement in Inbox."
+                        "statement in Import & export."
                     ),
                     link="/inbox?tab=upload",
                     figure_unknown=True,
@@ -478,7 +478,7 @@ def _eval_statement_stale(
                     body=(
                         f"{source_label} ({acc_label}) was last imported on "
                         f"{last_import.isoformat()} (import age {age_days} days, past the "
-                        f"{limit}-day limit). Import a newer statement in Inbox."
+                        f"{limit}-day limit). Import a newer statement in Import & export."
                     ),
                     link="/inbox?tab=upload",
                     figure_unknown=False,

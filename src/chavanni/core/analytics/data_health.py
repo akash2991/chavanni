@@ -427,7 +427,7 @@ def _statement_sources(
                     account_label=account_label,
                     explanation=(
                         "A newer statement is due under the staleness limit in Settings. "
-                        "Import it in Inbox → Import so recent activity is not missing."
+                        "Import it in Import & export so recent activity is not missing."
                     ),
                     detail=detail,
                     link_path=_link("/inbox", pan_id=pan_id, tab="upload"),
@@ -1640,7 +1640,7 @@ def _etrade_companion_file_items(
                     if missing.unread
                     else "Import G&L_Expanded.xlsx"
                     if missing.years
-                    else "Open Inbox"
+                    else "Open Import & export"
                 ),
             )
         )

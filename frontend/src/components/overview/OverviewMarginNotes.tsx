@@ -71,7 +71,7 @@ export const OverviewMarginNotes: React.FC<{
                 } else if (note.link_path.startsWith("/overlap")) {
                   onNavigate("overlap");
                 } else if (note.link_path.startsWith("/inbox")) {
-                  onNavigate("inbox");
+                  onNavigate("inbox", { inboxTab: "upload" });
                 } else {
                   onNavigate("holdings");
                 }

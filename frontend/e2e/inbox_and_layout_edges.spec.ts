@@ -103,8 +103,8 @@ test("the HDFC Bank panel summary gain fits inside its box at 390px", async ({ p
 });
 
 test("typing and choosing in the matching form keeps text and focus", async ({ page }) => {
-  await openApp(page, "/inbox");
-  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+  await openApp(page, "/files");
+  await expect(page.getByRole("heading", { name: "Import & export" })).toBeVisible();
   const name = "b3-typing.csv";
   const csv = [
     "Trade Date,Type,Stock Name,Ticker,Qty,Rate,Amount",
@@ -144,7 +144,7 @@ test("an import under review, with a very long file name, is still there after v
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await openApp(page, "/inbox");
+  await openApp(page, "/files");
   const csv = [
     "Trade Date,Type,Stock Name,Ticker,Qty,Rate,Amount",
     "05/06/2026,Purchase,Chavanni E2E Holding Ltd,CHVNE2E,1,100.00,100.00",
@@ -168,13 +168,13 @@ test("an import under review, with a very long file name, is still there after v
   await nav.getByRole("button", { name: "Holdings" }).click();
   await expect(page.getByRole("heading", { name: "Holdings", level: 1 })).toBeVisible();
   await expect(account).toBeHidden();
-  await nav.getByRole("button", { name: /^Inbox/ }).click();
+  await nav.getByRole("button", { name: "Import & export" }).click();
   await expect(account).toHaveValue("Father Demat");
 });
 
 test("a failed column read hides the old Still needed list until Try again succeeds", async ({ page }) => {
-  await openApp(page, "/inbox");
-  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+  await openApp(page, "/files");
+  await expect(page.getByRole("heading", { name: "Import & export" })).toBeVisible();
   let failPlan = false;
   await page.route("**/api/imports/mapping/plan", async (route) => {
     if (failPlan) {
@@ -214,8 +214,8 @@ test("a failed column read hides the old Still needed list until Try again succe
 });
 
 test("preview controls are locked while a two-file answer is pending, and a failed answer blocks Commit", async ({ page }) => {
-  await openApp(page, "/inbox");
-  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+  await openApp(page, "/files");
+  await expect(page.getByRole("heading", { name: "Import & export" })).toBeVisible();
   let delayNext = false;
   let failNext = false;
   await page.route("**/api/imports/preview", async (route) => {
@@ -303,8 +303,8 @@ test("preview controls are locked while a two-file answer is pending, and a fail
 });
 
 test("closing unchanged matching keeps Commit, and good files commit beside an unreadable one", async ({ page }) => {
-  await openApp(page, "/inbox");
-  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+  await openApp(page, "/files");
+  await expect(page.getByRole("heading", { name: "Import & export" })).toBeVisible();
 
   // (c) Change a matching field, close without continuing: the earlier matching and Commit stay.
   const mappedName = "n1-mapped.csv";

@@ -139,8 +139,6 @@ const page = (privacy = false, more: object = {}) => (
     privacy={privacy}
     themeKey="t"
     owner=""
-    startOnImport={false}
-    onImported={() => undefined}
     onOpenReconcile={() => undefined}
     onOpenHolding={() => undefined}
     {...more}
@@ -256,25 +254,19 @@ describe("BankPage", () => {
     expect(screen.getByText(/bank\.xlsx, row 7/)).toBeTruthy();
   });
 
-  it("says which months an account is missing, and adds statements there", async () => {
+  it("says which months an account is missing", async () => {
     serve();
     show();
     await openTab("Accounts");
     expect(await screen.findByText("1 Jul 2025 to 31 Aug 2025, the newest months")).toBeTruthy();
     expect(screen.getByText("Balances add up")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Add statements" }));
-    expect(screen.getByRole("button", { name: "Choose files" })).toBeTruthy();
   });
 
-  it("opens on adding statements when asked to, or when there are none", async () => {
-    serve();
-    show(false, { startOnImport: true });
-    expect(await screen.findByRole("button", { name: "Choose files" })).toBeTruthy();
-    cleanup();
+  it("says where to add statements when there are none", async () => {
     serve({ "/api/bank/overview": overview({ accounts: [] }) });
     show();
     expect(await screen.findByText("No bank statements yet")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Choose files" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Open Import & export/ }).getAttribute("href")).toBe("#files?tab=bank");
   });
 
   it("hides amounts, names, references and account digits in privacy mode", async () => {
@@ -345,8 +337,7 @@ describe("BankPage", () => {
     expect(document.activeElement).toBe(rows[1]);
     fireEvent.click(rows[1]);
     expect(screen.getByText("Missing: Ravi's bank statement.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Add a statement/ }));
-    expect(screen.getByRole("button", { name: "Choose files" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Open Import & export/ }).getAttribute("href")).toBe("#files?tab=bank");
   });
 
   it("shows equal payments as one line each and their investments once", async () => {
@@ -380,23 +371,5 @@ describe("BankPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show" }));
     expect(await screen.findByText(/for everyone/)).toBeTruthy();
     expect(sent(mock, "/api/bank/find").map((b) => b.owner)).toEqual(["p1", null]);
-  });
-
-  it("asks whose broker account a funds statement is before saving", async () => {
-    const file = {
-      file_name: "funds.xlsx", token: "t1", kind: "broker", bank: "Zerodha", last4: null,
-      owner_label: null, period_from: "2025-04-01", period_to: "2026-03-31", opening: "0.00",
-      money_in: "5000.00", money_out: "0.00", closing: "5000.00", row_count: 1, new_count: 1,
-      already_saved: 0, needs_owner: true, notes: [], problems: [],
-    };
-    const bad = { ...file, file_name: "bad.xlsx", token: null, needs_owner: false, problems: ["Row 7: no."] };
-    serve({ "/api/bank/import/preview": { files: [file, bad] } });
-    show(false, { startOnImport: true });
-    fireEvent.change(await screen.findByLabelText("Bank statement files"), {
-      target: { files: [new File(["x"], "funds.xlsx")] },
-    });
-    expect(await screen.findByText("Row 7: no.")).toBeTruthy();
-    const save = screen.getByRole("button", { name: "Save 1 file" }) as HTMLButtonElement;
-    expect(save.disabled).toBe(true);
   });
 });

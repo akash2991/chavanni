@@ -7,13 +7,13 @@ import { digitsHidden, HIDDEN, payeeText, type BankOverview } from "./bankText";
 import { CategoryPicker } from "./CategoryPicker";
 import { SourceFile } from "./SourceFile";
 import type { Decisions } from "./useDecisions";
+import { FilesLink } from "../../../components/common/FilesLink";
 
 export type Explained = components["schemas"]["BankExplainedDto"];
 
 export interface PaymentActions {
   decisions: Decisions;
   onOpenReconcile: () => void;
-  onAddStatement: () => void;
   onOpenHolding: (instrumentId: number) => void;
 }
 
@@ -62,7 +62,7 @@ export const PaymentDetail: React.FC<
     /** Its investments are already listed once, with the payments it shares them with. */
     listedAbove?: boolean;
   } & PaymentActions
-> = ({ payment: r, data, privacy, listedAbove = false, decisions, onOpenReconcile, onAddStatement, onOpenHolding }) => {
+> = ({ payment: r, data, privacy, listedAbove = false, decisions, onOpenReconcile, onOpenHolding }) => {
   const t = r.transaction;
   const category = t && (data.categories.find((c) => c.key === t.category)?.label ?? t.category);
   const others = t ? t.payee_count - 1 : 0;
@@ -81,9 +81,13 @@ export const PaymentDetail: React.FC<
           .map((x) => (
             <p key={x.text}>
               {digitsHidden(x.text, privacy)}{" "}
-              <Button variant="link" size="sm" onClick={x.action === "link" ? onOpenReconcile : onAddStatement}>
-                {x.action === "link" ? "Open Reconcile" : "Add a statement"} →
-              </Button>
+              {x.action === "link" ? (
+                <Button variant="link" size="sm" onClick={onOpenReconcile}>
+                  Open Reconcile →
+                </Button>
+              ) : (
+                <FilesLink tab="bank" />
+              )}
             </p>
           ))}
       </div>

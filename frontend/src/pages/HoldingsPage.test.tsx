@@ -48,8 +48,6 @@ const page = (
       bucket={bucket}
       privacy={privacy}
       onSelectInstrument={vi.fn()}
-      onOpenManualPanel={vi.fn()}
-      onOpenInbox={vi.fn()}
       onEditEvent={done}
       onDeleteEvent={done}
       onBulkDeleteEvents={done}
@@ -69,9 +67,10 @@ describe("HoldingsPage positions", () => {
     expect(screen.queryByTitle(/10,000/)).toBeNull();
   });
 
-  it("shows the NPS panel only under the All and NPS asset filters", () => {
+  it("shows the NPS panel only under the All and NPS asset filters", async () => {
+    // Nothing answers here, so the panel shows that it couldn't load.
     const { unmount } = page([]);
-    expect(screen.getByRole("region", { name: "NPS holdings" })).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "NPS holdings" })).toBeTruthy();
     unmount();
 
     const mutual = page([], { bucket: "mutual_funds" });
@@ -83,7 +82,7 @@ describe("HoldingsPage positions", () => {
     fixed.unmount();
 
     page([], { bucket: "nps" });
-    expect(screen.getByRole("region", { name: "NPS holdings" })).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "NPS holdings" })).toBeTruthy();
   });
 
   it("shows the owner next to same-named accounts in open lots and ledger events", () => {

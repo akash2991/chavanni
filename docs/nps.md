@@ -28,7 +28,7 @@ Automatic download of the daily Protean eGov (NPS CRA) bulk NAV file is **off by
 
 `https://www.npscra.proteantech.in/download/NAV_File_DDMMYYYY.zip`
 
-Turn it on only in **Holdings → NPS** with "Download NPS NAVs automatically". Nothing is requested before that. The switch sits beside one sentence describing the download and a link to the terms.
+Turn it on only in **Import & export → Add by hand** with "Download NPS NAVs automatically". Nothing is requested before that. The switch sits beside one sentence describing the download and a link to the terms.
 
 ### Terms
 
@@ -50,4 +50,4 @@ NPS Trust's `https://npstrust.org.in/nav-report-excel` is not used: it has no te
 
 ### Entering NAVs without the feed
 
-Use **Holdings → NPS → Enter NAV** (`POST /api/nps/schemes/{instrument_id}/nav`, stored with source `manual`), or import a full ledger archive whose `prices.csv` carries `protean_nps_nav`/`manual` rows. Missing or old NAVs appear in Quality as `price_missing`/`price_stale` like other holdings.
+Use **Import & export → Add by hand → Enter NAV** (`POST /api/nps/schemes/{instrument_id}/nav`, stored with source `manual`), or import a full ledger archive whose `prices.csv` carries `protean_nps_nav`/`manual` rows. Missing or old NAVs appear in Quality as `price_missing`/`price_stale` like other holdings.

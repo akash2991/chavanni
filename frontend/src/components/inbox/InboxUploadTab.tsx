@@ -350,7 +350,7 @@ export const InboxUploadTab: React.FC<{
                   <p className="text-ink-muted leading-relaxed">
                     Use the <strong>Chavanni CSV template</strong> above for bulk imports
                     (including NPS scheme columns), or add contributions and interest payouts
-                    directly from Holdings → Add transaction or the NPS panel.
+                    under Add by hand.
                   </p>
                 </div>
               </div>

@@ -8,6 +8,7 @@ import { count, payeeText, type BankOverview } from "./bankText";
 import { CategoryPicker } from "./CategoryPicker";
 import type { PaymentActions } from "./PaymentDetail";
 import { focusRow, Results } from "./Results";
+import { FilesLink } from "../../../components/common/FilesLink";
 
 type Found = components["schemas"]["BankFindResponse"];
 
@@ -27,7 +28,7 @@ export const FindPayment: React.FC<
     /** Whether results are showing, so the page can put its views away. */
     onSearching: (searching: boolean) => void;
   } & PaymentActions
-> = ({ data, owner, initialText, refreshToken, privacy, onSearching, onAddStatement, ...actions }) => {
+> = ({ data, owner, initialText, refreshToken, privacy, onSearching, ...actions }) => {
   const [typed, setTyped] = useState(initialText);
   const [everyone, setEveryone] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -66,10 +67,6 @@ export const FindPayment: React.FC<
   const type = (next: string) => {
     setTyped(next);
     setLimit(STEP);
-  };
-  const addStatement = () => {
-    type("");
-    onAddStatement();
   };
   const results = text ? found?.data : undefined;
   // Who and what the results on screen are for, while the next ones load.
@@ -162,9 +159,7 @@ export const FindPayment: React.FC<
             <Card className="p-5 text-ink-muted">
               No payment or investment record fits this. Try only the reference number, or only the amount and
               date. If it should be here, its statement may not be imported yet.{" "}
-              <Button variant="link" size="sm" onClick={addStatement}>
-                Add a statement →
-              </Button>
+              <FilesLink tab="bank" />
             </Card>
           )}
           {results.results.length > 0 && (
@@ -174,7 +169,6 @@ export const FindPayment: React.FC<
               rows={results.results}
               data={data}
               privacy={privacy}
-              onAddStatement={addStatement}
               {...actions}
             />
           )}

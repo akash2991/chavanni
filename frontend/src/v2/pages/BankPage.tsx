@@ -9,7 +9,7 @@ import { DataAgeProvider } from "../components/UpdatedOn";
 import { count, dayRange, type BankOverview } from "../components/bank/bankText";
 import { FindPayment } from "../components/bank/FindPayment";
 import { Categories, Months } from "../components/bank/Flows";
-import { ImportStatements } from "../components/bank/ImportStatements";
+import { FilesLink } from "../../components/common/FilesLink";
 import { Family, Friends } from "../components/bank/People";
 import { PeriodPicker } from "../components/bank/PeriodPicker";
 import { Review } from "../components/bank/Review";
@@ -25,22 +25,17 @@ export interface BankPageProps {
   themeKey: string;
   /** The person or HUF chosen in the header, or "" for the family. */
   owner: string;
-  /** Open on adding statements, as when Reconcile asks for them. */
-  startOnImport: boolean;
   /** Typed in the quick search, to look for as the page opens. */
   findText?: string;
-  /** Statements were saved, perhaps for an account holder not seen before. */
-  onImported: () => void;
   onOpenReconcile: () => void;
   onOpenHolding: (instrumentId: number) => void;
 }
 
 /** Money in and out of the bank accounts. Every figure comes from the server. */
 export const BankPage: React.FC<BankPageProps> = ({
-  privacy, owner, startOnImport, findText = "", onImported, onOpenReconcile, onOpenHolding,
+  privacy, owner, findText = "", onOpenReconcile, onOpenHolding,
 }) => {
-  const [view, setView] = useState<View>(startOnImport ? "accounts" : "overview");
-  const [importing, setImporting] = useState(startOnImport);
+  const [view, setView] = useState<View>("overview");
   const [period, setPeriod] = useState("latest");
   const [filters, setFilters] = useState(NO_FILTERS);
   const [searching, setSearching] = useState(findText !== "");
@@ -56,15 +51,7 @@ export const BankPage: React.FC<BankPageProps> = ({
   // Another period loads over the old figures, dimmed; another person's figures never stay.
   const data = loaded ?? (last?.owner === owner ? last.data : null);
   const empty = data !== null && data.accounts.length === 0;
-  const imported = () => {
-    changed();
-    onImported();
-  };
-  const addStatement = () => {
-    setImporting(true);
-    setView("accounts");
-  };
-  const actions = { decisions, onOpenReconcile, onAddStatement: addStatement, onOpenHolding };
+  const actions = { decisions, onOpenReconcile, onOpenHolding };
   // "Latest full month" is a month too, and the bars mark it.
   const month =
     data?.period.start && (period.startsWith("month:") || period.endsWith("month") || period === "latest")
@@ -82,14 +69,11 @@ export const BankPage: React.FC<BankPageProps> = ({
       {failed && <LoadError title="Bank transactions couldn't be loaded" message={failed} onRetry={retry} />}
       {!data && !failed && <Card className="h-64 animate-pulse" aria-busy="true" />}
       {data && empty && (
-        <>
-          <EmptyState title="No bank statements yet">
-            Add your statements to see where money came from and where it went, and to check every
-            investment against its bank payment. They stay on this computer, and your net worth, returns
-            and tax don&apos;t change.
-          </EmptyState>
-          <ImportStatements data={data} privacy={privacy} onImported={imported} />
-        </>
+        <EmptyState title="No bank statements yet" action={<FilesLink tab="bank" />}>
+          With your statements here, this page shows where money came from and where it went, and checks every
+          investment against its bank payment. They stay on this computer, and your net worth, returns and
+          tax don&apos;t change.
+        </EmptyState>
       )}
       {data && !empty && (
         <DataAgeProvider token={refreshToken} privacy={privacy}>
@@ -192,14 +176,7 @@ export const BankPage: React.FC<BankPageProps> = ({
               </>
             )}
             {view === "accounts" && (
-              <Accounts
-                data={data}
-                owner={owner}
-                privacy={privacy}
-                importing={importing}
-                onImporting={setImporting}
-                onImported={imported}
-              />
+              <Accounts data={data} owner={owner} privacy={privacy} />
             )}
           </div>
         </DataAgeProvider>

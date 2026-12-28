@@ -4,10 +4,8 @@ import { InfoTip } from "../../components/common/InfoTip";
 import { QualityBadge } from "../../components/common/QualityBadge";
 import { Money, ReturnBadge } from "../../components/money/Money";
 import { Button } from "../../components/ui";
-import { RefreshCw, Upload } from "../../components/ui/icons";
 import type { ScopedReport } from "../../hooks/useScopedReport";
 import { formatDayMonth } from "../../lib/istDate";
-import type { OverviewNavigate } from "../../lib/overview";
 import { screenText } from "../../lib/privacy";
 import { CONTRIBUTIONS_CARD_ID, REALIZED_CARD_ID } from "./cards";
 import { FigureCard } from "./FigureCard";
@@ -152,11 +150,7 @@ const PutInTile: React.FC<{ data: ContributionsResponse; privacy: boolean }> = (
 export const NetWorthCard: React.FC<{
   data: OverviewResponse;
   privacy: boolean;
-  syncing: boolean;
-  sampleMode: boolean;
-  onNavigate: OverviewNavigate;
-  onSyncAll: () => void;
-}> = ({ data, privacy, syncing, sampleMode, onNavigate, onSyncAll }) => {
+}> = ({ data, privacy }) => {
   const priced = (data.day_change_dates ?? []).map((d) => formatDayMonth(d)).join(", ");
   return (
     <FigureCard
@@ -195,24 +189,6 @@ export const NetWorthCard: React.FC<{
       {data.pending_bonus_note && (
         <p className="text-sm text-warning">{screenText(data.pending_bonus_note, privacy)}</p>
       )}
-      <div className="flex flex-wrap items-center gap-2 pt-2">
-        <Button
-          variant="primary"
-          icon={<Upload />}
-          onClick={() => onNavigate("inbox", { inboxTab: "upload" })}
-        >
-          Import statements
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={syncing || sampleMode}
-          title={sampleMode ? "Not available with sample data" : undefined}
-          onClick={onSyncAll}
-          icon={<RefreshCw className={syncing ? "animate-spin" : undefined} />}
-        >
-          {syncing ? "Syncing…" : "Sync feeds"}
-        </Button>
-      </div>
     </FigureCard>
   );
 };

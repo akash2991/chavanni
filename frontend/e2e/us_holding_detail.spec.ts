@@ -6,7 +6,7 @@ import {
   test,
   type AppServer,
 } from "./fixtures";
-import { addAxeFailures, addOverflowFailures } from "./uiChecks";
+import { addAxeFailures, addOverflowFailures, openAddForm, openHoldings } from "./uiChecks";
 
 let server: AppServer;
 
@@ -121,7 +121,7 @@ test("sample RSU holding and manual USD RSU vest + cover sale flow work in dark 
 
   // Add a USD RSU vest with sell-to-cover tax from the Add transaction drawer.
   await page.getByRole("button", { name: "Close panel" }).click();
-  await page.getByRole("button", { name: "Add transaction / asset" }).click();
+  await openAddForm(page);
   const addDrawer = page.getByRole("complementary", { name: "Add manual transaction or asset" });
   await expect(addDrawer).toBeVisible();
   await addDrawer.getByLabel("Event type").selectOption("RSU_VEST");
@@ -147,6 +147,7 @@ test("sample RSU holding and manual USD RSU vest + cover sale flow work in dark 
   await expect(addDrawer).toBeHidden();
 
   // Open the newly added holding and verify vest + cover sale appear, then delete the vest.
+  await openHoldings(page);
   await page.locator("table").getByText("Acme RSU Corp").first().click();
   const detailDrawer = page.getByRole("complementary", { name: "Acme RSU Corp" });
   await expect(detailDrawer.getByText("Cover sale").first()).toBeVisible();

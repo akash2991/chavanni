@@ -75,7 +75,7 @@ test("empty database: every page renders a neutral empty state", async ({ page }
 
   // First screen offers the two documented starting choices and links to the CAS sources.
   await expectMainReady(page);
-  await expect(page.getByRole("button", { name: "Import statements" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: /Open Import & export/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Explore with sample data" })).toBeVisible();
   await expect(page.locator('a[href*="camsonline"]')).toBeVisible();
   await expect(page.locator('a[href*="kfintech"]')).toBeVisible();
@@ -91,7 +91,7 @@ test("empty database: every page renders a neutral empty state", async ({ page }
 
   await goTab(page, "Quality");
   await expectMainReady(page);
-  await expect(page.getByRole("link", { name: "Import statements" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Open Import & export/ })).toBeVisible();
   await expectNoTechnicalTerms(page);
 
   await goTab(page, "Look-through");
@@ -258,14 +258,14 @@ test("sample mode is separate, labelled on every page, opens in two tabs and lea
   await expectNoTechnicalTerms(page);
   const syncFeeds = page.getByRole("button", { name: "Sync feeds" });
   await expect(syncFeeds).toBeDisabled();
-  await expect(syncFeeds).toHaveAttribute("title", "Not available with sample data");
+  await expect(syncFeeds).toHaveAttribute("title", /Not available with sample data/);
 
   // The same sign-in keeps working and the real installation still has no PANs.
   expect(emptyServer.runCli(["pans"])).toContain("No PANs yet");
   expect(emptyServer.runCli(["--sample", "pans"])).not.toContain("No PANs yet");
   expect(fs.existsSync(path.join(emptyServer.temp.root, "data", "sample", "chavanni.db"))).toBe(true);
 
-  const pages = ["Holdings", "Quality", "Look-through", "Inbox", "Reconcile", "Tax", "Settings", "Summary"];
+  const pages = ["Holdings", "Quality", "Look-through", "Inbox", "Import & export", "Reconcile", "Tax", "Settings", "Summary"];
   for (const button of pages) {
     await goTab(page, button);
     await expectMainReady(page);

@@ -6,7 +6,7 @@ Built-in extensions are Python shipped inside Chavanni. They use the same review
 
 | Built-in | What it does | You can… |
 | --- | --- | --- |
-| **MFCentral detailed CAS parser** | Parses MFCentral Detailed CAS PDFs (1 Jan 2023 onwards) in **Inbox → Import** | Use it automatically; it has no user toggle |
+| **MFCentral detailed CAS parser** | Parses MFCentral Detailed CAS PDFs (1 Jan 2023 onwards) in **Import & export** | Use it automatically; it has no user toggle |
 | **Corporate-action proposer** (`builtin:corporate_actions`) | Reads NSE corporate-action feeds and BSE-only bhavcopy data, then proposes splits, bonuses, ISIN changes, and notices in Inbox | Toggle off, **Run proposer now**, or replace it with an AI agent |
 | **Alert rules** | Five fixed typed checks over the ledger (112A headroom, stale statements, stale price feeds, holding concentration, corporate-action review) | Enable/disable and tune thresholds in Inbox → Alerts |
 

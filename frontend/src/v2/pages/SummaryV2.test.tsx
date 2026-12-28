@@ -80,11 +80,11 @@ afterEach(() => {
 
 const actions = {
   onSelectBucket: vi.fn(), onNavigate: vi.fn(), onSelectPeriod: vi.fn(),
-  onOpenManual: vi.fn(), onEnterSample: vi.fn(), onDismissNote: vi.fn(), onSyncAll: vi.fn(),
+  onEnterSample: vi.fn(), onDismissNote: vi.fn(),
 };
 const props = (over: Partial<SummaryV2Props> = {}): SummaryV2Props => ({
   data: DATA, panId: "", bucket: "all", privacy: false, themeKey: "t", selectedPeriod: "1Y",
-  syncing: false, ...actions, ...over,
+  ...actions, ...over,
 });
 const more = () => screen.getByRole("button", { name: "More" });
 
@@ -227,7 +227,7 @@ describe("SummaryV2", () => {
   it("offers the first steps when there is nothing yet, and asks for no figures", () => {
     render(<SummaryV2 {...props({ data: { ...DATA, holdings_count: 0 } })} />);
     expect(screen.queryByText("Needs attention")).toBeNull();
-    expect(screen.getByRole("button", { name: /import/i })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Import & export/ })).toBeTruthy();
     expect(fetched.some((url) => url.startsWith("/api/summary-v2"))).toBe(false);
   });
 });

@@ -607,7 +607,7 @@ def _evaluate(
                 if value is not None and value != "leave_out":
                     errors.add(
                         f"Type word {_quoted(display)} can only be left out; add it by hand under "
-                        "Holdings → Add transaction or as a corporate action."
+                        "Import & export → Add by hand or as a corporate action."
                     )
                     value = None
             if value is None:
@@ -621,7 +621,7 @@ def _evaluate(
             if restricted:
                 note = (
                     "Switches, dividends, bonuses and splits can only be left out. Add switches "
-                    "and dividends by hand under Holdings → Add transaction, and bonuses or "
+                    "and dividends by hand under Import & export → Add by hand, and bonuses or "
                     "splits as corporate actions."
                 )
             word_questions.append(
@@ -1918,7 +1918,7 @@ def _evaluate(
     if restricted_present:
         warnings.append(
             "Switches, dividends, bonuses and splits are not imported as transactions. Add "
-            "switches and dividends by hand under Holdings → Add transaction, and bonuses or "
+            "switches and dividends by hand under Import & export → Add by hand, and bonuses or "
             "splits as corporate actions."
         )
     if table.hidden_sheet and table.selected_sheet:

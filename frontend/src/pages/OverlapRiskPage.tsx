@@ -1,4 +1,4 @@
-import { RefreshCw, Upload } from "../components/ui/icons";
+import { RefreshCw } from "../components/ui/icons";
 import React, { useMemo, useState } from "react";
 import type { components } from "../api/schema";
 import { LedgerChart } from "../charts/LedgerChart";
@@ -12,7 +12,8 @@ import { OverlapMatrix } from "../components/overlap/OverlapMatrix";
 import { PlanAuditTable } from "../components/overlap/PlanAuditTable";
 import { UncoveredHoldingsTable } from "../components/overlap/UncoveredHoldingsTable";
 import { UnderlyingStocksTable } from "../components/overlap/UnderlyingStocksTable";
-import { Badge, Button, buttonClass, Callout, Card, type Tone } from "../components/ui";
+import { Badge, Button, Callout, Card, type Tone } from "../components/ui";
+import { FilesLink } from "../components/common/FilesLink";
 
 type LookThroughResponse = components["schemas"]["LookThroughResponse"];
 
@@ -140,12 +141,7 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
         </div>
         <EmptyState
           title="Nothing to look through yet"
-          action={
-            <a href="#inbox" className={buttonClass("primary", "md")}>
-              <Upload />
-              <span>Import statements</span>
-            </a>
-          }
+          action={<FilesLink />}
         >
           <p>
             Once you hold shares, ETFs or mutual funds, this page will show which companies they

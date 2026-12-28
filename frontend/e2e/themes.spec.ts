@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { disposeServer, expect, signInWithCreateSession, startServer, test, type AppServer } from "./fixtures";
-import { addAxeFailures, addOverflowFailures } from "./uiChecks";
+import { addAxeFailures, addOverflowFailures, openAddForm } from "./uiChecks";
 
 let server: AppServer;
 test.beforeAll(async () => {
@@ -58,7 +58,8 @@ test("a saved theme that arrives late leaves a half-filled form alone", async ({
     await route.continue();
   });
   await openWith(page, "quartz", "light", "/#holdings");
-  await page.getByRole("button", { name: "Add transaction" }).first().click();
+  await expect(page.getByRole("tab", { name: /^Positions/ })).toBeVisible();
+  await openAddForm(page);
   const panel = page.getByRole("complementary").filter({ has: page.locator("form") });
   // The panel puts the focus on its first control once it is open.
   await expect(panel.getByRole("combobox").first()).toBeFocused();
@@ -226,7 +227,7 @@ for (const [theme, name] of [["quartz", "Quartz"], ["glaze", "Glaze"], ["lime", 
 for (const theme of ["passbook", "quartz", "glaze", "lime", "sodium"]) {
   test(`${theme}: what blocks an import is readable beside the commit button`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await openWith(page, theme, "light", "/inbox");
+    await openWith(page, theme, "light", "/files");
     // A theme that arrives after the file is chosen waits for the next visit, and Passbook would be tested instead.
     if (theme !== "passbook") await expect(page.locator("html")).toHaveClass(new RegExp(theme));
     await page.locator('input[type="file"]').setInputFiles({

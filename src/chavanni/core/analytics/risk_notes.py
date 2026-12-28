@@ -516,7 +516,7 @@ def compute_risk_notes(
                     severity="warning",
                     title=f"Stale import: {label}",
                     body=f"Last import {age} days ago · limit {threshold} days.",
-                    link_path="/inbox",
+                    link_path="/inbox?tab=upload",
                     link_label="Update import",
                 )
             )

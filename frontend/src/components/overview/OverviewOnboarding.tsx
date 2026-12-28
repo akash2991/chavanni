@@ -1,7 +1,7 @@
-import { ArrowUpRight, Database, FileText, HardDrive, Plus, Upload } from "../ui/icons";
+import { ArrowUpRight, Database, HardDrive, Upload } from "../ui/icons";
 import React from "react";
 import type { components } from "../../api/schema";
-import type { OverviewNavigate } from "../../lib/overview";
+import { FilesLink } from "../common/FilesLink";
 import { Badge, Button, Card } from "../ui";
 
 type OverviewResponse = components["schemas"]["OverviewResponse"];
@@ -10,15 +10,11 @@ export const OverviewOnboarding: React.FC<{
   data: OverviewResponse;
   launchMode?: "start" | "web";
   onOpenBackups?: () => void;
-  onNavigate: OverviewNavigate;
-  onOpenManual: () => void;
   onEnterSample: () => Promise<void> | void;
 }> = ({
   data,
   launchMode = "web",
   onOpenBackups,
-  onNavigate,
-  onOpenManual,
   onEnterSample,
 }) => (
   <div className="space-y-6 max-w-5xl">
@@ -95,25 +91,12 @@ export const OverviewOnboarding: React.FC<{
           </li>
           <li>
             The PDF is emailed to the address registered in your folios, protected with the
-            password you set. Upload it in Inbox → Import statement; enter the password there or
+            password you set. Upload it in Import &amp; export; enter the password there or
             save it first in Settings → Security &amp; Secrets.
           </li>
         </ol>
 
-        <div className="flex flex-wrap items-center gap-2 pt-1">
-          <Button
-            variant="primary"
-            size="lg"
-            icon={<FileText />}
-            iconEnd={<ArrowUpRight />}
-            onClick={() => onNavigate("inbox", { inboxTab: "upload" })}
-          >
-            <span>Import statements</span>
-          </Button>
-          <Button size="lg" icon={<Plus />} onClick={onOpenManual}>
-            <span>Add a holding manually</span>
-          </Button>
-        </div>
+        <FilesLink />
         <p className="text-sm text-ink-muted leading-relaxed">
           Also accepts NSDL/CDSL demat statements, Zerodha, Groww, Kotak Neo, Kuvera and Upstox
           reports, CDSL Easi files, and any other CSV or Excel file.

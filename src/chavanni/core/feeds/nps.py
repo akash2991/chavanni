@@ -3,7 +3,7 @@
 The automatic download is off by default: the terms include both a clause against copying the
 information onto any networked computer and a separate clause about use in a networked computer
 environment, which does not clearly permit a self-hosted server to fetch it automatically. The
-user can switch it on in Holdings -> NPS (docs/nps.md has the terms and trade-offs). Until then
+user can switch it on in Import & export -> Add by hand (docs/nps.md has the terms and trade-offs). Until then
 this module makes no network request. The file itself is the same public ZIP for everyone and
 carries no personal data.
 
@@ -278,7 +278,7 @@ def sync_nps_nav(
         if settings.get("nps_nav_feed_enabled", "false") != "true":
             return {
                 "skipped": True,
-                "reason": "NPS NAV feed is off; turn it on in Holdings -> NPS.",
+                "reason": "NPS NAV feed is off; turn it on in Import & export -> Add by hand.",
                 "parsed_rows": 0,
                 "schemes_matched": 0,
                 "prices_upserted": 0,

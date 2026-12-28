@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../api/schema";
 import { OverviewPage, type OverviewPageProps } from "./OverviewPage";
@@ -66,7 +66,6 @@ function makeOverview(overrides: Partial<OverviewResponse> = {}): OverviewRespon
 
 function renderOverview(overrides: Partial<OverviewPageProps> = {}) {
   const onNavigate = vi.fn();
-  const onOpenManual = vi.fn();
   const onEnterSample = vi.fn();
   const utils = render(
     <OverviewPage
@@ -76,16 +75,15 @@ function renderOverview(overrides: Partial<OverviewPageProps> = {}) {
       selectedPeriod="ALL"
       onSelectPeriod={vi.fn()}
       onNavigate={onNavigate}
-      onOpenManual={onOpenManual}
       onEnterSample={onEnterSample}
       onDismissNote={vi.fn()}
-      onSyncAll={vi.fn()}
-      syncing={false}
       {...overrides}
     />
   );
-  return { ...utils, onNavigate, onOpenManual, onEnterSample };
+  return { ...utils, onNavigate, onEnterSample };
 }
+
+const filesLink = () => screen.getByRole("link", { name: /Open Import & export/ }).getAttribute("href");
 
 describe("OverviewPage empty states", () => {
   beforeEach(() => {
@@ -126,7 +124,7 @@ describe("OverviewPage empty states", () => {
   });
 
   it("shows stocks-specific empty state without CAMS steps or sample-data offer, even with no accounts", () => {
-    const { onNavigate, onOpenManual } = renderOverview({
+    renderOverview({
       bucket: "stocks",
       hasAccounts: false,
       data: makeOverview({ scope_label: "Family (All PANs) · Stocks" }),
@@ -136,15 +134,11 @@ describe("OverviewPage empty states", () => {
     expect(screen.queryByText(/CAMS/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /Explore with sample data/i })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: /Import statements/i }));
-    expect(onNavigate).toHaveBeenCalledWith("inbox", { inboxTab: "upload" });
-
-    fireEvent.click(screen.getByRole("button", { name: /Add a holding manually/i }));
-    expect(onOpenManual).toHaveBeenCalledTimes(1);
+    expect(filesLink()).toBe("#files?tab=import");
   });
 
-  it("routes empty NPS view to Holdings instead of the manual event form", () => {
-    const { onNavigate, onOpenManual } = renderOverview({
+  it("sends an empty NPS view to where NPS is added", () => {
+    renderOverview({
       bucket: "nps",
       hasAccounts: true,
       data: makeOverview({ scope_label: "Family (All PANs) · NPS" }),
@@ -154,12 +148,7 @@ describe("OverviewPage empty states", () => {
     expect(screen.queryByText(/CAMS/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /Explore with sample data/i })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: /Open NPS in Holdings/i }));
-    expect(onNavigate).toHaveBeenCalledWith("holdings");
-    expect(onOpenManual).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: /Import CSV in Inbox/i }));
-    expect(onNavigate).toHaveBeenCalledWith("inbox", { inboxTab: "upload" });
+    expect(filesLink()).toBe("#files?tab=add");
   });
 
   it.each([
@@ -167,7 +156,7 @@ describe("OverviewPage empty states", () => {
     { bucket: "mutual_funds", scopeLabel: "Family (All PANs) · MFs", heading: /No mutual funds/i },
     { bucket: "fixed_gold", scopeLabel: "Family (All PANs) · Fixed/Gold", heading: /No fixed-income or gold/i },
   ])("shows section-specific empty state for $bucket without sample-data offer", ({ bucket, scopeLabel, heading }) => {
-    const { onNavigate, onOpenManual } = renderOverview({
+    renderOverview({
       bucket,
       hasAccounts: true,
       data: makeOverview({ scope_label: scopeLabel }),
@@ -176,15 +165,11 @@ describe("OverviewPage empty states", () => {
     expect(screen.getByRole("heading", { level: 1, name: heading })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Explore with sample data/i })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: /Import statements/i }));
-    expect(onNavigate).toHaveBeenCalledWith("inbox", { inboxTab: "upload" });
-
-    fireEvent.click(screen.getByRole("button", { name: /Add a holding manually/i }));
-    expect(onOpenManual).toHaveBeenCalledTimes(1);
+    expect(filesLink()).toBe(bucket === "fixed_gold" ? "#files?tab=add" : "#files?tab=import");
   });
 
   it("shows empty-view guidance for an empty selected PAN when the ledger already has accounts", () => {
-    const { onNavigate } = renderOverview({
+    renderOverview({
       bucket: "all",
       selectedPan: "pan-2",
       hasAccounts: true,
@@ -194,8 +179,7 @@ describe("OverviewPage empty states", () => {
     expect(screen.getByRole("heading", { level: 1, name: /No holdings/i })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Explore with sample data/i })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: /Import statements/i }));
-    expect(onNavigate).toHaveBeenCalledWith("inbox", { inboxTab: "upload" });
+    expect(filesLink()).toBe("#files?tab=import");
   });
 
   it("never offers sample-data onboarding when already in sample mode", () => {
@@ -237,6 +221,5 @@ describe("OverviewPage empty states", () => {
 
     expect(screen.queryByRole("heading", { level: 1, name: /No stocks/i })).toBeNull();
     expect(screen.queryByRole("heading", { level: 1, name: /Start with your statements/i })).toBeNull();
-    expect(screen.getByRole("button", { name: /Sync feeds/i })).toBeTruthy();
   });
 });

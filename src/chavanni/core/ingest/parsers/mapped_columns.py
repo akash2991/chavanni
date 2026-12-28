@@ -1253,7 +1253,7 @@ def _nps_notice_for(columns: list[str]) -> str | None:
         + ", ".join(hits[:5])
         + (" and others" if len(hits) > 5 else "")
         + "). Column mapping imports shares/ETFs and mutual funds only; it does not offer NPS "
-        "contributions or scheme changes. Add those from Holdings → NPS, or use the Chavanni "
+        "contributions or scheme changes. Add those from Import & export → Add by hand, or use the Chavanni "
         "CSV NPS columns."
     )
 

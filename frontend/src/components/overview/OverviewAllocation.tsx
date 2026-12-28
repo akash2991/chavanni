@@ -8,7 +8,6 @@ import { Money } from "../money/Money";
 import { fmtCompactInr, chartSwatches } from "../../lib/overview";
 import { buildSectorBarOption } from "../../lib/overviewCharts";
 import { Button, Card, SegmentedControl } from "../ui";
-import { RefreshCw } from "../ui/icons";
 
 const BREAKDOWN_ITEMS = [
   { value: "cap", label: "Market Cap" },
@@ -20,7 +19,6 @@ type OverviewResponse = components["schemas"]["OverviewResponse"];
 interface MarketCapEmptyState {
   kind: "no-holdings" | "unpriced" | "missing-metadata";
   message: string;
-  showSyncAction: boolean;
   allUnclassified: boolean;
 }
 
@@ -53,7 +51,6 @@ function getMarketCapEmptyState(
       message: hasUnpricedEligible
         ? `Market cap is unavailable for all identified company holdings${totalSuffix}. Run Sync feeds for prices, equity metadata, or MF Monthly Holdings to compute market-cap mix.`
         : `Market cap is unavailable for all identified company holdings${totalSuffix}. Run Sync feeds for equity metadata or MF Monthly Holdings to compute market-cap mix.`,
-      showSyncAction: true,
       allUnclassified: true,
     };
   }
@@ -62,7 +59,6 @@ function getMarketCapEmptyState(
     return {
       kind: "no-holdings",
       message: "No equity holdings in this scope.",
-      showSyncAction: false,
       allUnclassified: false,
     };
   }
@@ -72,7 +68,6 @@ function getMarketCapEmptyState(
       kind: "unpriced",
       message:
         "Exchange rates are missing, so equity holdings have no value yet. Enter them in Settings to compute market-cap mix.",
-      showSyncAction: false,
       allUnclassified: false,
     };
   }
@@ -82,7 +77,6 @@ function getMarketCapEmptyState(
       kind: "unpriced",
       message:
         "Equity prices haven't been synced yet. Run Sync feeds to fetch latest prices and compute market-cap mix.",
-      showSyncAction: true,
       allUnclassified: false,
     };
   }
@@ -92,7 +86,6 @@ function getMarketCapEmptyState(
     message: hasUnpricedEligible
       ? "No market-cap data in this scope yet. Run Sync feeds for prices, equity metadata, or MF Monthly Holdings."
       : "No market-cap data in this scope yet. Run Sync feeds for equity metadata or MF Monthly Holdings.",
-    showSyncAction: true,
     allUnclassified: false,
   };
 }
@@ -101,10 +94,7 @@ export const OverviewAllocation: React.FC<{
   data: OverviewResponse;
   privacy: boolean;
   themeKey: string;
-  syncing?: boolean;
-  sampleMode?: boolean;
-  onSyncAll?: () => void;
-}> = ({ data, privacy, themeKey, syncing = false, sampleMode = false, onSyncAll }) => {
+}> = ({ data, privacy, themeKey }) => {
   const [breakdownMode, setBreakdownMode] = useState<"cap" | "sector">("cap");
   const [assetShowTable, setAssetShowTable] = useState(false);
   const [capShowTable, setCapShowTable] = useState(false);
@@ -135,19 +125,6 @@ export const OverviewAllocation: React.FC<{
         <p className={compact ? "leading-snug" : "max-w-sm leading-relaxed"}>
           {capEmptyState.message}
         </p>
-        {capEmptyState.showSyncAction && onSyncAll && (
-          <Button
-            size="sm"
-            loading={syncing}
-            disabled={syncing || sampleMode}
-            title={sampleMode ? "Not available with sample data" : undefined}
-            onClick={onSyncAll}
-            icon={<RefreshCw />}
-            className="shrink-0"
-          >
-            {syncing ? "Syncing…" : "Sync feeds"}
-          </Button>
-        )}
       </div>
     );
   };

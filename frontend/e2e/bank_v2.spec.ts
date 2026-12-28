@@ -3,7 +3,7 @@
 import path from "node:path";
 import { disposeServer, expect, REPO_ROOT, signInWithCreateSession, startServer, test, type AppServer } from "./fixtures";
 import { expectPrivacyHidesAmounts } from "./privacyChecks";
-import { addAxeFailures, addOverflowFailures } from "./uiChecks";
+import { addAxeFailures, addOverflowFailures, openFiles } from "./uiChecks";
 
 let server: AppServer;
 test.beforeAll(async () => {
@@ -39,8 +39,10 @@ test("every tab fits a phone and a desktop, and passes the accessibility checks"
       await check("Transactions");
       await page.getByRole("tab", { name: "Accounts" }).click();
       await expect(page.getByText("Balances add up").first()).toBeVisible();
-      await page.getByRole("button", { name: "Add statements" }).click();
       await check("Accounts");
+      await openFiles(page, "bank");
+      await expect(page.getByRole("button", { name: "Choose files" })).toBeVisible();
+      await check("Adding statements");
     }
   }
   expect(failures).toEqual([]);

@@ -19,8 +19,6 @@ describe("OverviewOnboarding", () => {
         data={EMPTY_OVERVIEW}
         launchMode="start"
         onOpenBackups={onOpenBackups}
-        onNavigate={vi.fn()}
-        onOpenManual={vi.fn()}
         onEnterSample={vi.fn()}
       />
     );
@@ -42,8 +40,6 @@ describe("OverviewOnboarding", () => {
         data={EMPTY_OVERVIEW}
         launchMode="web"
         onOpenBackups={vi.fn()}
-        onNavigate={vi.fn()}
-        onOpenManual={vi.fn()}
         onEnterSample={vi.fn()}
       />
     );

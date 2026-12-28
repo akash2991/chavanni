@@ -96,7 +96,7 @@ SUPPORTED_FORMATS: tuple[SupportedFormat, ...] = (
     SupportedFormat(
         "Chavanni CSV",
         "CSV",
-        "Download the Chavanni CSV template in Inbox → Import → Download CSV template and fill in "
+        "Download the Chavanni CSV template in Import & export → Download CSV template and fill in "
         "one row per transaction (works for EPF, PPF and any broker).",
     ),
     SupportedFormat(

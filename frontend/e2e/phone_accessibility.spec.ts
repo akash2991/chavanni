@@ -74,6 +74,8 @@ async function waitLoaded(page: Page, path: string): Promise<void> {
     ).toBeVisible();
   } else if (path === "/inbox") {
     await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+  } else if (path === "/files") {
+    await expect(page.getByRole("heading", { name: "Import & export" })).toBeVisible();
   } else if (path === "/reconcile") {
     await expect(
       page.getByRole("heading", { name: "Reconcile", exact: true })
@@ -140,8 +142,19 @@ function groups(server: AppServer, taxPerson?: string): Array<GroupDef & { base:
       tabs: [
         { label: "review", button: /^To review/ },
         { label: "alerts", button: /^Alerts/ },
-        { label: "upload", button: /^Import$/ },
         { label: "history", button: /^History \(/ },
+      ],
+    },
+    {
+      base,
+      path: "/files",
+      tabId: "files",
+      label: "Import & export",
+      tabs: [
+        { label: "import", button: /^Investments & EPF$/ },
+        { label: "bank", button: /^Bank & tax papers$/ },
+        { label: "add", button: /^Add by hand$/ },
+        { label: "export", button: /^Export$/ },
       ],
     },
     { base, path: "/reconcile", tabId: "reconcile", label: "Reconcile", tabs: [{ label: "bank", button: /^Bank and investments/ }, { label: "units", button: /^Units/ }, { label: "files", button: /^Source files/ }] },
@@ -194,13 +207,14 @@ async function visitGroup(
 }
 
 
-type NavTabId = "overview" | "holdings" | "health" | "overlap" | "inbox" | "reconcile" | "tax" | "settings";
+type NavTabId = "overview" | "holdings" | "health" | "overlap" | "inbox" | "files" | "reconcile" | "tax" | "settings";
 const NAV_LABELS: Record<NavTabId, string> = {
   overview: "Summary",
   holdings: "Holdings",
   health: "Quality",
   overlap: "Look-through",
   inbox: "Inbox",
+  files: "Import & export",
   reconcile: "Reconcile",
   tax: "Tax",
   settings: "Settings",
@@ -211,11 +225,12 @@ const MOBILE_LABELS: Record<NavTabId, string> = {
   health: "Quality",
   overlap: "Look",
   inbox: "Inbox",
+  files: "Import & export",
   reconcile: "Reconcile",
   tax: "Tax",
   settings: "Settings",
 };
-const MORE_TABS: NavTabId[] = ["reconcile", "overlap", "settings"];
+const MORE_TABS: NavTabId[] = ["files", "reconcile", "overlap", "settings"];
 
 function escapeRe(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -492,8 +507,8 @@ test("column matching panel with open questions, errors and sample rows fits and
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(defaultServer.url);
   await waitLoaded(page, "/overview");
-  await navigateTo(page, "inbox");
-  await waitLoaded(page, "/inbox");
+  await navigateTo(page, "files");
+  await waitLoaded(page, "/files");
 
   const csv = [
     "Date,Ticker,Type,Qty,Price,Order Status",
@@ -544,8 +559,8 @@ test("saved column mappings card fits and passes axe in phone and desktop widths
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(defaultServer.url);
   await waitLoaded(page, "/overview");
-  await navigateTo(page, "inbox");
-  await waitLoaded(page, "/inbox");
+  await navigateTo(page, "files");
+  await waitLoaded(page, "/files");
 
   const name = "phone-mapping-saved.csv";
   const csv = [
