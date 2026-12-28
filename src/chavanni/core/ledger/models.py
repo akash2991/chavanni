@@ -303,6 +303,7 @@ def is_government_bond_saved_as_share(kind: str, isin: str | None) -> bool:
 _METAL_LABELS = {GOLD: "Gold", SILVER: "Silver", BOTH: "Gold & Silver"}
 # AMFI sub-categories held like cash. Every other debt category carries more rate or credit risk.
 _CASH_LIKE_FUND_RE = re.compile(r"\b(?:overnight|liquid|money market)\b", re.IGNORECASE)
+CASH_LABEL = "Cash"
 _CASH_WORD_RE = re.compile(r"\bcash\b", re.IGNORECASE)
 
 
@@ -354,7 +355,7 @@ def classify_asset_label(
             return "Debt MFs"
         return "Hybrid & Other MFs"
     if kind == "custom" and _CASH_WORD_RE.search(name):
-        return "Cash"
+        return CASH_LABEL
     return "Other Assets"
 
 
@@ -504,6 +505,13 @@ class Instrument:
         return asset_type_of(self.effective_kind, self.metadata)
 
     @property
+    def is_dollar_cash(self) -> bool:
+        """Cash at a US broker, as a wallet or typed in by hand."""
+        if self.effective_kind != "custom" or normalize_currency(self.currency) == "INR":
+            return False
+        return self.allocation_label("other") == CASH_LABEL
+
+    @property
     def metal(self) -> str | None:
         """Gold, silver or both, when that is what this holding is; see `metals.metal_held`."""
         if self.asset_type is not None:
@@ -568,9 +576,10 @@ class Instrument:
         and `equity` (shares and ETFs in any currency).
 
         `metals` is every gold and silver holding. `epf`, `ppf`, `property`, `esops` and `pms` are those,
-        and `fixed` what is left of the older `fixed_gold`. `rsus` is every share with an RSU vest, bought
-        shares of the same company included. A metal fund or ETF, and a share under `rsus`, is also
-        under its own kind, so the filters can overlap.
+        and `fixed` what is left of the older `fixed_gold`, without the cash at US brokers: that is
+        only under `all`, and the US wallet card shows it. `rsus` is every share with an RSU vest,
+        bought shares of the same company included. A metal fund or ETF, and a share under `rsus`, is
+        also under its own kind, so the filters can overlap.
         """
         if not bucket or bucket == "all":
             return True
@@ -608,7 +617,12 @@ class Instrument:
             return ek not in ("mutual_fund", "equity", "etf", "nps")
         if bucket == "fixed":
             own_filter = ("mutual_fund", "equity", "etf", "nps", "epf", "ppf")
-            return ek not in own_filter and self.metal is None and self.asset_type is None
+            return (
+                ek not in own_filter
+                and self.metal is None
+                and self.asset_type is None
+                and not self.is_dollar_cash
+            )
         return self.bucket == bucket
 
 

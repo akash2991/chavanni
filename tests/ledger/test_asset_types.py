@@ -171,3 +171,13 @@ def test_a_pms_survives_an_export_and_import(client: TestClient, tmp_path: Path)
         source.close()
         target.close()
     assert (inst.asset_type, inst.metadata["pms_manager"]) == ("pms", "Sample Managers")
+
+
+def test_dollar_cash_is_not_a_fixed_deposit(client: TestClient) -> None:
+    deposit = {"event_type": "CONTRIBUTION", "price": "1"}
+    assert _add(client, "custom", "Sample USD cash", currency="USD").status_code == 200
+    assert _add(client, "fixed_deposit", "Sample Bank FD", **deposit).status_code == 200
+    assert _under(client, "fixed") == {"Sample Bank FD"}
+    # A US filter with idle cash in it would show the shares' return too low.
+    assert _under(client, "us_stocks") == set()
+    assert _under(client, "all") == {"Sample USD cash", "Sample Bank FD"}
