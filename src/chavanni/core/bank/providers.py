@@ -17,6 +17,7 @@ from chavanni.core.bank.categories import (
     DIVIDENDS,
     MUTUAL_FUNDS,
     OTHER_INVESTMENT,
+    PROVIDENT,
     US,
 )
 
@@ -43,6 +44,7 @@ def _provider(
 MUTUAL_FUND_NAME = "Mutual funds"
 DEPOSIT_NAME = "Deposits and savings schemes"
 DIVIDEND_NAME = "Dividends"
+PROVIDENT_NAME = "EPF"
 OTHER_NAME = "Other investments"
 
 PROVIDERS = (
@@ -81,6 +83,7 @@ PROVIDERS = (
     _provider("Upstox", (BROKER,), r"UPSTOX"),
     _provider("Angel One", (BROKER,), r"ANGEL ?ONE"),
     _provider("Portfolio management", (OTHER_INVESTMENT,), r"CAPITAL ?MIND|\bPMS\b"),
+    _provider(PROVIDENT_NAME, (PROVIDENT,), r"^ACH/PAYMENT FOR PF |\bEPFO\b"),
     _provider("NPS", (OTHER_INVESTMENT,), r"\bNPS TRUST\b"),
     _provider(DIVIDEND_NAME, (DIVIDENDS,), r"^ACH C-|^CEMTEX DEP ACHCR|\bDIV\b|DIVIDEND|FIN ?DIV"),
     # After dividends: a listed company also pays those. The bank may cut the name short.
@@ -92,3 +95,39 @@ PROVIDERS = (
 def provider_in(narration: str) -> Provider | None:
     """The provider a bank payment names, or None when it isn't an investment."""
     return next((p for p in PROVIDERS if p.pattern.search(narration)), None)
+
+
+# Fund houses by the name to show, with how their schemes and payments start. A house that changed its
+# name has both: a record holds today's name, an old payment the one of its day.
+_HOUSES: dict[str, tuple[str, ...]] = {
+    "Axis": ("AXIS",), "ICICI Prudential": ("ICICI PRU",), "SBI": ("SBI",), "HDFC": ("HDFC",),
+    "Kotak": ("KOTAK",), "UTI": ("UTI",), "DSP": ("DSP",), "Tata": ("TATA",), "Mirae Asset": ("MIRAE",),
+    "Quant": ("QUANT ",), "Canara Robeco": ("CANARA ROBECO",), "Motilal Oswal": ("MOTILAL",),
+    "Parag Parikh": ("PARAG PARIKH", "PPFAS"), "Nippon India": ("NIPPON", "RELIANCE"),
+    "Aditya Birla Sun Life": ("ADITYA BIRLA", "BIRLA", "ABSL"), "Bandhan": ("BANDHAN", "IDFC"),
+    "PGIM India": ("PGIM", "DHFL"), "Sundaram": ("SUNDARAM", "PRINCIPAL"),
+}
+# ICICI Bank prints the first letters of the house on a fund SIP: "INE/INE/S-Axis-...".
+_SIP_HOUSE_RE = re.compile(r"^(?:INE|IPL)/(?:INE/)?S-([A-Z]{3,4})\b", re.IGNORECASE)
+_NAMED_HOUSE_RE = re.compile(r"\b([A-Z][A-Z ]{1,30}?) (?:MUTUAL F|MUTU\b|M F\b)", re.IGNORECASE)
+
+
+@lru_cache(maxsize=16384)
+def house_paid(narration: str) -> str | None:
+    """The fund house a payment names, or None when it names none that is known here."""
+    if sip := _SIP_HOUSE_RE.search(narration):
+        code = sip[1].upper()
+        return next(
+            (house for house, starts in _HOUSES.items()
+             if any(start.replace(" ", "")[:len(code)] == code for start in starts)),
+            None,
+        )
+    named = _NAMED_HOUSE_RE.search(narration)
+    return house_of(named[1].strip()) if named else None
+
+
+@lru_cache(maxsize=4096)
+def house_of(name: str) -> str | None:
+    """The fund house a scheme's name starts with, when it is one that payments name."""
+    text = f"{name.upper()} "
+    return next((house for house, starts in _HOUSES.items() if text.startswith(starts)), None)

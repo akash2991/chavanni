@@ -17,7 +17,8 @@
     "v2/components/HoldingList.tsx": [
       "components/overview/OverviewTopHoldings.tsx",
       "components/overview/OverviewMovers.tsx"
-    ]
+    ],
+    "v2/components/reconcile/Units.tsx": ["pages/ReconcilePage.tsx"]
   },
   "shared": [
     "App.tsx",

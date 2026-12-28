@@ -391,6 +391,43 @@ class BankProviderDto(BaseModel):
     state: Literal["closed", "open", "partly_checked"]
 
 
+class BankOpenGroupDto(BaseModel):
+    """Open items with one cause and one fix, such as every instalment of a deposit not in the ledger."""
+
+    id: str
+    cause: Literal[
+        "not_in_records", "several_fit", "other_payer", "no_bank_payment", "amount_differs",
+        "exchange_rate", "tiny_credit",
+    ]
+    needs_attention: bool
+    provider: str
+    # A fund house, or the end of a deposit's number; "" when the bank names neither.
+    name: str
+    owner_ids: list[str]
+    owner_labels: list[str]
+    count: int
+    money_out: str | None
+    money_in: str | None
+    start: str
+    end: str
+
+
+class BankStandingDto(BaseModel):
+    """How far one person's investments and bank payments are checked."""
+
+    matched: int
+    matched_amount: str
+    # Groups, not payments.
+    to_look_at: int
+    unchecked: int
+    unchecked_amount: str
+
+
+class BankPersonStandingDto(BankStandingDto):
+    owner_id: str
+    owner_label: str
+
+
 class BankMissingStatementDto(BaseModel):
     owner_label: str
     kind: Literal["bank", "broker"]
@@ -439,8 +476,12 @@ class BankReconcileResponse(BaseModel):
     providers: list[BankProviderDto]
     loops: list[BankProviderLoopDto]
     items: list[BankItemDto]
-    # How many items there are, when `items` is cut short.
+    # How many items there are, when `items` is one page of them.
     item_count: int
+    # What is left to sort out, largest first; then what needs nothing.
+    groups: list[BankOpenGroupDto]
+    total: BankStandingDto
+    people: list[BankPersonStandingDto]
     missing: list[BankMissingStatementDto]
     broker_funds: list[BankBrokerFundsDto]
     family: BankFamilyLoopDto

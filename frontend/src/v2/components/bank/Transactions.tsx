@@ -8,6 +8,7 @@ import { useLoaded } from "../../../hooks/useLoaded";
 import { formatDayMonth } from "../../../lib/istDate";
 import { accountText, count, payeeText, type BankOverview } from "./bankText";
 import { PaymentDetail, type Explained, type PaymentActions } from "./PaymentDetail";
+import { Pager } from "../Pager";
 import { moveBetweenRows } from "./Results";
 
 type Answer = components["schemas"]["BankTransactionsResponse"];
@@ -218,22 +219,16 @@ export const Transactions: React.FC<
           </section>
         ))}
       </div>
-      {found && found.total > PAGE_SIZE && (
-        <nav aria-label="Pages" className="flex flex-wrap items-center gap-2 text-sm text-ink-muted">
-          <Button size="sm" disabled={offset === 0} onClick={() => setPage({ of: filter, offset: offset - PAGE_SIZE })}>
-            Newer
-          </Button>
-          <Button
-            size="sm"
-            disabled={offset + PAGE_SIZE >= found.total}
-            onClick={() => setPage({ of: filter, offset: offset + PAGE_SIZE })}
-          >
-            Older
-          </Button>
-          <span>
-            {offset + 1} to {Math.min(offset + PAGE_SIZE, found.total)} of {found.total.toLocaleString("en-IN")}
-          </span>
-        </nav>
+      {found && (
+        <Pager
+          label="Pages"
+          offset={offset}
+          size={PAGE_SIZE}
+          total={found.total}
+          back="Newer"
+          forward="Older"
+          onOffset={(next) => setPage({ of: filter, offset: next })}
+        />
       )}
     </div>
   );

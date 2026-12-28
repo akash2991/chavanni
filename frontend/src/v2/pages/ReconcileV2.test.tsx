@@ -1,6 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type React from "react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ReconcileViewsPage, type ReconcileView } from "./ReconcileViewsPage";
+import { Units } from "../components/reconcile/Units";
+import { ReconcileV2, type ReconcileView } from "./ReconcileV2";
 
 const movement = { key: "ev:1", day: "2025-05-06", name: "Sample Flexi Cap Fund", amount: "5000.00", usd: null };
 const RECONCILE = {
@@ -34,6 +36,28 @@ const RECONCILE = {
     },
   ],
   item_count: 1,
+  groups: [
+    {
+      id: "0123456789abcdef", cause: "several_fit", needs_attention: true, provider: "Mutual funds", name: "",
+      owner_ids: ["p2"], owner_labels: ["Ravi"], count: 1, money_out: "5000.00", money_in: null,
+      start: "2025-05-06", end: "2025-05-06",
+    },
+    ...Array.from({ length: 7 }, (_, i) => ({
+      id: `000000000000000${i}`, cause: "not_in_records", needs_attention: true,
+      provider: "Deposits and savings schemes", name: `••123${i}`, owner_ids: ["p1"], owner_labels: ["Asha"],
+      count: 13, money_out: "12000.00", money_in: "13000.00", start: "2025-04-05", end: "2026-04-05",
+    })),
+    {
+      id: "fedcba9876543210", cause: "exchange_rate", needs_attention: false, provider: "INDmoney", name: "",
+      owner_ids: ["p1"], owner_labels: ["Asha"], count: 3, money_out: "9000.00", money_in: null,
+      start: "2025-05-06", end: "2025-07-06",
+    },
+  ],
+  total: { matched: 1520, matched_amount: "450000.00", to_look_at: 8, unchecked: 1, unchecked_amount: "5000.00" },
+  people: [
+    { owner_id: "p1", owner_label: "Asha", matched: 1500, matched_amount: "440000.00", to_look_at: 7, unchecked: 0, unchecked_amount: "0.00" },
+    { owner_id: "p2", owner_label: "Ravi", matched: 20, matched_amount: "10000.00", to_look_at: 1, unchecked: 1, unchecked_amount: "5000.00" },
+  ],
   missing: [
     { owner_label: "Ravi", kind: "bank", start: "2025-05", end: "2025-07", sources: ["SBI"], count: 1, amount: "5000.00" },
   ],
@@ -84,7 +108,7 @@ const CHECKED = {
 };
 const show = (view: ReconcileView = "bank", privacy = false, person = { owner: "", ownerLabel: "" }) =>
   render(
-    <ReconcileViewsPage
+    <ReconcileV2
       view={view}
       onView={onView}
       unitMismatches={2}
@@ -100,24 +124,91 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("ReconcileViewsPage", () => {
+describe("ReconcileV2", () => {
   it("keeps the units check as a view of its own, with a line on what it checks", () => {
     const mock = serve();
     show("units");
     expect(screen.getByText("units check")).toBeTruthy();
-    expect(screen.getByText(/units on your fund and demat statements/)).toBeTruthy();
+    expect(screen.getByText(/Units on your fund and demat statements/)).toBeTruthy();
     expect(mock).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("tab", { name: "Bank and investments" }));
     expect(onView).toHaveBeenCalledWith("bank");
   });
 
-  it("lists providers from the server and asks for the one chosen", async () => {
+  it("shows what matched, what is open and what is missing first, with one card per person", async () => {
     const mock = serve();
     show();
-    fireEvent.click(await screen.findByRole("button", { name: /^Zerodha/ }));
+    const glance = await screen.findByRole("region", { name: "At a glance" });
+    expect(glance.textContent).toMatch(/Matched1,520.*To look at8.*Statement missing1.*1 statement needed/);
+    expect(within(screen.getByRole("group", { name: "Asha" })).getByText("7 to look at")).toBeTruthy();
+    // The page itself asks for no items: a group or list loads its own when it is opened.
+    expect(mock.mock.calls.map(([u]) => String(u))).toEqual(["/api/bank/reconcile?limit=0"]);
+  });
+
+  it("groups what is open by cause, five at a time, and narrows it to one person", async () => {
+    serve();
+    show();
+    const deposits = () => screen.queryAllByRole("button", { name: /^Deposit ••123/ });
+    await screen.findByText("Missing from your records");
+    expect(deposits()).toHaveLength(5);
+    fireEvent.click(screen.getByRole("button", { name: /^Show all 7/ }));
+    expect(deposits()).toHaveLength(7);
+    fireEvent.click(screen.getByRole("button", { name: "Show these: Ravi" }));
+    expect(deposits()).toHaveLength(0);
+    expect(document.activeElement?.textContent).toBe("To look at · Ravi");
+    fireEvent.click(screen.getByRole("button", { name: "Show everyone" }));
+    expect(deposits()).toHaveLength(5);
+  });
+
+  it("keeps what needs nothing apart, but in view on request", async () => {
+    serve();
+    show();
+    await screen.findByText("Missing from your records");
+    expect(screen.queryByText("Same dollars, another rate")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Nothing to do/ }));
+    expect(screen.getByText("Same dollars, another rate")).toBeTruthy();
+  });
+
+  it("asks for ten items at a time", async () => {
+    const mock = serve({ ...RECONCILE, item_count: 25 });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /^Matched/ }));
+    expect(await screen.findByText("1 to 10 of 25")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await waitFor(() =>
-      expect(mock.mock.calls.some(([u]) => String(u).includes("provider=Zerodha"))).toBe(true)
+      expect(mock.mock.calls.map(([u]) => String(u))).toContain("/api/bank/reconcile?show=matched&limit=10&offset=10")
     );
+  });
+
+  it("hides the bank's words, account digits and amounts in privacy mode", async () => {
+    const item = { ...RECONCILE.items[0], payments: RECONCILE.items[0].candidate_payments, movements: [] };
+    serve({ ...RECONCILE, items: [item] });
+    const { container } = show("bank", true);
+    fireEvent.click(await screen.findByRole("button", { name: /^Mutual funds/ }));
+    expect((await screen.findAllByText("Name hidden")).length).toBeGreaterThan(0);
+    expect(container.textContent).not.toMatch(/FUND HOUSE|(?<!•)••\s?\d|₹\s?\d/);
+  });
+
+  it("puts units that differ first, a page at a time, each with its fix", () => {
+    const row = {
+      account_id: 1, account_label: "Folio 1", owner_pan: null, instrument_id: 1, instrument_name: "Sample Fund", isin: null,
+      as_of: "2026-03-31", source_kind: "cas_cams", reported_units: "10", computed_units: "10", diff_units: "0",
+      reported_value: "1000", status: "match", scope: "account", breakdown: [], note: "", transcribed_by_agent: false,
+      corporate_action_hint: null, outside_broker_hint: null,
+    };
+    const rows = [
+      ...Array.from({ length: 20 }, (_, i) => ({ ...row, instrument_id: i })),
+      { ...row, instrument_id: 99, instrument_name: "Odd Fund", status: "mismatch", diff_units: "2" },
+    ] as unknown as React.ComponentProps<typeof Units>["rows"];
+    const onFix = vi.fn();
+    render(<Units rows={rows} privacy={false} onFixOpeningLot={onFix} />);
+    const list = screen.getByRole("list", { name: "Units" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(15);
+    expect(within(list).getAllByRole("listitem")[0].textContent).toContain("Odd Fund");
+    fireEvent.click(screen.getByRole("button", { name: "Inspect / fix Odd Fund" }));
+    expect(onFix).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(within(list).getAllByRole("listitem")).toHaveLength(6);
   });
 
   it("starts with no result for source files, and checks on request", async () => {
@@ -130,9 +221,14 @@ describe("ReconcileViewsPage", () => {
     expect(await screen.findByText("Not checked yet")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Check all files" }));
     expect(await screen.findByText("1 of 2 files verified")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^ravi\.xlsx.*1 difference/ }));
     expect(screen.getByText("Row 8:")).toBeTruthy();
     expect(screen.getByText("UPI-MOHAN")).toBeTruthy();
-    expect(screen.getByText("Typed by hand")).toBeTruthy();
+    expect(screen.queryByText("asha.xlsx")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Verified files/ }));
+    expect(screen.getByText("asha.xlsx")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Typed by hand/ }));
+    expect(screen.getByText("Buy: Sample Fund")).toBeTruthy();
     expect(screen.getByText(/automatic backups hold the database only/)).toBeTruthy();
   });
 
@@ -140,6 +236,7 @@ describe("ReconcileViewsPage", () => {
     serve(CHECKED);
     const { container } = show("files", true);
     expect(await screen.findByText(/Your data has changed since this check/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^ravi\.xlsx/ }));
     expect(container.textContent).not.toMatch(/UPI-|₹\d/);
   });
 
@@ -148,7 +245,7 @@ describe("ReconcileViewsPage", () => {
     show("bank", false, { owner: "p2", ownerLabel: "Ravi" });
     await screen.findByText("Statements still needed");
     expect(String(mock.mock.calls[0][0])).toContain("owner=p2");
-    expect(screen.queryByText("Whole family")).toBeNull();
+    expect(screen.queryByText("By person")).toBeNull();
     cleanup();
     serve(CHECKED);
     show("files", false, { owner: "p2", ownerLabel: "Ravi" });
@@ -167,9 +264,10 @@ describe("ReconcileViewsPage", () => {
     const mock = serve();
     show();
     expect(await screen.findByText("Statements still needed")).toBeTruthy();
-    expect(screen.getByText("Statement missing")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^By person and year/ }));
     expect(screen.getAllByText("—").length).toBeGreaterThan(1);
-    const link = screen.getByRole("button", { name: "Link chosen" }) as HTMLButtonElement;
+    fireEvent.click(screen.getByRole("button", { name: /^Mutual funds.*Ravi/ }));
+    const link = await screen.findByRole("button", { name: "Link chosen" }) as HTMLButtonElement;
     expect(link.disabled).toBe(true);
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(link);

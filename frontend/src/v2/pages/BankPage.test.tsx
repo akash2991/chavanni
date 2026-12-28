@@ -112,7 +112,7 @@ const REVIEW = {
 const ANSWERS: Record<string, object> = {
   "/api/bank/overview": overview(),
   "/api/bank/review": REVIEW,
-  "/api/bank/reconcile": { item_count: 3 },
+  "/api/bank/reconcile": { total: { to_look_at: 3 } },
   "/api/bank/transactions/": EXPLAINED,
   "/api/bank/transactions?": { rows: [ROW], total: 1, amount_in: "0.00", amount_out: "4500.00" },
   "/api/bank/decisions": { changed: 2, undo: "token-1" },
@@ -215,9 +215,9 @@ describe("BankPage", () => {
     serve();
     const onOpenReconcile = vi.fn();
     show(false, { onOpenReconcile });
-    expect(await screen.findByText("3 investments and bank payments have no clear match")).toBeTruthy();
+    expect(await screen.findByText("3 things don't match between your bank and investments")).toBeTruthy();
     expect(screen.getByText("2 payments have no category")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Match them/ }));
+    fireEvent.click(screen.getByRole("button", { name: /See them/ }));
     expect(onOpenReconcile).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /Choose categories/ }));
     expect(document.activeElement?.textContent).toBe("Needs your help");

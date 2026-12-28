@@ -1,8 +1,6 @@
 import React, { Suspense, useState } from "react";
 import type { components } from "../../api/schema";
 import { LoadError } from "../../components/common/LoadError";
-import { OverviewOnboarding } from "../../components/overview/OverviewOnboarding";
-import { OverviewSectionEmpty } from "../../components/overview/OverviewSectionEmpty";
 import { OverviewPluginCards } from "../../components/overview/OverviewPluginCards";
 import { UpdateNotice } from "../../components/overview/UpdateNotice";
 import { Button } from "../../components/ui";
@@ -19,6 +17,13 @@ import { HoldingList } from "../components/HoldingList";
 import { People } from "../components/People";
 import { DataAgeProvider } from "../components/UpdatedOn";
 
+// Only an empty portfolio needs these.
+const OverviewOnboarding = React.lazy(() =>
+  import("../../components/overview/OverviewOnboarding").then((m) => ({ default: m.OverviewOnboarding }))
+);
+const OverviewSectionEmpty = React.lazy(() =>
+  import("../../components/overview/OverviewSectionEmpty").then((m) => ({ default: m.OverviewSectionEmpty }))
+);
 const MoreCards = React.lazy(() => import("../components/MoreCards"));
 
 type ContributionsResponse = components["schemas"]["ContributionsResponse"];

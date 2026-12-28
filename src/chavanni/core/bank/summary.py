@@ -303,7 +303,8 @@ class ProviderLoop:
     # GST and TCS the bank took on top, in rows of their own.
     bank_extra: Decimal = ZERO
     difference: Decimal = ZERO
-    # Matched items whose rupees still differ, so they stay open.
+    # Items to look at, and matched ones among them: their rupees still differ.
+    open_count: int = 0
     uneven: int = 0
     counts: dict[str, int] = field(default_factory=lambda: dict.fromkeys(rec.STATUSES, 0))
     amounts: dict[str, Decimal] = field(default_factory=lambda: dict.fromkeys(rec.STATUSES, ZERO))
@@ -315,12 +316,6 @@ class ProviderLoop:
         return (total - self.amounts[rec.NOT_CHECKABLE]) / total * 100 if total else None
 
     @property
-    def open_count(self) -> int:
-        return self.uneven + sum(
-            self.counts[s] for s in (rec.AMBIGUOUS, rec.NO_PAYMENT, rec.NO_INVESTMENT)
-        )
-
-    @property
     def state(self) -> str:
         if self.open_count:
             return OPEN
@@ -328,7 +323,7 @@ class ProviderLoop:
 
 
 def provider_loops(items: Iterable[rec.Item]) -> list[ProviderLoop]:
-    """Closed only when every item is matched and nothing is left over, or waiting for a statement."""
+    """Closed only when nothing needs attention and nothing waits for a statement."""
     loops: dict[tuple[str, str, str, str], ProviderLoop] = {}
     for i in items:
         key = (i.owner_id, i.fy, i.provider, i.direction)
@@ -340,8 +335,9 @@ def provider_loops(items: Iterable[rec.Item]) -> list[ProviderLoop]:
         loop.amounts[i.status] += i.amount
         if i.status != rec.NOT_CHECKABLE:
             loop.difference += i.difference
-            if i.difference and i.status in (rec.MATCHED, rec.MATCHED_FAMILY):
-                loop.uneven += 1
+        if i.needs_attention:
+            loop.open_count += 1
+            loop.uneven += i.status in (rec.MATCHED, rec.MATCHED_FAMILY)
     return [loops[key] for key in sorted(loops, key=lambda k: (k[0], k[2], k[3], k[1]))]
 
 

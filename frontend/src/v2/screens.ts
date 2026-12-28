@@ -7,7 +7,7 @@ import { useSyncExternalStore } from "react";
  * To add one: list its route and name here, wrap both screens with versioned() in App.tsx, say in
  * upstream.json which upstream files ours replaces, and add its route to NEW_SCREENS in e2e/fixtures.ts.
  */
-const PAGES = { overview: "Summary", holdings: "Holdings" } as const;
+const PAGES = { overview: "Summary", holdings: "Holdings", reconcile: "Reconcile units" } as const;
 export type VersionedPage = keyof typeof PAGES;
 type ScreenVersion = "new" | "original";
 

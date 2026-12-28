@@ -1,6 +1,6 @@
 """Does every investment have its bank payment, and every investment payment its record?
 
-Investment movements come from the ledger (mutual funds, fixed deposits, dividends), the saved
+Investment movements come from the ledger (mutual funds, deposits, EPF withdrawals, dividends), the saved
 deposits to a US broker, and the saved transfers to a share broker. They are matched with bank
 payments by exact amount only, then by reference, owner and nearest date inside a window. One
 payment may cover several purchases and several payments one purchase, when the sum is exact. Equal
@@ -32,6 +32,9 @@ from chavanni.core.bank.providers import (
     DIVIDEND_NAME,
     MUTUAL_FUND_NAME,
     OTHER_NAME,
+    PROVIDENT_NAME,
+    house_of,
+    house_paid,
 )
 from chavanni.core.bank.store import covers
 from chavanni.core.broker_deposits import BrokerDepositsError, load_broker_deposits
@@ -55,12 +58,17 @@ WINDOWS: dict[tuple[str, str], tuple[int, int]] = {
     (cat.DEPOSITS, cat.OUT): (3, 3),
     (cat.DEPOSITS, cat.IN): (3, 5),
     (cat.DIVIDENDS, cat.IN): (5, 100),
+    # The passbook has the day a claim was settled; the bank gets the money within days.
+    (cat.PROVIDENT, cat.IN): (3, 10),
 }
 # Without a reference, a payment by another member is taken as theirs only when the owner's own
 # statements show they didn't pay, or when nobody else has this amount this near.
 FAMILY_UNIQUE_DAYS = 45
 # A payment this close to a record is pointed out, never matched: a record may hold stamp duty twice.
 NEAR_MISS = Decimal("1")
+# A US deposit's rupees may differ this much when its dollars agree: each side has its own rate.
+RATE_MARGIN = Decimal("0.02")
+TINY_CREDIT = Decimal("10")
 # Part payments of one investment are at most this far apart.
 PARTS_WITHIN_DAYS = 2
 # An amount in whole rupees is unusual enough to match by itself from here up. One with paise always is.
@@ -143,6 +151,37 @@ class Item:
     # Bank rows a person could link: equal candidates, or an unlabelled payment of this amount.
     candidate_txns: list[int] = field(default_factory=list)
     candidate_movements: list[str] = field(default_factory=list)
+    # The amounts are within a rupee of each other.
+    near: bool = False
+    # Only another member's payment fits, and nothing proves it was for this.
+    another_payer: bool = False
+
+    @property
+    def same_dollars(self) -> bool:
+        """Matched dollar for dollar, with rupees as near as two exchange rates for one day are."""
+        return (
+            self.status in (MATCHED, MATCHED_FAMILY)
+            and all(m.usd is not None for m in self.movements)
+            and all(p.usd is not None for p in self.payments)
+            and sum((m.usd or ZERO for m in self.movements), ZERO)
+            == sum((p.usd or ZERO for p in self.payments), ZERO)
+            and abs(self.difference) <= self.recorded * RATE_MARGIN
+        )
+
+    @property
+    def tiny_credit(self) -> bool:
+        """A few rupees from a clearing corporation: a rounding or interest payout, not a sale."""
+        return (
+            self.status == NO_INVESTMENT and self.channel == cat.MUTUAL_FUNDS
+            and self.direction == cat.IN and self.amount < TINY_CREDIT and not self.near
+        )
+
+    @property
+    def needs_attention(self) -> bool:
+        """Whether a person, or something they import, could still settle this."""
+        if self.status in (MATCHED, MATCHED_FAMILY):
+            return bool(self.difference) and not self.same_dollars
+        return self.status != NOT_CHECKABLE and not self.tiny_credit
 
     @property
     def recorded(self) -> Decimal:
@@ -211,6 +250,7 @@ _LEDGER_PROVIDERS = {
     cat.MUTUAL_FUNDS: MUTUAL_FUND_NAME,
     cat.DEPOSITS: DEPOSIT_NAME,
     cat.DIVIDENDS: DIVIDEND_NAME,
+    cat.PROVIDENT: PROVIDENT_NAME,
 }
 
 
@@ -245,6 +285,9 @@ def _event_movement(ledger: Ledger, ev: LedgerEvent) -> Movement | None:
         channel = cat.DEPOSITS
         direction = cat.OUT if ev.event_type == "CONTRIBUTION" else cat.IN
         amount = ev.amount
+    elif ev.event_type == "WITHDRAWAL" and kind == "epf":
+        # An employer pays contributions out of the salary, so they never cross the bank.
+        channel, direction, amount = cat.PROVIDENT, cat.IN, ev.amount
     elif ev.event_type == "DIVIDEND":
         channel, direction, amount = cat.DIVIDENDS, cat.IN, ev.amount
     else:
@@ -393,6 +436,11 @@ class _Matcher:
             self.days_by_amount[("record", m.amount)].append(m.day)
         for p in payments:
             self.days_by_amount[("bank", p.amount)].append(p.first.posted)
+        # The days of payments that name a fund house, by house, direction and amount.
+        self.named_days: dict[tuple[str | None, str, Decimal], list[date]] = defaultdict(list)
+        for p in payments:
+            if house := house_paid(p.first.narration):
+                self.named_days[(house, p.first.direction, p.amount)].append(p.first.posted)
         self.found: list[tuple[list[Movement], list[Payment]]] = []
         self.all_movements = movements
         # Payments matched by amount and date alone.
@@ -412,6 +460,8 @@ class _Matcher:
         if m.channel == cat.BROKER and m.provider.casefold() != p.provider.casefold():
             return False
         if (p.first.id, m.key) in self.rejected:
+            return False
+        if m.channel == cat.MUTUAL_FUNDS and _another_house(m, p):
             return False
         if p.lender and not _names(m.name, p.lender):
             return False  # A deposit with someone else.
@@ -570,6 +620,7 @@ class _Matcher:
         self.one_to_one(lambda _r: True)
         self.sums()
         self.equal_groups()
+        self.closed_groups()
         self.app_deposits()
 
     def app_deposits(self) -> None:
@@ -586,13 +637,20 @@ class _Matcher:
         # of pairing them gives the same figures.
         return (
             m.channel, m.provider, m.owner_id, m.day, m.direction, m.amount, m.usd,
-            m.refs & self.shared_refs,
+            m.refs & self.shared_refs, self.named_house(m),
         )
+
+    def named_house(self, m: Movement) -> str | None:
+        """The fund's house, when a payment that could be for it names that house."""
+        house = house_of(m.name) if m.channel == cat.MUTUAL_FUNDS else None
+        start, end = _window(m)
+        paid = self.named_days.get((house, m.direction, m.amount), ())
+        return house if any(start <= day <= end for day in paid) else None
 
     def twin_payment(self, p: Payment) -> tuple[object, ...]:
         return (
             p.first.account.id, p.first.posted, p.first.direction, p.amount, p.extra, p.usd,
-            p.channels, p.provider, p.lender, p.refs & self.shared_refs,
+            p.channels, p.provider, p.lender, p.refs & self.shared_refs, house_paid(p.first.narration),
         )
 
     def equal_groups(self) -> None:
@@ -621,6 +679,37 @@ class _Matcher:
                     grew = bool(more_p or more_m)
                 if len(ms) == len(ps) > 1 and all(self.may_pair(m, p) for m in ms for p in ps):
                     self.take(ms, ps)
+
+    def closed_groups(self) -> None:
+        """A day's payments for purchases recorded over the next days, when nothing else fits either.
+
+        Five debits of ₹2,000 may buy four funds at ₹2,500. They match only as a whole: every open
+        record these payments could be for, every open payment those records could have, and equal sums.
+        A payment that names its fund house is for one fund, so it is never part of such a group.
+        """
+        mixed = [
+            p for p in self.payments
+            if p.channels[0] == cat.MUTUAL_FUNDS and p.first.direction == cat.OUT and not p.extra
+            and house_paid(p.first.narration) is None
+        ]
+        paid: dict[tuple[object, ...], list[Payment]] = defaultdict(list)
+        for p in mixed:
+            paid[(p.first.account.id, p.first.posted)].append(p)
+        for ps in paid.values():
+            owner = ps[0].first.account.owner_id
+            ms = [
+                m for m in self.movements
+                if m.owner_id == owner and any(self.in_window(m, p) for p in ps)
+            ]
+            if (
+                not ms or len(ms) + len(ps) <= 2
+                or (max(m.day for m in ms) - min(m.day for m in ms)).days > PARTS_WITHIN_DAYS
+                or sum((m.amount for m in ms), ZERO) != sum((p.amount for p in ps), ZERO)
+                or not all(self.in_window(m, p) for m in ms for p in ps)
+                or any(p not in ps and any(self.in_window(m, p) for m in ms) for p in mixed)
+            ):
+                continue
+            self.take(ms, ps)
 
     def by_amount(self, rows: Sequence[Txn]) -> None:
         """Pair a payment the bank doesn't explain with the one record of exactly that amount.
@@ -680,6 +769,15 @@ class _Matcher:
             )
             if parts:
                 self.take([m], parts)
+
+
+def _another_house(m: Movement, p: Payment) -> bool:
+    """Whether the payment names a fund house, and this is another one's fund."""
+    named = house_paid(p.first.narration)
+    if named is None:
+        return False
+    house = house_of(m.name)
+    return house is not None and house != named
 
 
 def _last_resort(m: Movement, p: Payment) -> bool:
@@ -784,10 +882,13 @@ def _covered(book: BankBook, owner_id: str, start: date, end: date) -> bool:
     return covers(book.coverage, ids, start, end)
 
 
-def _why_ambiguous(matcher: _Matcher, pairs: list[tuple[Movement, Payment]]) -> str:
-    if any(matcher.trusted(m, p) for m, p in pairs):
-        return "More than one payment and record fit equally well."
-    return "Another member may have paid for this. The amount and dates fit, but nothing proves it."
+def _mark_ambiguous(item: Item, matcher: _Matcher, pairs: list[tuple[Movement, Payment]]) -> None:
+    item.status = AMBIGUOUS
+    item.another_payer = not any(matcher.trusted(m, p) for m, p in pairs)
+    item.why = (
+        "Another member may have paid for this. The amount and dates fit, but nothing proves it."
+        if item.another_payer else "More than one payment and record fit equally well."
+    )
 
 
 def _why_near(channel: str) -> str:
@@ -807,10 +908,10 @@ def _add_open(result: Reconciliation, book: BankBook, matcher: _Matcher, conn: s
         near = [p for p in matcher.payments if matcher.near_miss(m, p)]
         item = Item(NO_PAYMENT, m.channel, m.owner_id, m.direction, m.day, movements=[m])
         if rivals:
-            item.status = AMBIGUOUS
-            item.why = _why_ambiguous(matcher, [(m, p) for p in rivals])
+            _mark_ambiguous(item, matcher, [(m, p) for p in rivals])
             item.candidate_txns = [p.first.id for p in rivals]
         elif near:
+            item.near = True
             item.why = (
                 "The bank shows a slightly different amount. "
                 + _why_near(m.channel)
@@ -836,11 +937,11 @@ def _add_open(result: Reconciliation, book: BankBook, matcher: _Matcher, conn: s
         t = p.first
         item = Item(NO_INVESTMENT, p.channels[0], t.account.owner_id, t.direction, t.posted, payments=[p])
         if rivals_m:
-            item.status = AMBIGUOUS
             item.channel = rivals_m[0].channel
-            item.why = _why_ambiguous(matcher, [(m, p) for m in rivals_m])
+            _mark_ambiguous(item, matcher, [(m, p) for m in rivals_m])
             item.candidate_movements = [m.key for m in rivals_m]
         elif near_m := [m for m in matcher.movements if matcher.near_miss(m, p)]:
+            item.near = True
             item.why = "A record has a slightly different amount. " + _why_near(near_m[0].channel)
             item.candidate_movements = [m.key for m in near_m]
         elif item.channel == cat.BROKER and not any(
@@ -849,7 +950,7 @@ def _add_open(result: Reconciliation, book: BankBook, matcher: _Matcher, conn: s
         ):
             item.status = NOT_CHECKABLE
             item.why = "No funds statement from the broker covers this date."
-        elif item.channel in (cat.DEPOSITS, cat.OTHER_INVESTMENT):
+        elif item.channel in (cat.DEPOSITS, cat.PROVIDENT, cat.OTHER_INVESTMENT):
             item.why = "This investment isn't in your records."
         else:
             item.why = "No investment record has this amount around this date."

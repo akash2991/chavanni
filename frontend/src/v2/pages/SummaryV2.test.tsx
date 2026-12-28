@@ -60,7 +60,7 @@ beforeEach(() => {
       asset_type_filters: { "Made-up Metals": "some_filter" },
     },
     "/api/meta": { pending_review_count: 0, other_alert_count: 0 },
-    "/api/bank/reconcile": { item_count: 0 },
+    "/api/bank/reconcile": { total: { to_look_at: 0 } },
     "/api/holdings": [],
     "/api/us-wallet": { wallets: [], total: null, total_inr: null, errors: [] },
   };
@@ -165,7 +165,7 @@ describe("SummaryV2", () => {
 
   it("lists only what needs doing, soonest deposit first, each with its link", async () => {
     answers["/api/meta"] = { pending_review_count: 1, other_alert_count: 2 };
-    answers["/api/bank/reconcile"] = { item_count: 4 };
+    answers["/api/bank/reconcile"] = { total: { to_look_at: 4 } };
     answers["/api/holdings"] = [1, 2, 3, 4].map((instrument_id) => ({
       instrument_id, kind: "fixed_deposit", name: `Deposit ${instrument_id}`,
     }));
@@ -192,13 +192,13 @@ describe("SummaryV2", () => {
     expect(rows).toHaveLength(7);
     expect(rows[0]).toContain("2 holdings have no price");
     expect(rows[1]).toContain("Fund prices");
-    expect(rows[2]).toContain("4 investments and bank payments have no clear match");
+    expect(rows[2]).toContain("4 things don't match between your bank and investments");
     expect(rows[3]).toContain("Deposit 2 matures on 2 Jan");
     expect(rows[3]).toContain("in 5 days");
     expect(rows[4]).toContain("in 90 days");
     expect(screen.getByText(/1 fixed deposit has no maturity date saved/)).toBeTruthy();
     expect(rows.join()).not.toMatch(/₹\s?\d/);
-    fireEvent.click(screen.getByRole("button", { name: /Match them/ }));
+    fireEvent.click(screen.getByRole("button", { name: /See them/ }));
     expect(navigate).toHaveBeenCalledWith("/reconcile?view=bank");
   });
 
@@ -224,10 +224,10 @@ describe("SummaryV2", () => {
     await screen.findByText("Up the most");
   });
 
-  it("offers the first steps when there is nothing yet, and asks for no figures", () => {
+  it("offers the first steps when there is nothing yet, and asks for no figures", async () => {
     render(<SummaryV2 {...props({ data: { ...DATA, holdings_count: 0 } })} />);
     expect(screen.queryByText("Needs attention")).toBeNull();
-    expect(screen.getByRole("link", { name: /Import & export/ })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: /Import & export/ })).toBeTruthy();
     expect(fetched.some((url) => url.startsWith("/api/summary-v2"))).toBe(false);
   });
 });
@@ -238,9 +238,9 @@ describe("an empty view", () => {
   it.each([
     [{ bucket: "nps" }, "No NPS holdings in this view yet"],
     [{ panId: "id-Asha", hasAccounts: true }, "No holdings in this view yet"],
-  ])("says so instead of showing the first steps: %o", (over, title) => {
+  ])("says so instead of showing the first steps: %o", async (over, title) => {
     render(<SummaryV2 {...props({ data: empty, ...over })} />);
-    expect(screen.getByRole("heading", { name: title })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: title })).toBeTruthy();
   });
 });
 

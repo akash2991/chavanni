@@ -23,15 +23,15 @@ export const ToDo: React.FC<{
   onOpenAccounts: () => void;
 }> = ({ data, owner, refreshToken, onOpenReconcile, onOpenAccounts }) => {
   const matching = useLoaded<Reconcile>(
-    `/api/bank/reconcile${owner ? `?owner=${encodeURIComponent(owner)}` : ""}`,
+    `/api/bank/reconcile?limit=0${owner ? `&owner=${encodeURIComponent(owner)}` : ""}`,
     refreshToken
   );
-  const unmatched = matching.data?.item_count ?? 0;
+  const unmatched = matching.data?.total.to_look_at ?? 0;
   const gaps = data.accounts.filter((a) => (!owner || a.owner_id === owner) && a.gaps.length > 0).length;
   const items = [
     unmatched > 0 && {
-      text: `${count(unmatched, "investment or bank payment has", "investments and bank payments have")} no clear match`,
-      action: "Match them", open: onOpenReconcile,
+      text: `${count(unmatched, "thing doesn't", "things don't")} match between your bank and investments`,
+      action: "See them", open: onOpenReconcile,
     },
     data.review_count > 0 && {
       text: `${count(data.review_count, "payment has", "payments have")} no category`,
