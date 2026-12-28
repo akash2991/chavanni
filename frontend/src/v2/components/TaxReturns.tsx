@@ -5,7 +5,7 @@ import { Badge, Button, Callout, Card } from "../../components/ui";
 import { useLoaded } from "../../hooks/useLoaded";
 import { formatDayMonth } from "../../lib/istDate";
 import { maskPanText } from "../../lib/pan";
-import { FiledBadge, TaxReturnYear } from "./TaxReturnYear";
+import { FiledBadge, regimeName, TaxReturnYear } from "./TaxReturnYear";
 
 type TaxReturnsResponse = components["schemas"]["TaxReturnsResponse"];
 type Owner = components["schemas"]["TaxReturnOwnerDto"];
@@ -40,6 +40,7 @@ const OwnerYears: React.FC<{ owner: Owner; privacy: boolean; onOpen: (id: number
             <tr>
               <th className="cv-sticky-col">Year</th>
               <th>Return</th>
+              <th>Regime</th>
               <th className="num">Total income</th>
               <th className="num">Tax</th>
               <th className="num">Refund</th>
@@ -66,11 +67,16 @@ const OwnerYears: React.FC<{ owner: Owner; privacy: boolean; onOpen: (id: number
                       row.filed_on && formatDayMonth(row.filed_on),
                       row.form,
                       row.revised && "Revised",
-                      row.regime && `${row.regime === "new" ? "New" : "Old"} regime`,
                     ]
                       .filter(Boolean)
                       .join(" · ")}
                   </div>
+                </td>
+                <td className="min-w-[110px]">
+                  {regimeName(row)}
+                  {row.regime_note && (
+                    <div className="max-w-[180px] text-xs whitespace-normal text-ink-muted">{row.regime_note}</div>
+                  )}
                 </td>
                 <td className="num">
                   <Money value={row.total_income} privacy={privacy} keepCurrency />

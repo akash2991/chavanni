@@ -24,6 +24,8 @@ NO_COMPUTATION = "no_computation"  # Only the acknowledgment is held.
 NOT_KNOWN = "not_known"  # Nothing held says which version, or whether any, was filed.
 
 _ROUNDING = Decimal(10)
+# Section 115BAC, the new regime, began with assessment year 2021-22.
+_FIRST_YEAR_WITH_A_CHOICE = 2021
 # A revised computation is printed the day the return goes in, or just before.
 _SAME_TIME = timedelta(days=3)
 
@@ -54,6 +56,26 @@ class TaxYear:
     def missing(self) -> list[str]:
         kinds = (COMPUTATION, ACKNOWLEDGMENT, *OFFICIAL_KINDS)
         return [k for k in kinds if not any(d.doc.kind == k for d in self.documents)]
+
+    def regime(self) -> str | None:
+        """`old` or `new`, as printed on the computation shown. An acknowledgment doesn't say."""
+        return self.computation.doc.regime if self.computation else None
+
+    def regime_note(self) -> str | None:
+        """What to know before relying on the regime, or why there is none."""
+        if int(self.assessment_year[:4]) < _FIRST_YEAR_WITH_A_CHOICE:
+            return "There was only one regime that year."
+        if self.computation is None:
+            return "Needs the tax computation. The acknowledgment doesn't say."
+        if self.regime() is None:
+            return "The computation doesn't say."
+        if any(d.doc.regime not in (None, self.regime()) for d in self.of_kind(COMPUTATION)):
+            return "Another computation here uses the other regime."
+        if self.status == DIFFERS:
+            return "From a computation that isn't quite what was filed."
+        if self.status == NOT_KNOWN:
+            return "From a computation that may not be what was filed."
+        return None
 
     def filed(self, code: str) -> Decimal | None:
         """A total of the filed return: the acknowledgment's own figure where it prints one."""

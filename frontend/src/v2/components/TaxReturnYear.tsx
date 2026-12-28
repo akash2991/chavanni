@@ -22,6 +22,9 @@ const STATUS: Record<Row["status"], { label: string; tone: Tone }> = {
   not_known: { label: "Not known if filed", tone: "warning" },
 };
 
+export const regimeName = (row: Row): string =>
+  row.regime === null ? "—" : row.regime === "new" ? "New" : "Old";
+
 export const FiledBadge: React.FC<{ row: Row }> = ({ row }) => (
   <Badge tone={STATUS[row.status].tone}>{STATUS[row.status].label}</Badge>
 );
@@ -180,6 +183,10 @@ export const TaxReturnYear: React.FC<{ id: number; privacy: boolean }> = ({ id, 
         <span className="text-sm text-ink-muted">Assessment year {row.assessment_year}</span>
         <FiledBadge row={row} />
       </div>
+      <p className="text-sm">
+        Tax regime: <strong>{regimeName(row)}</strong>
+        {row.regime_note && <span className="text-ink-muted"> · {row.regime_note}</span>}
+      </p>
       {row.status === "differs" && (
         <Callout tone="warning" title="No computation here is the return that was filed">
           The acknowledgment has another {data.disagreements.join(", ")}. The totals are from the

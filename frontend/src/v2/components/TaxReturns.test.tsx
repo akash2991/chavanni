@@ -15,6 +15,7 @@ const ROW: Row = {
   revised: false,
   form: "ITR-2",
   regime: "old",
+  regime_note: null,
   total_income: "872500.00",
   tax: "83200.00",
   refund: "6000.00",
@@ -30,7 +31,7 @@ const LIST = {
     {
       pan_id: null,
       label: "Ravi HUF",
-      years: [{ ...ROW, id: 9, status: "not_known", filed_on: null, refund: null, payable: "1200.00" }],
+      years: [{ ...ROW, id: 9, status: "not_known", regime: null, regime_note: "The computation doesn't say.", filed_on: null, refund: null, payable: "1200.00" }],
     },
   ],
 };
@@ -101,9 +102,11 @@ describe("TaxReturns", () => {
     answer();
     render(<TaxReturns panId="" privacy={false} />);
     const table = await screen.findByRole("table", { name: "Tax returns of Asha" });
-    const [year, filed, income, , refund, papers] = cells(table, /2024-25/);
-    expect([year, income, refund]).toEqual(["FY 2024-25", "₹8,72,500", "₹6,000"]);
-    expect(filed).toContain("ITR-2 · Old regime");
+    const [year, filed, regime, income, , refund, papers] = cells(table, /2024-25/);
+    expect([year, regime, income, refund]).toEqual(["FY 2024-25", "Old", "₹8,72,500", "₹6,000"]);
+    expect(filed).toContain("ITR-2");
+    const huf = await screen.findByRole("table", { name: "Tax returns of Ravi HUF" });
+    expect(cells(huf, /2024-25/)[2]).toBe("—The computation doesn't say.");
     expect(papers).toContain("Missing: AIS, Form 26AS");
     expect(papers).toContain("1 income line is lower in the return");
     expect(screen.getByText("PAN not in Chavanni")).toBeTruthy();

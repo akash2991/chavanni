@@ -13626,8 +13626,16 @@ export interface components {
             revised: boolean;
             /** Form */
             form: string | null;
-            /** Regime */
+            /**
+             * Regime
+             * @description As printed on the tax computation; None when no paper held says it.
+             */
             regime: ("old" | "new") | null;
+            /**
+             * Regime Note
+             * @description What to know before relying on `regime`, or why it is missing.
+             */
+            regime_note: string | null;
             /** Total Income */
             total_income: string | null;
             /** Tax */

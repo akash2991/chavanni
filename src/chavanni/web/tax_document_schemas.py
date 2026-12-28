@@ -19,7 +19,12 @@ class TaxReturnRowDto(BaseModel):
     filed_on: date | None
     revised: bool
     form: str | None
-    regime: Literal["old", "new"] | None
+    regime: Literal["old", "new"] | None = Field(
+        description="As printed on the tax computation; None when no paper held says it."
+    )
+    regime_note: str | None = Field(
+        description="What to know before relying on `regime`, or why it is missing."
+    )
     total_income: str | None
     tax: str | None
     refund: str | None
