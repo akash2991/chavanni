@@ -64,7 +64,8 @@ const DATA = {
   holdings_count: 4,
   total_gain: "50000.00",
   total_gain_pct: "25.0",
-  total_invested: "200000.00",
+  total_invested: "260000.00",
+  gain_cost: "200000.00",
   gain_quality: EXACT,
   xirr_pct: "11.2",
   xirr_annualised: true,
@@ -190,7 +191,7 @@ describe("Net worth and returns", () => {
         false,
         {
           net_worth: null, day_change: null, day_change_pct: null, total_gain: null,
-          total_gain_pct: null, total_invested: null, xirr_pct: null, us_wallet_value: null,
+          total_gain_pct: null, total_invested: null, gain_cost: null, xirr_pct: null, us_wallet_value: null,
           gain_quality: quality,
         }
       )

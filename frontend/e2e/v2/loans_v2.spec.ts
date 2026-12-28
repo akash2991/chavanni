@@ -6,12 +6,12 @@ import { expectPrivacyHidesAmounts } from "./privacyChecks";
 import { addAxeFailures, addOverflowFailures } from "./uiChecks";
 
 let server: AppServer;
-test.beforeEach(async ({ context }) => {
+test.beforeAll(async () => {
   server = await startServer();
   server.runPython([path.join(REPO_ROOT, "frontend/e2e/v2/seed_loans.py")]);
-  await signInWithCreateSession(server, context);
 });
-test.afterEach(async () => disposeServer(server));
+test.afterAll(async () => disposeServer(server));
+test.beforeEach(async ({ context }) => signInWithCreateSession(server, context));
 
 test("the page and its forms fit a phone and a desktop, and pass the accessibility checks", async ({ page }) => {
   test.setTimeout(180_000);
@@ -42,6 +42,23 @@ test("the page and its forms fit a phone and a desktop, and pass the accessibili
   expect(failures).toEqual([]);
 });
 
+test("privacy mode hides amounts and people outside the family", async ({ page }) => {
+  await page.goto(`${server.url}/loans`);
+  await expect(page.getByRole("group", { name: "Sample Flat" })).toBeVisible();
+  await expectPrivacyHidesAmounts(page);
+  await page.getByRole("button", { name: "Privacy" }).click();
+  await expect(page.locator("main")).not.toContainText("Kiran");
+});
+
+test("a phone finds it under More", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto(server.url);
+  await page.getByRole("button", { name: /^More/ }).click();
+  await page.getByRole("menuitem", { name: "Loans" }).click();
+  await expect(page.getByRole("heading", { name: "Loans", level: 1 })).toBeVisible();
+});
+
+// Last, as it changes what the others look at.
 test("a loan is added, paid, valued against and deleted", async ({ page }) => {
   await page.goto(`${server.url}/loans`);
   const total = page.getByRole("group", { name: "Loans", exact: true });
@@ -75,12 +92,4 @@ test("a loan is added, paid, valued against and deleted", async ({ page }) => {
   await page.getByRole("button", { name: "Delete…" }).click();
   await page.getByRole("button", { name: "Delete loan" }).click();
   await expect(total).toContainText("40,00,000");
-});
-
-test("privacy mode hides amounts and people outside the family", async ({ page }) => {
-  await page.goto(`${server.url}/loans`);
-  await expect(page.getByRole("group", { name: "Sample Flat" })).toBeVisible();
-  await expectPrivacyHidesAmounts(page);
-  await page.getByRole("button", { name: "Privacy" }).click();
-  await expect(page.locator("main")).not.toContainText("Kiran");
 });

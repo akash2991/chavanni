@@ -117,9 +117,11 @@ def test_buying_costs_are_not_a_loss_until_the_owner_values_it(world: World, cli
     before = overview(client)
     load(world, {"properties": [FLAT]})
     after = overview(client)
-    same = ("total_gain", "total_gain_pct", "xirr_pct", "twr_pct")
+    same = ("total_gain", "total_gain_pct", "gain_cost", "xirr_pct", "twr_pct")
     assert {k: after[k] for k in same if k in after} == {k: before[k] for k in same if k in before}
     assert before["total_gain"] == "100.00"
+    # The house was paid for, but the gain is on the rest.
+    assert (after["total_invested"], after["gain_cost"]) == ("1076000.01", "1000.00")
     for figure in ("gain_quality", "xirr_quality", "twr_quality", "net_worth_quality"):
         reasons = [r for r in after[figure]["reasons"] if r["code"] == "property_not_valued"]
         assert len(reasons) == 1, figure

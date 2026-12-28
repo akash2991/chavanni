@@ -11617,6 +11617,11 @@ export interface components {
              * @description Market value minus cost over exactly the priced holdings whose cost is known. None when no holding qualifies.
              */
             total_gain: string | null;
+            /**
+             * Gain Cost
+             * @description The part of total_invested that total_gain is on. A property without a value of its own is in total_invested only. None without a total_gain.
+             */
+            gain_cost: string | null;
             /** Total Gain Pct */
             total_gain_pct: string | null;
             /**

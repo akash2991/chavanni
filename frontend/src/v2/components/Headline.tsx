@@ -244,7 +244,12 @@ export const Returns: React.FC<{
           />
         </Figure>
         <p className="text-sm text-ink-muted">
-          Not sold yet (unrealized), on <Money value={data.total_invested} privacy={privacy} /> paid
+          Not sold yet (unrealized)
+          {data.gain_cost !== null && (
+            <>
+              , on <Money value={data.gain_cost} privacy={privacy} /> paid
+            </>
+          )}
           {Number(data.bonus_stripping_adjustment ?? "0") > 0 && (
             <>
               , with a tax adjustment of{" "}
