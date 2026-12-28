@@ -29,6 +29,6 @@ export const dayRange = (start: string, end: string) =>
 /** The month a period stands for, such as 2025-04, or "" when it isn't one. */
 export const monthOf = (period: string) => (period.startsWith("month:") ? period.slice(6) : "");
 
-/** "2025-04" as Apr, for the foot of a narrow bar. */
+/** A month such as 2025-04, as Apr: for the foot of a narrow bar. */
 export const shortMonth = (month: string) =>
   new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" }).slice(0, 3);
