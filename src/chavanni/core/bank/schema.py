@@ -154,7 +154,7 @@ _STEPS = (
     """,
 )
 BANK_SCHEMA_VERSION = len(_STEPS)
-# Reading works from here on without an upgrade: later steps only add tables that may be missing.
+# Reading works from here on without an upgrade: later steps only add tables and columns that may be missing.
 _OLDEST_READABLE = 3
 
 
