@@ -41,7 +41,6 @@ const person = (label: string, net_worth: string | null, share_pct: string | nul
   xirr_pct: null, xirr_annualised: true, xirr_quality: EXACT,
 });
 
-const LINE = [{ as_of: "2026-01-01", value: "10.00" }, { as_of: "2026-12-28", value: "20.00" }];
 const part = (over: object) => ({
   pan_id: null, instrument_id: null, market_value: null, share_pct: null,
   unrealized_gain: null, unrealized_gain_pct: null, ...over,
@@ -79,7 +78,6 @@ beforeEach(() => {
   localStorage.clear();
   fetched.length = 0;
   answers = {
-    "/api/people-trends": { range: YEAR, trends: { "id-Asha": LINE, "id-Ravi": LINE } },
     "/api/cashflows": { range: NO_DATA, months: [], net: null, us_cashflow_basis: null, us_cashflow_errors: [] },
     "/api/contributions": {
       range: NO_DATA,
@@ -121,37 +119,12 @@ const props = (over: Partial<SummaryV2Props> = {}): SummaryV2Props => ({
 const more = () => screen.getByRole("button", { name: "More" });
 
 describe("SummaryV2", () => {
-  it("lists the family and opens the holdings of the person pressed", async () => {
-    render(<SummaryV2 {...props()} />);
-    const card = await screen.findByRole("group", { name: "Ravi" });
-    expect(card.textContent).toContain("—");
-    expect(card.textContent).toContain("No price");
-    expect(card.textContent).not.toContain("₹0");
-    expect(await within(card).findByRole("img", { name: "Ravi's net worth, 28 Dec 2025 to 28 Dec 2026" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Show as table: By person" }));
-    const people = screen.getByRole("table", { name: "By person" });
-    const ravi = within(people).getByRole("button", { name: "Ravi: open Holdings" }).closest("tr");
-    expect(ravi?.textContent).toContain("—");
-    expect(ravi?.textContent).toContain("No price");
-    expect(ravi?.textContent).not.toContain("₹0");
-    fireEvent.click(within(people).getByRole("button", { name: "Asha: open Holdings" }));
-    expect(actions.onNavigate).toHaveBeenCalledWith("holdings", { panId: "id-Asha" });
-  });
-
   it("names the shares TWR leaves out until their split date is checked", async () => {
     const data = { ...DATA, twr_split_date_shares: [{ instrument_id: 7, name: "Made-up Split Co" }] };
     render(<SummaryV2 {...props({ data })} />);
     expect(screen.getByText(/Split date needs checking, so TWR leaves out/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Made-up Split Co" }));
     expect(actions.onNavigate).toHaveBeenCalledWith("holdings", { instrumentId: 7 });
-  });
-
-  it("says when a person has no past values, instead of drawing a line", async () => {
-    answers["/api/people-trends"] = { range: YEAR, trends: { "id-Asha": [], "id-Ravi": LINE } };
-    render(<SummaryV2 {...props()} />);
-    const card = await screen.findByRole("group", { name: "Asha" });
-    expect(await within(card).findByText("No values in this period")).toBeTruthy();
-    expect(within(card).queryByRole("img")).toBeNull();
   });
 
   it("draws the profit of each year with sales, oldest first", async () => {
@@ -176,12 +149,18 @@ describe("SummaryV2", () => {
     expect(chart.textContent).toBe("FY 2024-25 ₹ ••••• | FY 2026-27 ₹ •••••");
   });
 
-  it("has no people for one person", async () => {
+  it("asks only for one person's figures when one is chosen", async () => {
     answers["/api/summary-v2"] = { people: [], no_owner_net_worth: null, asset_type_filters: {}, asset_type_splits: {} };
     render(<SummaryV2 {...props({ panId: "id-Asha" })} />);
     await screen.findByRole("group", { name: "Total liquids" });
     expect(screen.queryByRole("heading", { name: "By person" })).toBeNull();
     expect(fetched.every((url) => url.includes("id-Asha"))).toBe(true);
+  });
+
+  it("has no figures by person, which the person picker gives", async () => {
+    render(<SummaryV2 {...props()} />);
+    await screen.findByRole("button", { name: "Made-up Metals: show what it is made of" });
+    expect(screen.queryByRole("heading", { name: "By person" })).toBeNull();
   });
 
   it("splits an asset type across the family and opens Holdings for one person", async () => {
@@ -206,7 +185,7 @@ describe("SummaryV2", () => {
 
   it("names a part of the ring that is pointed at or focused, and opens the one pressed", async () => {
     const { rerender } = render(<SummaryV2 {...props()} />);
-    await screen.findByRole("group", { name: "Ravi" });
+    await screen.findByRole("button", { name: "Made-up Metals: show what it is made of" });
     const ring = screen.getByRole("img", { name: /^Ring chart of each asset type/ });
     const middle = () => ring.parentElement?.textContent;
     const [metals, cash] = ring.querySelectorAll("circle");
@@ -256,7 +235,7 @@ describe("SummaryV2", () => {
     delete answers["/api/summary-v2"];
     render(<SummaryV2 {...props()} />);
     expect(await screen.findByText("Liquids couldn't be loaded")).toBeTruthy();
-    expect(await screen.findByText("Figures by person couldn't be loaded")).toBeTruthy();
+    expect(await screen.findByText("Asset type details couldn't be loaded")).toBeTruthy();
   });
 
   it("keeps More closed until asked, and remembers it", async () => {

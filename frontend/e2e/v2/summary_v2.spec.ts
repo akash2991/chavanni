@@ -16,7 +16,7 @@ test("our Summary works on a phone and a desktop, and gives way to the original"
   for (const width of [360, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`${appServer.url}/#overview`);
-    await expect(page.getByRole("heading", { name: "By person" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "By asset type" })).toBeVisible();
     await expect(page.getByText("Adding up liquid money…")).toHaveCount(0);
     const more = page.getByRole("region", { name: "More" }).getByRole("button", { name: "More" });
     if ((await more.getAttribute("aria-expanded")) === "false") await more.click();
@@ -63,7 +63,7 @@ test("our Summary works on a phone and a desktop, and gives way to the original"
   await page.reload();
   await expect(page.getByText("Invested Capital")).toBeVisible();
   await page.getByRole("button", { name: "Show new screens" }).click();
-  await expect(page.getByRole("heading", { name: "By person" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "By asset type" })).toBeVisible();
 });
 
 test("Attention has the problems and the notes, on a phone too", async ({ appServer, context, page }) => {
