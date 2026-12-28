@@ -40,6 +40,8 @@ import type { ReconcileView } from "./pages/ReconcileViewsPage";
 import { currentFyIst, todayIst } from "./lib/istDate";
 import { takesTyping } from "./lib/keyboard";
 import { apiJson, setApiDataMode, setSignedOutHandler } from "./lib/api";
+import { lazyPage as lazyPageFile } from "./lib/lazyPage";
+import { screenVersion } from "./v2/screens";
 
 // Each page and the holding panels load only when they are first needed, or when the first page is
 // ready: a page not opened before then still opens while the server is down. ECharts loads
@@ -48,8 +50,9 @@ const pageFiles: Array<() => Promise<unknown>> = [];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the same bound as React.lazy
 function lazyPage<T extends React.ComponentType<any>>(load: () => Promise<{ default: T }>) {
-  pageFiles.push(load);
-  return React.lazy(load);
+  const page = lazyPageFile(load);
+  pageFiles.push(page.loadFile);
+  return page;
 }
 
 async function loadPageFiles() {
@@ -101,6 +104,22 @@ const ManualEventPanel = lazyPage(() =>
     default: m.ManualEventPanel,
   }))
 );
+
+/** The file of the page being opened, fetched while its data loads so neither waits for the other. */
+function loadPageFile(tab: NavTab) {
+  const files: Partial<Record<NavTab, { loadFile: () => Promise<unknown> }>> = {
+    overview: screenVersion("overview") === "new" ? SummaryV2 : OverviewPage,
+    holdings: screenVersion("holdings") === "new" ? HoldingsV2 : HoldingsPage,
+    health: DataHealthPage,
+    tax: TaxPage,
+    inbox: InboxPage,
+    reconcile: ReconcileViewsPage,
+    bank: BankPage,
+    overlap: OverlapRiskPage,
+    settings: SettingsPage,
+  };
+  void files[tab]?.loadFile().catch(() => undefined);
+}
 
 type PreferencesUpdateResponse = components["schemas"]["PreferencesUpdateResponse"];
 type AuthStatusResponse = components["schemas"]["AuthStatusResponse"];
@@ -539,6 +558,10 @@ const AppRoot: React.FC = () => {
   }, [sessionEnded]);
 
   const currency = useCurrencyChoice(signedIn, dataEpoch);
+
+  useEffect(() => {
+    if (signedIn) loadPageFile(tab);
+  }, [signedIn, tab]);
 
   const firstPageReady = signedIn && loadedTabs[tab];
   useEffect(() => {

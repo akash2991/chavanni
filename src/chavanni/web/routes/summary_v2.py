@@ -16,7 +16,7 @@ from chavanni.web.auth import require_full_session
 from chavanni.web.presenters import _s, _scope_pan
 from chavanni.web.routes.common import DbDep, get_config, get_ledger_cache
 from chavanni.web.routes.contributions import _in_family_order
-from chavanni.web.routes.portfolio import get_overview
+from chavanni.web.routes.portfolio import build_overview
 from chavanni.web.schemas import QualityDto
 
 router = APIRouter()
@@ -68,8 +68,8 @@ def get_summary_v2(
     filters: str = Query(default="", max_length=400, description="The asset filters on offer."),
 ) -> SummaryV2Response:
     """Each person's figures side by side, and the asset filter that shows each asset type."""
-    ledger_cache = get_ledger_cache(request)
-    require_full_session(request, conn, get_config(request))
+    ledger_cache, cfg = get_ledger_cache(request), get_config(request)
+    require_full_session(request, conn, cfg)
     pan = _scope_pan(conn, pan_id)
     ledger = ledger_cache.get_with_native(today_ist())[0]
     offered = [f for f in filters.split(",") if f and f != "all"]
@@ -78,10 +78,10 @@ def get_summary_v2(
     people: list[SummaryPersonDto] = []
     no_owner: Decimal | None = None
     if pan is None:
-        family = _decimal(get_overview(request, conn, None, bucket, _PERIOD).net_worth)
+        family = _decimal(build_overview(ledger_cache, conn, cfg, None, bucket, _PERIOD).net_worth)
         for owner in _in_family_order(ledger, ledger.pans):
             info = ledger.pans[owner]
-            own = get_overview(request, conn, info.pan_id, bucket, _PERIOD)
+            own = build_overview(ledger_cache, conn, cfg, owner, bucket, _PERIOD)
             if own.holdings_count == 0:
                 continue
             share = share_pct(_decimal(own.net_worth), family)

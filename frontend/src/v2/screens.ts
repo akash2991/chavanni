@@ -16,7 +16,7 @@ const storageKey = (page: VersionedPage) => `chavanni_screen_${page}`;
 /** Holds the choice when the browser doesn't let us save it. */
 const unsaved: Partial<Record<VersionedPage, ScreenVersion>> = {};
 
-function screenVersion(page: VersionedPage): ScreenVersion {
+export function screenVersion(page: VersionedPage): ScreenVersion {
   if (unsaved[page]) return unsaved[page];
   try {
     return localStorage.getItem(storageKey(page)) === "original" ? "original" : "new";

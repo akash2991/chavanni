@@ -1218,6 +1218,7 @@ def _run_command(
                 cfg,
                 startup_sync=True,
                 launch_mode="web",
+                warm_up=True,
                 held_web_lock=lock,
                 held_db_lock=db_lock,
                 instance_id=instance_id,

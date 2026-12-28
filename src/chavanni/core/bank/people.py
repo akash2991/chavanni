@@ -11,11 +11,13 @@ import re
 import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from chavanni.core.bank.narration import Party, payee_key
 from chavanni.core.bank.store import HUF, PERSON, BankAccount, is_huf_pan
 
 
+@lru_cache(maxsize=8192)
 def _sound(word: str) -> str:
     consonants = re.sub(r"[AEIOUY]", "", re.sub(r"(.)\1+", r"\1", word.upper()))
     return re.sub(r"(.)\1+", r"\1", consonants)

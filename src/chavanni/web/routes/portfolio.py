@@ -25,6 +25,7 @@ from chavanni.core.analytics.returns import (
     returns_left_out,
 )
 from chavanni.core.clock import today_ist
+from chavanni.core.config import Config
 from chavanni.core.db.connect import write_tx
 from chavanni.core.ingest.accounts import normalize_account_name
 from chavanni.core.ingest.instrument_kind import kind_for_isin
@@ -32,6 +33,7 @@ from chavanni.core.ingest.models import IngestionError
 from chavanni.core.ledger import corporate_actions as corp_actions
 from chavanni.core.ledger.account_links import broker_link_fields
 from chavanni.core.ledger.asset_types import clean_asset_type, save_asset_type
+from chavanni.core.ledger.cache import LedgerCache
 from chavanni.core.ledger.cash import (
     FIXED_DEPOSIT_KIND,
     is_summary_deposit,
@@ -396,9 +398,21 @@ def get_overview(
     period: str = Query(default="ALL"),
 ) -> OverviewResponse:
     cfg = get_config(request)
-    ledger_cache = get_ledger_cache(request)
     require_full_session(request, conn, cfg)
-    pan = _scope_pan(conn, pan_id)
+    return build_overview(
+        get_ledger_cache(request), conn, cfg, _scope_pan(conn, pan_id), bucket, period
+    )
+
+
+def build_overview(
+    ledger_cache: LedgerCache,
+    conn: sqlite3.Connection,
+    cfg: Config,
+    pan: str | None,
+    bucket: str,
+    period: str,
+) -> OverviewResponse:
+    """The overview of one person or everyone, also for the other screens and `web/warm_up.py`."""
     today = today_ist()
     ledger, native_ledger = ledger_cache.get_with_native(today)
     def key_fn():
@@ -461,9 +475,17 @@ def get_data_health(
     bucket: str = Query(default="all"),
 ) -> DataHealthResponse:
     cfg = get_config(request)
-    ledger_cache = get_ledger_cache(request)
     require_full_session(request, conn, cfg)
-    pan = _scope_pan(conn, pan_id)
+    return data_health(get_ledger_cache(request), conn, cfg, _scope_pan(conn, pan_id), bucket)
+
+
+def data_health(
+    ledger_cache: LedgerCache,
+    conn: sqlite3.Connection,
+    cfg: Config,
+    pan: str | None,
+    bucket: str,
+) -> DataHealthResponse:
     today = today_ist()
     ledger = ledger_cache.get(today)
     pan_id_value = _pan_id_for(ledger, pan)
@@ -502,6 +524,7 @@ def get_data_health(
             today=today,
             replay=ledger_cache.replay(ledger),
             include_token_warnings=True,
+            has_everyone=True,
         )
         # Added here and not in the shared payload: a connected app limited to one person must not
         # learn when the rest of the family last imported.

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 from chavanni.core.bank.categories import (
     BROKER,
@@ -79,6 +80,7 @@ PROVIDERS = (
 )
 
 
+@lru_cache(maxsize=16384)
 def provider_in(narration: str) -> Provider | None:
     """The provider a bank payment names, or None when it isn't an investment."""
     return next((p for p in PROVIDERS if p.pattern.search(narration)), None)

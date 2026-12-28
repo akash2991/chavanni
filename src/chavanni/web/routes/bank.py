@@ -59,6 +59,7 @@ from chavanni.core.bank.summary import (
     summarize,
 )
 from chavanni.core.clock import today_ist
+from chavanni.core.ledger.cache import LedgerCache
 from chavanni.core.ledger.models import ZERO
 from chavanni.core.log_redaction import mask_pans_in_filename, redact_text
 from chavanni.core.number_format import format_units
@@ -163,11 +164,14 @@ def _text(value: Decimal) -> str:
 
 
 def _snapshot(request: Request, conn: sqlite3.Connection) -> BankSnapshot | None:
+    return bank_snapshot(get_ledger_cache(request), conn)
+
+
+def bank_snapshot(cache: LedgerCache, conn: sqlite3.Connection) -> BankSnapshot | None:
     """Everything worked out from the saved rows; None when no statement was ever imported."""
     if bank_schema_version(conn) == 0:
         return None
     ensure_bank_schema(conn)
-    cache = get_ledger_cache(request)
     ledger = cache.get()
 
     def key():

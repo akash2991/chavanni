@@ -1,5 +1,7 @@
 /** Fetch JSON and carry structured API errors (including 409 shortfall bodies) to forms. */
 
+import { forgetAnswers } from "./answers";
+
 let currentDataMode: "real" | "sample" = "real";
 
 /** Remember which data set the page is showing so a leftover tab cannot write after a switch. */
@@ -18,7 +20,11 @@ const SIGNED_OUT_MESSAGE = "You were signed out. Sign in, then try again.";
 
 /** `fetch` for the app's own API, for callers that read the answer themselves. */
 export async function apiFetch(url: string, init?: RequestInit): Promise<Response> {
+  const saves = !["GET", "HEAD"].includes((init?.method || "GET").toUpperCase());
+  if (saves) forgetAnswers();
   const res = await fetch(url, init);
+  // Again: an answer from while it was saving may be from before it.
+  if (saves) forgetAnswers();
   if (res.status !== 401 || !url.startsWith("/api/") || url.startsWith("/api/auth/")) return res;
   onSignedOut?.();
   return new Response(JSON.stringify({ detail: SIGNED_OUT_MESSAGE }), {

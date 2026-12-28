@@ -835,6 +835,7 @@ def _run_start_command_inner(
             startup_sync=False,
             launch_mode="start",
             run_scheduler=True,
+            warm_up=True,
             expected_host=expected_host,
             held_web_lock=lock,
             held_db_lock=held_db_lock,

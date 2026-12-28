@@ -21,6 +21,7 @@ from chavanni.core.db.connect import write_tx
 from chavanni.core.feeds.lookups import PER_HOLDING_LOOKUPS_KEY, per_holding_lookups_enabled
 from chavanni.core.ledger.isin_history import instrument_group_ids
 from chavanni.core.ledger.listed_splits import YAHOO_LISTED_SPLITS_KEY
+from chavanni.core.ledger.models import Ledger, ReplayResult
 from chavanni.core.ledger.scope import instruments_that_matter
 
 YAHOO_CHART_URL = (
@@ -1112,13 +1113,18 @@ def us_price_feed_enabled(conn: sqlite3.Connection) -> bool:
 
 
 def _open_usd_holdings(
-    conn: sqlite3.Connection, *, as_of: date
+    conn: sqlite3.Connection,
+    *,
+    as_of: date,
+    ledger: Ledger | None = None,
+    replay: ReplayResult | None = None,
 ) -> tuple[dict[int, date | None], object]:
-    """Return `(canonical_id -> earliest_open_lot_acq_date, native_ledger)` for open US holdings."""
+    """Return `(canonical_id -> earliest_open_lot_acq_date, ledger)` for open US holdings."""
     from chavanni.core.ledger.engine import compute_holdings, load_ledger, replay_lots
 
-    ledger = load_ledger(conn, as_of=as_of, basis="native")
-    rep = replay_lots(ledger)
+    if ledger is None:
+        ledger = load_ledger(conn, as_of=as_of, basis="native")
+    rep = replay if replay is not None else replay_lots(ledger)
     earliest_lot: dict[int, date] = {}
     for lot in rep.open_lots:
         if lot.remaining_units <= Decimal("0"):
@@ -1144,11 +1150,21 @@ def _open_usd_holdings(
 
 
 def has_us_equity_holdings(
-    conn: sqlite3.Connection, *, open_only: bool = True, as_of: date | None = None
+    conn: sqlite3.Connection,
+    *,
+    open_only: bool = True,
+    as_of: date | None = None,
+    ledger: Ledger | None = None,
+    replay: ReplayResult | None = None,
 ) -> bool:
-    """True when the ledger has a US-listed USD equity/ETF with a ticker (open-only by default)."""
+    """True when the ledger has a US-listed USD equity/ETF with a ticker (open-only by default).
+
+    `ledger` is everyone's as of `as_of`, on any basis, when it is loaded already.
+    """
     if open_only:
-        open_map, _ = _open_usd_holdings(conn, as_of=as_of or today_ist())
+        open_map, _ = _open_usd_holdings(
+            conn, as_of=as_of or today_ist(), ledger=ledger, replay=replay
+        )
         return bool(open_map)
     rows = conn.execute(
         """

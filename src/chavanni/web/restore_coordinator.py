@@ -189,6 +189,10 @@ class RestoreCoordinator:
         with self._lock:
             return self._restoring
 
+    @property
+    def requests_in_flight(self) -> int:
+        return self._in_flight
+
     def enter_request(self) -> bool:
         """Record an incoming non-exempt HTTP request. Returns False if a restore is active."""
         with self._lock:
