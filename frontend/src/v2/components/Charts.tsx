@@ -40,7 +40,7 @@ export const NetWorthChart: React.FC<{
         title={mode === "wealth" ? "Net worth over time" : `Growth compared with ${benchmark}`}
         subtitle={
           mode === "wealth"
-            ? `${rangeText(data.range)} · Holdings, cash at US brokers and bank money${data.loans ? ", less loans" : ""}, and what the investments cost${pastAmountsNote(view)}`
+            ? `${rangeText(data.range)} · Holdings, bank money, and cash at US brokers and in hand${data.loans ? ", less loans" : ""}, and what the investments cost${pastAmountsNote(view)}`
             : `${rangeText(data.range)} · Growth of what you invested, leaving out bank money and when money came and went`
         }
         ariaSummary={
