@@ -11,6 +11,9 @@ import { fromRupees, pastAmountsNote, rupeeSymbol, tableRupees, useCurrency } fr
 type PriceHistoryResponse = components["schemas"]["PriceHistoryResponse"];
 type HoldingDetailResponse = components["schemas"]["HoldingDetailResponse"];
 
+/** Beside the range buttons, a sign would read as "₹1M". */
+const inWords = (symbol: string) => ({ "₹": "rupees", $: "dollars" })[symbol] ?? symbol;
+
 export const HoldingDetailPriceChart: React.FC<{
   detail: HoldingDetailResponse;
   privacy: boolean;
@@ -95,7 +98,7 @@ export const HoldingDetailPriceChart: React.FC<{
   return (
             <LedgerChart
               title="Price / NAV history"
-              subtitle={`${report.data ? `${rangeText(report.data.range)} · ` : ""}In ${symbol}${ownPrices ? "" : pastAmountsNote(view)}${adjusted ? " · Adjusted for splits and bonuses" : ""}`}
+              subtitle={`${report.data ? `${rangeText(report.data.range)} · ` : ""}In ${inWords(symbol)}${ownPrices ? "" : pastAmountsNote(view)}${adjusted ? " · Adjusted for splits and bonuses" : ""}`}
               ariaSummary="Historical price chart"
               height={170}
               themeKey={`${themeKey}-${privacy}`}

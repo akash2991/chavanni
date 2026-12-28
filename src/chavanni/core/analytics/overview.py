@@ -158,6 +158,7 @@ class OverviewData:
     net_worth: str | None
     total_invested: str | None
     total_gain: str | None
+    gain_cost: str | None
     total_gain_pct: str | None
     bonus_stripping_adjustment: str
     day_change: str | None
@@ -1059,6 +1060,7 @@ def compute_overview(
         net_worth=_s(net_worth_opt),
         total_invested=_s(totals.invested),
         total_gain=_s(total_gain),
+        gain_cost=_s(totals.gain_cost),
         total_gain_pct=_s(total_gain_pct, 1),
         bonus_stripping_adjustment=_s(totals.bonus_stripping_adjustment) or "0.00",
         day_change=_s(day_change),

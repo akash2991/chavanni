@@ -2706,6 +2706,8 @@ class PortfolioTotals:
     total_assets: Decimal | None = None
     # None without a loan. In net worth only.
     loans: LoanTotals | None = None
+    # The part of `invested` that `gain` is on: a property without a value of its own has none.
+    gain_cost: Decimal | None = None
     bonus_stripping_adjustment: Decimal = ZERO
 
 
@@ -2826,6 +2828,14 @@ def _portfolio_totals_impl(
         bank_value=bank_value,
         total_assets=total_assets,
         loans=loans,
+        gain_cost=(
+            None
+            if gain is None
+            else sum(
+                (h.cost_basis for h in eligible if h.unrealized_gain is not None and h.cost_basis is not None),
+                ZERO,
+            )
+        ),
         bonus_stripping_adjustment=sum(
             (h.bonus_stripping_adjustment for h in holdings_list), ZERO
         ),

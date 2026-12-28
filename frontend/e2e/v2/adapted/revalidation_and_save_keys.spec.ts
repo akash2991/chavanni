@@ -167,8 +167,9 @@ test("Tab reaches every control in the holding panel with an unknown cost", asyn
   const panel = page.getByRole("complementary", { name: holding!.name });
   await expect(panel).toBeVisible();
   await expect(panel.getByRole("button", { name: "Record transaction for this holding" })).toBeVisible();
+  // One of a group of range buttons takes Tab; the arrow keys reach the others.
   const sel =
-    'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"]):not([disabled])';
+    'a[href],button:not([disabled]):not([tabindex="-1"]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"]):not([disabled])';
   const count = await panel.locator(sel).evaluateAll((els) => {
     const visible = (el: Element) => {
       if (el.closest(".sr-only")) return false;

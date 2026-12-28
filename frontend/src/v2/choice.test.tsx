@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../App", () => ({ App: () => <p>Upstream&apos;s app</p> }));
 vi.mock("./adapted/App", () => ({ App: () => <p>Our app</p> }));
@@ -7,6 +7,10 @@ vi.mock("./adapted/App", () => ({ App: () => <p>Our app</p> }));
 const reload = vi.hoisted(() => vi.fn());
 vi.mock("./reload", () => ({ reload }));
 
+// Their first load takes longer than a test may on a busy computer.
+beforeAll(async () => {
+  await Promise.all([import("./ui"), import("./OriginalApp"), import("./components/OriginalScreenLink")]);
+}, 60_000);
 beforeEach(() => {
   vi.resetModules();
 });

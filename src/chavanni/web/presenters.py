@@ -932,6 +932,7 @@ def overview_response(data, ledger: Ledger, *, replay=None) -> OverviewResponse:
         ),
         total_invested=data.total_invested,
         total_gain=data.total_gain,
+        gain_cost=data.gain_cost,
         total_gain_pct=data.total_gain_pct,
         bonus_stripping_adjustment=data.bonus_stripping_adjustment,
         day_change=data.day_change,
