@@ -245,3 +245,16 @@ describe("a tiny change in units", () => {
     expect(figures({ before_units, after_units, delta_units }).Units).toBe(shown);
   });
 });
+
+describe("the holding's name", () => {
+  const text = (namedAbove?: string) =>
+    render(
+      <HoldingImpactList impacts={[impact({})]} privacy={false} namedAbove={namedAbove} />
+    ).container.textContent;
+
+  it("is left out only when the title names exactly that holding", () => {
+    expect(text("Sample Industries")).not.toContain("Sample Industries");
+    expect(text("Sample Industries Finance")).toContain("Sample Industries");
+    expect(text()).toContain("Sample Industries");
+  });
+});

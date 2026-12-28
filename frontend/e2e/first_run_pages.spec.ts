@@ -283,7 +283,7 @@ test("sample mode is separate, labelled on every page, opens in two tabs and lea
     await expect(page.getByRole("tab", { name: `To review (${3 - index})`, exact: true })).toBeVisible();
   }
   await page.getByRole("button", { name: "Undo", exact: true }).first().click();
-  await expect(page.getByRole("button", { name: /undone/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Undone/ })).toBeVisible();
   await goTab(page, "Summary");
 
   // A second tab follows the same mode and returns to real data when the first leaves.

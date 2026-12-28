@@ -1,0 +1,112 @@
+/* The list and the open request each set their columns once; everything inside uses subgrid. */
+.rv-list {
+  display: grid;
+  grid-template-columns: [icon] calc(var(--spacing) * 9) [name] minmax(0, 1fr) [day] auto [end];
+  column-gap: calc(var(--spacing) * 3);
+}
+.rv-list :is(section, ul, li, button) {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+.rv-list .rv-list-full { grid-column: 1 / -1; }
+
+.rv-pane { container-type: inline-size; }
+
+/* lead holds the icon or a tick box, main the words, and the rest one change: Price 7.5 → 7.75. */
+.rv-sheet {
+  display: grid;
+  row-gap: calc(var(--spacing) * 5);
+  grid-template-columns:
+    [lead] calc(var(--spacing) * 9) [main] minmax(0, 1fr) [label] auto [was] minmax(calc(var(--spacing) * 13), auto)
+    [arrow] auto [now] minmax(calc(var(--spacing) * 15), auto) [end];
+}
+:is(.rv-sheet, .rv-part) > * { grid-column: main / -1; min-width: 0; }
+.rv-part.rv-part {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+.rv-stack { row-gap: calc(var(--spacing) * 7); }
+
+/* One height for one big line or two small ones, so a long title doesn't move the buttons. */
+.rv-title-slot, .rv-head-icon-slot { min-height: calc(var(--spacing) * 11); display: flex; align-items: center; }
+.rv-title-slot > .rv-title { flex: 1; min-width: 0; }
+.rv-title[data-size="lg"] { font-size: var(--text-lg); line-height: 1.25; }
+.rv-title[data-size="md"] { font-size: var(--text-md); line-height: 1.4; }
+.rv-head > .rv-head-icon-slot { grid-column: lead; align-self: start; }
+/* Not a subgrid: the buttons would widen the change columns. */
+.rv-head-main { display: grid; align-content: start; row-gap: calc(var(--spacing) * 1); }
+@container (min-width: 34rem) {
+  .rv-head-main { grid-template-columns: minmax(0, 1fr) auto; column-gap: calc(var(--spacing) * 5); }
+  .rv-head-main > :is(h2, .rv-head-source) { grid-column: 1 / -1; }
+  .rv-head-main > .rv-actions { grid-area: 2 / 2; }
+  .rv-head-main > .rv-head-kind { align-self: center; }
+}
+.rv-actions {
+  display: grid;
+  align-items: center;
+  column-gap: calc(var(--spacing) * 2);
+  grid-template-columns: auto minmax(calc(var(--spacing) * 22), auto) minmax(calc(var(--spacing) * 33), auto);
+}
+.rv-actions > .rv-main-action { grid-column: 3; }
+@container (max-width: 33.99rem) {
+  .rv-head-icon-slot { min-height: calc(var(--spacing) * 7); }
+}
+.rv-actions-foot { display: flex; flex-wrap: wrap; row-gap: calc(var(--spacing) * 2); }
+.rv-actions-foot > :is(:not(:first-child), :only-child) { flex: 2 1 auto; }
+.rv-actions-foot > .rv-main-action { flex-grow: 3; }
+
+.rv-row.rv-row {
+  /* 1fr takes the height of wrapped words, so the changes stay together. */
+  grid-template-rows: repeat(var(--rv-lines, 1), auto) 1fr;
+  row-gap: calc(var(--spacing) * 0.5);
+  padding-block: calc(var(--spacing) * 3.5);
+}
+.rv-row:last-child { padding-bottom: 0; }
+.rv-row + .rv-row::before {
+  content: "";
+  grid-column: main / -1;
+  grid-row: 1;
+  align-self: start;
+  margin-top: calc(var(--spacing) * -3.5);
+  border-top: 1px solid var(--cv-rule);
+}
+.rv-row > .rv-words {
+  display: grid;
+  align-content: start;
+  grid-column: 1 / -1;
+  grid-row: 1;
+  grid-template-columns: subgrid;
+}
+.rv-words > * { grid-column: main / -1; }
+/* The margin takes back the height that is only there to press. */
+.rv-words > .rv-tick {
+  grid-column: lead;
+  align-self: start;
+  justify-self: stretch;
+  justify-content: end;
+  height: calc(var(--spacing) * 9.5);
+  margin-block: calc(var(--spacing) * -2);
+  padding-right: calc(var(--spacing) * 3);
+}
+.rv-row > .rv-block { grid-column: main / -1; }
+.rv-changes, .rv-changes > div { display: contents; }
+.rv-changes dt { grid-column: 1 / was; align-self: baseline; text-align: right; }
+.rv-changes dd { align-self: baseline; text-align: right; }
+.rv-changes .rv-was { grid-column: was; }
+.rv-changes .rv-arrow { grid-column: arrow; padding-inline: calc(var(--spacing) * 2); }
+.rv-changes .rv-now { grid-column: now; }
+/* The narrowest phones have no room for a label beside two crore amounts. */
+@container (max-width: 22rem) {
+  .rv-changes dt { grid-column: main / -1; text-align: left; }
+}
+@container (min-width: 34rem) {
+  .rv-row > .rv-words { grid-column: 1 / label; grid-row: 1 / span calc(var(--rv-lines, 1) + 1); padding-right: calc(var(--spacing) * 4); }
+  .rv-changes dt { grid-column: label; }
+  .rv-row > .rv-block { grid-column: label / -1; grid-row: 1 / span 2; justify-self: end; }
+}
+
+/* Shown only when a preview is slow. */
+.rv-late { animation: rv-late var(--cv-duration-slow) var(--ease-out) calc(var(--cv-duration-slow) * 2) backwards; }
+@keyframes rv-late { from { opacity: 0; } }

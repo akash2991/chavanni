@@ -152,11 +152,12 @@ const MIN_PRICE_DATE = [1900, "01", "01"].join("-");
 
 const ManualPricePanel: React.FC<{
   holding: components["schemas"]["HoldingDto"];
+  corporateActions: components["schemas"]["CorporateActionDto"][];
   privacy: boolean;
   openSignal: number;
   containerRef?: React.RefObject<HTMLDivElement | null>;
   onChanged: () => Promise<void>;
-}> = ({ holding, privacy, openSignal, containerRef, onChanged }) => {
+}> = ({ holding, corporateActions, privacy, openSignal, containerRef, onChanged }) => {
   const currency = (holding.currency || "INR").toUpperCase();
   const rupeesFirst = !showsNative(currency, useCurrency());
   const isForeign = currency !== "INR";
@@ -166,8 +167,16 @@ const ManualPricePanel: React.FC<{
   const rateMissing = Boolean(holding.fx_missing_date);
   const priceMissing =
     canManualPrice && !rateMissing && holding.market_value === null && Number(holding.units) > 0;
-  const defaultDate = isManualPrice && holding.price_date ? holding.price_date : todayIst();
-  const defaultPrice = isManualPrice
+  // After a split or bonus, the price shown is no longer the one that was typed.
+  const splitSince = corporateActions.some(
+    (ca) =>
+      ["SPLIT", "BONUS"].includes(ca.action_kind) &&
+      ca.ex_date > (holding.price_date ?? "") &&
+      ca.ex_date <= todayIst()
+  );
+  const startFromTyped = isManualPrice && !splitSince;
+  const defaultDate = startFromTyped && holding.price_date ? holding.price_date : todayIst();
+  const defaultPrice = startFromTyped
     ? (isForeign ? holding.native_latest_price : holding.latest_price) || ""
     : "";
   const [editing, setEditing] = useState(false);
@@ -596,6 +605,7 @@ export const HoldingDetailSummary: React.FC<{
 
           <ManualPricePanel
             holding={detail.holding}
+            corporateActions={detail.corporate_actions}
             privacy={privacy}
             openSignal={priceEditSignal}
             containerRef={priceRef}

@@ -8,6 +8,7 @@ import { OverviewHero } from "../components/overview/OverviewHero";
 import { OverviewMarginNotes } from "../components/overview/OverviewMarginNotes";
 import { OverviewMovers } from "../components/overview/OverviewMovers";
 import { OverviewOnboarding } from "../components/overview/OverviewOnboarding";
+import { OverviewSectionEmpty } from "../components/overview/OverviewSectionEmpty";
 import { OverviewPerformanceChart } from "../components/overview/OverviewPerformanceChart";
 import { OverviewPluginCards, type PluginsRefresh } from "../components/overview/OverviewPluginCards";
 import { OverviewRecentActivity } from "../components/overview/OverviewRecentActivity";
@@ -18,6 +19,9 @@ type OverviewResponse = components["schemas"]["OverviewResponse"];
 
 export interface OverviewPageProps {
   data: OverviewResponse;
+  bucket?: string;
+  selectedPan?: string;
+  hasAccounts?: boolean;
   privacy: boolean;
   themeKey: string;
   selectedPeriod: string;
@@ -36,6 +40,9 @@ export interface OverviewPageProps {
 
 export const OverviewPage: React.FC<OverviewPageProps> = ({
   data,
+  bucket = "all",
+  selectedPan = "",
+  hasAccounts = false,
   privacy,
   themeKey,
   selectedPeriod,
@@ -52,16 +59,30 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   syncing,
 }) => {
   if (data.holdings_count === 0 && data.recent_events.length === 0) {
+    const showSectionEmpty =
+      bucket !== "all" || sampleMode || (Boolean(selectedPan) && hasAccounts);
     return (
       <div className="space-y-5">
-        <OverviewOnboarding
-          data={data}
-          launchMode={launchMode}
-          onOpenBackups={onOpenBackups}
-          onNavigate={onNavigate}
-          onOpenManual={onOpenManual}
-          onEnterSample={onEnterSample}
-        />
+        {showSectionEmpty ? (
+          <>
+            <UpdateNotice />
+            <OverviewSectionEmpty
+              data={data}
+              bucket={bucket}
+              onNavigate={onNavigate}
+              onOpenManual={onOpenManual}
+            />
+          </>
+        ) : (
+          <OverviewOnboarding
+            data={data}
+            launchMode={launchMode}
+            onOpenBackups={onOpenBackups}
+            onNavigate={onNavigate}
+            onOpenManual={onOpenManual}
+            onEnterSample={onEnterSample}
+          />
+        )}
         <OverviewPluginCards
           cards={data.plugin_cards ?? []}
           refresh={pluginsRefresh}

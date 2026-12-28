@@ -32,7 +32,9 @@ it("doesn't say that nothing is saved while the figures are worked out after a s
   expect(screen.getByText(/No corporate action is saved/)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Add corporate action" }));
   await user.type(screen.getByLabelText(/^New shares/), "1");
-  await user.type(screen.getByLabelText(/held/i), "1");
+  // The exact label: once the debounced preview resolves, the confirmation checkbox carries a
+  // label that also says "held", so a /held/i match becomes ambiguous (#514).
+  await user.type(screen.getByLabelText("Shares held for each bonus"), "1");
   const save = screen.getByRole("button", { name: /^Save/ });
   await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
   await user.click(save);

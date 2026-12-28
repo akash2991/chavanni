@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../lib/api";
 import InboxReviewTab from "./InboxReviewTab";
 
@@ -22,6 +22,11 @@ const PANS = [
 describe("InboxReviewTab", () => {
   beforeEach(() => {
     mockApiJson.mockReset();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    // A request left open is remembered in the browser history.
+    window.history.replaceState(null, "", "/");
   });
 
   it("hands a file with unknown columns to the Import tab instead of offering Approve", async () => {
@@ -251,10 +256,226 @@ describe("InboxReviewTab", () => {
     });
 
     render(<InboxReviewTab pans={PANS} privacy={true} />);
-    const quantity = async (name: string) =>
-      (await screen.findByText(name)).closest("tr")!.cells[5].textContent;
-    expect(await quantity("Demo PPF")).toBe("—");
-    expect(await quantity("Demo Shares")).toBe("12.5");
+    const row = async (name: string) => (await screen.findByText(name)).closest("li")!.textContent;
+    expect(await row("Demo PPF")).not.toMatch(/units|1,?50,?000/);
+    expect(await row("Demo Shares")).toContain("12.5 units");
+  });
+
+  it("names the account of a statement that adds nothing new", async () => {
+    const item = {
+      id: 7,
+      kind: "statement",
+      state: "pending",
+      producer: "mcp_token:2",
+      producer_label: "Submitter",
+      title: "Sent twice",
+      summary: "1 event",
+      source_count: 1,
+      created_at: new Date(2026, 0, 10).toISOString(),
+      updated_at: new Date(2026, 0, 10).toISOString(),
+      sources: [],
+      filename: null,
+    };
+    mockApiJson.mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/review-items?state=all"))
+        return { items: [item], pending_count: 1, review_queue_version: "v1" };
+      if (url === "/api/review-items/7") return item;
+      return {
+        item_id: 7,
+        kind: "statement",
+        statement_preview: {
+          unconfirmed_accounts: [],
+          new_count: 0,
+          conflict_count: 1,
+          diff_events: [
+            {
+              row_index: 0,
+              status: "conflict",
+              conflicting_event_id: 3,
+              account_label: "Demo Broker · 42",
+              instrument_kind: "equity",
+              instrument_name: "Demo Shares",
+              event_type: "BUY",
+              trade_date: "2024-04-05",
+              quantity: "12",
+              amount: "1200.00",
+              currency: "INR",
+            },
+          ],
+          warnings: [],
+        },
+      };
+    });
+    render(<InboxReviewTab pans={PANS} privacy={false} />);
+    expect((await screen.findByText("Demo Shares")).closest("li")!.textContent).toContain(
+      "Demo Broker · 42"
+    );
+    // The conflict can still be saved, so the heading counts new rows and promises nothing.
+    expect(screen.getByRole("heading", { name: /No new transactions/ })).toBeTruthy();
+    expect(screen.queryByText(/Adds no/)).toBeNull();
+  });
+
+  it("keeps a holding's note when its row is past the 100 listed", async () => {
+    const item = {
+      id: 7,
+      kind: "statement",
+      state: "pending",
+      producer: "mcp_token:2",
+      producer_label: "Submitter",
+      title: "A long file",
+      source_count: 1,
+      created_at: new Date(2026, 0, 10).toISOString(),
+      updated_at: new Date(2026, 0, 10).toISOString(),
+      sources: [],
+      filename: null,
+    };
+    const rows = Array.from({ length: 101 }, (_, row_index) => ({
+      row_index,
+      status: "new",
+      account_label: "Demo",
+      instrument_kind: "equity",
+      instrument_name: `Share ${row_index + 1}`,
+      event_type: "BUY",
+      trade_date: "2024-04-05",
+      quantity: "60",
+      amount: "1200.00",
+      currency: "INR",
+    }));
+    mockApiJson.mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/review-items?state=all"))
+        return { items: [item], pending_count: 1, review_queue_version: "v1" };
+      if (url === "/api/review-items/7") return item;
+      return {
+        item_id: 7,
+        kind: "statement",
+        statement_preview: {
+          unconfirmed_accounts: [],
+          new_count: 101,
+          diff_events: rows,
+          warnings: [
+            "Holdings for Share 1: adds 60 units.",
+            "Holdings for Share 101: adds 60 units.",
+          ],
+        },
+      };
+    });
+    render(<InboxReviewTab pans={PANS} privacy={false} />);
+    await screen.findByText("The first 100 of 101 rows.");
+    expect(screen.getByText("Holdings for Share 101: adds 60 units.")).toBeTruthy();
+    // Share 1's own row says it.
+    expect(screen.queryByText("Holdings for Share 1: adds 60 units.")).toBeNull();
+  });
+
+  describe("a change set", () => {
+    const show = async (
+      item: Record<string, unknown>,
+      operations: Record<string, unknown>[],
+      privacy = false
+    ) => {
+      const full = {
+        id: 9,
+        kind: "change_set",
+        state: "pending",
+        source_count: 1,
+        option_count: 1,
+        created_at: new Date(2026, 0, 10).toISOString(),
+        updated_at: new Date(2026, 0, 10).toISOString(),
+        owner_choices: {},
+        options: [],
+        ...item,
+      };
+      mockApiJson.mockImplementation(async (url: string) => {
+        if (url.startsWith("/api/review-items?state=all"))
+          return { items: [full], pending_count: 1, review_queue_version: "v1" };
+        if (url === "/api/review-items/9") return full;
+        return {
+          item_id: 9,
+          kind: "change_set",
+          state: "pending",
+          preview_revision: "rev-1",
+          owner_choices: {},
+          statement_preview: null,
+          change_set_preview: {
+            as_of: "2026-01-10",
+            can_apply: true,
+            blocking_errors: [],
+            warnings: [],
+            operations: operations.map((op, index) => ({
+              index,
+              status: "ready",
+              message: "Ready",
+              ...op,
+            })),
+            account_impacts: [],
+          },
+        };
+      });
+      render(<InboxReviewTab pans={PANS} privacy={privacy} />);
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Approve" })).toHaveProperty("disabled", false)
+      );
+    };
+
+    it("says which ISIN a share changes to when the title doesn't", async () => {
+      const description = "ISIN change INE000X01010 → INE000X01028 on 2026-01-10";
+      await show(
+        {
+          producer: "builtin:corporate_actions",
+          producer_label: "Chavanni",
+          title: "Sample Industries Ltd: ISIN change (2026-01-10)",
+          change_set_kind: "corporate_action",
+        },
+        [{ action_kind: "ISIN_CHANGE", description }]
+      );
+      expect(screen.getByText(description)).toBeTruthy();
+    });
+
+    const deletion = (event_id: number, more: Record<string, unknown>) => ({
+      op: "transaction_delete",
+      action_kind: "TRANSACTION_DELETE",
+      description: `Delete transaction #${event_id}`,
+      event_id,
+      event_type: "TRANSFER_OUT",
+      trade_date: "2026-01-05",
+      instrument_id: 10,
+      instrument_name: "Sample Scheme",
+      instrument_kind: "nps",
+      ...more,
+    });
+    const deletions = {
+      producer: "mcp_token:1",
+      producer_label: "Demo app",
+      title: "Remove rows",
+      change_set_kind: "transaction",
+    };
+
+    it.each([false, true])("masks a PAN in a reason (privacy mode: %s)", async (privacy) => {
+      await show(deletions, [deletion(1, { reason: "Sent for ABCDE1234F" })], privacy);
+      const reason = screen.getByText(/Sent for/).textContent;
+      expect(reason).not.toMatch(/ABCDE/);
+    });
+
+    it("doesn't link the other leg of an NPS scheme change to this leg's holding", async () => {
+      await show(deletions, [
+        deletion(1, { linked_group_id: "nps:1", linked_event_ids: [2] }),
+      ]);
+      expect(screen.getByText(/also deletes leg/).textContent).toContain("#2");
+      expect(screen.queryByRole("link", { name: "#2" })).toBeNull();
+    });
+
+    it("links a linked transaction to its own holding, for the whole family", async () => {
+      await show(deletions, [
+        deletion(1, { linked_group_id: "nps:1", linked_event_ids: [2] }),
+        deletion(2, { instrument_id: 11, linked_group_id: "nps:1", linked_event_ids: [1] }),
+        deletion(3, { linked_group_id: "rsu:1", linked_event_ids: [4] }),
+      ]);
+      for (const link of screen.getAllByRole("link", { name: "#2" })) {
+        expect(link.getAttribute("href")).toContain("instrument=11&edit_event=2");
+      }
+      expect(screen.getByRole("link", { name: "#4" }).getAttribute("href")).toBe(
+        "/holdings?instrument=10&edit_event=4&scope=family"
+      );
+    });
   });
 
   it("shows Transcribed by an agent badge and out-of-scope PAN warning on statement items", async () => {
@@ -624,10 +845,152 @@ describe("InboxReviewTab", () => {
     render(<InboxReviewTab pans={PANS} privacy={false} />);
     await screen.findByRole("heading", { name: "First item" });
     fireEvent.click(screen.getByRole("button", { name: /Second item/ }));
+    // The first request is still on the screen, so its button must not act while the second loads.
+    expect(screen.getByRole("button", { name: "Reopen" })).toHaveProperty("disabled", true);
     fireEvent.click(screen.getByRole("button", { name: /First item/ }));
     await act(async () => sendSecond(second));
     expect(screen.getByRole("heading", { name: "First item" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reopen" })).toHaveProperty("disabled", false);
     expect(screen.queryByRole("heading", { name: "Second item" })).toBeNull();
+  });
+
+  describe("on a phone", () => {
+    const item = (id: number, title: string) => ({
+      id,
+      kind: "statement",
+      state: "rejected",
+      producer: "mcp_token:2",
+      producer_label: "Submitter",
+      title,
+      source_count: 1,
+      option_count: 0,
+      created_at: new Date(2026, 0, 10).toISOString(),
+      updated_at: new Date(2026, 0, 10).toISOString(),
+      owner_choices: {},
+      options: [],
+    });
+    const [first, second] = [item(1, "First item"), item(2, "Second item")];
+
+    beforeEach(() => {
+      vi.stubGlobal("matchMedia", (query: string) => ({
+        matches: query.includes("max-width"),
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+    });
+
+    it("opens a request over the list only when it is tapped, and Back closes it", async () => {
+      mockApiJson.mockImplementation(async (url: string) => {
+        if (url.startsWith("/api/review-items?state=all"))
+          return { items: [first, second], pending_count: 0, review_queue_version: "v1" };
+        return url === "/api/review-items/1" ? first : second;
+      });
+      render(<InboxReviewTab pans={PANS} privacy={false} />);
+      const row = await screen.findByRole("button", { name: /Second item/ });
+      expect(screen.queryByRole("complementary")).toBeNull();
+
+      fireEvent.click(row);
+      await screen.findByRole("heading", { name: "Second item" });
+      expect(screen.getByRole("complementary", { name: "Resolved request" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Reopen" })).toBeTruthy();
+
+      act(() => window.history.back());
+      await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+    });
+
+    it("closes a request that leaves the queue instead of opening another in its place", async () => {
+      let items = [second, first];
+      mockApiJson.mockImplementation(async (url: string) => {
+        if (url.startsWith("/api/review-items?state=all"))
+          return { items, pending_count: 0, review_queue_version: "v1" };
+        return url === "/api/review-items/1" ? first : second;
+      });
+      const { rerender } = render(<InboxReviewTab pans={PANS} privacy={false} reviewQueueVersion="v1" />);
+      fireEvent.click(await screen.findByRole("button", { name: /Second item/ }));
+      await screen.findByRole("heading", { name: "Second item" });
+
+      items = [first];
+      rerender(<InboxReviewTab pans={PANS} privacy={false} reviewQueueVersion="v2" />);
+      await screen.findByText("The request you had open is no longer in the queue.");
+      expect(screen.queryByRole("complementary")).toBeNull();
+      expect(window.history.state).toBeNull();
+    });
+
+    it("forgets a PDF password that was typed and then discarded", async () => {
+      const locked = { ...first, state: "pending", title: "Locked file" };
+      const message = "Password-protected PDF.";
+      mockApiJson.mockImplementation(async (url: string) => {
+        if (url.startsWith("/api/review-items?state=all"))
+          return { items: [locked], pending_count: 1, review_queue_version: "v1" };
+        if (url === "/api/review-items/1") return locked;
+        throw new ApiError(400, message, message, { code: "password_required" });
+      });
+      render(<InboxReviewTab pans={PANS} privacy={false} />);
+      const row = await screen.findByRole("button", { name: /Locked file/ });
+      fireEvent.click(row);
+      const field = await screen.findByLabelText("Statement PDF password");
+      act(() => field.focus());
+      fireEvent.change(field, { target: { value: "sample" } });
+      fireEvent.click(screen.getByRole("button", { name: "Close panel" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
+      await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+
+      fireEvent.click(row);
+      expect(await screen.findByLabelText("Statement PDF password")).toHaveProperty("value", "");
+    });
+
+    it.each([
+      ["succeeds", false],
+      ["is refused", true],
+    ])("keeps the next request open when an action on the last one %s late", async (_, refused) => {
+      let answer: () => void = () => {};
+      mockApiJson.mockImplementation((url: string) => {
+        if (url.startsWith("/api/review-items?state=all"))
+          return Promise.resolve({ items: [first, second], pending_count: 0, review_queue_version: "v1" });
+        if (url === "/api/review-items/1/reopen")
+          return new Promise((resolve, reject) => {
+            answer = () =>
+              refused
+                ? reject(new ApiError(400, "Not now.", "Not now.", null))
+                : resolve({ ...first, state: "pending" });
+          });
+        return Promise.resolve(url === "/api/review-items/1" ? first : second);
+      });
+      render(<InboxReviewTab pans={PANS} privacy={false} />);
+      fireEvent.click(await screen.findByRole("button", { name: /First item/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Reopen" }));
+      fireEvent.click(screen.getByRole("button", { name: "Close panel" }));
+      await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+      fireEvent.click(screen.getByRole("button", { name: /Second item/ }));
+      await screen.findByRole("heading", { name: "Second item" });
+
+      await act(async () => answer());
+      await screen.findByText(refused ? "First item: Not now." : /Reopened "First item"/);
+      expect(screen.getByRole("heading", { name: "Second item" })).toBeTruthy();
+      expect(screen.queryByText("Loading…")).toBeNull();
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Reopen" })).toHaveProperty("disabled", false)
+      );
+    });
+
+    it("never shows the request opened before while the next one loads", async () => {
+      mockApiJson.mockImplementation((url: string) => {
+        if (url.startsWith("/api/review-items?state=all"))
+          return Promise.resolve({ items: [first, second], pending_count: 0, review_queue_version: "v1" });
+        return url === "/api/review-items/1" ? Promise.resolve(first) : new Promise(() => {});
+      });
+      render(<InboxReviewTab pans={PANS} privacy={false} />);
+      fireEvent.click(await screen.findByRole("button", { name: /First item/ }));
+      await screen.findByRole("heading", { name: "First item" });
+      fireEvent.click(screen.getByRole("button", { name: "Close panel" }));
+      await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+
+      fireEvent.click(screen.getByRole("button", { name: /Second item/ }));
+      await screen.findByText("Loading…");
+      expect(screen.queryByRole("heading", { name: "First item" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Reopen" })).toBeNull();
+    });
   });
 
   it("shows only the error when the list can't be loaded, and recovers with Try again", async () => {

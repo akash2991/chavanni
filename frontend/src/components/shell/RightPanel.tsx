@@ -1,26 +1,11 @@
 import { X } from "../ui/icons";
 import React, { useEffect, useRef, useState } from "react";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { Button, IconButton } from "../ui";
 
 // The width from which the classes below dock the panel (`min-[1440px]:`).
 const NON_MODAL_QUERY = "(min-width: 1440px)";
-
-function useNonModalWidth(): boolean {
-  const [matches, setMatches] = useState(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
-    return window.matchMedia(NON_MODAL_QUERY).matches;
-  });
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
-    const mq = window.matchMedia(NON_MODAL_QUERY);
-    const update = () => setMatches(mq.matches);
-    update();
-    mq.addEventListener?.("change", update);
-    return () => mq.removeEventListener?.("change", update);
-  }, []);
-  return matches;
-}
 
 const TYPED_FIELDS =
   'form textarea, form input:not([type="search"]):not([type="checkbox"]):not([type="radio"])';
@@ -46,7 +31,10 @@ export interface RightPanelProps {
   title: string;
   subtitle?: string;
   onClose: () => void;
+  /** The person chose to lose what they typed. The panel's owner may still hold it. */
+  onDiscard?: () => void;
   returnFocusKey?: unknown;
+  footer?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -55,11 +43,13 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   title,
   subtitle,
   onClose,
+  onDiscard,
   returnFocusKey,
+  footer,
   children,
 }) => {
   const panelRef = useRef<HTMLElement | null>(null);
-  const nonModal = useNonModalWidth();
+  const nonModal = useMediaQuery(NON_MODAL_QUERY);
   const keepEditingRef = useRef<HTMLButtonElement | null>(null);
   // What each field held when it was first used. A saved form is gone, so its fields don't count.
   const startValues = useRef(new Map<HTMLInputElement | HTMLTextAreaElement, string>());
@@ -159,6 +149,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                 onClick={() => {
                   setLeaving(null);
                   startValues.current.clear();
+                  onDiscard?.();
                   leaving.leave();
                 }}
               >
@@ -168,6 +159,11 @@ export const RightPanel: React.FC<RightPanelProps> = ({
           </div>
         )}
         <div className="flex-1 overflow-y-auto scroll-pb-20 p-4">{children}</div>
+        {footer && (
+          <div className="shrink-0 border-t border-rule px-4 pt-3 pb-[max(calc(var(--spacing)*3),env(safe-area-inset-bottom))]">
+            {footer}
+          </div>
+        )}
       </aside>
     </>
   );

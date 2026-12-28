@@ -326,6 +326,13 @@ LEFT_OUT_TABLES: dict[str, str] = {
         "Exchange corporate-action feed observations (NSE PR and BSE bhavcopy); rebuilt from "
         "exchange syncs and not part of the user's ledger."
     ),
+    "dividend_announcements": (
+        "Dividends NSE announced for the whole market; rebuilt from NSE syncs and not part of the "
+        "user's ledger."
+    ),
+    "dividend_announcement_files": (
+        "Which daily NSE files were read for announced dividends; rebuilt from NSE syncs."
+    ),
     "bse_scrip_registry": (
         "Operational BSE scrip-code to ISIN mapping cache; rebuilt from BSE bhavcopy syncs."
     ),

@@ -46,12 +46,12 @@ export const OverviewAllocationTable: React.FC<{
                       </td>
                       <td className="num hidden md:table-cell">
                         <span className="inline-flex items-center justify-end gap-1 flex-wrap">
-                          <Money value={row.cost_basis} privacy={privacy} />
                           <QualityBadge
                             quality={row.quality}
                             subject={`${row.label} allocation`}
                             compact
                           />
+                          <Money value={row.cost_basis} privacy={privacy} />
                         </span>
                       </td>
                       <td className="num font-semibold">
@@ -74,6 +74,7 @@ export const OverviewAllocationTable: React.FC<{
                           signed
                           showArrow
                           pct={row.unrealized_gain_pct}
+                          inColumn
                         />
                       </td>
                     </tr>
@@ -105,6 +106,7 @@ export const OverviewAllocationTable: React.FC<{
                         signed
                         showArrow
                         pct={data.total_gain_pct}
+                        inColumn
                       />
                     </td>
                   </tr>

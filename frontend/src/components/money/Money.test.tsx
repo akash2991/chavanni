@@ -21,6 +21,19 @@ describe("Money formatting", () => {
     expect(screen.getByText("▲ +₹12,430 (+2.4%)")).toBeTruthy();
   });
 
+  it("keeps the percentage's place in a table column, also when there is none", () => {
+    const { container, rerender } = render(
+      <Money value="12430" privacy={false} signed showArrow pct="2.4" inColumn />
+    );
+    expect(container.textContent).toBe("▲ +₹12,430 +2.4%");
+    const place = container.querySelector(".min-w-15");
+    expect(place?.textContent).toBe("+2.4%");
+    rerender(<Money value="12430" privacy={false} signed showArrow pct={null} inColumn />);
+    expect(container.querySelector(".min-w-15")?.textContent).toBe("");
+    rerender(<Money value="12430" privacy={true} signed showArrow pct="2.4" inColumn />);
+    expect(container.textContent).toBe("▲ ₹ ••••• +2.4%");
+  });
+
   it("shows unknown or unavailable amounts as an em dash, never zero", () => {
     const { rerender } = render(<Money value={null} privacy={false} />);
     expect(screen.getByText("—").getAttribute("title")).toBe("Price or value unavailable");
@@ -45,6 +58,13 @@ describe("ReturnBadge", () => {
     expect(container.textContent).toContain("TWR · portfolio");
     rerender(<ReturnBadge kind="XIRR" ratePct="-5" annualised={false} compact />);
     expect(container.textContent).toBe("▼ −5.0%");
+  });
+
+  it("never says p.a. for a return that isn't yearly, in a column either", () => {
+    const { container, rerender } = render(<ReturnBadge kind="XIRR" ratePct="12.3" compact inColumn />);
+    expect(container.textContent).toBe("▲ +12.3% p.a.");
+    rerender(<ReturnBadge kind="XIRR" ratePct="12.3" annualised={false} compact inColumn />);
+    expect(container.textContent).not.toContain("p.a.");
   });
 
   it("shows an em dash for an unknown return, or Left out with its explanation", () => {

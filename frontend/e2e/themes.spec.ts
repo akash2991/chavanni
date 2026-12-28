@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { disposeServer, expect, signInWithCreateSession, startServer, test, type AppServer } from "./fixtures";
 import { addAxeFailures, addOverflowFailures } from "./uiChecks";
 
@@ -101,6 +101,51 @@ for (const theme of ["passbook", "graphite", "contrast", "quartz", "glaze", "lim
         );
       expect(wrong, place).toEqual([]);
     }
+  });
+}
+
+// Glaze and Quartz set the total row's font with a shorthand, which turns equal-width digits off.
+for (const theme of ["passbook", "glaze", "quartz"]) {
+  test(`${theme} lines up units, gains and returns down the Holdings table`, async ({ page }) => {
+    await openWith(page, theme, "light", "/#holdings");
+    // Glaze and Quartz arrive in their own files; the class is there once they have.
+    if (theme !== "passbook") await expect(page.locator("html")).toHaveClass(new RegExp(theme));
+    const table = page.locator("table").filter({ has: page.getByRole("columnheader", { name: "Market value" }) });
+    await expect(table.locator("tbody tr").first()).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const columns = await table.evaluate((el) => {
+      const heads = [...el.querySelectorAll("thead th")].map((th) => th.textContent ?? "");
+      // Where the last digit before the decimal point ends, on every row that has a figure.
+      const edges = (heading: string) =>
+        [...el.querySelectorAll("tbody tr, tfoot tr")].flatMap((row) => {
+          const cell = row.children[heads.findIndex((text) => text.startsWith(heading))];
+          const texts = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+          while (texts.nextNode()) {
+            const node = texts.currentNode;
+            const digits = /\d[\d,]*/.exec(node.textContent ?? "");
+            if (!digits) continue;
+            const last = document.createRange();
+            last.setStart(node, digits.index + digits[0].length - 1);
+            last.setEnd(node, digits.index + digits[0].length);
+            return [last.getBoundingClientRect().right];
+          }
+          return [];
+        });
+      return Object.fromEntries(["Units", "Unrealized", "XIRR"].map((heading) => [heading, edges(heading)]));
+    });
+    for (const [heading, edges] of Object.entries(columns)) {
+      expect(edges.length, heading).toBeGreaterThan(2);
+      expect(Math.max(...edges) - Math.min(...edges), heading).toBeLessThan(1);
+    }
+    // Every digit in the total row takes the room it takes in the rows above.
+    const digits = (cell: Locator) =>
+      cell.evaluate((el) => {
+        const { fontSize, letterSpacing, fontVariantNumeric } = getComputedStyle(el);
+        return { fontSize, letterSpacing, fontVariantNumeric };
+      });
+    const figure = await digits(table.locator("tbody td.num").first());
+    expect(figure.fontVariantNumeric).toBe("tabular-nums");
+    expect(await digits(table.locator("tfoot td.num").first())).toEqual(figure);
   });
 }
 

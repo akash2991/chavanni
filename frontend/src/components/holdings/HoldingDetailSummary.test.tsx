@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { CurrencyContext } from "../../lib/currency";
 import type { components } from "../../api/schema";
+import { todayIst } from "../../lib/istDate";
 import { HoldingDetailSummary } from "./HoldingDetailSummary";
 
 type Detail = components["schemas"]["HoldingDetailResponse"];
@@ -248,6 +249,59 @@ describe("HoldingDetailSummary", () => {
     );
     expect((screen.getByLabelText("Price date") as HTMLInputElement).value).not.toBe("2025-01-10");
     expect((screen.getByLabelText("Closing price ($)") as HTMLInputElement).value).toBe("");
+  });
+
+  it("starts the price form empty when a split came after the typed price", () => {
+    const typed = (actions: Array<{ action_kind: string; ex_date: string }>) =>
+      ({
+        ...detail(null),
+        holding: {
+          ...detail(null).holding,
+          kind: "equity",
+          takes_manual_price: true,
+          currency: "INR",
+          latest_price: "200.00",
+          price_date: "2025-06-02",
+          price_source: "manual",
+        },
+        corporate_actions: actions,
+      }) as unknown as Detail;
+    const openForm = (value: Detail) => {
+      const { unmount } = render(
+        <HoldingDetailSummary
+          detail={value}
+          privacy={false}
+          isSoldOut={false}
+          unmatchedSales={[]}
+          fmvMissingDetail={false}
+          taxClassRef={{ current: null }}
+          fmvRef={{ current: null }}
+          fmvEditSignal={0}
+          onSgbDetailsChanged={vi.fn(async () => {})}
+          onTaxClassChanged={vi.fn(async () => {})}
+          onFmvChanged={vi.fn(async () => {})}
+          onQuickAddTransaction={vi.fn()}
+        />
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Enter price by hand" }));
+      const values = ["Price date", "Closing price (₹)"].map(
+        (label) => (screen.getByLabelText(label) as HTMLInputElement).value
+      );
+      unmount();
+      return values;
+    };
+    const today = todayIst();
+    expect(openForm(typed([{ action_kind: "SPLIT", ex_date: "2025-06-03" }]))).toEqual([today, ""]);
+    expect(openForm(typed([{ action_kind: "BONUS", ex_date: "2025-06-03" }]))).toEqual([today, ""]);
+    // The typed price is already per share as shares are now.
+    for (const actions of [
+      [],
+      [{ action_kind: "SPLIT", ex_date: "2025-06-02" }],
+      [{ action_kind: "SPLIT", ex_date: "2999-01-01" }],
+      [{ action_kind: "DEMERGER", ex_date: "2025-06-03" }],
+    ]) {
+      expect(openForm(typed(actions))).toEqual(["2025-06-02", "200.00"]);
+    }
   });
 
   it("offers Set price for a held holding with no price of a kind that takes one", () => {

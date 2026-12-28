@@ -561,6 +561,44 @@ def test_preview_in_one_pans_view_never_shows_the_other_pans_accounts(world: Wor
         assert PAN_A not in text and PAN_B not in text
 
 
+def test_preview_leaves_out_notes_about_unrelated_mergers(world: World) -> None:
+    """A merger's statement note is only for the merger itself, or for a change that causes it."""
+    split_share = _one_holder(world)
+    old = world.instrument(name="Beta Ltd", isin="INE000B01019")
+    new = world.instrument(name="Beta Bank Ltd", isin="INE000C01017")
+    world.buy(world.acc_b, old, "2020-01-10", "100", "200000")
+    credit = {"description": "CA-MERGER CREDIT"}
+    world.event(world.acc_b, new, "TRANSFER_IN", "2023-07-14", "150", "0", detail=credit)
+    merger = _body(
+        old,
+        action_kind="MERGER",
+        ex_date="2023-07-13",
+        ratio_num="42",
+        ratio_den="25",
+        new_instrument_id=new,
+    )
+    with world.client() as client:
+        merger_id = client.post("/api/corporate-actions", json=merger, headers=ORIGIN).json()["id"]
+
+        def merger_notes(body: dict[str, Any], pan: str = "") -> list[str]:
+            query = f"?pan_id={world.pan_id(pan)}" if pan else ""
+            resp = client.post(
+                f"/api/corporate-actions/preview{query}", json=body, headers=ORIGIN
+            )
+            assert resp.status_code == 200, resp.text
+            return [w for w in resp.json()["warnings"] if "the statement credited" in w]
+
+        split = _body(split_share, action_kind="SPLIT", ratio_num="5")
+        assert merger_notes(split) == merger_notes(split, PAN_A) == []
+        [own_note] = merger_notes({**merger, "replaces_id": merger_id})
+        assert "B1: the statement credited 150 shares, while the merger gives 168" in own_note
+        # A split of the merged share doubles what the merger gives, so that is worth saying.
+        earlier_split = _body(old, action_kind="SPLIT", ratio_num="2")
+        [caused] = merger_notes(earlier_split, PAN_B)
+        assert "the merger gives 336" in caused
+        assert merger_notes(earlier_split, PAN_A) == []
+
+
 def test_an_accidental_two_for_one_bonus_is_flagged_in_the_preview(world: World) -> None:
     inst = _one_holder(world)
     with world.client() as client:

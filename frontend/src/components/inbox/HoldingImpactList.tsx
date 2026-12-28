@@ -3,6 +3,8 @@ import type { components } from "../../api/schema";
 import { groupDigits } from "../../lib/units";
 import { Money } from "../money/Money";
 import { PanText } from "../common/PanText";
+import { HoldingLink } from "./ReviewParts";
+import "./reviewGrid.css";
 
 type HoldingImpactDto = components["schemas"]["ReviewAccountImpactDto"];
 
@@ -124,14 +126,15 @@ const Figure: React.FC<
     label: string;
     /** Label above the figure instead of beside it, when the box has room for columns. */
     columns: boolean;
+    lead: boolean;
   }
-> = ({ label, columns, ...figure }) => (
+> = ({ label, columns, lead, ...figure }) => (
   <div
-    className={`flex items-baseline justify-between gap-3 ${columns ? "@2xl:block @2xl:w-44 @2xl:text-right" : ""}`}
+    className={`flex items-baseline justify-between gap-3 ${columns ? "@lg:block @lg:w-32 @lg:text-right" : ""}`}
   >
     <dt className="text-xs text-ink-muted">{label}</dt>
     <dd
-      className={`flex flex-wrap items-baseline justify-end gap-x-2 text-right tabular-nums ${columns ? "@2xl:block" : ""}`}
+      className={`flex flex-wrap items-baseline justify-end gap-x-2 text-right tabular-nums ${lead ? "text-xl" : "text-md"} ${columns ? "@lg:block" : ""}`}
     >
       <BeforeAfter {...figure} />
     </dd>
@@ -145,18 +148,21 @@ export const HoldingImpactList: React.FC<{
   currentOnly?: boolean;
   /** What the screen already says about the change. An ISIN printed there isn't repeated. */
   saidAbove?: string;
-}> = ({ impacts, privacy, currentOnly = false, saidAbove = "" }) => {
+  /** The holding the title names. Rows about it are named by their account. */
+  namedAbove?: string;
+}> = ({ impacts, privacy, currentOnly = false, saidAbove = "", namedAbove }) => {
+  const named = impacts.every((o) => o.instrument_name === namedAbove);
   const sameName = (imp: HoldingImpactDto) =>
     impacts.some((o) => o.instrument_name === imp.instrument_name && o.isin !== imp.isin);
   return (
-    <ul className="@container border border-rule rounded-box bg-surface divide-y divide-rule text-sm">
+    <ul className="rv-part text-sm">
       {impacts.map((imp) => {
         const cash = imp.impact_kind === "cash";
         const custom = imp.impact_kind === "custom" && Boolean(imp.before_value || imp.after_value);
         // A flat or a painting is always "1 unit": say so only when that changes.
         const showUnits = !custom || imp.before_units !== imp.after_units;
         const columns = !(custom && showUnits);
-        const figure = { privacy, currentOnly, columns };
+        const figure = { privacy, currentOnly, columns, lead: impacts.length === 1 && !currentOnly };
         const moves = (before: string | null | undefined, after: string | null | undefined) =>
           currentOnly || num(before) !== num(after);
         // As text, not numbers: see `BeforeAfter`.
@@ -173,12 +179,18 @@ export const HoldingImpactList: React.FC<{
         return (
           <li
             key={`${imp.account_id}-${imp.instrument_id}`}
-            className={`p-3 space-y-1.5 ${columns ? "@2xl:flex @2xl:items-start @2xl:gap-6 @2xl:space-y-0" : ""}`}
+            className="rv-part rv-row"
           >
-            <div className="min-w-0 flex-1">
-              <div className="font-semibold">{imp.instrument_name}</div>
-              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-ink-muted">
-                <span>{imp.account_label}</span>
+            <div className="rv-words">
+              <div className="text-md font-semibold">
+                {named ? (
+                  imp.account_label
+                ) : (
+                  <HoldingLink instrumentId={imp.instrument_id}>{imp.instrument_name}</HoldingLink>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-x-2 text-ink-muted">
+                {!named && <span>{imp.account_label}</span>}
                 {imp.owner_pan_masked ? (
                   <PanText pan={imp.owner_pan_masked} privacy={privacy} />
                 ) : (
@@ -190,7 +202,7 @@ export const HoldingImpactList: React.FC<{
               </div>
             </div>
             <dl
-              className={`space-y-1 ${columns ? "@2xl:flex @2xl:shrink-0 @2xl:gap-6 @2xl:space-y-0" : ""}`}
+              className={`rv-block space-y-1 ${columns ? "@lg:flex @lg:gap-6 @lg:space-y-0" : ""}`}
             >
               {unitsMove && (
                 <Figure

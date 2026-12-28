@@ -16,6 +16,8 @@ import { EventEditFields } from "./EventEditFields";
 
 type HoldingDetailResponse = components["schemas"]["HoldingDetailResponse"];
 
+const showForm = (form: HTMLFormElement | null) => form?.scrollIntoView?.({ block: "nearest" });
+
 export const HoldingEventEditForm: React.FC<{
   detail: HoldingDetailResponse;
   editingEvId: number | null;
@@ -103,6 +105,7 @@ export const HoldingEventEditForm: React.FC<{
                         setMutBusy(false);
                       }
                     }}
+                    ref={showForm}
                     className="p-2.5 rounded-box border border-accent bg-surface space-y-2 text-sm"
                   >
                     <div className="font-semibold">Edit transaction #{editingEvId}</div>

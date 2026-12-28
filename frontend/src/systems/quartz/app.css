@@ -80,7 +80,7 @@
   .cv-ledger-table td.text-gain { color: var(--cv-gain); }
   .cv-ledger-table td.text-loss { color: var(--cv-loss); }
   .cv-ledger-table tbody tr:not(:last-child) > td { @apply border-b border-line-row; }
-  .cv-ledger-table tfoot td { @apply border-t border-line-row bg-page type-label; }
+  .cv-ledger-table tfoot td { @apply border-t border-line-row bg-page type-label; font-size: inherit; letter-spacing: inherit; font-variant-numeric: tabular-nums; }
   .cv-ledger-table :is(th, td).num { text-align: end; }
   /* A phone has room for three columns only when their gutters are small. */
   @media (max-width: 639px) {

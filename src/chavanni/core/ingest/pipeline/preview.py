@@ -3194,12 +3194,13 @@ def _preview_depository_groups(
                     if text not in before_messages:
                         warnings.append(text)
             before_share_notes = (
-                set(share_action_statement_notes(before_ledger, _replay_of(before_ledger)))
+                set(share_action_statement_notes(before_ledger, _replay_of(before_ledger)).values())
                 if before_ledger is not None
                 else set()
             )
             if add_ledger is not None:
-                for text in share_action_statement_notes(add_ledger, _replay_of(add_ledger)):
+                add_share_notes = share_action_statement_notes(add_ledger, _replay_of(add_ledger))
+                for text in dict.fromkeys(add_share_notes.values()):
                     if text not in before_share_notes:
                         warnings.append(text)
 

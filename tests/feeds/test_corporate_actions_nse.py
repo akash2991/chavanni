@@ -64,6 +64,8 @@ def test_parse_nse_ca_date_formats_and_errors() -> None:
         ("INT DIV - RE 1 PER SH", False),
         ("SPLDIV-1.50/INTDIV-1.50", False),
         ("DIV - RS 5/- PER SH", False),
+        ("NTDIV - RE 1 PER SH", False),
+        ("NTDIV - RE 1 PER SH/BONUS 1:1", True),
         # Two dividends in one row, as NSE wrote them in 2026.
         ("DIV/SPDV - RS 2 & 1", False),
         ("INTDV/SPDV - RS 7 & RS 3", False),

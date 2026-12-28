@@ -3,9 +3,9 @@ import type { components } from "../../api/schema";
 import { LedgerChart } from "../../charts/LedgerChart";
 import { InfoTip } from "../../components/common/InfoTip";
 import { ReturnBadge } from "../../components/money/Money";
-import { Callout, SegmentedControl } from "../../components/ui";
+import { Button, Callout, SegmentedControl } from "../../components/ui";
 import { pastAmountsNote, rupeeSymbol, tableRupees, useCurrency } from "../../lib/currency";
-import { fmtCompactInr, PERIODS } from "../../lib/overview";
+import { fmtCompactInr, PERIODS, type OverviewNavigate } from "../../lib/overview";
 import { buildHeroChartOption, buildMonthlyCashflowOption } from "../../lib/overviewCharts";
 
 type OverviewResponse = components["schemas"]["OverviewResponse"];
@@ -18,12 +18,14 @@ export const NetWorthChart: React.FC<{
   onSelectPeriod: (period: string) => void;
   themeKey: string;
   privacy: boolean;
-}> = ({ data, selectedPeriod, onSelectPeriod, themeKey, privacy }) => {
+  onNavigate: OverviewNavigate;
+}> = ({ data, selectedPeriod, onSelectPeriod, themeKey, privacy, onNavigate }) => {
   const [mode, setMode] = useState<"wealth" | "twr">("wealth");
   const view = useCurrency();
   const symbol = rupeeSymbol(view);
   const benchmark = data.benchmark_label ?? "Nifty 50";
   const series = data.twr_series;
+  const splitDateShares = data.twr_split_date_shares ?? [];
   const option = useMemo(
     () => buildHeroChartOption(series, mode, privacy, benchmark, view),
     [series, mode, privacy, benchmark, view]
@@ -93,6 +95,24 @@ export const NetWorthChart: React.FC<{
           </>
         )}
       </p>
+      {splitDateShares.length > 0 && (
+        <p className="text-sm text-warning">
+          Split date needs checking, so TWR leaves out{" "}
+          {splitDateShares.map((share, i) => (
+            <React.Fragment key={share.instrument_id}>
+              {i > 0 && ", "}
+              <Button
+                variant="link"
+                size="sm"
+                onClick={() => onNavigate("holdings", { instrumentId: share.instrument_id })}
+              >
+                <span className="whitespace-normal text-left">{share.name}</span>
+              </Button>
+            </React.Fragment>
+          ))}
+          .
+        </p>
+      )}
       {leftOut.length > 0 && (
         <p className="text-sm text-ink-muted">The chart leaves out {leftOut.join(" and ")}.</p>
       )}

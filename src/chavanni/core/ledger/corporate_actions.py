@@ -2151,7 +2151,14 @@ def preview_from_saved_change(
                 )
             )
         if draft.action_kind in ("BONUS", "SPLIT", "MERGER", "DEMERGER"):
-            warnings.extend(share_action_statement_notes(after_ledger, after_rep))
+            # This action's own notes, and any that it brings about for a later merger or demerger.
+            notes_before = share_action_statement_notes(before_ledger, before_rep, pan=pan)
+            notes_after = share_action_statement_notes(after_ledger, after_rep, pan=pan)
+            warnings.extend(
+                note
+                for key, note in notes_after.items()
+                if key[0] == target_action_id or notes_before.get(key) != note
+            )
         if draft.action_kind == "SPLIT" and draft.ratio_num < draft.ratio_den:
             warnings.append(
                 "Fewer new shares than old ones: this is a consolidation (a reverse split), "

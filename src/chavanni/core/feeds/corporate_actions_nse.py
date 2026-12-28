@@ -9,6 +9,7 @@ import re
 import sqlite3
 import time
 import zipfile
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -17,6 +18,12 @@ import httpx
 
 from chavanni.core.clock import today_ist
 from chavanni.core.db.connect import write_tx
+from chavanni.core.feeds.dividend_announcements import (
+    DividendRow,
+    dividend_files_read,
+    is_dividend_purpose,
+    store_dividend_rows,
+)
 from chavanni.core.feeds.nse_bhavcopy import (
     BROWSER_HEADERS,
     MAX_ZIP_UNCOMPRESSED,
@@ -69,8 +76,9 @@ _CAP_RED_RE = re.compile(
 _ROUTINE_CLAUSE_RE = re.compile(
     r"^(?:"
     # NSE shortens these: "INTDIV - RS 3 PER SH", "INT DIV - RE 1", "SPLDIV-1.50/INTDIV-1.50".
+    # It has also written "NTDIV" for "INTDIV".
     # A second number can belong to another action it shortened too.
-    r"(?:INT|INTERIM|FIN|FINAL|SPL|SPECIAL|ANN|ANNUAL)?[\s.-]*DIV(?:IDEND)?\b\D*(?:\d+(?:\.\d+)?)?\D*"
+    r"(?:INT|NT|INTERIM|FIN|FINAL|SPL|SPECIAL|ANN|ANNUAL)?[\s.-]*DIV(?:IDEND)?\b\D*(?:\d+(?:\.\d+)?)?\D*"
     r"|AGM\b.*"
     r"|EGM\b.*"
     r"|ANNUAL\s+GENERAL\s+MEETING\b.*"
@@ -213,12 +221,19 @@ def extract_bc_csv_from_pr_zip(zip_bytes: bytes) -> tuple[str, str]:
         return target.filename.rsplit("/", 1)[-1], raw.decode("utf-8-sig", errors="replace")
 
 
-def parse_nse_bc_csv(text: str, *, trade_date: date) -> list[NseBcRow]:
-    """Parse NSE `bc*.csv` text into structural `NseBcRow` entries.
+@dataclass(frozen=True, slots=True)
+class _BcLine:
+    """One line for a share in the `bc*.csv` file, with its dates as NSE wrote them."""
 
-    Raises `ValueError` loudly if required headers are missing or a structural row has an
-    unparseable ex-date. Does NOT collapse repeated series before bundle-date ISIN matching.
-    """
+    symbol: str
+    series: str
+    purpose: str
+    ex_date: str | None
+    record_date: str | None
+
+
+def _read_bc_lines(text: str) -> Iterator[_BcLine]:
+    """Raises `ValueError` loudly if required headers are missing."""
     reader = csv.DictReader(io.StringIO(text))
     if not reader.fieldnames:
         raise ValueError("NSE bc CSV is empty or missing header row.")
@@ -246,7 +261,6 @@ def parse_nse_bc_csv(text: str, *, trade_date: date) -> list[NseBcRow]:
             "NSE may have changed the PR file layout."
         )
 
-    out: list[NseBcRow] = []
     for raw in reader:
         symbol = str(raw.get(symbol_col) or "").strip().upper()
         series = str(raw.get(series_col) or "").strip().upper()
@@ -255,10 +269,27 @@ def parse_nse_bc_csv(text: str, *, trade_date: date) -> list[NseBcRow]:
             continue
         if series not in ALLOWED_EQUITY_SERIES:
             continue
-        if _is_purely_routine_purpose(purpose):
+        yield _BcLine(
+            symbol=symbol,
+            series=series,
+            purpose=purpose,
+            ex_date=raw.get(ex_dt_col),
+            record_date=raw.get(rec_dt_col) if rec_dt_col else None,
+        )
+
+
+def parse_nse_bc_csv(text: str, *, trade_date: date) -> list[NseBcRow]:
+    """Parse NSE `bc*.csv` text into structural `NseBcRow` entries.
+
+    Raises `ValueError` loudly if required headers are missing or a structural row has an
+    unparseable ex-date. Does NOT collapse repeated series before bundle-date ISIN matching.
+    """
+    out: list[NseBcRow] = []
+    for line in _read_bc_lines(text):
+        if _is_purely_routine_purpose(line.purpose):
             continue
-        ex_date = parse_nse_ca_date(raw.get(ex_dt_col))
-        record_date = parse_nse_ca_date(raw.get(rec_dt_col)) if rec_dt_col else None
+        ex_date = parse_nse_ca_date(line.ex_date)
+        record_date = parse_nse_ca_date(line.record_date)
         dated = ex_date or record_date
         if dated is None:
             # Announced without any date yet (e.g. board meeting / pending date).
@@ -266,16 +297,41 @@ def parse_nse_bc_csv(text: str, *, trade_date: date) -> list[NseBcRow]:
         out.append(
             NseBcRow(
                 trade_date=trade_date,
-                symbol=symbol,
-                series=series,
+                symbol=line.symbol,
+                series=line.series,
                 ex_date=dated,
                 record_date=record_date,
-                raw_purpose=purpose,
-                event_category=classify_nse_purpose(purpose),
+                raw_purpose=line.purpose,
+                event_category=classify_nse_purpose(line.purpose),
                 ex_date_from_record_date=ex_date is None,
             )
         )
     return out
+
+
+def parse_nse_dividends(text: str) -> tuple[list[DividendRow], str | None]:
+    """The dividends in NSE `bc*.csv` text, once per series, and what couldn't be read if anything.
+
+    A row with a date that can't be read is left out and reported, not raised, so it can't hold back
+    the day's splits.
+    """
+    rows: list[DividendRow] = []
+    unreadable: list[str] = []
+    for line in _read_bc_lines(text):
+        if not is_dividend_purpose(line.purpose):
+            continue
+        try:
+            ex_date = parse_nse_ca_date(line.ex_date)
+            record_date = parse_nse_ca_date(line.record_date)
+        except ValueError:
+            unreadable.append(line.symbol)
+            continue
+        # With no date at all, nothing says who held the share. NSE lists it again once it has one.
+        if ex_date or record_date:
+            rows.append(DividendRow(line.symbol, ex_date, record_date, line.purpose))
+    if not unreadable:
+        return rows, None
+    return rows, f"{len(unreadable)} dividend row(s) with an unreadable date, first {unreadable[0]}"
 
 
 def _fetch_pr_zip_day(client: httpx.Client, d: date) -> httpx.Response:
@@ -771,6 +827,7 @@ def _fetch_and_ingest_pr_day(
     added_no_data: set[str],
     added_covered: set[str],
     errors: list[str],
+    store_dividends: bool,
 ) -> tuple[int | None, bool]:
     """Fetch and ingest one PR weekday; return `(rows_upserted_or_None, reached_ingest)`."""
     key = day.isoformat()
@@ -796,10 +853,13 @@ def _fetch_and_ingest_pr_day(
             pr_zip_bytes=resp.content,
             bhavcopy_rows=shares.rows if shares is not None else None,
             price_files=price_files,
+            store_dividends=store_dividends,
         )
     except ValueError as exc:
         errors.append(f"{key}: {exc}")
         return None, True
+    if day_res["dividend_error"]:
+        errors.append(f"{key}: {day_res['dividend_error']}")
     if price_files.errors:
         # The actions are saved, but an ISIN change can be missing. Read the day again next time.
         errors.extend(price_files.errors)
@@ -816,8 +876,9 @@ def ingest_nse_pr_zip_bytes(
     bhavcopy_rows: list[BhavcopyRow] | None = None,
     source_url: str | None = None,
     price_files: _PriceFiles | None = None,
+    store_dividends: bool = True,
 ) -> dict[str, Any]:
-    """Parse an NSE PR zip in memory and store resolved structural rows in `corporate_action_feed`."""
+    """Parse an NSE PR zip in memory and store its corporate actions and announced dividends."""
     bc_filename, csv_text = extract_bc_csv_from_pr_zip(pr_zip_bytes)
     bc_rows = parse_nse_bc_csv(csv_text, trade_date=trade_date)
     url = source_url or NSE_PR_ZIP_URL.format(dmy=trade_date.strftime("%d%m%y"))
@@ -831,12 +892,40 @@ def ingest_nse_pr_zip_bytes(
         bhavcopy_rows=bhavcopy_rows,
         price_files=price_files,
     )
+    dividends = 0
+    dividend_error: str | None = None
+    if store_dividends:
+        dividend_rows, dividend_error = parse_nse_dividends(csv_text)
+        shares = _DayShares(bhavcopy_rows or [])
+        dividends = store_dividend_rows(
+            conn,
+            dividend_rows,
+            file_date=trade_date,
+            isins={row.symbol: shares.isins(row.symbol) for row in dividend_rows},
+            source_file=source_file,
+            source_url=url,
+            read_in_full=dividend_error is None,
+        )
     return {
         "trade_date": trade_date.isoformat(),
         "source_file": source_file,
         "parsed_rows": len(bc_rows),
+        "dividends": dividends,
+        "dividend_error": dividend_error,
         **stats,
     }
+
+
+def _dividends_from(files_read: set[str], covered: set[str], window_start: date) -> date:
+    """The first day to read for dividends, so that no day after it is missing.
+
+    Before the first run, that is after the last day already read without them.
+    """
+    if files_read:
+        return date.fromisoformat(min(files_read))
+    if covered:
+        return max(window_start, date.fromisoformat(max(covered)) + timedelta(days=1))
+    return window_start
 
 
 def sync_nse_corporate_actions(
@@ -899,12 +988,16 @@ def sync_nse_corporate_actions(
         total_rows_upserted = 0
 
         window_start = latest_date - timedelta(days=gap_fill_days)
+        dividend_files = dividend_files_read(conn)
+        dividends_from = _dividends_from(dividend_files, covered, window_start)
         d = window_start
         while d < latest_date:
             day = d
             d += timedelta(days=1)
             key = day.isoformat()
-            if day.weekday() >= 5 or key in no_data or key in covered:
+            # A backfill covers a day without reading its dividends.
+            wants_dividends = day >= dividends_from and key not in dividend_files
+            if day.weekday() >= 5 or key in no_data or (key in covered and not wants_dividends):
                 continue
             # Strictly before latest_date: safe to record a 404 as a market holiday.
             upserted, _ = _fetch_and_ingest_pr_day(
@@ -917,6 +1010,8 @@ def sync_nse_corporate_actions(
                 added_no_data=added_no_data,
                 added_covered=added_covered,
                 errors=gap_errors,
+                # A day read again for its price file can now give the ISINs it lacked.
+                store_dividends=day >= dividends_from,
             )
             if upserted is not None:
                 total_rows_upserted += upserted
@@ -932,6 +1027,8 @@ def sync_nse_corporate_actions(
             source_url=latest_url,
             price_files=price_files,
         )
+        if latest_res["dividend_error"]:
+            gap_errors.append(f"{latest_date.isoformat()}: {latest_res['dividend_error']}")
         if not price_files.errors:
             added_covered.add(latest_date.isoformat())
         total_rows_upserted += int(latest_res["rows_upserted"])
@@ -967,6 +1064,8 @@ def backfill_nse_corporate_actions(
     max_span_days: int | None = MAX_BACKFILL_SPAN_DAYS,
 ) -> dict[str, Any]:
     """Owner-started historical backfill of NSE PR `bc*.csv` archives (oldest-first).
+
+    Leaves dividends out, so the first file read for them stays the date their coverage starts.
 
     Does NOT set a daily coverage `data_date` so historical backfills never overwrite current
     daily sync coverage.
@@ -1013,6 +1112,7 @@ def backfill_nse_corporate_actions(
                 added_no_data=added_no_data,
                 added_covered=added_covered,
                 errors=errors,
+                store_dividends=False,
             )
             if upserted is not None:
                 days_fetched += 1

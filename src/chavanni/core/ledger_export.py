@@ -2319,6 +2319,8 @@ def commit_ledger_export(
             conn.execute("DELETE FROM mf_portfolio_holdings")
             conn.execute("DELETE FROM price_feed_candidates")
             conn.execute("DELETE FROM corporate_action_feed")
+            conn.execute("DELETE FROM dividend_announcements")
+            conn.execute("DELETE FROM dividend_announcement_files")
             conn.execute("DELETE FROM bse_scrip_registry")
             conn.execute("DELETE FROM nse_bhavcopy_isins")
             conn.execute("DELETE FROM scheme_classification")

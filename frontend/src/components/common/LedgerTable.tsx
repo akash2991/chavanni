@@ -153,7 +153,8 @@ export function LedgerTable<T>({
                         canSort ? "cursor-pointer select-none hover:text-ink" : ""
                       }`}
                     >
-                      <span className="inline-flex items-center gap-1">
+                      {/* Over figures the arrow goes first, so the heading stays above them. */}
+                      <span className={`inline-flex items-center gap-1 ${isNum ? "flex-row-reverse" : ""}`}>
                         {flexRender(header.column.columnDef.header, header.getContext())}
                         {sorted === "asc" && <ArrowUp className="w-3 h-3 text-accent" />}
                         {sorted === "desc" && (

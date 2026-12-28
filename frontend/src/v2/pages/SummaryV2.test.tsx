@@ -95,6 +95,14 @@ describe("SummaryV2", () => {
     expect(actions.onNavigate).toHaveBeenCalledWith("holdings", { panId: "id-Asha" });
   });
 
+  it("names the shares TWR leaves out until their split date is checked", async () => {
+    const data = { ...DATA, twr_split_date_shares: [{ instrument_id: 7, name: "Made-up Split Co" }] };
+    render(<SummaryV2 {...props({ data })} />);
+    expect(screen.getByText(/Split date needs checking, so TWR leaves out/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Made-up Split Co" }));
+    expect(actions.onNavigate).toHaveBeenCalledWith("holdings", { instrumentId: 7 });
+  });
+
   it("has no people table for one person", async () => {
     answers["/api/summary-v2"] = { people: [], no_owner_net_worth: null, asset_type_filters: {} };
     render(<SummaryV2 {...props({ panId: "id-Asha" })} />);

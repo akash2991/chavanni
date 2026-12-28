@@ -278,7 +278,53 @@ test("on a phone, results and the opened item are on the screen", async ({ page 
   await approve.click();
   await expect(page.getByRole("status").filter({ hasText: /Approved/ })).toBeInViewport({ ratio: 1 });
   await page.getByRole("button", { name: "Dismiss message" }).click();
-  await expect(page.getByText(/^Approved "/)).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: /Approved/ })).toHaveCount(0);
+
+  // Back returns to the list, and leaves the Inbox open.
+  await page.goBack();
+  await expect(page.getByRole("complementary", { name: "Resolved request" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Phone item 3/ })).toBeInViewport();
+
+  // However long a title is, the whole of it shows and Approve stays on the screen.
+  const long = "Trades for November and December from both demat accounts, sent again after the broker corrected two prices";
+  await mcpCall(server.url, token, "submit_statement", {
+    title: long,
+    retry_key: "phone-long",
+    statement: {
+      format: "statement-v1",
+      events: [
+        {
+          account: "E2E-PHONE-1",
+          institution: "Vault",
+          kind: "custom",
+          name: "Phone asset 9",
+          event_type: "BUY",
+          trade_date: "2024-06-15",
+          quantity: "1",
+          price: "10.00",
+          amount: "10.00",
+        },
+      ],
+    },
+  });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.reload();
+  await page.getByRole("button", { name: new RegExp(long) }).click();
+  await expect(page.getByRole("heading", { name: long })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: "Approve" })).toBeInViewport({ ratio: 1 });
+  const failures: string[] = [];
+  await addOverflowFailures(page, "a request with a long title at 320px", failures);
+  expect(failures).toEqual([]);
+
+  // On a wide screen the same title takes no more room than a short one.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const approveTop = async (name: string | RegExp) => {
+    await page.getByRole("button", { name }).click();
+    await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
+    return (await page.getByRole("button", { name: "Approve" }).boundingBox())!.y;
+  };
+  expect(await approveTop(new RegExp(long))).toBe(await approveTop(/Phone item 3/));
+  await page.setViewportSize({ width: 390, height: 844 });
 
   // A value that a plugin refuses is explained where the owner is looking.
   await page.goto(`${server.url}/#settings?tab=extensions`);
@@ -330,19 +376,20 @@ test("a long field of a proposed edit wraps on a 360px phone, in every theme", a
     await page.setViewportSize({ width: 360, height: 800 });
     await signInWithCreateSession(phone, page.context());
     await page.goto(`${phone.url}/#inbox`);
+    await page.getByRole("tab", { name: /To review/ }).click();
+    await page.getByRole("button", { name: /RSU employer value/ }).click();
     const failures: string[] = [];
+    // A reload keeps the request open.
     for (const look of ["passbook", "graphite", "contrast", "quartz", "glaze", "lime", "sodium"]) {
       await page.evaluate((l) => localStorage.setItem("chavanni_look", l), look);
       await page.reload();
       await expect(page.locator("html")).toHaveAttribute("data-look", look);
-      await page.getByRole("tab", { name: /To review/ }).click();
-      await page.getByRole("button", { name: /RSU employer value/ }).click();
       const edits = page.getByRole("region", { name: "Proposed edits" });
-      await expect(edits.getByText("employer_tax_inr_per_share:")).toBeVisible();
+      await expect(edits.getByText("Employer tax per share")).toBeVisible();
       const privacy = page.getByRole("button", { name: /^(Privacy|Masked)/ }).first();
       for (const masked of [false, true]) {
         if ((await privacy.getAttribute("aria-pressed")) !== String(masked)) await privacy.click();
-        await expect(edits).toContainText(masked ? "₹ ••••• → ₹ •••••" : "5,621.3 → 5,732.75");
+        await expect(edits).toContainText(masked ? /₹ •••••\s*→\s*₹ •••••/ : /5,621\.3\s*→\s*5,732\.75/);
         await addOverflowFailures(page, `${look}, privacy ${masked ? "on" : "off"}`, failures);
       }
     }

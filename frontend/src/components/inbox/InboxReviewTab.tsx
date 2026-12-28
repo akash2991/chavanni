@@ -3,30 +3,56 @@ import {
   Bot,
   Check,
   Download,
-  ExternalLink,
   RefreshCw,
   RotateCcw,
   Undo2,
-  X,
 } from "../ui/icons";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { components } from "../../api/schema";
 import { ApiError, apiBlob, apiJson } from "../../lib/api";
 import { downloadBlob } from "../../lib/download";
-import { formatDayMonth, formatIst } from "../../lib/istDate";
+import { formatDayMonth, formatIst, formatIstDate, todayIst } from "../../lib/istDate";
 import { isBalanceAsset } from "../../lib/manualAccounts";
 import { hidesEventUnitsAndPrice } from "../../lib/holdingsPanel";
 import { maskPan, maskPanText } from "../../lib/pan";
 import { maskInrText } from "../../lib/privacy";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { sourceKindLabel } from "../../lib/sourceLabels";
 import { Money } from "../money/Money";
 import { PanText } from "../common/PanText";
 import { ResultMessage } from "../common/ResultMessage";
-import { Badge, Button, Callout, Card, Checkbox, Input, NativeSelect } from "../ui";
+import { leavePanel, panelHasTypedText } from "../shell/RightPanel";
+import {
+  Badge,
+  Button,
+  buttonClass,
+  Callout,
+  Card,
+  Checkbox,
+  Input,
+  NativeSelect,
+} from "../ui";
+import { cx } from "../ui/cx";
 import type { Tone } from "../ui";
-import { formatUnits, groupDigits } from "../../lib/units";
+import { groupDigits, unitsText } from "../../lib/units";
 import { eventTypeLabel } from "../../lib/labels";
-import { BeforeAfter, HoldingImpactList, noneHeld } from "./HoldingImpactList";
+import { BeforeAfter, HoldingImpactList } from "./HoldingImpactList";
+import { RequestPane } from "./RequestPane";
+import {
+  FigureRow,
+  HoldingLink,
+  PartHeading,
+  RequestIcon,
+  RequestRow,
+  RequestTitle,
+  requestKind,
+  splitOwnTitle,
+  outcome,
+  TextWithLinks,
+  titleSaysOperation,
+  TotalsImpact,
+  WebLink,
+} from "./ReviewParts";
 
 type PanDto = components["schemas"]["PanDto"];
 type ReviewItemSummaryDto = components["schemas"]["ReviewItemSummaryDto"];
@@ -66,12 +92,12 @@ function opStatusBadge(status: string, excluded = false): { label: string; tone:
   };
 }
 
-function stateTone(state: string): Tone {
-  if (state === "pending") return "accent";
-  if (state === "applied") return "gain";
-  if (state === "rejected" || state === "failed") return "loss";
-  return "neutral";
-}
+const dayAndTime = (ts: string) =>
+  `${formatDayMonth(formatIstDate(ts))} at ${formatIst(ts).slice(11, 16)}`;
+
+const settledDay = (item: ReviewItemSummaryDto) =>
+  formatDayMonth(formatIstDate(item.resolved_at || item.updated_at));
+
 
 function isPreviewStaleError(err: unknown): boolean {
   if (!(err instanceof ApiError) || err.status !== 409) return false;
@@ -117,7 +143,8 @@ function rowValue(
 
 /** A connected app wrote this, so any number in it can be an amount. */
 function reasonText(reason: string, privacy: boolean): string {
-  return privacy ? reason.replace(/\d[\d,.]*/g, "•••") : reason;
+  const safe = maskPanText(reason);
+  return privacy ? safe.replace(/\d[\d,.]*/g, "•••") : safe;
 }
 
 /** A title, label or quote a connected app may have written. A split keeps its ratio and date. */
@@ -130,6 +157,24 @@ function appText(
   if (changeSetKind === "transaction") return reasonText(safe, privacy);
   return privacy ? maskInrText(safe) : safe;
 }
+
+/** The request to open again on the way back from a holding. */
+const cameFrom: { current: number | null } = { current: null };
+
+/** A statement's rows past this many are counted, not listed. */
+const MOST_ROWS = 100;
+
+const ONE_AT_A_TIME = "(max-width: 1023.98px)";
+
+/** The request this browser history entry has open over the list. */
+const openInHistory = (): number | null => {
+  const open: unknown = (window.history.state as { reviewItem?: unknown } | null)?.reviewItem;
+  return typeof open === "number" ? open : null;
+};
+
+/** A balance's quantity can be its amount, so it is never printed as units. */
+const hasUnits = (ev: Parameters<typeof hidesEventUnitsAndPrice>[0] & { quantity: string }) =>
+  !hidesEventUnitsAndPrice(ev) && Number(ev.quantity) !== 0;
 
 const InboxReviewTab: React.FC<{
   pans: PanDto[];
@@ -152,25 +197,34 @@ const InboxReviewTab: React.FC<{
   const [items, setItems] = useState<ReviewItemSummaryDto[]>([]);
   const [loadingList, setLoadingList] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(
+    () => openInHistory() ?? cameFrom.current
+  );
+  const selectedIdRef = useRef(selectedId);
+  selectedIdRef.current = selectedId;
   const [detail, setDetail] = useState<ReviewItemDetailDto | null>(null);
   const [preview, setPreview] = useState<ReviewPreviewResponse | null>(null);
   const [ownerChoices, setOwnerChoices] = useState<Record<string, unknown>>({});
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // With `item`, it is about a request that isn't the one selected any more.
+  const [error, setError] = useState<string | { item: ReviewItemDetailDto; why: string } | null>(null);
   const [staleMessage, setStaleMessage] = useState<string | null>(null);
   const [done, setDone] = useState<{ verb: string; item: ReviewItemDetailDto } | null>(null);
   const [pdfPassword, setPdfPassword] = useState("");
   const [passwordRequired, setPasswordRequired] = useState(false);
+  const passwordRequiredRef = useRef(false);
+  passwordRequiredRef.current = passwordRequired;
   const [columnsMessage, setColumnsMessage] = useState<string | null>(null);
   const detailReqSeqRef = useRef(0);
   const listReqSeqRef = useRef(0);
   const onQueueStatusRef = useRef(onQueueStatus);
   onQueueStatusRef.current = onQueueStatus;
-  const listRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLDivElement>(null);
-  const showDetailWhenLoaded = useRef(false);
+  const oneAtATime = useMediaQuery(ONE_AT_A_TIME);
+  const [opened, setOpened] = useState(() => openInHistory() !== null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const goneRef = useRef(false);
 
   const loadList = useCallback(async () => {
     const reqId = ++listReqSeqRef.current;
@@ -181,6 +235,15 @@ const InboxReviewTab: React.FC<{
       setListError(null);
       setItems(res.items);
       onQueueStatusRef.current?.(res.pending_count, res.review_queue_version);
+      const open = selectedIdRef.current;
+      if (open !== null && !res.items.some((it) => it.id === open)) {
+        // Never swap another request in under the owner's finger.
+        goneRef.current = true;
+        setOpened(false);
+        if (openInHistory() !== null) window.history.replaceState(null, "");
+        setDone(null);
+        setError("The request you had open is no longer in the queue.");
+      }
       setSelectedId((prev) => {
         if (prev !== null && res.items.some((it) => it.id === prev)) return prev;
         const firstPending = res.items.find((it) => it.state === "pending");
@@ -198,6 +261,10 @@ const InboxReviewTab: React.FC<{
     void loadList();
   }, [loadList, reviewQueueVersion]);
 
+  useEffect(() => {
+    cameFrom.current = null;
+  }, []);
+
   const loadDetailAndPreview = useCallback(
     async (
       itemId: number,
@@ -205,6 +272,8 @@ const InboxReviewTab: React.FC<{
       { keepError = false }: { keepError?: boolean } = {}
     ) => {
       const reqId = ++detailReqSeqRef.current;
+      // A refresh this replaces won't clear its own busy state.
+      setBusyAction((busy) => (busy === "preview" ? null : busy));
       setLoadingDetail(true);
       if (!keepError) setError(null);
       setStaleMessage(null);
@@ -215,6 +284,8 @@ const InboxReviewTab: React.FC<{
         const d = await apiJson<ReviewItemDetailDto>(`/api/review-items/${itemId}`);
         if (detailReqSeqRef.current !== reqId) return;
         setDetail(d);
+        // Never show one request's figures under another's name.
+        setPreview((prev) => (prev?.item_id === itemId ? prev : null));
         const choices = choicesOverride ?? (d.owner_choices as Record<string, unknown>) ?? {};
         setOwnerChoices(choices);
         if (d.state === "pending") {
@@ -237,6 +308,7 @@ const InboxReviewTab: React.FC<{
           setPasswordRequired(true);
         }
         setPreview(null);
+        setDetail((prev) => (prev?.id === itemId ? prev : null));
         if (needsColumnsMatched(err)) setColumnsMessage(msg);
         else setError(msg);
       } finally {
@@ -249,8 +321,10 @@ const InboxReviewTab: React.FC<{
   );
 
   useEffect(() => {
+    const keepError = goneRef.current;
+    goneRef.current = false;
     if (selectedId !== null) {
-      void loadDetailAndPreview(selectedId);
+      void loadDetailAndPreview(selectedId, undefined, { keepError });
     } else {
       setDetail(null);
       setPreview(null);
@@ -266,34 +340,85 @@ const InboxReviewTab: React.FC<{
     }
   }, [items, detail, selectedId, busyAction, loadDetailAndPreview]);
 
+  /** End an action, unless another one has started since on a different request. */
+  const finished = (action: string) => setBusyAction((busy) => (busy === action ? null : busy));
+
+  /** Whether the request an answer is about is still the one selected. */
+  const stillSelected = (item: ReviewItemDetailDto) => selectedIdRef.current === item.id;
+
   /** Say why an action failed. A refusal can mean that the item has changed, so reload the list. */
-  const actionFailed = async (err: unknown, fallback: string) => {
-    setError(err instanceof Error ? err.message : fallback);
+  const actionFailed = async (err: unknown, fallback: string, item: ReviewItemDetailDto) => {
+    const why = err instanceof Error ? err.message : fallback;
+    setError(stillSelected(item) ? why : { item, why });
     if (err instanceof ApiError && err.status === 409) await loadList();
   };
 
-  // On a phone the detail is below the whole list, so go to it after a tap on an item.
-  const showDetail = () => {
-    const pane = detailRef.current;
-    if (!pane || !listRef.current || pane.offsetTop <= listRef.current.offsetTop) return;
-    pane.scrollIntoView({ block: "start" });
-    pane.focus({ preventScroll: true });
+  const selectItem = (id: number) => {
+    setSelectedId(id);
+    if (!oneAtATime) return;
+    setDone(null);
+    setOpened(true);
+    // So that the browser's Back closes the request.
+    if (openInHistory() === null) window.history.pushState({ reviewItem: id }, "");
   };
 
-  const selectItem = (id: number) => {
-    if (selectedId === id && detail?.id === id) {
-      showDetail();
+  /**
+   * Forget a password typed but not used yet. One that has opened the file is kept, because
+   * Approve sends it again.
+   */
+  const forgetTypedPassword = useCallback(() => {
+    if (!passwordRequiredRef.current) return;
+    // An unlock still on its way must not open the file after the owner has left.
+    detailReqSeqRef.current += 1;
+    setBusyAction((busy) => (busy === "preview" ? null : busy));
+    setLoadingDetail(false);
+    setPdfPassword("");
+  }, []);
+
+  const closeRequest = () => {
+    if (openInHistory() !== null) {
+      window.history.back();
       return;
     }
-    showDetailWhenLoaded.current = true;
-    setSelectedId(id);
+    forgetTypedPassword();
+    setOpened(false);
   };
 
+  // A wide window has room for both, so nothing is open over the list any more.
   useEffect(() => {
-    if (!showDetailWhenLoaded.current || detail?.id !== selectedId) return;
-    showDetailWhenLoaded.current = false;
-    showDetail();
-  }, [detail, selectedId]);
+    if (oneAtATime || !opened) return;
+    setOpened(false);
+    if (openInHistory() !== null) window.history.replaceState(null, "");
+  }, [oneAtATime, opened]);
+
+  // An approved request's row has moved, so the panel can't give the focus back to it.
+  const wasOpened = useRef(opened);
+  useEffect(() => {
+    const closed = wasOpened.current && !opened;
+    wasOpened.current = opened;
+    if (!closed) return;
+    const timer = window.setTimeout(() => {
+      if (document.activeElement !== document.body) return;
+      listRef.current?.querySelector<HTMLElement>(`[data-request="${selectedIdRef.current}"]`)?.focus();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [opened]);
+
+  useEffect(() => {
+    const onPop = () => {
+      const id = openInHistory();
+      if (id === null && panelHasTypedText()) {
+        window.history.pushState({ reviewItem: selectedIdRef.current }, "");
+        leavePanel(() => window.history.back());
+        return;
+      }
+      if (id !== null) setSelectedId(id);
+      else forgetTypedPassword();
+      setOpened(id !== null);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [forgetTypedPassword]);
 
   // The pressed button is gone once the item changes state; keep the keyboard where it was.
   useEffect(() => {
@@ -337,7 +462,7 @@ const InboxReviewTab: React.FC<{
       if (needsColumnsMatched(err)) {
         setPreview(null);
         setColumnsMessage(msg);
-      } else await actionFailed(err, msg);
+      } else await actionFailed(err, msg, detail);
     } finally {
       if (detailReqSeqRef.current === reqId) {
         setBusyAction(null);
@@ -362,25 +487,27 @@ const InboxReviewTab: React.FC<{
           ...(pdfPassword ? { password: pdfPassword } : {}),
         }),
       });
-      setDetail(updated);
-      setPreview(null);
-      setPdfPassword("");
-      setPasswordRequired(false);
+      if (stillSelected(updated)) {
+        setDetail(updated);
+        setPreview(null);
+        setPdfPassword("");
+        setPasswordRequired(false);
+      }
       setDone({ verb: "Approved", item: updated });
       await loadList();
       await onMutated?.();
     } catch (err) {
-      if (isPreviewStaleError(err)) {
+      if (isPreviewStaleError(err) && stillSelected(detail)) {
         setStaleMessage(
           err instanceof Error
             ? err.message
             : "This preview is out of date. Refresh preview to review the latest impact."
         );
       } else {
-        await actionFailed(err, "Failed to approve item.");
+        await actionFailed(err, "Failed to approve item.", detail);
       }
     } finally {
-      setBusyAction(null);
+      finished("approve");
     }
   };
 
@@ -395,15 +522,17 @@ const InboxReviewTab: React.FC<{
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
       });
-      setDetail(updated);
-      setPreview(null);
+      if (stillSelected(updated)) {
+        setDetail(updated);
+        setPreview(null);
+      }
       setDone({ verb: "Rejected", item: updated });
       await loadList();
       await onMutated?.();
     } catch (err) {
-      await actionFailed(err, "Failed to reject item.");
+      await actionFailed(err, "Failed to reject item.", detail);
     } finally {
-      setBusyAction(null);
+      finished("reject");
     }
   };
 
@@ -416,15 +545,15 @@ const InboxReviewTab: React.FC<{
       const updated = await apiJson<ReviewItemDetailDto>(`/api/review-items/${detail.id}/reopen`, {
         method: "POST",
       });
-      setDetail(updated);
+      if (stillSelected(updated)) setDetail(updated);
       setDone({ verb: "Reopened", item: updated });
       await loadList();
-      await loadDetailAndPreview(updated.id);
+      if (stillSelected(updated)) await loadDetailAndPreview(updated.id);
       await onMutated?.();
     } catch (err) {
-      await actionFailed(err, "Failed to reopen item.");
+      await actionFailed(err, "Failed to reopen item.", detail);
     } finally {
-      setBusyAction(null);
+      finished("reopen");
     }
   };
 
@@ -437,14 +566,14 @@ const InboxReviewTab: React.FC<{
       const updated = await apiJson<ReviewItemDetailDto>(`/api/review-items/${detail.id}/undo`, {
         method: "POST",
       });
-      setDetail(updated);
+      if (stillSelected(updated)) setDetail(updated);
       setDone({ verb: "Undid", item: updated });
       await loadList();
       await onMutated?.();
     } catch (err) {
-      await actionFailed(err, "Failed to undo item.");
+      await actionFailed(err, "Failed to undo item.", detail);
     } finally {
-      setBusyAction(null);
+      finished("undo");
     }
   };
 
@@ -457,9 +586,9 @@ const InboxReviewTab: React.FC<{
       const blob = await apiBlob(`/api/review-items/${detail.id}/file`);
       use(blob, detail.filename || "statement");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load the file.");
+      await actionFailed(err, "Failed to load the file.", detail);
     } finally {
-      setBusyAction(null);
+      finished(action);
     }
   };
 
@@ -559,7 +688,11 @@ const InboxReviewTab: React.FC<{
   const missingForeignRupees = Boolean(
     stmtPrev?.foreign_isin_rupee_confirmation_needed && !confirmForeignRupees
   );
+  const arrived = detail?.id === selectedId;
+  // The buttons act on the request shown, so they wait until it is the one selected.
+  const idle = busyAction === null && arrived;
   const canApprove =
+    arrived &&
     detail?.state === "pending" &&
     preview !== null &&
     !loadingDetail &&
@@ -572,18 +705,218 @@ const InboxReviewTab: React.FC<{
         !missingForeignRupees
       : Boolean(csPrev?.can_apply));
 
-  return (
-    <div className="space-y-4">
+  const computing = loadingDetail && !preview && detail?.state === "pending";
+  // Keep the height while a preview loads, so the page doesn't jump.
+  const heldHeight = useRef(0);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!computing) heldHeight.current = sheetRef.current?.offsetHeight ?? 0;
+  });
+
+  const ownTitle = detail ? splitOwnTitle(detail) : null;
+  const detailTitle = detail
+    ? ownTitle?.company ?? appText(detail.title, detail.change_set_kind, privacy)
+    : "";
+  const opReasons = new Set([...editOps, ...deleteOps].map((o) => o.reason || ""));
+  const sharedReason = opReasons.size === 1 ? [...opReasons][0] : "";
+  const manyOwners = new Set(csOps.map((o) => o.owner_pan_masked)).size > 1;
+  const oneOwner = !manyOwners && isTxnChangeSet ? csOps[0]?.owner_pan_masked : null;
+  const guidance = String(
+    detail?.options?.[0]?.operations?.[0]?.guidance ??
+      "Open this holding to enter the exact terms from the official circular, or ask an AI agent connected via MCP to propose the full details."
+  );
+  const purposeText = String(detail?.options?.[0]?.operations?.[0]?.purpose_text ?? "");
+  /** A scheme change's other leg is in another holding, so its own row has to name it. */
+  const linkedHolding = (op: ReviewChangeSetOpEffectDto, eventId: number) =>
+    csOps.find((o) => o.event_id === eventId)?.instrument_id ??
+    (op.linked_group_id?.startsWith("rsu:") ? op.instrument_id : null);
+  const holdingId = detail?.target_instrument_id ?? csPrev?.target_instrument_id;
+  const shownOps = csOps.filter(
+    (o) =>
+      !(
+        detail &&
+        ownTitle &&
+        csOps.length === 1 &&
+        o.status === "ready" &&
+        titleSaysOperation(detail.title, o.description)
+      ) &&
+      !(detail?.needs_details && o.message === guidance)
+  );
+
+  const gainsYears = csPrev?.gains_impacts ?? [];
+
+  const stmtRows = stmtPrev?.diff_events ?? [];
+  const shownRows = stmtRows.slice(0, MOST_ROWS);
+  const stmtAccounts = new Set(stmtRows.map((r) => r.account_label));
+  const accountInHeading = Number(stmtPrev?.new_count) > 0 && stmtAccounts.size === 1;
+  const stmtCounts = stmtPrev
+    ? [
+        stmtPrev.duplicate_count > 0 &&
+          `${stmtPrev.duplicate_count} duplicate${stmtPrev.duplicate_count === 1 ? "" : "s"}`,
+        stmtPrev.conflict_count > 0 &&
+          `${stmtPrev.conflict_count} conflict${stmtPrev.conflict_count === 1 ? "" : "s"}`,
+        stmtPrev.snapshot_count > 0 &&
+          `${stmtPrev.snapshot_count} balance${stmtPrev.snapshot_count === 1 ? "" : "s"}`,
+      ].filter(Boolean)
+    : [];
+  const isHoldingNote = (w: string) =>
+    /^Holdings (for .+: (adds|removes) [^;]+|unchanged for .+)\.$/.test(w);
+  // A note that one row on the screen already says ("+60 units") isn't repeated.
+  const stmtNotes: string[] = [];
+  const signByRow = new Map<number, string>();
+  for (const note of (stmtPrev?.warnings ?? []).filter(isHoldingNote)) {
+    const m = /^Holdings for (.+): (adds|removes) (.+)\.$/.exec(note);
+    const own = stmtRows.filter((row) => row.instrument_name === m?.[1]);
+    const saidByRow =
+      own.length === 1 &&
+      shownRows.includes(own[0]) &&
+      own[0].status === "new" &&
+      hasUnits(own[0]) &&
+      unitsText(own[0].quantity) === m?.[3];
+    if (m && saidByRow) {
+      signByRow.set(own[0].row_index, m[2] === "adds" ? "+" : "−");
+    } else {
+      stmtNotes.push(note);
+    }
+  }
+  const stmtWarnings = (stmtPrev?.warnings ?? []).filter((w) => !isHoldingNote(w));
+
+  const reasonLine = (reason: string) => (
+    <>
+      <span className="text-ink-muted">Reason: </span>
+      {privacy ? reasonText(reason, privacy) : <TextWithLinks text={reason} />}
+    </>
+  );
+
+  const describeOp = (op: ReviewChangeSetOpEffectDto) => ({
+    name: (
+      <HoldingLink instrumentId={op.instrument_id}>{op.instrument_name || "Transaction"}</HoldingLink>
+    ),
+    meta: (
+      <>
+        {eventTypeLabel(op.event_type ?? "")}
+        {op.trade_date && ` on ${formatDayMonth(op.trade_date)}`}
+        {op.account_label && ` · ${op.account_label}`}
+        {op.event_id != null && (
+          <>
+            {" · "}
+            <HoldingLink instrumentId={op.instrument_id} eventId={op.event_id}>
+              #{op.event_id}
+            </HoldingLink>
+          </>
+        )}
+        {manyOwners && op.owner_pan_masked && (
+          <>
+            {" · "}
+            <PanText pan={op.owner_pan_masked} privacy={privacy} />
+          </>
+        )}
+      </>
+    ),
+  });
+
+
+  const overList = oneAtATime && opened;
+  const place = pendingItems.findIndex((it) => it.id === selectedId) + 1;
+
+  const rememberWhereFrom = (e: React.MouseEvent) => {
+    const link = (e.target as Element).closest("a");
+    if (link?.getAttribute("href")?.startsWith("/holdings")) cameFrom.current = selectedId;
+  };
+
+  const messages = (
+    <>
       {error && (
         <ResultMessage tone="error" onDismiss={() => setError(null)}>
-          {error}
+          {typeof error === "string"
+            ? error
+            : `${appText(error.item.title, error.item.change_set_kind, privacy)}: ${error.why}`}
         </ResultMessage>
       )}
       {done && (
         <ResultMessage tone="success" onDismiss={() => setDone(null)}>
-          {done.verb} &quot;{appText(done.item.title, done.item.change_set_kind, privacy)}&quot;.
+          {done.verb}
+          {!(overList && done.item.id === selectedId) && (
+            <> &quot;{appText(done.item.title, done.item.change_set_kind, privacy)}&quot;</>
+          )}
+          .
         </ResultMessage>
       )}
+    </>
+  );
+
+  const actions = detail && (
+    <div className={cx("rv-actions", overList && "rv-actions-foot")}>
+      {detail.state === "pending" && (
+        <>
+          <Button
+            variant="ghost"
+            aria-label="Refresh preview"
+            icon={<RefreshCw />}
+            loading={busyAction === "preview"}
+            disabled={!idle}
+            onClick={() => void refreshPreview()}
+          >
+            Refresh
+          </Button>
+          <Button
+            disabled={!idle}
+            onClick={() => void handleReject()}
+          >
+            {busyAction === "reject"
+              ? "Dismissing…"
+              : detail.needs_details
+                ? "Dismiss"
+                : detail.inferred_from_prices && (detail.options?.length ?? 0) > 1
+                  ? "Neither / Dismiss"
+                  : "Reject"}
+          </Button>
+          {detail.needs_details && holdingId && (
+            <HoldingLink instrumentId={holdingId} className={buttonClass("primary", "md", "rv-main-action")}>
+              Open holding
+            </HoldingLink>
+          )}
+          {!detail.needs_details && columnsMessage === null && (
+            <Button
+              className="rv-main-action"
+              variant="primary"
+              icon={<Check />}
+              disabled={!canApprove}
+              onClick={() => void handleApprove()}
+            >
+              {busyAction === "approve" ? "Approving…" : "Approve"}
+            </Button>
+          )}
+        </>
+      )}
+      {detail.state === "applied" && (
+        <Button
+          className="rv-main-action"
+          icon={<Undo2 />}
+          disabled={!idle}
+          onClick={() => void handleUndo()}
+        >
+          {busyAction === "undo" ? "Undoing…" : "Undo"}
+        </Button>
+      )}
+      {(detail.state === "rejected" ||
+        detail.state === "undone" ||
+        detail.state === "failed") && (
+        <Button
+          className="rv-main-action"
+          icon={<RotateCcw />}
+          disabled={!idle}
+          onClick={() => void handleReopen()}
+        >
+          {busyAction === "reopen" ? "Reopening…" : "Reopen"}
+        </Button>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="space-y-4">
+      {!overList && messages}
 
       {listError && !(loadingList && items.length === 0) && (
         <Callout
@@ -611,215 +944,160 @@ const InboxReviewTab: React.FC<{
         <Card className="p-6 text-center space-y-2">
           <p className="text-md font-semibold">Nothing waiting for review</p>
           <p className="text-sm text-ink-muted max-w-lg mx-auto">
-            Statements, corporate action proposals, and bulk transaction edits or deletions
-            submitted by connected AI assistants appear here so you can inspect the exact impact
-            before anything touches your ledger.
+            Files, corporate actions and edits wait here until you approve them.
           </p>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <div className="grid grid-cols-1 gap-y-8 lg:grid-cols-[min(36%,26rem)_minmax(0,1fr)]">
           {/* Queue list */}
-          <div ref={listRef} className="lg:col-span-4 space-y-4">
-            <Card as="section" aria-label="Pending review items" className="p-3 space-y-2">
-              <h2 className="text-sm font-semibold uppercase tracking-wider text-ink-muted">
-                Pending ({pendingItems.length})
-              </h2>
-              {pendingItems.length === 0 ? (
-                <p className="text-sm text-ink-muted py-2">
-                  All caught up — no pending items.
-                </p>
-              ) : (
-                <ul className="space-y-1.5">
-                  {pendingItems.map((it) => (
-                    <li key={it.id}>
-                      <button
-                        type="button"
-                        onClick={() => selectItem(it.id)}
-                        aria-current={selectedId === it.id ? "true" : undefined}
-                        className={`w-full text-left p-2.5 rounded-box border motion-colors ${
-                          selectedId === it.id
-                            ? "border-accent bg-accent-soft"
-                            : "border-rule hover:border-rule-strong"
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="min-w-0 text-base font-semibold wrap-anywhere">
-                            {appText(it.title, it.change_set_kind, privacy)}
-                          </span>
-                          <Badge
-                            className="shrink-0"
-                            tone={it.needs_details || it.inferred_from_prices ? "warning" : stateTone(it.state)}
-                          >
-                            {it.needs_details
-                              ? "Needs details"
-                              : it.inferred_from_prices
-                                ? "Inferred from prices"
-                                : it.kind === "statement"
-                                  ? "Statement"
-                                  : it.change_set_kind === "transaction"
-                                    ? "Transactions"
-                                    : "Change set"}
-                          </Badge>
-                        </div>
-                        <div className="mt-1 text-xs text-ink-muted flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                          <span>{it.producer_label}</span>
-                          <span>·</span>
-                          <span>{it.summary}</span>
-                        </div>
-                      </button>
-                    </li>
-                  ))}
+          <div ref={listRef} className="rv-list min-w-0 content-start gap-y-6 lg:pr-4">
+            <h2 className="sr-only">Requests</h2>
+            <section aria-label="Pending review items" className="gap-y-1.5">
+              <div className="rv-list-full px-3">
+                <PartHeading>Pending ({pendingItems.length})</PartHeading>
+              </div>
+              {pendingItems.length > 0 && (
+                <ul>
+                {pendingItems.map((it) => {
+                  const own = splitOwnTitle(it);
+                  const title = appText(it.title, it.change_set_kind, privacy);
+                  return (
+                    <RequestRow
+                      key={it.id}
+                      id={it.id}
+                      icon={<RequestIcon item={it} />}
+                      name={own?.company ?? title}
+                      fullName={title}
+                      selected={selectedId === it.id && (!oneAtATime || opened)}
+                      onSelect={() => selectItem(it.id)}
+                      meta={
+                        <>
+                          {own
+                            ? `${own.action} · ${own.day}`
+                            : [
+                                // "2 edits" already says the kind.
+                                it.change_set_kind !== "transaction" && requestKind(it),
+                                it.summary,
+                                it.producer_label,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                          {it.needs_details && <span className="text-warning"> · Needs details</span>}
+                          {it.inferred_from_prices && (
+                            <span className="text-warning"> · Inferred from prices</span>
+                          )}
+                        </>
+                      }
+                    />
+                  );
+                })}
                 </ul>
               )}
-            </Card>
+            </section>
 
             {resolvedItems.length > 0 && (
-              <Card as="section" aria-label="Resolved review items" className="p-3 space-y-2">
-                <h2 className="text-sm font-semibold uppercase tracking-wider text-ink-muted">
-                  Resolved ({resolvedItems.length})
-                </h2>
-                <ul className="space-y-1.5">
-                  {resolvedItems.map((it) => (
-                    <li key={it.id}>
-                      <button
-                        type="button"
-                        onClick={() => selectItem(it.id)}
-                        aria-current={selectedId === it.id ? "true" : undefined}
-                        className={`w-full text-left p-2.5 rounded-box border motion-colors ${
-                          selectedId === it.id
-                            ? "border-accent bg-accent-soft"
-                            : "border-rule hover:border-rule-strong"
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="min-w-0 text-base font-medium wrap-anywhere">
-                            {appText(it.title, it.change_set_kind, privacy)}
-                          </span>
-                          <Badge tone={stateTone(it.state)} className="shrink-0 capitalize">
-                            {it.state}
-                          </Badge>
-                        </div>
-                        <div className="mt-1 text-xs text-ink-muted">
-                          {it.producer_label} · {formatIst(it.resolved_at || it.updated_at)}
-                        </div>
-                      </button>
-                    </li>
-                  ))}
+              <section aria-label="Resolved review items" className="gap-y-1.5">
+                <div className="rv-list-full px-3">
+                  <PartHeading>Resolved ({resolvedItems.length})</PartHeading>
+                </div>
+                <ul>
+                  {resolvedItems.map((it) => {
+                    const own = splitOwnTitle(it);
+                    const title = appText(it.title, it.change_set_kind, privacy);
+                    return (
+                      <RequestRow
+                        key={it.id}
+                        id={it.id}
+                        icon={<RequestIcon item={it} />}
+                        name={own ? `${own.company} · ${own.action}` : title}
+                        fullName={`${title} · ${requestKind(it)} from ${it.producer_label}, ${dayAndTime(it.resolved_at || it.updated_at)}`}
+                        selected={selectedId === it.id && (!oneAtATime || opened)}
+                        onSelect={() => selectItem(it.id)}
+                        settled={`${outcome(it)} ${settledDay(it)}`}
+                      />
+                    );
+                  })}
                 </ul>
-              </Card>
+              </section>
             )}
           </div>
 
-          {/* Detail & Preview pane */}
-          <div ref={detailRef} tabIndex={-1} className="cv-scroll-below-top-bar lg:col-span-8">
-            {!detail ? (
-              <Card className="p-6 text-base text-ink-muted">
-                Select an item to review its preview.
-              </Card>
-            ) : (
-              <Card className="p-5 space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-rule pb-3">
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="min-w-0 text-lg font-semibold wrap-anywhere">
-                        {appText(detail.title, detail.change_set_kind, privacy)}
-                      </h2>
-                      <Badge tone={stateTone(detail.state)} className="shrink-0 capitalize">
-                        {detail.state}
-                      </Badge>
-                      {detail.transcribed_by_agent && (
-                        <Badge tone="warning">
-                          <Bot aria-hidden="true" />
-                          Transcribed by an agent
-                        </Badge>
-                      )}
-                      {detail.needs_details && (
-                        <Badge tone="warning">
-                          Needs details
-                        </Badge>
-                      )}
-                      {detail.inferred_from_prices && (
-                        <Badge tone="warning">
-                          Inferred from prices
-                        </Badge>
-                      )}
-                    </div>
-                    <p className="text-sm text-ink-muted">
-                      Submitted by <strong className="text-ink">{detail.producer_label}</strong>{" "}
-                      on {formatIst(detail.created_at)}
-                      {detail.source_count > 1 && ` · ${detail.source_count} submissions merged`}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    {detail.state === "pending" && (
-                      <>
-                        <Button
-                          size="sm"
-                          icon={<RefreshCw />}
-                          disabled={busyAction !== null}
-                          onClick={() => void refreshPreview()}
-                        >
-                          Refresh preview
-                        </Button>
-                        <Button
-                          variant="danger-quiet"
-                          icon={<X />}
-                          disabled={busyAction !== null}
-                          onClick={() => void handleReject()}
-                        >
-
-                            {busyAction === "reject"
-                              ? "Dismissing…"
-                              : detail.needs_details
-                                ? "Dismiss"
-                                : detail.inferred_from_prices && (detail.options?.length ?? 0) > 1
-                                  ? "Neither / Dismiss"
-                                  : "Reject"}
-                          
-</Button>
-                        {!detail.needs_details && columnsMessage === null && (
-                          <Button
-                            variant="primary"
-                            icon={<Check />}
-                            disabled={!canApprove}
-                            onClick={() => void handleApprove()}
-                          >
-                            {busyAction === "approve" ? "Approving…" : "Approve"}
-                          </Button>
+          <RequestPane
+            overList={oneAtATime}
+            open={opened}
+            title={place > 0 ? `Request ${place} of ${pendingItems.length}` : "Resolved request"}
+            onClose={closeRequest}
+            onDiscard={forgetTypedPassword}
+            footer={
+              arrived && (
+                <>
+                  {messages}
+                  {actions}
+                </>
+              )
+            }
+            onClick={rememberWhereFrom}
+            paneRef={detailRef}
+          >
+            {oneAtATime && !arrived ? (
+              typeof error === "string" ? messages : <p className="rv-late text-base text-ink-muted">Loading…</p>
+            ) : !detail ? null : (
+              <div
+                ref={sheetRef}
+                className="rv-sheet content-start"
+                style={computing ? { minHeight: heldHeight.current } : undefined}
+              >
+                <header className="rv-part rv-head">
+                    <span className="rv-head-icon-slot">
+                      <RequestIcon item={detail} />
+                    </span>
+                    <div className="rv-head-main">
+                      <RequestTitle fit={!overList}>
+                        <HoldingLink instrumentId={ownTitle && holdingId}>{detailTitle}</HoldingLink>
+                      </RequestTitle>
+                      <p className="rv-head-kind text-md">
+                        {ownTitle
+                          ? `${ownTitle.action} · ${ownTitle.day}`
+                          : stmtPrev && stmtPrev.source_kind !== "statement_v1"
+                            ? sourceKindLabel(stmtPrev.source_kind)
+                            : requestKind(detail)}
+                      </p>
+                      <p className="rv-head-source text-sm text-balance text-ink-muted">
+                        {detail.producer.startsWith("builtin:")
+                          ? "Found by Chavanni"
+                          : `From ${detail.producer_label}`}{" "}
+                        on {dayAndTime(detail.created_at)}
+                        {detail.source_count > 1 && ` · ${detail.source_count} submissions merged`}
+                        {detail.state !== "pending" && (
+                          <span className="text-ink">
+                            {" · "}
+                            {outcome(detail)} on {dayAndTime(detail.resolved_at || detail.updated_at)}
+                          </span>
                         )}
-                      </>
-                    )}
-                    {detail.state === "applied" && (
-                      <Button
-                        variant="danger-quiet"
-                        icon={<Undo2 />}
-                        disabled={busyAction !== null}
-                        onClick={() => void handleUndo()}
-                      >
-                        {busyAction === "undo" ? "Undoing…" : "Undo"}
-                      </Button>
-                    )}
-                    {(detail.state === "rejected" ||
-                      detail.state === "undone" ||
-                      detail.state === "failed") && (
-                      <Button
-                        icon={<RotateCcw />}
-                        disabled={busyAction !== null}
-                        onClick={() => void handleReopen()}
-                      >
-                        {busyAction === "reopen" ? "Reopening…" : "Reopen"}
-                      </Button>
-                    )}
-                  </div>
-                </div>
+                        {detail.transcribed_by_agent && (
+                          <>
+                            {" · "}
+                            <Bot className="mr-1 inline size-3.5 align-text-bottom text-warning" aria-hidden="true" />
+                            <span className="text-warning">Transcribed by an agent</span>
+                          </>
+                        )}
+                        {detail.inferred_from_prices && (
+                          <>
+                            {" · "}
+                            <span className="text-warning">Inferred from prices</span>
+                          </>
+                        )}
+                      </p>
+                      {!overList && actions}
+                    </div>
+                </header>
 
                 {staleMessage && (
                   <div
                     role="alert"
-                    className="p-3 rounded-box border border-warning bg-warning-soft text-sm flex flex-wrap items-center justify-between gap-2"
+                    className="rounded-box bg-warning-soft px-4 py-3 text-base flex flex-wrap items-center justify-between gap-2"
                   >
-                    <span className="flex items-center gap-2 text-warning font-medium">
+                    <span className="flex items-center gap-2 text-warning">
                       <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
                       <span>{staleMessage}</span>
                     </span>
@@ -836,7 +1114,7 @@ const InboxReviewTab: React.FC<{
                 {detail.out_of_scope_pan && (
                   <div
                     role="status"
-                    className="p-3 rounded-box border border-warning bg-warning-soft text-sm flex items-start gap-2"
+                    className="rounded-box bg-warning-soft px-4 py-3 text-base flex items-start gap-2"
                   >
                     <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" aria-hidden="true" />
                     <span>
@@ -850,40 +1128,18 @@ const InboxReviewTab: React.FC<{
                 {detail.needs_details && (
                   <div
                     role="status"
-                    className="p-3.5 rounded-box border border-warning/60 bg-warning-soft text-sm space-y-2"
+                    className="flex items-start gap-3 rounded-box bg-warning-soft px-4 py-3 text-base"
                   >
-                    <div className="flex items-start gap-2">
-                      <AlertTriangle
-                        className="w-4 h-4 text-warning shrink-0 mt-0.5"
-                        aria-hidden="true"
-                      />
-                      <div className="space-y-1">
-                        <div className="font-semibold">
-                          This corporate action needs full terms before it can be recorded
-                        </div>
-                        {Boolean(detail.options?.[0]?.operations?.[0]?.purpose_text) && (
-                          <div className="font-mono-code text-sm bg-surface px-2 py-1 rounded-box border border-rule">
-                            {String(detail.options?.[0]?.operations?.[0]?.purpose_text)}
-                          </div>
-                        )}
-                        <p className="text-ink-muted">
-                          {String(
-                            detail.options?.[0]?.operations?.[0]?.guidance ??
-                              "Open this holding to enter the exact terms from the official circular, or ask an AI agent connected via MCP to propose the full details."
-                          )}
-                        </p>
-                      </div>
+                    <AlertTriangle
+                      className="mt-0.5 size-4 shrink-0 text-warning"
+                      aria-hidden="true"
+                    />
+                    <div className="space-y-1">
+                      {purposeText && !guidance.includes(purposeText) && (
+                        <div className="font-semibold">{purposeText}</div>
+                      )}
+                      <p>{guidance}</p>
                     </div>
-                    {(detail.target_instrument_id ?? csPrev?.target_instrument_id) && (
-                      <div>
-                        <a
-                          href={`/holdings?instrument=${detail.target_instrument_id ?? csPrev?.target_instrument_id}`}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-box bg-accent text-accent-ink text-sm font-semibold hover:bg-accent-hover"
-                        >
-                          <span>Open holding →</span>
-                        </a>
-                      </div>
-                    )}
                   </div>
                 )}
 
@@ -899,7 +1155,7 @@ const InboxReviewTab: React.FC<{
                   return (
                     <div
                       role="alert"
-                      className="p-3 rounded-box border border-warning bg-warning-soft text-sm space-y-1"
+                      className="rounded-box bg-warning-soft px-4 py-3 text-base space-y-1"
                     >
                       {activeWarnings.map((w, idx) => (
                         <div key={idx} className="flex items-start gap-2">
@@ -914,17 +1170,15 @@ const InboxReviewTab: React.FC<{
                   );
                 })()}
 
-                {loadingDetail && (
-                  <div className="text-base text-ink-muted py-4">
-                    Computing preview…
-                  </div>
+                {computing && (
+                  <p className="rv-late text-base text-ink-muted">Computing preview…</p>
                 )}
 
                 {/* Change-set options & evidence */}
                 {detail.kind === "change_set" && (detail.options?.length ?? 0) > 1 && (
-                  <fieldset className="p-3 rounded-box border border-rule space-y-2">
-                    <legend className="px-1 text-sm font-semibold text-ink-muted">
-                      Choose which proposal to apply
+                  <fieldset className="space-y-2">
+                    <legend className="mb-2">
+                      <PartHeading>Choose which proposal to apply</PartHeading>
                     </legend>
                     {(detail.options ?? []).map((opt) => {
                       const selected =
@@ -956,13 +1210,13 @@ const InboxReviewTab: React.FC<{
                           <div className="min-w-0 text-sm">
                             <div className="flex flex-wrap items-center gap-1.5 font-semibold">
                               <span className="min-w-0 wrap-anywhere">{appText(opt.label, detail.change_set_kind, privacy)}</span>
-                              {opt.inferred_from_prices && (
+                              {opt.inferred_from_prices && !(detail.options ?? []).every((o) => o.inferred_from_prices) && (
                                 <Badge tone="warning">
                                   Inferred from prices
                                 </Badge>
                               )}
                             </div>
-                            {opt.producer_label && (
+                            {opt.producer_label && opt.producer_label !== detail.producer_label && (
                               <div className="text-xs text-ink-muted">
                                 Proposed by {opt.producer_label}
                               </div>
@@ -974,62 +1228,23 @@ const InboxReviewTab: React.FC<{
                   </fieldset>
                 )}
 
-                {detail.kind === "change_set" && (detail.evidence?.length ?? 0) > 0 && (
-                  <div className="space-y-2">
-                    <h3 className="text-sm font-semibold uppercase tracking-wider text-ink-muted">
-                      Evidence
-                    </h3>
-                    {(detail.evidence ?? []).map((ev, idx) => (
-                      <blockquote
-                        key={idx}
-                        className="p-3 rounded-box border-l-2 border-accent bg-surface text-sm space-y-1"
-                      >
-                        <div className="flex flex-wrap items-center gap-2 font-semibold">
-                          <span className="min-w-0 wrap-anywhere">{appText(ev.source, detail.change_set_kind, privacy)}</span>
-                          {ev.url && (
-                            <a
-                              href={ev.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-xs text-accent hover:underline font-normal"
-                            >
-                              <span>Open source</span>
-                              <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                            </a>
-                          )}
-                        </div>
-                        {ev.quote && (
-                          <p className="text-ink-muted italic wrap-anywhere">
-                            &ldquo;{appText(ev.quote, detail.change_set_kind, privacy)}&rdquo;
-                          </p>
-                        )}
-                      </blockquote>
-                    ))}
-                  </div>
-                )}
-
                 {/* Resolved summary for transaction change sets */}
                 {detail.state !== "pending" &&
                   detail.kind === "change_set" &&
                   detail.change_set_kind === "transaction" &&
                   detail.applied_result && (
-                    <div className="p-3 rounded-box border border-rule bg-surface text-sm space-y-1">
-                      <div className="font-semibold">
-                        Batch outcome (proposed by {detail.producer_label})
-                      </div>
-                      <div className="text-ink-muted">
-                        Edited {String(detail.applied_result.edited_count ?? 0)} · Deleted{" "}
-                        {String(detail.applied_result.deleted_count ?? 0)} · Skipped{" "}
-                        {String(detail.applied_result.skipped_count ?? 0)}
-                      </div>
-                    </div>
+                    <p className="text-md">
+                      Edited {String(detail.applied_result.edited_count ?? 0)} · Deleted{" "}
+                      {String(detail.applied_result.deleted_count ?? 0)} · Skipped{" "}
+                      {String(detail.applied_result.skipped_count ?? 0)}
+                    </p>
                   )}
 
                 {/* Change-set preview */}
                 {csPrev && (
-                  <div className="space-y-4">
+                  <div className="rv-part rv-stack">
                     {(csPrev.warnings ?? []).length > 0 && (
-                      <div className="p-3 rounded-box border border-warning/60 bg-warning-soft text-sm space-y-1">
+                      <div className="rounded-box bg-warning-soft px-4 py-3 text-base space-y-1">
                         {(csPrev.warnings ?? []).map((w, i) => (
                           <p key={i}>{w}</p>
                         ))}
@@ -1038,7 +1253,7 @@ const InboxReviewTab: React.FC<{
                     {(csPrev.blocking_errors ?? []).length > 0 && (
                       <div
                         role="alert"
-                        className="p-3 rounded-box border border-loss bg-loss-soft text-loss text-sm space-y-1"
+                        className="rounded-box bg-loss-soft px-4 py-3 text-base text-loss space-y-1"
                       >
                         {(csPrev.blocking_errors ?? []).map((e, i) => (
                           <p key={i}>{e}</p>
@@ -1046,80 +1261,13 @@ const InboxReviewTab: React.FC<{
                       </div>
                     )}
 
-                    {/* Overall impact KPI strip */}
-                    {csPrev.overall_impact && (
-                      <div className="space-y-1.5">
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm">
-                          <div className="p-2.5 rounded-box border border-rule bg-surface">
-                            <div className="text-2xs uppercase text-ink-muted">
-                              Holdings affected
-                            </div>
-                            <div className="text-lg font-semibold">
-                              {csPrev.overall_impact.holdings_affected}
-                            </div>
-                          </div>
-                          <div className="p-2.5 rounded-box border border-rule bg-surface">
-                            <div className="text-2xs uppercase text-ink-muted">
-                              Cost basis
-                            </div>
-                            <div className="text-sm tabular-nums">
-                              <BeforeAfter
-                                money
-                                before={csPrev.overall_impact.before_cost}
-                                after={csPrev.overall_impact.after_cost}
-                                delta={csPrev.overall_impact.delta_cost}
-                                privacy={privacy}
-                                noneBefore={noneHeld(csPrev.account_impacts, "before_units")}
-                                noneAfter={noneHeld(csPrev.account_impacts, "after_units")}
-                              />
-                            </div>
-                          </div>
-                          <div className="p-2.5 rounded-box border border-rule bg-surface">
-                            <div className="text-2xs uppercase text-ink-muted">
-                              Realized gains
-                            </div>
-                            <div className="text-sm tabular-nums">
-                              <BeforeAfter
-                                money
-                                before={csPrev.overall_impact.before_realized_gain}
-                                after={csPrev.overall_impact.after_realized_gain}
-                                delta={csPrev.overall_impact.delta_realized_gain}
-                                privacy={privacy}
-                              />
-                            </div>
-                          </div>
-                          <div className="p-2.5 rounded-box border border-rule bg-surface">
-                            <div className="text-2xs uppercase text-ink-muted">
-                              Estimated tax
-                            </div>
-                            <div className="text-sm tabular-nums">
-                              <BeforeAfter
-                                money
-                                before={csPrev.overall_impact.before_estimated_tax}
-                                after={csPrev.overall_impact.after_estimated_tax}
-                                delta={csPrev.overall_impact.delta_estimated_tax}
-                                privacy={privacy}
-                              />
-                            </div>
-                          </div>
-                        </div>
-                        {csPrev.overall_impact.has_incomplete_gains && (
-                          <p className="text-xs text-warning">
-                            Some disposals in affected FYs are incomplete (missing cost, purchase
-                            date, or unmatched units), so realized gain and tax totals are partial
-                            estimates.
-                          </p>
-                        )}
-                      </div>
-                    )}
-
                     {/* Shortfall warning banner + explicit consent */}
                     {csPrev.requires_shortfall_confirmation && (
                       <div
                         role="alert"
-                        className="p-3 rounded-box border border-warning bg-warning-soft text-sm space-y-2"
+                        className="rounded-box bg-warning-soft px-4 py-3 text-base space-y-2"
                       >
-                        <div className="flex items-start gap-2 font-medium text-warning">
+                        <div className="flex items-start gap-2 text-warning">
                           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                           <span>
                             {csPrev.shortfall_message ||
@@ -1130,7 +1278,7 @@ const InboxReviewTab: React.FC<{
                           <ul className="pl-6 list-disc text-sm space-y-0.5">
                             {(csPrev.shortfalls ?? []).map((sf, idx) => (
                               <li key={idx}>
-                                {sf.trade_date} · {sf.instrument_name} ({sf.account_label}):{" "}
+                                {formatDayMonth(sf.trade_date)} · {sf.instrument_name} ({sf.account_label}):{" "}
                                 <span className="font-mono-code font-semibold">
                                   {sf.units_short}
                                 </span>{" "}
@@ -1139,7 +1287,7 @@ const InboxReviewTab: React.FC<{
                             ))}
                           </ul>
                         )}
-                        <label className="flex items-center gap-2 pt-1 cursor-pointer font-semibold">
+                        <label className="flex items-center gap-2 pt-1.5 cursor-pointer font-semibold">
                           <Checkbox
                             checked={Boolean(ownerChoices.confirm_shortfall)}
                             disabled={busyAction !== null}
@@ -1162,9 +1310,10 @@ const InboxReviewTab: React.FC<{
 
                     {/* Transaction change-set sections (Proposed edits & Proposed deletions) */}
                     {isTxnChangeSet ? (
-                      <div className="space-y-4">
+                      <div className="rv-part rv-stack">
+                        {sharedReason && <p className="text-md">{reasonLine(sharedReason)}</p>}
                         {selectedStaleCount > 0 && (
-                          <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-box border border-warning/60 bg-warning-soft text-sm">
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-box bg-warning-soft px-4 py-3 text-base">
                             <span>
                               {selectedStaleCount} selected transaction
                               {selectedStaleCount === 1 ? "" : "s"} changed since proposed.
@@ -1180,92 +1329,58 @@ const InboxReviewTab: React.FC<{
                         )}
 
                         {editOps.length > 0 && (
-                          <section aria-label="Proposed edits" className="space-y-1.5">
-                            <h3 className="text-sm font-semibold uppercase tracking-wider text-ink-muted">
-                              Proposed edits ({editOps.length})
-                            </h3>
-                            <ul className="space-y-2">
+                          <section className="rv-part" aria-label="Proposed edits">
+                            <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+                              <PartHeading>Proposed edits ({editOps.length})</PartHeading>
+                              {oneOwner && (
+                                <span className="text-sm">
+                                  <span className="text-ink-muted">Owner </span>
+                                  <PanText pan={oneOwner} privacy={privacy} />
+                                </span>
+                              )}
+                            </div>
+                            <ul className="rv-part">
                               {editOps.map((op) => {
                                 const checked = !excludedSet.has(op.index);
                                 const badge = opStatusBadge(op.status, !checked);
+                                const { name, meta } = describeOp(op);
                                 return (
-                                  <li
+                                  <FigureRow
                                     key={op.index}
-                                    className="p-3 rounded-box border border-rule bg-surface space-y-1.5 text-sm"
+                                    off={!checked}
+                                    tick={
+                                      <Checkbox
+                                        aria-label={`Include edit for transaction #${op.event_id}`}
+                                        checked={checked}
+                                        disabled={detail.state !== "pending" || busyAction !== null}
+                                        onCheckedChange={() => toggleOpIndex(op)}
+                                      />
+                                    }
+                                    name={
+                                      <>
+                                        {name}
+                                        {op.status !== "ready" && (
+                                          <Badge tone={badge.tone} className="ml-2">
+                                            {badge.label}
+                                          </Badge>
+                                        )}
+                                      </>
+                                    }
+                                    meta={meta}
+                                    changes={(op.field_diffs ?? []).map((d) => ({
+                                            field: d.field,
+                                            before: rowValue(op, d.field, d.before, privacy),
+                                            after: rowValue(op, d.field, d.after, privacy),
+                                            derived: d.derived,
+                                          }))}
                                   >
-                                    <div className="flex flex-wrap items-start justify-between gap-2">
-                                      <label className="flex items-start gap-2 cursor-pointer">
-                                        <Checkbox
-                                          aria-label={`Include edit for transaction #${op.event_id}`}
-                                          checked={checked}
-                                          disabled={detail.state !== "pending" || busyAction !== null}
-                                          onCheckedChange={() => toggleOpIndex(op)}
-                                        />
-                                        <div>
-                                          <div className="font-semibold">
-                                            <span className="font-mono-code">#{op.event_id}</span>{" "}
-                                            · {op.trade_date} ·{" "}
-                                            {eventTypeLabel(op.event_type ?? "")}{" "}
-                                            · {op.instrument_name || "Transaction"}
-                                          </div>
-                                          {op.account_label && (
-                                            <div className="text-xs text-ink-muted">
-                                              {op.account_label}
-                                              {op.owner_pan_masked && (
-                                                <>
-                                                  {" · "}
-                                                  <PanText
-                                                    pan={op.owner_pan_masked}
-                                                    privacy={privacy}
-                                                  />
-                                                </>
-                                              )}
-                                            </div>
-                                          )}
-                                        </div>
-                                      </label>
-                                      <Badge tone={badge.tone} className="shrink-0">
-                                        {badge.label}
-                                      </Badge>
-                                    </div>
-                                    {(op.field_diffs ?? []).length > 0 && (
-                                      <div className="pl-6 flex flex-wrap gap-2 text-sm">
-                                        {(op.field_diffs ?? []).map((d, di) => (
-                                          // Not a Badge: a badge never wraps, and these are long on a phone.
-                                          <span
-                                            key={di}
-                                            className="min-w-0 max-w-full wrap-anywhere rounded-badge border border-rule bg-surface-sunken px-1.5 py-0.5 font-mono text-xs text-ink-muted"
-                                          >
-                                            <span className="text-ink-muted">
-                                              {d.field}:
-                                            </span>{" "}
-                                            <span className="line-through text-ink-muted">
-                                              {rowValue(op, d.field, d.before, privacy)}
-                                            </span>{" "}
-                                            →{" "}
-                                            <span className="font-semibold text-ink">
-                                              {rowValue(op, d.field, d.after, privacy)}
-                                            </span>
-                                            {d.derived && (
-                                              <span className="ml-1 text-2xs text-ink-muted">
-                                                (derived)
-                                              </span>
-                                            )}
-                                          </span>
-                                        ))}
-                                      </div>
-                                    )}
-                                    {op.reason && (
-                                      <p className="pl-6 text-xs text-ink-muted">
-                                        Reason: {reasonText(op.reason, privacy)}
-                                      </p>
+                                    {op.reason && !sharedReason && (
+                                      <p>{reasonLine(op.reason)}</p>
                                     )}
                                     {op.status !== "ready" && op.status !== "skipped" && (
-                                      <p className="pl-6 text-xs text-loss">
-                                        {op.message}
-                                      </p>
+                                      <p className="text-loss">{op.message}</p>
                                     )}
-                                  </li>
+                                  </FigureRow>
                                 );
                               })}
                             </ul>
@@ -1273,196 +1388,221 @@ const InboxReviewTab: React.FC<{
                         )}
 
                         {deleteOps.length > 0 && (
-                          <section
-                            aria-label="Proposed deletions"
-                            className="p-3 rounded-box border border-loss/40 bg-loss-soft/30 space-y-2"
-                          >
-                            <h3 className="text-sm font-semibold uppercase tracking-wider text-loss">
-                              Proposed deletions ({deleteOps.length})
-                            </h3>
-                            <ul className="space-y-2">
+                          <section className="rv-part" aria-label="Proposed deletions">
+                            <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+                              <PartHeading tone="loss">Proposed deletions ({deleteOps.length})</PartHeading>
+                              {oneOwner && editOps.length === 0 && (
+                                <span className="text-sm">
+                                  <span className="text-ink-muted">Owner </span>
+                                  <PanText pan={oneOwner} privacy={privacy} />
+                                </span>
+                              )}
+                            </div>
+                            <ul className="rv-part">
                               {deleteOps.map((op) => {
                                 const checked = !excludedSet.has(op.index);
                                 const badge = opStatusBadge(op.status, !checked);
                                 const cur = op.current_values as Record<string, unknown> | null;
+                                const { name, meta } = describeOp(op);
                                 return (
-                                  <li
+                                  <FigureRow
                                     key={op.index}
-                                    className="p-3 rounded-box border border-loss/30 bg-surface space-y-1.5 text-sm"
-                                  >
-                                    <div className="flex flex-wrap items-start justify-between gap-2">
-                                      <label className="flex items-start gap-2 cursor-pointer">
-                                        <Checkbox
-                                          aria-label={`Include deletion for transaction #${op.event_id}`}
-                                          checked={checked}
-                                          disabled={detail.state !== "pending" || busyAction !== null}
-                                          onCheckedChange={() => toggleOpIndex(op)}
-                                        />
-                                        <div>
-                                          <div className="font-semibold">
-                                            <span className="font-mono-code">#{op.event_id}</span>{" "}
-                                            · {op.trade_date} ·{" "}
-                                            {eventTypeLabel(op.event_type ?? "")}{" "}
-                                            · {op.instrument_name || "Transaction"}
+                                    off={!checked}
+                                    tick={
+                                      <Checkbox
+                                        aria-label={`Include deletion for transaction #${op.event_id}`}
+                                        checked={checked}
+                                        disabled={detail.state !== "pending" || busyAction !== null}
+                                        onCheckedChange={() => toggleOpIndex(op)}
+                                      />
+                                    }
+                                    name={
+                                      <>
+                                        {name}
+                                        {op.status !== "ready" && (
+                                          <Badge tone={badge.tone} className="ml-2">
+                                            {badge.label}
+                                          </Badge>
+                                        )}
+                                      </>
+                                    }
+                                    meta={meta}
+                                    figures={
+                                      cur && (
+                                        <div className="text-right tabular-nums">
+                                          <div className="text-md font-semibold">
+                                            Amount: {rowValue(op, "amount", cur.amount, privacy)}
                                           </div>
-                                          {op.account_label && (
-                                            <div className="text-xs text-ink-muted">
-                                              {op.account_label}
-                                              {op.owner_pan_masked && (
-                                                <>
-                                                  {" · "}
-                                                  <PanText
-                                                    pan={op.owner_pan_masked}
-                                                    privacy={privacy}
-                                                  />
-                                                </>
-                                              )}
-                                            </div>
-                                          )}
+                                          <div className="text-sm text-ink-muted">
+                                            Qty: {rowValue(op, "quantity", cur.quantity, privacy)} · Price:{" "}
+                                            {rowValue(op, "price", cur.price, privacy)}
+                                            {Number(cur.fees) !== 0 &&
+                                              ` · Fees: ${rowValue(op, "fees", cur.fees, privacy)}`}
+                                          </div>
                                         </div>
-                                      </label>
-                                      <Badge tone={badge.tone} className="shrink-0">
-                                        {badge.label}
-                                      </Badge>
-                                    </div>
-                                    {cur && (
-                                      <div className="pl-6 flex flex-wrap gap-3 text-xs font-mono-code text-ink-muted">
-                                        <span>Qty: {rowValue(op, "quantity", cur.quantity, privacy)}</span>
-                                        <span>Price: {rowValue(op, "price", cur.price, privacy)}</span>
-                                        <span>Amount: {rowValue(op, "amount", cur.amount, privacy)}</span>
-                                        <span>Fees: {rowValue(op, "fees", cur.fees, privacy)}</span>
-                                      </div>
-                                    )}
+                                      )
+                                    }
+                                  >
                                     {(op.linked_event_ids ?? []).length > 0 && (
-                                      <p className="pl-6 text-xs text-warning">
+                                      <p className="text-warning">
                                         {op.linked_group_id?.startsWith("rsu:")
                                           ? "Linked RSU cover sale: also deletes cover sale "
                                           : "Linked NPS scheme change: also deletes leg "}
-                                        {(op.linked_event_ids ?? [])
-                                          .map((id) => `#${id}`)
-                                          .join(", ")}
+                                        {(op.linked_event_ids ?? []).map((id, i) => (
+                                          <React.Fragment key={id}>
+                                            {i > 0 && ", "}
+                                            <HoldingLink instrumentId={linkedHolding(op, id)} eventId={id}>
+                                              #{id}
+                                            </HoldingLink>
+                                          </React.Fragment>
+                                        ))}
                                         .
                                       </p>
                                     )}
-                                    {op.reason && (
-                                      <p className="pl-6 text-xs text-ink-muted">
-                                        Reason: {reasonText(op.reason, privacy)}
-                                      </p>
+                                    {op.reason && !sharedReason && (
+                                      <p>{reasonLine(op.reason)}</p>
                                     )}
                                     {op.status !== "ready" && op.status !== "skipped" && (
-                                      <p className="pl-6 text-xs text-loss">
-                                        {op.message}
-                                      </p>
+                                      <p className="text-loss">{op.message}</p>
                                     )}
-                                  </li>
+                                  </FigureRow>
                                 );
                               })}
                             </ul>
                           </section>
                         )}
+
                       </div>
                     ) : (
-                      <div className="space-y-1.5">
-                        <h3 className="text-sm font-semibold uppercase tracking-wider text-ink-muted">
-                          Proposed operations ({csOps.length})
-                        </h3>
-                        <ul className="space-y-1.5 text-sm">
-                          {csOps.map((op) => (
-                            <li
-                              key={op.index}
-                              className="p-2.5 rounded-box border border-rule bg-surface flex flex-wrap items-center justify-between gap-2"
-                            >
-                              <span className="font-medium">{op.description}</span>
-                              <span
-                                className={`text-xs font-semibold ${
-                                  op.status === "ready"
-                                    ? "text-gain"
-                                    : "text-loss"
-                                }`}
-                              >
-                                {op.message}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-
-                    {/* Per-FY realized gains & estimated tax impact */}
-                    {(csPrev.gains_impacts ?? []).length > 0 && (
-                      <div className="space-y-1.5">
-                        <h3 className="text-sm font-semibold uppercase tracking-wider text-ink-muted">
-                          Realized gains &amp; estimated tax impact
-                        </h3>
-                        <div
-                          className="border border-rule rounded-box overflow-x-auto"
-                          tabIndex={0}
-                        >
-                          <table className="cv-ledger-table text-sm">
-                            <thead>
-                              <tr>
-                                <th>FY</th>
-                                <th>Owner</th>
-                                <th className="num">Before gain</th>
-                                <th className="num">After gain</th>
-                                <th className="num">Gain change</th>
-                                <th className="num">Before tax</th>
-                                <th className="num">After tax</th>
-                                <th className="num">Tax change</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {(csPrev.gains_impacts ?? []).map((gi) => (
-                                <tr key={`${gi.fy}-${gi.owner_pan_masked}`}>
-                                  <td className="font-mono-code font-medium">{gi.fy}</td>
-                                  <td>
-                                    <PanText pan={gi.owner_pan_masked} privacy={privacy} />
-                                  </td>
-                                  <td className="num">
-                                    <Money value={gi.before_realized_gain} privacy={privacy} />
-                                  </td>
-                                  <td className="num font-semibold">
-                                    <Money value={gi.after_realized_gain} privacy={privacy} />
-                                  </td>
-                                  <td className="num">
-                                    <Money value={gi.delta_realized_gain} privacy={privacy} />
-                                  </td>
-                                  <td className="num">
-                                    <Money value={gi.before_estimated_tax} privacy={privacy} />
-                                  </td>
-                                  <td className="num font-semibold">
-                                    <Money value={gi.after_estimated_tax} privacy={privacy} />
-                                  </td>
-                                  <td className="num">
-                                    <Money value={gi.delta_estimated_tax} privacy={privacy} />
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
+                      shownOps.length > 0 && (
+                        <section className="rv-part">
+                          <PartHeading>Proposed operations ({csOps.length})</PartHeading>
+                          <ul className="rv-part">
+                            {shownOps.map((op) => (
+                              <li key={op.index} className="py-3">
+                                <div className="text-md">{op.description}</div>
+                                {op.status !== "ready" && (
+                                  <div className="text-sm text-loss">{op.message}</div>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        </section>
+                      )
                     )}
 
                     {(csPrev.account_impacts ?? []).length > 0 && (
-                      <section className="space-y-1.5">
+                      <section className="rv-part">
                         <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                          <h3 className="text-sm font-semibold uppercase tracking-wider text-ink-muted">
-                            {detail.needs_details ? "What you hold now" : "What changes"}
-                          </h3>
-                          <span className="text-xs text-ink-muted">
-                            As of {formatDayMonth(csPrev.as_of)}
-                          </span>
+                          <PartHeading>
+                            {detail.needs_details
+                              ? "What you hold now"
+                              : isTxnChangeSet
+                                ? "In your holdings"
+                                : "What changes"}
+                          </PartHeading>
+                          {csPrev.as_of !== todayIst() && (
+                            <span className="text-xs text-ink-muted">
+                              As of {formatDayMonth(csPrev.as_of)}
+                            </span>
+                          )}
                         </div>
                         <HoldingImpactList
                           impacts={csPrev.account_impacts ?? []}
                           privacy={privacy}
                           currentOnly={detail.needs_details}
-                          saidAbove={csOps.map((op) => op.description).join(" ")}
+                          namedAbove={ownTitle?.company}
+                          saidAbove={shownOps.map((op) => op.description).join(" ")}
                         />
                       </section>
                     )}
+
+                    {csPrev.overall_impact && (
+                      <TotalsImpact
+                        impact={csPrev.overall_impact}
+                        accounts={csPrev.account_impacts}
+                        privacy={privacy}
+                      />
+                    )}
+
+                    {/* With one year, the totals above are already that year's. */}
+                    {gainsYears.length === 1 && (
+                      <p className="text-sm text-ink-muted">
+                        Gains and tax are for FY <span>{gainsYears[0].fy}</span>, owner{" "}
+                        <PanText pan={gainsYears[0].owner_pan_masked} privacy={privacy} />
+                      </p>
+                    )}
+                    {gainsYears.length > 1 && (
+                      <section className="rv-part">
+                        <PartHeading>Realized gains &amp; estimated tax impact</PartHeading>
+                        <ul className="rv-part">
+                          {gainsYears.map((gi) => (
+                            <FigureRow
+                              key={`${gi.fy}-${gi.owner_pan_masked}`}
+                              name={`FY ${gi.fy}`}
+                              meta={<PanText pan={gi.owner_pan_masked} privacy={privacy} />}
+                              figures={
+                                <dl className="flex flex-wrap justify-end gap-x-8 gap-y-2 text-right text-md tabular-nums">
+                                  <div>
+                                    <dt className="text-xs text-ink-muted">Realized gains</dt>
+                                    <dd>
+                                      <BeforeAfter
+                                        money
+                                        before={gi.before_realized_gain}
+                                        after={gi.after_realized_gain}
+                                        delta={gi.delta_realized_gain}
+                                        privacy={privacy}
+                                      />
+                                    </dd>
+                                  </div>
+                                  <div>
+                                    <dt className="text-xs text-ink-muted">Estimated tax</dt>
+                                    <dd>
+                                      <BeforeAfter
+                                        money
+                                        before={gi.before_estimated_tax}
+                                        after={gi.after_estimated_tax}
+                                        delta={gi.delta_estimated_tax}
+                                        privacy={privacy}
+                                      />
+                                    </dd>
+                                  </div>
+                                </dl>
+                              }
+                            />
+                          ))}
+                        </ul>
+                      </section>
+                    )}
                   </div>
+                )}
+
+                {!computing && detail.kind === "change_set" && (detail.evidence?.length ?? 0) > 0 && (
+                  <section className="space-y-1.5">
+                    <PartHeading>Evidence</PartHeading>
+                    <ul className="space-y-1.5 text-base">
+                      {(detail.evidence ?? []).map((ev, idx) => (
+                        <li key={idx} className="wrap-anywhere">
+                          {ev.url ? (
+                            <WebLink href={ev.url}>
+                              {appText(ev.source, detail.change_set_kind, privacy)}
+                            </WebLink>
+                          ) : (
+                            <span>{appText(ev.source, detail.change_set_kind, privacy)}</span>
+                          )}
+                          {ev.quote && (
+                            <q className="ml-2 text-ink-muted">
+                              {privacy ? (
+                                appText(ev.quote, detail.change_set_kind, privacy)
+                              ) : (
+                                <TextWithLinks text={ev.quote} />
+                              )}
+                            </q>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
                 )}
 
                 {/* Statement preview */}
@@ -1470,7 +1610,7 @@ const InboxReviewTab: React.FC<{
                   (detail.auto_apply_reasons ?? []).length > 0 && (
                     <div
                       role="note"
-                      className="p-3 rounded-box border border-warning/60 bg-warning-soft text-sm space-y-1"
+                      className="rounded-box bg-warning-soft px-4 py-3 text-base space-y-1"
                     >
                       <div className="font-semibold">Waited for manual review:</div>
                       <ul className="list-disc pl-4 space-y-0.5">
@@ -1487,7 +1627,7 @@ const InboxReviewTab: React.FC<{
                       e.preventDefault();
                       void refreshPreview(ownerChoices, pdfPassword);
                     }}
-                    className="p-3 rounded-box border border-rule bg-surface space-y-2 text-sm"
+                    className="space-y-2 text-sm"
                   >
                     <div className="font-semibold">This PDF is password-protected</div>
                     <p className="text-ink-muted">
@@ -1520,7 +1660,7 @@ const InboxReviewTab: React.FC<{
                   !preview &&
                   !loadingDetail &&
                   !passwordRequired && (
-                    <div className="p-3 rounded-box border border-rule bg-surface space-y-2 text-sm">
+                    <div className="space-y-2 text-sm">
                       <p>{columnsMessage ?? "Download the file to check what is in it."}</p>
                       <div className="flex flex-wrap items-center gap-2">
                         {columnsMessage !== null && onOpenInImport && (
@@ -1549,29 +1689,10 @@ const InboxReviewTab: React.FC<{
                   )}
 
                 {stmtPrev && (
-                  <div className="space-y-4">
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm">
-                      <div className="p-2.5 rounded-box border border-rule bg-surface">
-                        <div className="text-2xs uppercase text-ink-muted">New rows</div>
-                        <div className="text-lg font-semibold">{stmtPrev.new_count}</div>
-                      </div>
-                      <div className="p-2.5 rounded-box border border-rule bg-surface">
-                        <div className="text-2xs uppercase text-ink-muted">Duplicates</div>
-                        <div className="text-lg font-semibold">{stmtPrev.duplicate_count}</div>
-                      </div>
-                      <div className="p-2.5 rounded-box border border-rule bg-surface">
-                        <div className="text-2xs uppercase text-ink-muted">Conflicts</div>
-                        <div className="text-lg font-semibold">{stmtPrev.conflict_count}</div>
-                      </div>
-                      <div className="p-2.5 rounded-box border border-rule bg-surface">
-                        <div className="text-2xs uppercase text-ink-muted">Balances</div>
-                        <div className="text-lg font-semibold">{stmtPrev.snapshot_count}</div>
-                      </div>
-                    </div>
-
-                    {(stmtPrev.warnings ?? []).length > 0 && (
-                      <div className="p-3 rounded-box border border-warning/60 bg-warning-soft text-sm space-y-1">
-                        {(stmtPrev.warnings ?? []).map((w, i) => (
+                  <div className="rv-part rv-stack">
+                    {stmtWarnings.length > 0 && (
+                      <div className="space-y-1 rounded-box bg-warning-soft px-4 py-3 text-base">
+                        {stmtWarnings.map((w, i) => (
                           <p key={i}>{privacy ? maskInrText(w) : w}</p>
                         ))}
                       </div>
@@ -1580,8 +1701,8 @@ const InboxReviewTab: React.FC<{
                     {(stmtPrev.unconfirmed_accounts ?? []).some(
                       (u) => u.pan_required || Boolean(panConfirmations[u.account_key])
                     ) && (
-                      <div className="p-3 rounded-box border border-rule space-y-2">
-                        <h3 className="text-sm font-semibold">Confirm account owners</h3>
+                      <div className="space-y-2">
+                        <PartHeading>Confirm account owners</PartHeading>
                         {(stmtPrev.unconfirmed_accounts ?? [])
                           .filter(
                             (u) => u.pan_required || Boolean(panConfirmations[u.account_key])
@@ -1634,10 +1755,8 @@ const InboxReviewTab: React.FC<{
                     {(stmtPrev.depository_groups ?? []).some(
                       (g) => g.needs_answer || Boolean(depositoryAnswers[g.group_key])
                     ) && (
-                      <div className="p-3 rounded-box border border-rule space-y-2">
-                        <h3 className="text-sm font-semibold">
-                          Depository settlement questions
-                        </h3>
+                      <div className="space-y-2">
+                        <PartHeading>Depository settlement questions</PartHeading>
                         {(stmtPrev.depository_groups ?? [])
                           .filter((g) => g.needs_answer || Boolean(depositoryAnswers[g.group_key]))
                           .map((g) => (
@@ -1646,7 +1765,7 @@ const InboxReviewTab: React.FC<{
                               className="flex flex-wrap items-center justify-between gap-2 text-sm"
                             >
                               <div>
-                                <div className="font-medium">{g.instrument_name}</div>
+                                <div>{g.instrument_name}</div>
                                 {g.question_prompt && (
                                   <div className="text-xs text-ink-muted">
                                     {g.question_prompt}
@@ -1681,10 +1800,8 @@ const InboxReviewTab: React.FC<{
                     )}
 
                     {(stmtPrev.instrument_questions ?? []).length > 0 && (
-                      <div className="p-3 bg-surface-raised border border-rule rounded-box space-y-2.5">
-                        <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
-                          Confirm matching shares
-                        </h3>
+                      <div className="space-y-2.5">
+                        <PartHeading>Confirm matching shares</PartHeading>
                         {(stmtPrev.instrument_questions ?? []).map((q) => {
                           const chosen = instrumentAnswers[q.instrument_key] || "";
                           const candidateList =
@@ -1708,7 +1825,7 @@ const InboxReviewTab: React.FC<{
                               className="flex flex-wrap items-center justify-between gap-2 text-sm"
                             >
                               <div>
-                                <div className="font-medium">
+                                <div>
                                   {q.ticker || q.incoming_name} ({q.row_count} row
                                   {q.row_count === 1 ? "" : "s"})
                                 </div>
@@ -1772,7 +1889,7 @@ const InboxReviewTab: React.FC<{
                     )}
 
                     {stmtPrev.foreign_isin_rupee_confirmation_needed && (
-                      <div className="p-3 bg-surface-raised border border-rule rounded-box space-y-1.5">
+                      <div className="space-y-1.5">
                         <div className="text-xs text-ink-muted">
                           Non-Indian ISIN holdings in this file (
                           {(stmtPrev.foreign_isin_instruments ?? []).join(", ")}) have no currency
@@ -1794,76 +1911,76 @@ const InboxReviewTab: React.FC<{
                       </div>
                     )}
 
-                    <div className="border border-rule rounded-box overflow-x-auto" tabIndex={0}>
-                      <table className="cv-ledger-table text-sm">
-                        <thead>
-                          <tr>
-                            <th>Status</th>
-                            <th>Date</th>
-                            <th>Type</th>
-                            <th>Instrument</th>
-                            <th>Account</th>
-                            <th className="num">Qty</th>
-                            <th className="num">Amount</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {(stmtPrev.diff_events ?? []).slice(0, 100).map((ev) => (
-                            <tr key={ev.row_index}>
-                              <td className="capitalize font-semibold">
-                                <div>{ev.status}</div>
-                                {ev.status === "conflict" && (
-                                  <NativeSelect
-                                    size="sm"
-                                    fullWidth={false}
-                                    aria-label={`Conflict resolution for row ${ev.row_index}`}
-                                    value={conflictResolutions[String(ev.row_index)] || "skip"}
-                                    onChange={(e) => {
-                                      const nextRes = {
-                                        ...conflictResolutions,
-                                        [String(ev.row_index)]: e.target.value,
-                                      };
-                                      const nextChoices = {
-                                        ...ownerChoices,
-                                        conflict_resolutions: nextRes,
-                                      };
-                                      setOwnerChoices(nextChoices);
-                                      void refreshPreview(nextChoices);
-                                    }}
+                    <section className="rv-part">
+                      <PartHeading tone="lead">
+                        {/* Counts the file's new rows. Conflicts can be saved too, if the owner says so. */}
+                        {stmtPrev.new_count === 0 ? "No" : stmtPrev.new_count} new transaction
+                        {stmtPrev.new_count === 1 ? "" : "s"}
+                        {accountInHeading && ` for ${[...stmtAccounts][0]}`}
+                        {stmtCounts.length > 0 && (
+                          <span className="text-ink-muted"> · {stmtCounts.join(" · ")}</span>
+                        )}
+                      </PartHeading>
+                      <ul className="rv-part">
+                        {shownRows.map((ev) => (
+                          <FigureRow
+                            key={ev.row_index}
+                            name={
+                              <>
+                                {ev.instrument_name || eventTypeLabel(ev.event_type)}
+                                {(ev.status !== "new" || stmtCounts.length > 0) && (
+                                  <Badge
+                                    tone={
+                                      ev.status === "conflict"
+                                        ? "warning"
+                                        : ev.status === "new"
+                                          ? "gain"
+                                          : "neutral"
+                                    }
+                                    className="ml-2 capitalize"
                                   >
-                                    <option value="skip">Skip</option>
-                                    {ev.conflicting_event_id !== null &&
-                                      ev.conflicting_event_id !== undefined && (
-                                        <option value="replace_existing">Replace existing</option>
-                                      )}
-                                    <option value="keep_both">Keep both</option>
-                                  </NativeSelect>
+                                    {ev.status}
+                                  </Badge>
                                 )}
-                              </td>
-                              <td className="font-mono-code">{ev.trade_date}</td>
-                              <td>{eventTypeLabel(ev.event_type)}</td>
-                              <td>
-                                <div className="font-medium">{ev.instrument_name}</div>
+                              </>
+                            }
+                            meta={
+                              <>
+                                {ev.instrument_name && `${eventTypeLabel(ev.event_type)} on `}
+                                {formatDayMonth(ev.trade_date)}
+                                {!accountInHeading && ` · ${ev.account_label}`}
                                 {ev.isin && (
-                                  <div className="font-mono-code text-xs text-ink-muted">
-                                    {ev.isin}
-                                  </div>
+                                  <>
+                                    {" · "}
+                                    <span className="font-mono-code">{ev.isin}</span>
+                                  </>
                                 )}
-                              </td>
-                              <td>{ev.account_label}</td>
-                              <td className="num font-mono-code">
-                                {hidesEventUnitsAndPrice(ev) ? "—" : formatUnits(ev.quantity)}
-                              </td>
-                              <td className="num">
-                                <div className="inline-flex flex-col items-end gap-0.5">
+                              </>
+                            }
+                            figures={
+                              <div className="flex flex-col items-end tabular-nums">
+                                {hasUnits(ev) && (
+                                  <span className="text-md font-semibold">
+                                    {signByRow.get(ev.row_index)}
+                                    {unitsText(ev.quantity)}
+                                  </span>
+                                )}
+                                <span
+                                  className={
+                                    hasUnits(ev)
+                                      ? "text-sm text-ink-muted"
+                                      : "text-md font-semibold"
+                                  }
+                                >
                                   <Money
                                     value={ev.amount}
                                     privacy={privacy}
                                     decimals={2}
                                     currency={ev.currency}
                                   />
+                                </span>
                                   {ev.currency && ev.currency !== "INR" && (
-                                    <span className="text-2xs text-ink-muted whitespace-nowrap">
+                                    <span className="text-xs text-ink-muted whitespace-nowrap">
                                       {ev.inr_amount !== null &&
                                       ev.inr_amount !== undefined &&
                                       ev.fx_rate &&
@@ -1885,7 +2002,7 @@ const InboxReviewTab: React.FC<{
                                     </span>
                                   )}
                                   {ev.foreign_tax_withheld && (
-                                    <span className="text-2xs text-ink-muted whitespace-nowrap">
+                                    <span className="text-xs text-ink-muted whitespace-nowrap">
                                       Tax withheld:{" "}
                                       <Money
                                         value={ev.foreign_tax_withheld}
@@ -1898,21 +2015,61 @@ const InboxReviewTab: React.FC<{
                                         : ""}
                                     </span>
                                   )}
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                    <p className="text-xs text-ink-muted">
-                      Source format: {sourceKindLabel(stmtPrev.source_kind)}
-                    </p>
+                              </div>
+                            }
+                          >
+                        {ev.status === "conflict" && (
+                          <NativeSelect
+                            size="sm"
+                            fullWidth={false}
+                            aria-label={`Conflict resolution for row ${ev.row_index}`}
+                            value={conflictResolutions[String(ev.row_index)] || "skip"}
+                            onChange={(e) => {
+                              const nextRes = {
+                                ...conflictResolutions,
+                                [String(ev.row_index)]: e.target.value,
+                              };
+                              const nextChoices = {
+                                ...ownerChoices,
+                                conflict_resolutions: nextRes,
+                              };
+                              setOwnerChoices(nextChoices);
+                              void refreshPreview(nextChoices);
+                            }}
+                          >
+                            <option value="skip">Skip</option>
+                            {ev.conflicting_event_id !== null &&
+                              ev.conflicting_event_id !== undefined && (
+                                <option value="replace_existing">Replace existing</option>
+                              )}
+                            <option value="keep_both">Keep both</option>
+                          </NativeSelect>
+                        )}
+                          </FigureRow>
+                        ))}
+                      </ul>
+                      {stmtRows.length > shownRows.length && (
+                        <p className="text-sm text-ink-muted">
+                          The first {shownRows.length} of {stmtRows.length} rows.
+                        </p>
+                      )}
+                    </section>
+
+                    {stmtNotes.length > 0 && (
+                      <section className="space-y-1.5">
+                        <PartHeading>In your holdings</PartHeading>
+                        {stmtNotes.map((note, i) => (
+                          <p key={i} className="text-base">
+                            {(privacy ? maskInrText(note) : note)}
+                          </p>
+                        ))}
+                      </section>
+                    )}
                   </div>
                 )}
-              </Card>
+              </div>
             )}
-          </div>
+          </RequestPane>
         </div>
       )}
     </div>

@@ -364,7 +364,7 @@ test("the corporate-action proposer adds one bonus to the Inbox, and approve and
   await page.getByRole("tab", { name: "To review (1)" }).click();
   const pending = page.getByRole("region", { name: "Pending review items" });
   await expect(pending.getByRole("button")).toHaveCount(1);
-  await pending.getByRole("button", { name: new RegExp(`${BONUS_SHARE.name}: Bonus 1:1`) }).click();
+  await pending.getByRole("button", { name: new RegExp(`${BONUS_SHARE.name}.*Bonus 1:1`) }).click();
   const approve = page.getByRole("button", { name: "Approve", exact: true });
   await expect(approve).toBeEnabled();
   await approve.click();
@@ -375,7 +375,7 @@ test("the corporate-action proposer adds one bonus to the Inbox, and approve and
   await page.getByRole("tab", { name: /^To review/ }).click();
   await page
     .getByRole("region", { name: "Resolved review items" })
-    .getByRole("button", { name: new RegExp(`${BONUS_SHARE.name}: Bonus 1:1`) })
+    .getByRole("button", { name: new RegExp(`${BONUS_SHARE.name}.*Bonus 1:1`) })
     .click();
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: /Undid/ })).toBeVisible();

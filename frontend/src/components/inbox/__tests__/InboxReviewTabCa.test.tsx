@@ -193,7 +193,7 @@ describe("Corporate actions UI surfaces", () => {
     expect(screen.queryByRole("button", { name: /^Approve$/i })).toBeNull();
     expect(screen.getByRole("button", { name: /^Dismiss$/i })).toBeTruthy();
     const openLink = screen.getByRole("link", { name: /Open holding/i });
-    expect(openLink.getAttribute("href")).toBe("/holdings?instrument=42");
+    expect(openLink.getAttribute("href")).toBe("/holdings?instrument=42&scope=family");
 
     // Switch to Item 102 (Inferred from prices, 2 options): shows Neither / Dismiss and per-option warning.
     fireEvent.click(screen.getByText("BSE Co: Split 2:1 or Bonus 1:1"));
@@ -271,6 +271,7 @@ describe("Corporate actions UI surfaces", () => {
               quality: { state: "exact", badge: null, reasons: [], summary: "", actions: [] },
               unmatched_sales: [],
             },
+            corporate_actions: [],
             pending_bonus: [],
             reconcile_corporate_action_hint: hint,
           } as never

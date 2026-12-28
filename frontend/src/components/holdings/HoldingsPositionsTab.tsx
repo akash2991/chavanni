@@ -12,6 +12,7 @@ import { holdingTotals } from "../../lib/holdingsTotals";
 import { isBalanceAsset } from "../../lib/manualAccounts";
 import { unmatchedBadgeLabel, unmatchedSectionTitle, unmatchedUnitVerb } from "../../lib/unmatched";
 import { accountNameWithOwner } from "../../lib/pan";
+import { formatUnits } from "../../lib/units";
 import { Badge, Button, Card, SegmentedControl, Select } from "../ui";
 import { eventTypeLabel, instrumentKindLabel } from "../../lib/labels";
 import { maskInrText } from "../../lib/privacy";
@@ -141,7 +142,7 @@ export const HoldingsPositionsTab: React.FC<{
           const wt = (Number(row.original.market_value) / totalValue) * 100;
           return (
             <div className="inline-flex items-center justify-end gap-1.5">
-              <div className="w-6 h-1.5 rounded-full bg-surface-track overflow-hidden hidden min-[1400px]:block">
+              <div className="w-6 h-1.5 rounded-full bg-surface-track overflow-hidden hidden min-[1536px]:block">
                 <div
                   className="h-full rounded-full bg-indicator"
                   style={{ width: `${Math.min(100, wt * 4)}%` }}
@@ -159,10 +160,7 @@ export const HoldingsPositionsTab: React.FC<{
         cell: ({ row }) =>
           isBalanceAsset(row.original.kind)
             ? "—"
-            : Number(row.original.units).toLocaleString("en-IN", {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 3,
-              }),
+            : formatUnits(row.original.units, 3),
       },
       {
         id: "avg_cost",
@@ -253,6 +251,7 @@ export const HoldingsPositionsTab: React.FC<{
             signed
             showArrow
             pct={row.original.unrealized_gain_pct}
+            inColumn
           />
           ),
       },
@@ -273,6 +272,7 @@ export const HoldingsPositionsTab: React.FC<{
               annualised={row.original.xirr_annualised}
               leftOutNote={row.original.xirr_note}
               compact
+              inColumn
             />
             <ChevronRight className="w-3.5 h-3.5 text-ink-muted" />
           </div>
@@ -428,6 +428,7 @@ export const HoldingsPositionsTab: React.FC<{
                     signed
                     showArrow
                     pct={totals.gainPct}
+                    inColumn
                   />
                 </td>
                 <td className="num">—</td>
@@ -692,9 +693,7 @@ export const HoldingsPositionsTab: React.FC<{
                       </div>
                     </td>
                     <td className="num">
-                      {Number(sale.units).toLocaleString("en-IN", {
-                        maximumFractionDigits: 4,
-                      })}
+                      {formatUnits(sale.units, 4)}
                     </td>
                     <td className="text-sm">{accountName(sale)}</td>
                     <td className="text-xs text-ink-muted">{sale.cause}</td>

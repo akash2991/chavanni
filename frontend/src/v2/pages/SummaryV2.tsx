@@ -160,6 +160,7 @@ const Filled: React.FC<SummaryV2Props> = ({
           onSelectPeriod={onSelectPeriod}
           themeKey={themeKey}
           privacy={privacy}
+          onNavigate={onNavigate}
         />
         <CashflowChart data={data} themeKey={themeKey} privacy={privacy} />
       </div>

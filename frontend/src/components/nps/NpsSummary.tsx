@@ -185,6 +185,7 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
                     showArrow
                     pct={h.unrealized_gain_pct}
                     decimals={2}
+                    inColumn
                   />
                 </td>
                 <td className="num whitespace-nowrap hidden sm:table-cell">
@@ -194,6 +195,7 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
                     annualised={h.xirr_annualised}
                     leftOutNote={h.xirr_note}
                     compact
+                    inColumn
                   />
                   {h.xirr_pct === null && h.xirr_note && (
                     <div className="text-2xs text-warning whitespace-normal max-w-[170px] leading-tight text-right ml-auto">
