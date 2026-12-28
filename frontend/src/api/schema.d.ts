@@ -16544,14 +16544,24 @@ export interface components {
             notes: string[];
             /**
              * Income Steps
-             * @description From total to taxable income; empty when a part isn't known or they don't lead there.
+             * @description From total to taxable income, by code: `total`, `less`, `gross` (the computation's own Gross Total Income), `rounding`, `taxable`. Empty when they don't lead there.
              */
             income_steps: components["schemas"]["TaxReturnLineDto"][];
             /**
-             * Exempt Income
-             * @description Exempt under section 10, which isn't in the total income.
+             * No Income Steps
+             * @description Why there is a total income and no steps.
              */
-            exempt_income: string | null;
+            no_income_steps: string | null;
+            /**
+             * Business Receipts
+             * @description What a business received. Only its income is in the total.
+             */
+            business_receipts: string | null;
+            /**
+             * Other Exempt Income
+             * @description Exempt income that isn't part of the total income.
+             */
+            other_exempt_income: string | null;
             /**
              * Filing Steps
              * @description From the year's tax to what was settled at filing; empty when a part isn't known.
@@ -16629,12 +16639,12 @@ export interface components {
             regime_note: string | null;
             /**
              * Total Income
-             * @description Before deductions, from the tax computation; without exempt income.
+             * @description Everything earned, before exemptions and deductions, from the tax computation.
              */
             total_income: string | null;
             /**
              * Total Income Note
-             * @description Why it isn't known, or may not be what was filed.
+             * @description Why it isn't known.
              */
             total_income_note: string | null;
             /**

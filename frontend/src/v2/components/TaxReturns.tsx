@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import type { components } from "../../api/schema";
+import { InfoTip } from "../../components/common/InfoTip";
 import { Money } from "../../components/money/Money";
 import { Badge, Button, Callout, Card, SegmentedControl } from "../../components/ui";
 import { type ScopedReport, useLoaded } from "../hooks/useLoaded";
@@ -83,7 +84,7 @@ const Unknown: React.FC<{ why: string | null }> = ({ why }) => (
   </>
 );
 
-/** Income before deductions, which only a computation has. */
+/** Everything earned, which only a computation has. */
 const TotalIncome: React.FC<{ row: Row; privacy: boolean }> = ({ row, privacy }) =>
   row.total_income === null ? (
     <Unknown why={row.total_income_note} />
@@ -198,7 +199,14 @@ const ReturnsTable: React.FC<{
           <thead>
             <tr>
               <th className="cv-sticky-col w-[10%]">{each}</th>
-              {COLUMNS.map(([column, look]) => <th key={column} className={look}>{column}</th>)}
+              {COLUMNS.map(([column, look]) => (
+                <th key={column} className={look}>
+                  {column}
+                  {column === "Total income" && (
+                    <InfoTip label="Total income" explanation="Everything earned, before exemptions and deductions" />
+                  )}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
