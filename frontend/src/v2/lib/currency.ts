@@ -40,6 +40,13 @@ export const rupeeSymbol = (view: CurrencyView): "₹" | "$" =>
 export const fromRupees = (amount: number, view: CurrencyView): number =>
   rupeesShownIn(view) === "USD" ? amount / view.usdRate!.rate : amount;
 
+/** The same amount in a sentence, with its sign and to the whole rupee. */
+export function rupeeText(value: string, privacy: boolean, view: CurrencyView): string {
+  if (privacy) return tableRupees(value, privacy, view);
+  const amount = rupeesShownIn(view) === "USD" ? value : Math.round(Number(value));
+  return `${rupeeSymbol(view)}${tableRupees(amount, privacy, view)}`;
+}
+
 /** The amount as the switch asks for it. Only rupees and dollars have a rate. */
 export function convertAmount(
   amount: number,

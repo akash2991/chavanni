@@ -225,8 +225,10 @@ describe("SummaryV2", () => {
     const { rerender } = render(<SummaryV2 {...props()} />);
     const total = await screen.findByRole("group", { name: "Total liquids" });
     expect(total.textContent).toContain("₹70,000");
-    expect(total.textContent).toContain("Includes 1 old bank balance, the oldest from 31 Mar");
-    expect(total.textContent).toContain("Sample Bank ••2222 has no statement");
+    expect(total.textContent).toContain("Incomplete · 1 old balance");
+    fireEvent.click(within(total).getByRole("button", { name: "Explain total liquids" }));
+    expect(document.body.textContent).toContain("It includes 1, the oldest from 31 Mar");
+    expect(document.body.textContent).toContain("Sample Bank ••2222 has no statement");
     const bank = screen.getByRole("group", { name: "Bank" });
     expect(bank.textContent).toContain("Made Up HUF₹50,000");
     expect(bank.textContent).toContain("Sample Bank ••2222—No statement");
@@ -238,7 +240,7 @@ describe("SummaryV2", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show as table: Liquids" }));
     const row = within(screen.getByRole("table", { name: "Liquids" })).getByText("Made Up HUF").closest("tr");
     expect(row?.textContent).toContain("None");
-    expect(screen.getByText(/Includes 1 old bank balance/)).toBeTruthy();
+    expect(screen.getByText(/Incomplete · 1 old balance/)).toBeTruthy();
     // Bank money has no asset type.
     rerender(<SummaryV2 {...props({ bucket: "nps" })} />);
     expect(screen.queryByRole("heading", { name: "Liquids" })).toBeNull();

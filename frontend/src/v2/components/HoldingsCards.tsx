@@ -9,6 +9,7 @@ import { chartSwatches } from "../../lib/overview";
 import { ShareBar } from "./drawings";
 import { CardsOrTable, Fact, FigureCard } from "./FigureCard";
 import { groupTitleId, rowTotals, type Group, type Row, type Xirr } from "./holdingFigures";
+import { OneMark } from "./OneMark";
 import { UpdatedOn } from "./UpdatedOn";
 
 type Totals = ReturnType<typeof rowTotals>;
@@ -45,6 +46,10 @@ export const HoldingsHeadline: React.FC<{
   privacy: boolean;
 }> = ({ totals, count, xirr, xirrFailed, summary, balanceOnly, rate, privacy }) => {
   const money = moneyIn(totals, privacy);
+  const balances = balanceOnly && {
+    label: "Fixed deposits with only a bank balance",
+    note: "Invested and gain leave them out.",
+  };
   return (
     <section
       aria-label="Totals"
@@ -68,18 +73,13 @@ export const HoldingsHeadline: React.FC<{
         <Figure>
           <Money value={totals.gain} pct={totals.gainPct} signed showArrow wrapPct {...money} />
         </Figure>
-        <QualityBadge quality={summary?.gain_quality} subject="Gain" compact />
+        <OneMark subject="Gain" figures={[{ of: "gain", quality: summary?.gain_quality }]} notes={[balances]} privacy={privacy} />
       </FigureCard>
       <FigureCard label="Invested">
         <Figure>
           <Money value={totals.invested} {...money} />
         </Figure>
-        {balanceOnly && (
-          <p className="text-sm text-ink-muted">
-            Invested and gain leave out fixed deposits with only a bank balance.
-          </p>
-        )}
-        <QualityBadge quality={summary?.invested_quality} subject="Invested" compact />
+        <OneMark subject="Invested" figures={[{ of: "invested", quality: summary?.invested_quality }]} notes={[balances]} privacy={privacy} />
       </FigureCard>
       <FigureCard label="XIRR" tip={<InfoTip term="XIRR" />} className="col-span-2 xl:col-span-1">
         {xirr || xirrFailed ? (

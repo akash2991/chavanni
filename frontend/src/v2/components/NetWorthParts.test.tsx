@@ -46,8 +46,7 @@ describe("what net worth is made of", () => {
     }));
     vi.stubGlobal("fetch", asked);
     const { container } = render(<NetWorthParts data={DATA} panId="" privacy={false} />);
-    expect(container.textContent).toContain("Includes ₹30,000 in bank accounts");
-    expect(container.textContent).toContain("Includes ₹20,000 from old bank statements");
+    expect(container.textContent).toBe("Show the parts");
     expect(asked).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Show the parts" }));
     await screen.findByText(/real balance isn't known/);
@@ -71,10 +70,12 @@ describe("what net worth is made of", () => {
     const { series } = withBankMarks(build, DATA, OWN_CURRENCIES)({} as ChartTokens);
     expect(series.at(-1)).toMatchObject({ name: MARK_NAME, data: [["2026-04-02", 900]] });
     expect(withBankMarks(build, { ...DATA, bank: null }, OWN_CURRENCIES)).toBe(build);
-    const { container } = render(<BankOnChart bank={DATA.bank} privacy={false} />);
-    expect(container.textContent).toContain("Axis Bank ••2222");
-    expect(container.textContent).toContain("Without a statement the last balance stays: SBI ••1111");
-    const hidden = render(<BankOnChart bank={DATA.bank} privacy />).container;
-    expect(hidden.textContent).not.toMatch(/1111|2222/);
+    const { rerender } = render(<BankOnChart bank={DATA.bank} privacy={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Explain bank money in this chart" }));
+    expect(document.body.textContent).toContain("Axis Bank ••2222");
+    expect(document.body.textContent).toContain("Without a statement the last balance stays: SBI ••1111");
+    rerender(<BankOnChart bank={DATA.bank} privacy />);
+    expect(document.body.textContent).toContain("Without a statement the last balance stays");
+    expect(document.body.textContent).not.toMatch(/1111|2222/);
   });
 });

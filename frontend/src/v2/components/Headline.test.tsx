@@ -99,6 +99,59 @@ const tile = (name: string) => screen.getByRole("group", { name }).textContent;
 
 afterEach(cleanup);
 
+const doubt = (...reasons: [string, string][]) => ({
+  state: "estimated", label: "Estimated", note: null, link_path: null,
+  reasons: reasons.map(([label, note]) => ({
+    code: label, label, note, count: 1, value: null, value_unknown: true, link_path: null,
+  })),
+});
+const card = (data: object, privacy = false) =>
+  render(
+    <NetWorthCard
+      data={{ ...DATA, bank: { value: "30000.00", old_value: null, accounts: [], starts: [], gaps: [] }, ...data }}
+      panId=""
+      privacy={privacy}
+    />
+  );
+
+describe("The headline's one mark", () => {
+  it("says once why net worth and its change are uncertain, and what each counts", () => {
+    const { container } = card({
+      net_worth_quality: doubt(["Old price", "1 item affected."], ["Old bank balance", "Ravi's bank."]),
+      day_change_quality: doubt(["Old price", "1 item affected."]),
+    });
+    expect(container.textContent!.match(/Estimated/g)).toHaveLength(1);
+    expect(container.textContent).toContain("▼ −₹1,200 (−0.5%)in a day");
+    expect(container.textContent).not.toMatch(/covers|Includes/);
+    fireEvent.click(screen.getByRole("button", { name: "Explain net worth and its change in a day: Estimated" }));
+    const said = document.body.textContent!;
+    expect(said.match(/Old price/g)).toHaveLength(1);
+    expect(said).toContain("Old bank balance (only net worth): Ravi's bank.");
+    expect(said).toContain("It covers 3 of 4 holdings, at prices of 24 Dec");
+    expect(said).toContain("₹30,000 is in them. Gain and returns leave it out.");
+    expect(said).toContain("Cash at US brokers: ₹9,000.");
+  });
+
+  it("calls it today's only when every price is today's", () => {
+    expect(card({ day_change_dates: ["2026-12-28"] }).container.textContent).toContain("today");
+    cleanup();
+    const { container } = card({ day_change_dates: ["2026-12-24", "2026-12-28"] });
+    expect(container.textContent).toContain("in a day");
+    expect(container.textContent).not.toContain("today");
+  });
+
+  it("explains without a doubt too, says why no change is known, and hides amounts", () => {
+    const none = { day_change: null, day_change_pct: null, day_change_dates: [], day_change_holdings_count: 0 };
+    const { container } = card(none, true);
+    expect(container.textContent).toContain("—Change in a day isn't known");
+    expect(container.textContent).not.toContain("Estimated");
+    fireEvent.click(screen.getByRole("button", { name: "Explain net worth and its change in a day" }));
+    expect(document.body.textContent).toContain("no holding has prices for two days to compare");
+    expect(document.body.textContent).toContain("Bank accounts:");
+    expect(document.body.textContent).not.toMatch(/₹\s?\d/);
+  });
+});
+
 describe("Net worth and returns", () => {
   it("tells gain on what is held apart from profit on what was sold", () => {
     render(headline(report(MONEY), report(SOLD)));
