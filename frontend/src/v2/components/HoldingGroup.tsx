@@ -57,8 +57,11 @@ const code = ({ holding: h }: Row, privacy: boolean): string =>
     : [instrumentKindLabel(h.kind), !privacy && h.fd_reference_masked].filter(Boolean).join(" · "));
 
 /** Name, badges and the notes that say what is wrong or still due. */
-const Title: React.FC<{ row: Row } & Pick<HoldingGroupProps, "privacy" | "accountName" | "pageRate">> = ({
+const Title: React.FC<
+  { row: Row; named?: boolean } & Pick<HoldingGroupProps, "privacy" | "accountName" | "pageRate">
+> = ({
   row,
+  named = true,
   privacy,
   accountName,
   pageRate,
@@ -69,7 +72,7 @@ const Title: React.FC<{ row: Row } & Pick<HoldingGroupProps, "privacy" | "accoun
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-1.5 font-semibold text-ink">
-        <span className="break-words">{holdingName(h)}</span>
+        {named && <span className="break-words">{holdingName(h)}</span>}
         {h.nps_details?.locked && <Badge>Locked</Badge>}
         {h.plan_type === "regular" && <Badge tone="warning">Regular</Badge>}
         <QualityBadge quality={h.quality} subject={holdingName(h)} compact />
@@ -207,10 +210,12 @@ const PhoneHolding: React.FC<
       >
         <span className="min-w-0 flex-1">
           <span className="line-clamp-2 text-sm font-semibold break-words text-ink">{holdingName(h)}</span>
-          <span className="block text-xs text-ink-muted">
-            {names.length > 2 ? `${names.length} people` : names.join(", ")}
-          </span>
-          {note && <span className="block text-xs text-warning">{note}</span>}
+          {!shown && names.length > 0 && (
+            <span className="block text-xs text-ink-muted">
+              {names.length > 2 ? `${names.length} people` : names.join(", ")}
+            </span>
+          )}
+          {!shown && note && <span className="block text-xs text-warning">{note}</span>}
         </span>
         <span className="shrink-0 text-right text-sm tabular-nums">
           <span className="block">{figure("value")}</span>
@@ -224,7 +229,7 @@ const PhoneHolding: React.FC<
       </button>
       {shown && (
         <div id={partsId} className="space-y-2 px-3 pb-3">
-          <Title {...props} row={row} />
+          <Title {...props} row={row} named={false} />
           {children(linesOpen)}
           {linesOpen && Object.keys(row.gaps).length > 0 && <GapNote row={row} privacy={privacy} />}
           <div className="flex flex-wrap items-center justify-between gap-x-2">
