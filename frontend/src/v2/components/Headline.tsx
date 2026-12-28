@@ -9,6 +9,7 @@ import { formatDayMonth } from "../../lib/istDate";
 import { screenText } from "../../lib/privacy";
 import { CONTRIBUTIONS_CARD_ID, REALIZED_CARD_ID } from "./cards";
 import { FigureCard } from "./FigureCard";
+import { NetWorthParts } from "./NetWorthParts";
 import { RealizedMoney } from "./RealizedMoney";
 import { SplitParts } from "./SplitParts";
 
@@ -149,8 +150,9 @@ const PutInTile: React.FC<{ data: ContributionsResponse; privacy: boolean }> = (
 /** Net worth, its change in a day, and the two ways to bring it up to date. */
 export const NetWorthCard: React.FC<{
   data: OverviewResponse;
+  panId: string;
   privacy: boolean;
-}> = ({ data, privacy }) => {
+}> = ({ data, panId, privacy }) => {
   const priced = (data.day_change_dates ?? []).map((d) => formatDayMonth(d)).join(", ");
   return (
     <FigureCard
@@ -180,12 +182,7 @@ export const NetWorthCard: React.FC<{
         {data.day_change_holdings_count} of {data.holdings_count} holdings
         {priced && `, prices of ${priced}`}
       </p>
-      {data.us_wallet_value && (
-        <p className="text-sm text-ink-muted">
-          Includes <Money value={data.us_wallet_value} privacy={privacy} /> of cash at US brokers, which gain
-          and returns leave out.
-        </p>
-      )}
+      <NetWorthParts data={data} panId={panId} privacy={privacy} />
       {data.pending_bonus_note && (
         <p className="text-sm text-warning">{screenText(data.pending_bonus_note, privacy)}</p>
       )}

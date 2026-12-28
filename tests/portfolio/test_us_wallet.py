@@ -189,24 +189,27 @@ def test_only_people_with_deposits_have_a_wallet(world: UsWorld) -> None:
     assert (both.market_value, both.owner_pans) == (Decimal("41310"), (PAN_B, PAN_A))
 
 
-def test_net_worth_counts_it_and_returns_dont(world: UsWorld) -> None:
+def test_net_worth_and_returns_count_it(world: UsWorld) -> None:
     _trade(world, world.us_a)
     for day in ("2026-06-02", "2026-06-03", "2026-06-04"):
         world.dollar_rate(day, "90")
-    before, twr_before = world.totals(), world.overview().twr_pct
+    before = world.totals()
     save_broker_deposits(world.conn, [transfer("2026-06-01", "500")])
     after = world.totals()
     assert after.us_wallet_value == Decimal("29317.50")
     assert after.net_worth == before.net_worth + Decimal("29317.50")
-    assert (after.invested, after.gain, after.xirr) == (before.invested, before.gain, before.xirr)
-    assert before.xirr.rate_pct is not None and after.fd_snapshot_value is None
+    # $325.75 at an average of ₹18.36: ₹9,000 sent for $500, and sales and dividends at ₹90.
+    left = Decimal("9000") * Decimal("198.50") / 500 + Decimal("127.25") * 90
+    assert after.invested == before.invested + left
+    assert after.gain == before.gain + Decimal("29317.50") - left
+    assert after.fd_snapshot_value is None
     ov = world.overview()
-    assert (ov.us_wallet_value, ov.twr_pct) == ("29317.50", twr_before)
+    assert ov.us_wallet_value == "29317.50"
     assert {a.label: a.market_value for a in ov.allocation_rows}["Cash"] == "29317.50"
-    assert "Cash at US brokers counts toward net worth." in ov.lead_sentence
+    assert "Cash at US brokers counts in rupees" in ov.lead_sentence
     assert ov.net_worth_quality.state == "exact"
     (native,) = [h for h in compute_holdings(world.ledger("native")) if h.us_wallet]
-    assert native.market_value == Decimal("325.75")
+    assert native.market_value == Decimal("325.75") and native.unrealized_gain is None
 
 
 def test_an_incomplete_wallet_stays_out_and_says_so(world: UsWorld) -> None:

@@ -27,6 +27,7 @@ from chavanni.core.sgb import tranche_for_isin
 from chavanni.core.tax.fund_class import company_share_answer, is_fof_heading
 
 if TYPE_CHECKING:
+    from chavanni.core.bank.money import BankMoney
     from chavanni.core.ledger.reported_sales import BenefitHistory
     from chavanni.core.ledger.us_wallet import UsWallet
 
@@ -1244,6 +1245,8 @@ class Ledger:
     us_wallets: tuple[UsWallet, ...] = ()
     # What is wrong with the saved list of transfers. Then there are no wallets.
     us_wallet_errors: tuple[str, ...] = ()
+    # Each bank account's balance by day, in rupees on every basis. Only net worth uses it.
+    bank_money: tuple[BankMoney, ...] = ()
 
     @property
     def listed_events(self) -> list[LedgerEvent]:

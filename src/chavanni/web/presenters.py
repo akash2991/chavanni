@@ -6,6 +6,7 @@ import re
 import sqlite3
 from collections import defaultdict
 from collections.abc import Sequence
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING
 
@@ -66,6 +67,10 @@ from chavanni.core.sgb import (
 from chavanni.core.tax.foreign import foreign_lot_no_term_reason, is_foreign_currency
 from chavanni.web.schemas import (
     AllocationRowDto,
+    BankGapDto,
+    BankInNetWorthAccountDto,
+    BankInNetWorthDto,
+    BankStartDto,
     BreakdownSliceDto,
     CorporateActionDto,
     CorporateActionEffectDto,
@@ -875,6 +880,38 @@ def _overview_holding_dto(h) -> OverviewHoldingDto:
     )
 
 
+def _bank_dto(data) -> BankInNetWorthDto | None:
+    from chavanni.core.log_redaction import redact_text
+
+    bank = data.bank
+    if not bank.accounts:
+        return None
+    first = date.fromisoformat(data.twr_series[0].as_of) if data.twr_series else date.max
+    last = date.fromisoformat(data.as_of)
+    return BankInNetWorthDto(
+        value=_s(bank.value),
+        old_value=_s(bank.old_value),
+        accounts=[
+            BankInNetWorthAccountDto(
+                owner=redact_text(b.account.owner_label),
+                account=b.account.label,
+                balance=_s(b.balance),
+                as_of=b.as_of.isoformat() if b.as_of else None,
+                old=b.account.id in bank.old_ids,
+            )
+            for b in bank.accounts
+        ],
+        starts=[
+            BankStartDto(day=day.isoformat(), accounts=names)
+            for day, names in bank.starts(first, last)
+        ],
+        gaps=[
+            BankGapDto(start=start.isoformat(), end=end.isoformat(), account=name)
+            for start, end, name in bank.gaps(first, last)
+        ],
+    )
+
+
 def overview_response(data, ledger: Ledger, *, replay=None) -> OverviewResponse:
     """Build the Overview response DTO from the core calculation result."""
     from chavanni.core.analytics.overview import OverviewData
@@ -931,6 +968,7 @@ def overview_response(data, ledger: Ledger, *, replay=None) -> OverviewResponse:
                 invested=p.invested,
                 twr_pct=p.twr_pct,
                 benchmark_pct=p.benchmark_pct,
+                bank_value=p.bank_value,
             )
             for p in data.twr_series
         ],
@@ -983,6 +1021,7 @@ def overview_response(data, ledger: Ledger, *, replay=None) -> OverviewResponse:
         cost_unknown_value=data.cost_unknown_value,
         fd_snapshot_value=data.fd_snapshot_value,
         us_wallet_value=data.us_wallet_value,
+        bank=_bank_dto(data),
         unpriced_count=data.unpriced_count,
         rate_missing_count=data.rate_missing_count,
         xirr_excluded_count=data.xirr_excluded_count,

@@ -1,0 +1,76 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { components } from "../../api/schema";
+import { OWN_CURRENCIES } from "../lib/currency";
+import { buildHeroChartOption } from "../adapted/lib/overviewCharts";
+import type { ChartTokens } from "../../charts/theme";
+import { MARK_NAME, withBankMarks } from "./bankMarks";
+import { BankOnChart, NetWorthParts } from "./NetWorthParts";
+
+type Overview = components["schemas"]["OverviewResponse"];
+
+const point = (as_of: string, portfolio_value: string) => ({
+  as_of, portfolio_value, invested: "1.00", twr_pct: null, benchmark_pct: null, bank_value: null,
+});
+const DATA = {
+  us_wallet_value: "9000.00",
+  twr_series: [point("2026-03-01", "100.00"), point("2026-04-02", "900.00"), point("2026-05-01", "950.00")],
+  bank: {
+    value: "30000.00", old_value: "20000.00",
+    accounts: [
+      { owner: "Asha", account: "SBI ••1111", balance: "10000.00", as_of: "2026-12-27", old: false },
+      { owner: "Ravi HUF", account: "Axis Bank ••2222", balance: "20000.00", as_of: "2026-03-31", old: true },
+      { owner: "Ravi", account: "SBI ••3333", balance: null, as_of: null, old: false },
+    ],
+    starts: [{ day: "2026-04-01", accounts: ["Axis Bank ••2222"] }],
+    gaps: [{ start: "2026-06-01", end: "2026-06-30", account: "SBI ••1111" }],
+  },
+} as unknown as Overview;
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("what net worth is made of", () => {
+  it("says how much is bank money, how much of it is old, and what may count twice", async () => {
+    const notes = {
+      counted_twice: "5000.00", counted_nowhere: null, us_account: null,
+      untold_transfers: [
+        {
+          old_owner: "Ravi HUF", old_accounts: ["Axis Bank ••2222"], balance_as_of: "2026-03-31",
+          other_owner: "Asha", other_account: "SBI ••1111", day: "2026-07-18", amount: "5000.00", counted_twice: true,
+        },
+      ],
+    };
+    const asked = vi.fn(async (_url: string) => new Response(JSON.stringify(notes), {
+      headers: { "Content-Type": "application/json" },
+    }));
+    vi.stubGlobal("fetch", asked);
+    const { container } = render(<NetWorthParts data={DATA} panId="" privacy={false} />);
+    expect(container.textContent).toContain("Includes ₹30,000 in bank accounts");
+    expect(container.textContent).toContain("Includes ₹20,000 from old bank statements");
+    expect(asked).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Show the parts" }));
+    await screen.findByText(/may count twice/);
+    expect(container.textContent).toContain("₹5,000 from Ravi HUF to Asha");
+    // A balance nobody knows isn't zero.
+    expect(container.textContent).toContain("SBI ••3333: —, no statement yet");
+  });
+
+  it("shows nothing without bank money or dollar cash", () => {
+    const { container } = render(
+      <NetWorthParts data={{ ...DATA, bank: null, us_wallet_value: null }} panId="" privacy={false} />
+    );
+    expect(container.innerHTML).toBe("");
+  });
+
+  it("marks the first point after an account joins, and names it", () => {
+    const build = buildHeroChartOption(DATA.twr_series, "wealth", false);
+    const { series } = withBankMarks(build, DATA, OWN_CURRENCIES)({} as ChartTokens);
+    expect(series.at(-1)).toMatchObject({ name: MARK_NAME, data: [["2026-04-02", 900]] });
+    expect(withBankMarks(build, { ...DATA, bank: null }, OWN_CURRENCIES)).toBe(build);
+    const { container } = render(<BankOnChart bank={DATA.bank} privacy={false} />);
+    expect(container.textContent).toContain("Axis Bank ••2222");
+    expect(container.textContent).toContain("Without a statement the last balance stays: SBI ••1111");
+    const hidden = render(<BankOnChart bank={DATA.bank} privacy />).container;
+    expect(hidden.textContent).not.toMatch(/1111|2222/);
+  });
+});

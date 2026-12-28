@@ -77,6 +77,7 @@ const headline = (
 ) => (
   <>
     <NetWorthCard
+      panId=""
       data={{ ...DATA, ...data }}
       privacy={privacy}
     />

@@ -79,7 +79,7 @@ Chavanni exposes 15 strictly read-only tools backed by `connect_ro` (`?mode=ro` 
 | Tool | Returns |
 | --- | --- |
 | `list_pans` | Labels, masked PANs, and opaque `pan_id`s visible to the token |
-| `get_overview` | Net worth, invested, gains, TWR and XIRR; TWR covers history to `as_of` and reports `twr_period_start`, `twr_period_end`, `twr_period_note` |
+| `get_overview` | Net worth with bank balances (`bank`, with dates and which are old), invested, gains, TWR and XIRR, which leave bank money out; TWR covers history to `as_of` and reports `twr_period_start`, `twr_period_end`, `twr_period_note` |
 | `get_data_health` | Feed and data quality issues, and how old the data is (`data_age`): the last day covered by each source, holding, person and bank account |
 | `get_holdings` | Current holdings with quality flags |
 | `get_unmatched_sales` | Sales needing cost, date, price, or earlier purchase |

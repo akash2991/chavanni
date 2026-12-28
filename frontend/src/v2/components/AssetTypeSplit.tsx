@@ -4,6 +4,7 @@ import { DualMoney } from "./money/DualMoney";
 import { Money } from "../../components/money/Money";
 import { Button, Card } from "../../components/ui";
 import type { OverviewNavigate } from "../../lib/overview";
+import { digitsHidden } from "./bank/bankText";
 import { ShareBar } from "./drawings";
 
 type Row = components["schemas"]["AllocationRowDto"];
@@ -68,10 +69,10 @@ export const AssetTypeSplit: React.FC<{
   const share = (part: Part) => (part.share_pct === null ? "—" : `${part.share_pct}%`);
   return (
     <Card className="overflow-x-auto">
-      <table className="cv-ledger-table" aria-label={`${row.label}, ${byPerson ? "by person" : "by holding"}`}>
+      <table className="cv-ledger-table" aria-label={`${row.label}, ${`by ${split.by}`}`}>
         <thead>
           <tr>
-            <th>{byPerson ? "Person" : "Holding"}</th>
+            <th>{{ person: "Person", account: "Account" }[split.by] ?? "Holding"}</th>
             <th className="num">Value</th>
             <th className="num hidden sm:table-cell">Share</th>
             <th className="num hidden sm:table-cell">Gain, not sold yet</th>
@@ -88,13 +89,17 @@ export const AssetTypeSplit: React.FC<{
                       variant="link"
                       size="sm"
                       className="h-auto! min-h-7 shrink! whitespace-normal! text-left"
-                      aria-label={byPerson ? `${part.label}: open ${row.label} in Holdings` : undefined}
+                      aria-label={byPerson
+                          ? row.label === "Bank"
+                            ? `${part.label}: open Bank`
+                            : `${part.label}: open ${row.label} in Holdings`
+                          : undefined}
                       onClick={go}
                     >
                       <span className="whitespace-normal">{part.label}</span>
                     </Button>
                   ) : (
-                    part.label
+                    digitsHidden(part.label, privacy)
                   )}
                   <ShareBar pct={Number(part.share_pct ?? 0)} className={colour} />
                 </td>

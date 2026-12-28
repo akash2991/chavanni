@@ -7,6 +7,7 @@ import { Badge, Card } from "../../components/ui";
 import type { ScopedReport } from "../hooks/useScopedReport";
 import { formatDayMonth } from "../../lib/istDate";
 import { CardsOrTable, FigureCard } from "./FigureCard";
+import { digitsHidden } from "./bank/bankText";
 import { UpdatedOn } from "./UpdatedOn";
 
 type Response = components["schemas"]["LiquidsResponse"];
@@ -38,7 +39,7 @@ const Accounts: React.FC<{ data: Response; owner: Owner; privacy: boolean }> = (
       .map((a) => (
         <li key={a.id}>
           <div className="flex flex-wrap justify-between gap-x-3 text-ink-muted">
-            <span>{a.label}</span>
+            <span>{digitsHidden(a.label, privacy)}</span>
             <Money value={a.balance} privacy={privacy} />
           </div>
           <UpdatedOn
@@ -164,7 +165,7 @@ const LiquidsTable: React.FC<{ data: Response; privacy: boolean }> = ({ data, pr
 };
 
 /** What to know before relying on the total. */
-const Notes: React.FC<{ data: Response }> = ({ data }) => (
+const Notes: React.FC<{ data: Response; privacy: boolean }> = ({ data, privacy }) => (
   <>
     {data.old_count > 0 && data.oldest && (
       <p className="text-sm text-ink-muted">
@@ -177,7 +178,7 @@ const Notes: React.FC<{ data: Response }> = ({ data }) => (
         Not included:
         <ul className="list-disc pl-4">
           {data.missing.map((m) => (
-            <li key={m}>{m}</li>
+            <li key={m}>{digitsHidden(m, privacy)}</li>
           ))}
         </ul>
       </div>
@@ -203,7 +204,7 @@ export const Liquids: React.FC<{ report: ScopedReport<Response>; privacy: boolea
       table={
         <>
           <LiquidsTable data={data} privacy={privacy} />
-          <Notes data={data} />
+          <Notes data={data} privacy={privacy} />
         </>
       }
     >
@@ -218,7 +219,7 @@ export const Liquids: React.FC<{ report: ScopedReport<Response>; privacy: boolea
               </div>
             }
           >
-            <Notes data={data} />
+            <Notes data={data} privacy={privacy} />
           </FigureCard>
         </li>
         {PARTS.map((p) => (

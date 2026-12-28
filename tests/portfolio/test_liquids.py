@@ -150,6 +150,27 @@ def test_each_asset_type_splits_by_person_and_then_by_holding(world: UsWorld) ->
     )
 
 
+def test_bank_money_splits_by_person_with_a_huf_on_its_own_and_then_by_account(world: UsWorld) -> None:
+    yesterday = (today_ist() - timedelta(days=1)).isoformat()
+    _bank(world, "2025-04-03", yesterday)
+    _statement(world, HUF)
+    client = world.client()
+    got = client.get("/api/summary-v2").json()
+    bank = got["asset_type_splits"]["Bank"]
+    assert (bank["by"], bank["no_owner_value"], got["no_owner_net_worth"]) == ("person", None, None)
+    assert [(p["label"], p["market_value"]) for p in bank["parts"]] == [
+        ("A", "10005.00"), ("Ravi Sharma HUF", "10005.00"),
+    ]
+    assert [h["label"] for h in got["bank_holders"]] == ["Ravi Sharma HUF"]
+    assert client.get("/api/overview").json()["net_worth"] == client.get("/api/liquids").json()["total"]["value"]
+
+    own = client.get("/api/summary-v2", params={"pan_id": got["people"][0]["pan_id"]}).json()
+    assert own["asset_type_splits"]["Bank"]["by"] == "account"
+    assert [(p["label"], p["market_value"]) for p in own["asset_type_splits"]["Bank"]["parts"]] == [
+        ("HDFC Bank ••1111", "10005.00"),
+    ]
+
+
 def test_attention_lists_what_to_act_on_and_where(world: UsWorld) -> None:
     _statement(world, HUF)
     unpriced = world.instrument("equity", "Beta Ltd", "INE000A01029")

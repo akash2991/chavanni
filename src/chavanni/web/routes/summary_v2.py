@@ -11,6 +11,7 @@ from chavanni.core.analytics.liquids import Amount, build_liquids
 from chavanni.core.analytics.summary import asset_label, filters_by_asset_type, share_pct, thinned
 from chavanni.core.bank.balances import bank_balances
 from chavanni.core.bank.display import masked
+from chavanni.core.bank.money import BANK_LABEL, bank_in_scope, without_pan
 from chavanni.core.clock import today_ist
 from chavanni.core.ledger.cache import LedgerCache
 from chavanni.core.ledger.engine import foreign_holding_breakdowns
@@ -22,7 +23,7 @@ from chavanni.web.presenters import _s, _scope_pan
 from chavanni.web.routes.common import DbDep, get_config, get_ledger_cache
 from chavanni.web.routes.contributions import _in_family_order
 from chavanni.web.routes.portfolio import _scope_holdings, build_overview
-from chavanni.web.schemas import AllocationRowDto, QualityDto
+from chavanni.web.schemas import AllocationRowDto, OverviewResponse, QualityDto
 
 router = APIRouter()
 
@@ -57,6 +58,14 @@ class SummaryPersonDto(BaseModel):
     )
 
 
+class BankHolderDto(BaseModel):
+    """A HUF, or another account holder without a PAN here, with money in the bank."""
+
+    label: str
+    net_worth: str | None
+    share_pct: str | None
+
+
 class AssetPartDto(BaseModel):
     """One person's part of an asset type, or one holding of it."""
 
@@ -74,7 +83,7 @@ class AssetPartDto(BaseModel):
 
 
 class AssetTypeSplitDto(BaseModel):
-    by: str = Field(description="person, or holding when only one person is in view.")
+    by: str = Field(description="person; holding when only one person is in view, and account for their bank money.")
     parts: list[AssetPartDto] = Field(description="Largest first; those without a value last.")
     no_owner_value: str | None = Field(
         default=None, description="What accounts without an owner hold of it: in no part."
@@ -84,6 +93,9 @@ class AssetTypeSplitDto(BaseModel):
 class SummaryV2Response(BaseModel):
     people: list[SummaryPersonDto] = Field(
         description="People with something to show under this asset filter. Empty for one person."
+    )
+    bank_holders: list[BankHolderDto] = Field(
+        description="In the family's net worth, and in no person's row."
     )
     no_owner_net_worth: str | None = Field(
         description="What accounts without an owner hold: in the family's net worth, in no row."
@@ -118,6 +130,7 @@ def get_summary_v2(
     whole = build_overview(ledger_cache, conn, cfg, pan, bucket, _PERIOD)
 
     people: list[SummaryPersonDto] = []
+    holders: list[BankHolderDto] = []
     rows_of: dict[str, tuple[str, list[AllocationRowDto]]] = {}
     no_owner: Decimal | None = None
     if pan is None:
@@ -125,7 +138,7 @@ def get_summary_v2(
         for owner in _in_family_order(ledger, ledger.pans):
             info = ledger.pans[owner]
             own = build_overview(ledger_cache, conn, cfg, owner, bucket, _PERIOD)
-            if own.holdings_count == 0:
+            if own.holdings_count == 0 and own.bank is None:
                 continue
             rows_of[info.pan_id] = (redact_text(info.label), own.allocation_rows)
             share = share_pct(_decimal(own.net_worth), family)
@@ -142,14 +155,29 @@ def get_summary_v2(
                 )
             )
         rest = (family or ZERO) - sum((_decimal(p.net_worth) or ZERO for p in people), ZERO)
+        for label, value in without_pan(bank_in_scope(ledger, bucket=bucket)):
+            share = share_pct(value, family)
+            holders.append(
+                BankHolderDto(
+                    label=redact_text(label),
+                    net_worth=_s(value),
+                    share_pct=None if share is None else f"{share:.1f}",
+                )
+            )
+            rest -= value or ZERO
         # Each person's figure is rounded to the paisa, so a sliver isn't money without an owner.
         no_owner = rest if abs(rest) >= 1 else None
-    if len(rows_of) > 1 or no_owner is not None:
-        splits = {row.label: _by_person(row, rows_of) for row in whole.allocation_rows}
+    if len(rows_of) + len(holders) > 1 or no_owner is not None:
+        splits = {
+            row.label: _by_person(row, rows_of, holders if row.label == BANK_LABEL else [])
+            for row in whole.allocation_rows
+        }
     else:
         splits = _by_holding(ledger_cache, whole.allocation_rows, pan, bucket)
+        _add_accounts(splits, whole)
     return SummaryV2Response(
         people=people,
+        bank_holders=holders,
         no_owner_net_worth=_s(no_owner),
         asset_type_filters=filters_by_asset_type(ledger, held, offered),
         asset_type_splits=splits,
@@ -166,9 +194,11 @@ def _share_text(part: Decimal | None, whole: AllocationRowDto) -> str | None:
 
 
 def _by_person(
-    whole: AllocationRowDto, rows_of: dict[str, tuple[str, list[AllocationRowDto]]]
+    whole: AllocationRowDto,
+    rows_of: dict[str, tuple[str, list[AllocationRowDto]]],
+    holders: list[BankHolderDto],
 ) -> AssetTypeSplitDto:
-    """Each person's own row of this type, as their own Summary shows it."""
+    """Each person's own row of this type, as their own Summary shows it, and any bank holders."""
     own = [
         (pan_id, label, row)
         for pan_id, (label, rows) in rows_of.items()
@@ -177,6 +207,7 @@ def _by_person(
     ]
     figures = set(AssetPartDto.model_fields) & set(AllocationRowDto.model_fields) - {"label"}
     named = sum((_decimal(row.market_value) or ZERO for _id, _label, row in own), ZERO)
+    named += sum((_decimal(h.net_worth) or ZERO for h in holders), ZERO)
     rest = (_decimal(whole.market_value) or ZERO) - named
     return AssetTypeSplitDto(
         by="person",
@@ -190,9 +221,29 @@ def _by_person(
                 )
                 for pan_id, label, row in own
             ]
+            + [_bank_part(h.label, h.net_worth, whole) for h in holders]
         ),
         no_owner_value=_s(rest) if abs(rest) >= 1 else None,
     )
+
+
+def _bank_part(label: str, value: str | None, whole: AllocationRowDto) -> AssetPartDto:
+    return AssetPartDto(
+        label=label,
+        market_value=value,
+        share_pct=_share_text(_decimal(value), whole),
+        unrealized_gain=None,
+        unrealized_gain_pct=None,
+    )
+
+
+def _add_accounts(splits: dict[str, AssetTypeSplitDto], whole: OverviewResponse) -> None:
+    """One person's bank money by account."""
+    row = next((r for r in whole.allocation_rows if r.label == BANK_LABEL), None)
+    if row is None or whole.bank is None:
+        return
+    parts = [_bank_part(a.account, a.balance, row) for a in whole.bank.accounts]
+    splits[BANK_LABEL] = AssetTypeSplitDto(by="account", parts=_largest_first(parts))
 
 
 def _by_holding(

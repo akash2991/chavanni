@@ -594,6 +594,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/net-worth-notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Net Worth Notes */
+        get: operations["get_net_worth_notes_api_net_worth_notes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/summary-v2": {
         parameters: {
             query?: never;
@@ -4071,7 +4088,7 @@ export interface components {
         AssetTypeSplitDto: {
             /**
              * By
-             * @description person, or holding when only one person is in view.
+             * @description person; holding when only one person is in view, and account for their bank money.
              */
             by: string;
             /**
@@ -4204,7 +4221,7 @@ export interface components {
             /** Trend */
             trend: components["schemas"]["BankBalancePointDto"][];
             /** Gaps */
-            gaps: components["schemas"]["BankGapDto"][];
+            gaps: components["schemas"]["chavanni__web__bank_schemas__BankGapDto"][];
             /** Statements */
             statements: components["schemas"]["BankStatementDto"][];
         };
@@ -4545,14 +4562,17 @@ export interface components {
             /** Txn Id */
             txn_id: number;
         };
-        /** BankGapDto */
-        BankGapDto: {
-            /** Start */
-            start: string;
-            /** End */
-            end: string;
-            /** Latest */
-            latest: boolean;
+        /**
+         * BankHolderDto
+         * @description A HUF, or another account holder without a PAN here, with money in the bank.
+         */
+        BankHolderDto: {
+            /** Label */
+            label: string;
+            /** Net Worth */
+            net_worth: string | null;
+            /** Share Pct */
+            share_pct: string | null;
         };
         /** BankHufLinkRequest */
         BankHufLinkRequest: {
@@ -4652,6 +4672,50 @@ export interface components {
         BankImportPreviewResponse: {
             /** Files */
             files: components["schemas"]["BankImportFileDto"][];
+        };
+        /** BankInNetWorthAccountDto */
+        BankInNetWorthAccountDto: {
+            /** Owner */
+            owner: string;
+            /** Account */
+            account: string;
+            /**
+             * Balance
+             * @description As the bank printed it; below 0 when overdrawn.
+             */
+            balance: string | null;
+            /**
+             * As Of
+             * @description The last day its newest statement covers.
+             */
+            as_of: string | null;
+            /** Old */
+            old: boolean;
+        };
+        /**
+         * BankInNetWorthDto
+         * @description The latest printed balance of every bank account in the scope.
+         */
+        BankInNetWorthDto: {
+            /** Value */
+            value: string | null;
+            /**
+             * Old Value
+             * @description Of `value`, what is from old statements.
+             */
+            old_value: string | null;
+            /** Accounts */
+            accounts: components["schemas"]["BankInNetWorthAccountDto"][];
+            /**
+             * Starts
+             * @description Days on the chart when an account's first statement begins, so net worth steps without a gain.
+             */
+            starts: components["schemas"]["BankStartDto"][];
+            /**
+             * Gaps
+             * @description Days on the chart no statement covers: the earlier balance stays.
+             */
+            gaps: components["schemas"]["chavanni__web__schemas__BankGapDto"][];
         };
         /** BankItemDto */
         BankItemDto: {
@@ -5111,6 +5175,13 @@ export interface components {
             unchecked: number;
             /** Unchecked Amount */
             unchecked_amount: string;
+        };
+        /** BankStartDto */
+        BankStartDto: {
+            /** Day */
+            day: string;
+            /** Accounts */
+            accounts: string[];
         };
         /** BankStatementDto */
         BankStatementDto: {
@@ -6513,7 +6584,7 @@ export interface components {
             };
             /**
              * People
-             * @description By `pan_id`. Holdings only, as net worth is.
+             * @description By `pan_id`. Holdings only; bank accounts have their own dates.
              */
             people: {
                 [key: string]: components["schemas"]["DataAgeDto"];
@@ -10417,6 +10488,23 @@ export interface components {
              */
             unknown_interest: string;
         };
+        /** NetWorthNotesResponse */
+        NetWorthNotesResponse: {
+            /** Untold Transfers */
+            untold_transfers: components["schemas"]["UntoldTransferDto"][];
+            /**
+             * Counted Twice
+             * @description What such transfers may add to net worth.
+             */
+            counted_twice: string | null;
+            /**
+             * Counted Nowhere
+             * @description What they may leave out of it.
+             */
+            counted_nowhere: string | null;
+            /** @description Null without a counted US wallet, or when a part of the account isn't known. */
+            us_account: components["schemas"]["UsAccountDto"] | null;
+        };
         /**
          * NewMoneyDto
          * @description Mutual fund purchases and US bank deposits together, in rupees.
@@ -11018,9 +11106,11 @@ export interface components {
             fd_snapshot_value?: string | null;
             /**
              * Us Wallet Value
-             * @description Dollar cash at US brokers, in rupees: in net worth, but not in invested, gain, XIRR or TWR. None without any. See `/api/us-wallet`.
+             * @description Dollar cash at US brokers, in rupees. It is in net worth, invested, gain, XIRR and TWR. None without any. See `/api/us-wallet`.
              */
             us_wallet_value?: string | null;
+            /** @description Bank money: in net worth, but not in invested, gain, XIRR or TWR. None without any account in the scope, and with an asset filter. */
+            bank?: components["schemas"]["BankInNetWorthDto"] | null;
             /**
              * Unpriced Count
              * @description Holdings with no current value, whatever their cost (they are not also counted in cost_unknown_count). Invested and gain leave them out; net worth has no value for them.
@@ -13701,6 +13791,11 @@ export interface components {
              */
             people: components["schemas"]["SummaryPersonDto"][];
             /**
+             * Bank Holders
+             * @description In the family's net worth, and in no person's row.
+             */
+            bank_holders: components["schemas"]["BankHolderDto"][];
+            /**
              * No Owner Net Worth
              * @description What accounts without an owner hold: in the family's net worth, in no row.
              */
@@ -14143,7 +14238,10 @@ export interface components {
         TwrPointDto: {
             /** As Of */
             as_of: string;
-            /** Portfolio Value */
+            /**
+             * Portfolio Value
+             * @description Holdings, dollar cash and bank money that day, as in `net_worth`.
+             */
             portfolio_value: string;
             /** Invested */
             invested: string;
@@ -14154,6 +14252,11 @@ export interface components {
             twr_pct: string | null;
             /** Benchmark Pct */
             benchmark_pct: string | null;
+            /**
+             * Bank Value
+             * @description The bank's part of `portfolio_value`. None before any statement begins.
+             */
+            bank_value?: string | null;
         };
         /** UnconfirmedAccountDto */
         UnconfirmedAccountDto: {
@@ -14420,6 +14523,34 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /**
+         * UntoldTransferDto
+         * @description A family transfer dated after an old balance, which only the other account's statement has.
+         */
+        UntoldTransferDto: {
+            /** Old Owner */
+            old_owner: string;
+            /**
+             * Old Accounts
+             * @description More than one when it isn't printed which it was.
+             */
+            old_accounts: string[];
+            /** Balance As Of */
+            balance_as_of: string;
+            /** Other Owner */
+            other_owner: string;
+            /** Other Account */
+            other_account: string;
+            /** Day */
+            day: string;
+            /** Amount */
+            amount: string;
+            /**
+             * Counted Twice
+             * @description True when the money is in both balances, false when it is in neither.
+             */
+            counted_twice: boolean;
+        };
         /** UpdateDto */
         UpdateDto: {
             /** Version */
@@ -14454,6 +14585,46 @@ export interface components {
             checking: boolean;
             /** @description The newer version, or null when there is none or it isn't known. */
             update?: components["schemas"]["UpdateDto"] | null;
+        };
+        /**
+         * UsAccountDto
+         * @description Shares and dollar cash together, in rupees. Money goes in when it leaves the bank.
+         */
+        UsAccountDto: {
+            /**
+             * Put In
+             * @description GST and charges included; tax collected at source isn't.
+             */
+            put_in: string;
+            /** Taken Out */
+            taken_out: string;
+            /** Value */
+            value: string;
+            /**
+             * Gain
+             * @description value + taken_out - put_in, and the sum of the three parts.
+             */
+            gain: string;
+            /** Shares Gain */
+            shares_gain: string;
+            /**
+             * Cash Gain
+             * @description From the dollar's rate, on the cash still there.
+             */
+            cash_gain: string;
+            /**
+             * Currency Gain
+             * @description The same, on dollars already spent or sent back.
+             */
+            currency_gain: string;
+            /** Cash Value */
+            cash_value: string;
+            /** Cash Cost */
+            cash_cost: string;
+            /** Xirr Pct */
+            xirr_pct: string | null;
+            /** Xirr Annualised */
+            xirr_annualised: boolean;
         };
         /** UsDepositRowDto */
         UsDepositRowDto: {
@@ -14828,6 +14999,24 @@ export interface components {
             error?: string | null;
             /** Tested At */
             tested_at: string;
+        };
+        /** BankGapDto */
+        chavanni__web__bank_schemas__BankGapDto: {
+            /** Start */
+            start: string;
+            /** End */
+            end: string;
+            /** Latest */
+            latest: boolean;
+        };
+        /** BankGapDto */
+        chavanni__web__schemas__BankGapDto: {
+            /** Start */
+            start: string;
+            /** End */
+            end: string;
+            /** Account */
+            account: string;
         };
     };
     responses: never;
@@ -15885,6 +16074,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UsWalletStatementResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_net_worth_notes_api_net_worth_notes_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetWorthNotesResponse"];
                 };
             };
             /** @description Validation Error */

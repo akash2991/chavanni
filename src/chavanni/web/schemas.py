@@ -526,12 +526,52 @@ class AllocationRowDto(BaseModel):
 
 class TwrPointDto(BaseModel):
     as_of: str
-    portfolio_value: str
+    portfolio_value: str = Field(
+        description="Holdings, dollar cash and bank money that day, as in `net_worth`."
+    )
     invested: str
     twr_pct: str | None = Field(
         description="None when no return can be linked in the period (nothing counted was held)."
     )
     benchmark_pct: str | None
+    bank_value: str | None = Field(
+        default=None,
+        description="The bank's part of `portfolio_value`. None before any statement begins.",
+    )
+
+
+class BankInNetWorthAccountDto(BaseModel):
+    owner: str
+    account: str
+    balance: str | None = Field(description="As the bank printed it; below 0 when overdrawn.")
+    as_of: str | None = Field(description="The last day its newest statement covers.")
+    old: bool
+
+
+class BankStartDto(BaseModel):
+    day: str
+    accounts: list[str]
+
+
+class BankGapDto(BaseModel):
+    start: str
+    end: str
+    account: str
+
+
+class BankInNetWorthDto(BaseModel):
+    """The latest printed balance of every bank account in the scope."""
+
+    value: str | None
+    old_value: str | None = Field(description="Of `value`, what is from old statements.")
+    accounts: list[BankInNetWorthAccountDto]
+    starts: list[BankStartDto] = Field(
+        description="Days on the chart when an account's first statement begins, so net worth steps "
+        "without a gain."
+    )
+    gaps: list[BankGapDto] = Field(
+        description="Days on the chart no statement covers: the earlier balance stays."
+    )
 
 
 class RecentEventDto(BaseModel):
@@ -995,8 +1035,15 @@ class OverviewResponse(BaseModel):
     us_wallet_value: str | None = Field(
         default=None,
         description=(
-            "Dollar cash at US brokers, in rupees: in net worth, but not in invested, gain, XIRR or "
-            "TWR. None without any. See `/api/us-wallet`."
+            "Dollar cash at US brokers, in rupees. It is in net worth, invested, gain, XIRR and TWR. "
+            "None without any. See `/api/us-wallet`."
+        ),
+    )
+    bank: BankInNetWorthDto | None = Field(
+        default=None,
+        description=(
+            "Bank money: in net worth, but not in invested, gain, XIRR or TWR. None without any "
+            "account in the scope, and with an asset filter."
         ),
     )
     unpriced_count: int = Field(

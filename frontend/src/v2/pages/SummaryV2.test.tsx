@@ -80,6 +80,7 @@ beforeEach(() => {
     "/api/realized-profit": { fys: [], current_fy: "2026-27", classes: [], total: null, holdings: [], stt_inr: null },
     "/api/summary-v2": {
       people: [person("Asha", "400000.00", "100.0"), person("Ravi", null, null)],
+      bank_holders: [{ label: "Ravi HUF", net_worth: "5000.00", share_pct: "1.2" }],
       no_owner_net_worth: null,
       asset_type_filters: { "Made-up Metals": "some_filter" },
       asset_type_splits: SPLITS,
@@ -117,7 +118,7 @@ describe("SummaryV2", () => {
     expect(card.textContent).toContain("—");
     expect(card.textContent).toContain("No price");
     expect(card.textContent).not.toContain("₹0");
-    expect(within(card).getByRole("img", { name: "Ravi's holdings over the past year" })).toBeTruthy();
+    expect(within(card).getByRole("img", { name: "Ravi's net worth over the past year" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show as table: By person" }));
     const people = screen.getByRole("table", { name: "By person" });
     const ravi = within(people).getByRole("button", { name: "Ravi: open Holdings" }).closest("tr");

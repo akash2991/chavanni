@@ -7,7 +7,13 @@ from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal, localcontext
 
-from chavanni.core.analytics.returns import XirrResult, portfolio_cashflows, returns_left_out, xirr
+from chavanni.core.analytics.returns import (
+    XirrResult,
+    portfolio_cashflows,
+    returns_left_out,
+    wallets_left_out,
+    xirr,
+)
 from chavanni.core.analytics.summary import asset_label, share_pct
 from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND, is_summary_deposit
 from chavanni.core.ledger.fixed_deposits import deposit_terms
@@ -110,14 +116,13 @@ def group_returns(
         left_out = returns_left_out(ledger, replay, pan=pan, bucket=bucket)
         for group, rows in held.items():
             others = {i for i, g in group_of.items() if g != group}
+            excluded = left_out.xirr_ids | others | wallets_left_out(rows)
             valued = [h for h in rows if h.market_value is not None]
             value = sum(
                 (
                     h.market_value
                     for h in valued
-                    if h.market_value is not None
-                    and h.instrument_id not in left_out.xirr_ids
-                    and not h.us_wallet
+                    if h.market_value is not None and h.instrument_id not in excluded
                 ),
                 ZERO,
             )
@@ -126,7 +131,7 @@ def group_returns(
                 pan=pan,
                 bucket=bucket,
                 current_value=value if valued else None,
-                exclude_instruments=left_out.xirr_ids | others,
+                exclude_instruments=excluded,
             )
             counted = left_out.counted_ids({h.instrument_id for h in rows})
             out[group] = GroupReturn(xirr(flows), len(counted - others))

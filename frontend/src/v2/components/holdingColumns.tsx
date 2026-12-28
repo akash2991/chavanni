@@ -124,7 +124,7 @@ const Missing: React.FC<{ why?: string }> = ({ why }) => (
 
 const noGainNote = (row: Row): string =>
   row.holding.us_wallet && row.holding.market_value !== null
-    ? "Cash has no gain or loss"
+    ? "Its cost in rupees isn't known"
     : `Needs ${missingFigureNeed(row.holding)}: not guessed`;
 
 export interface CellContext {

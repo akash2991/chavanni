@@ -95,7 +95,12 @@ export const AssetTypes: React.FC<AssetTypesProps> = ({
     const names = [...(list.current?.querySelectorAll<HTMLElement>("[data-type]") ?? [])];
     names.find((el) => el.dataset.type === label)?.querySelector("button")?.focus({ preventScroll: true });
   };
+  const isBank = row?.label === "Bank";
   const openHoldings = (panId?: string) => {
+    if (isBank) {
+      onNavigate("bank", panId ? { panId } : undefined);
+      return;
+    }
     onSelectBucket((row && breakdown.data?.asset_type_filters[row.label]) ?? "all");
     onNavigate("holdings", panId ? { panId } : undefined);
   };
@@ -110,7 +115,7 @@ export const AssetTypes: React.FC<AssetTypesProps> = ({
         </h3>
         <span className="flex flex-wrap gap-2">
           <Button variant="link" size="sm" onClick={() => openHoldings()}>
-            Open in Holdings →
+            {isBank ? "Open Bank →" : "Open in Holdings →"}
           </Button>
           <Button size="sm" onClick={close}>
             ← All asset types
