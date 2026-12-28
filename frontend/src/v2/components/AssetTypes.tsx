@@ -4,7 +4,7 @@ import type { components } from "../../api/schema";
 import { QualityBadge } from "../../components/common/QualityBadge";
 import { LoadError } from "./LoadError";
 import { Money } from "../../components/money/Money";
-import { Button, Card } from "../../components/ui";
+import { Button, Card, SegmentedControl } from "../../components/ui";
 import { useCurrency } from "../lib/currency";
 import type { ScopedReport } from "../hooks/useLoaded";
 import { chartSwatches } from "../../lib/overview";
@@ -38,7 +38,7 @@ const SECTIONS = {
     age: "investment_types",
   },
   asset: {
-    title: "By asset",
+    title: "By asset type",
     column: "Asset",
     all: "All assets",
     each: "asset",
@@ -47,7 +47,22 @@ const SECTIONS = {
     age: "assets",
   },
 } as const;
-type Section = (typeof SECTIONS)[keyof typeof SECTIONS];
+type By = keyof typeof SECTIONS;
+type Section = (typeof SECTIONS)[By];
+
+const CHOICES: { value: By; label: string }[] = [
+  { value: "investment", label: "Investment type" },
+  { value: "asset", label: "Asset type" },
+];
+const BY_KEY = "chavanni_summary_group_by";
+
+function savedBy(): By {
+  try {
+    return localStorage.getItem(BY_KEY) === "asset" ? "asset" : "investment";
+  } catch {
+    return "investment";
+  }
+}
 
 const share = (row: Row) => (row.pct === null ? "—" : `${row.pct}%`);
 
@@ -76,7 +91,6 @@ const Dot: React.FC<{ at: number }> = ({ at }) => (
 );
 
 interface AssetTypesProps {
-  by: keyof typeof SECTIONS;
   data: OverviewResponse;
   breakdown: ScopedReport<components["schemas"]["SummaryV2Response"]>;
   privacy: boolean;
@@ -84,15 +98,15 @@ interface AssetTypesProps {
   onSelectBucket: (bucket: string) => void;
 }
 
-/** Where the money is: a ring of shares, with a card for each type or asset. One opens to what it is made of. */
+/** Where the money is, by investment type or by asset type: a ring of shares, with a card for each. One opens to what it is made of. */
 export const AssetTypes: React.FC<AssetTypesProps> = ({
-  by,
   data,
   breakdown,
   privacy,
   onNavigate,
   onSelectBucket,
 }) => {
+  const [by, setBy] = useState(savedBy);
   const [opened, setOpened] = useState<string | null>(null);
   const [pointed, setPointed] = useState<string | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -103,6 +117,17 @@ export const AssetTypes: React.FC<AssetTypesProps> = ({
   const at = rows.findIndex((row) => row.label === opened);
   const row = at < 0 ? null : rows[at];
   const shown = rows.find((r) => r.label === pointed) ?? row;
+
+  const choose = (next: By) => {
+    setBy(next);
+    setOpened(null);
+    setPointed(null);
+    try {
+      localStorage.setItem(BY_KEY, next);
+    } catch {
+      // Without storage the choice still works; it only isn't remembered.
+    }
+  };
 
   // The card that was pressed is gone, so the keyboard goes on from the heading.
   const open = (label: string) => {
@@ -175,7 +200,8 @@ export const AssetTypes: React.FC<AssetTypesProps> = ({
   );
   return (
     <CardsOrTable
-      title={section.title}
+      title="What you own"
+      choice={<SegmentedControl label="Group by" size="sm" value={by} onValueChange={choose} items={CHOICES} />}
       table={<div ref={list}>{detail ?? <AssetTypeTable section={section} data={data} privacy={privacy} onOpen={open} />}</div>}
     >
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,4fr)]">

@@ -164,7 +164,7 @@ const Holds: React.FC<{ row: Row; parts: Part[]; colour: string; privacy: boolea
 }) =>
   parts.length === 1 ? (
     <p className="text-sm text-ink-muted">
-      By asset: all of it is <span className="font-semibold text-ink">{parts[0].label}</span>.
+      By asset type: all of it is <span className="font-semibold text-ink">{parts[0].label}</span>.
     </p>
   ) : (
     <Card className="p-3">

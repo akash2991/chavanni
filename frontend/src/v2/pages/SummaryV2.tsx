@@ -160,17 +160,13 @@ const Filled: React.FC<SummaryV2Props> = ({
           onRetry={breakdown.retry}
         />
       )}
-      {(["investment", "asset"] as const).map((by) => (
-        <AssetTypes
-          key={by}
-          by={by}
-          data={data}
-          breakdown={breakdown}
-          privacy={privacy}
-          onNavigate={onNavigate}
-          onSelectBucket={onSelectBucket}
-        />
-      ))}
+      <AssetTypes
+        data={data}
+        breakdown={breakdown}
+        privacy={privacy}
+        onNavigate={onNavigate}
+        onSelectBucket={onSelectBucket}
+      />
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
         <Suspense fallback={<div className="h-64" />}>
           <CashflowChart report={cashflows} themeKey={themeKey} privacy={privacy} />

@@ -16,7 +16,7 @@ test("our Summary works on a phone and a desktop, and gives way to the original"
   for (const width of [360, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`${appServer.url}/#overview`);
-    await expect(page.getByRole("heading", { name: "By investment type" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "What you own" })).toBeVisible();
     const more = page.getByRole("region", { name: "More" }).getByRole("button", { name: "More" });
     if ((await more.getAttribute("aria-expanded")) === "false") await more.click();
     await expect(page.getByRole("heading", { name: "Down the most" })).toBeVisible();
@@ -24,10 +24,10 @@ test("our Summary works on a phone and a desktop, and gives way to the original"
     await addAxeFailures(page, `Summary at ${width}`, failures);
   }
   expect(failures).toEqual([]);
-  await page.getByRole("button", { name: "Show as table: By investment type" }).click();
+  await page.getByRole("button", { name: "Show as table: What you own" }).click();
   await expectFiguresLineUp(page.getByRole("table", { name: "By investment type" }), ["Gain"]);
   await expectPrivacyHidesAmounts(page);
-  await page.getByRole("button", { name: "Show as cards: By investment type" }).click();
+  await page.getByRole("button", { name: "Show as cards: What you own" }).click();
   await expectPrivacyHidesAmounts(page);
 
   // The ring answers where its colour is, not only in its middle.
@@ -58,6 +58,7 @@ test("our Summary works on a phone and a desktop, and gives way to the original"
   await expect(split).toHaveCount(0);
 
   // Gold, however it is held, by the keyboard alone.
+  await choiceIn(page.getByLabel("Group by"), "Asset type").click();
   await page.getByRole("button", { name: "Gold: show what it is made of" }).press("Enter");
   const gold = page.getByRole("table", { name: "Gold, by investment type" });
   await expect(gold).toBeVisible();
@@ -77,7 +78,7 @@ test("our Summary works on a phone and a desktop, and gives way to the original"
   await page.reload();
   await expect(page.getByText("Invested Capital")).toBeVisible();
   await page.getByRole("button", { name: "Show new screens" }).click();
-  await expect(page.getByRole("heading", { name: "By investment type" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What you own" })).toBeVisible();
 });
 
 test("Tax counts every asset type, whatever another page is filtered by", async ({ appServer, context, page }) => {

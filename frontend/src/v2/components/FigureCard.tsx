@@ -65,6 +65,8 @@ export const Fact: React.FC<{ name: string; children: React.ReactNode }> = ({ na
 /** A section that is drawn as cards, with every figure one press away as a table. */
 export const CardsOrTable: React.FC<{
   title: string;
+  /** Which figures are shown, as cards and as a table. */
+  choice?: React.ReactNode;
   note?: React.ReactNode;
   /** Shown with the cards only, when it changes nothing in the table. */
   control?: React.ReactNode;
@@ -72,7 +74,7 @@ export const CardsOrTable: React.FC<{
   cardsNote?: React.ReactNode;
   table: React.ReactNode;
   children: React.ReactNode;
-}> = ({ title, note, control, cardsNote, table, children }) => {
+}> = ({ title, choice, note, control, cardsNote, table, children }) => {
   const [asTable, setAsTable] = useState(false);
   const other = asTable ? "Show as cards" : "Show as table";
   return (
@@ -80,6 +82,7 @@ export const CardsOrTable: React.FC<{
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+          {choice}
           {!asTable && control}
           <Button size="sm" aria-label={`${other}: ${title}`} onClick={() => setAsTable((v) => !v)}>
             {other}

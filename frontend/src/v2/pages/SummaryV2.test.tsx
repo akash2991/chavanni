@@ -146,6 +146,8 @@ const props = (over: Partial<SummaryV2Props> = {}): SummaryV2Props => ({
   data: DATA, panId: "", bucket: "all", privacy: false, themeKey: "t", range: { period: "1Y", setPeriod: vi.fn() },
   ...actions, ...over,
 });
+/** The one section shows the other way to add up the same money. */
+const byAsset = () => fireEvent.click(within(screen.getByLabelText("Group by")).getByText("Asset type"));
 const more = () => screen.getByRole("button", { name: "More" });
 
 describe("SummaryV2", () => {
@@ -211,15 +213,16 @@ describe("SummaryV2", () => {
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Made-up Metals: show what it is made of");
     fireEvent.click(screen.getByRole("button", { name: "Cash: show what it is made of" }));
     // One asset needs no list.
-    expect((await screen.findByText(/all of it is/)).textContent).toBe("By asset: all of it is Liquid.");
+    expect((await screen.findByText(/all of it is/)).textContent).toBe("By asset type: all of it is Liquid.");
     fireEvent.click(within(await screen.findByRole("table", { name: "Cash, by holding" })).getByRole("button", { name: "Made-up Cash" }));
     expect(actions.onNavigate).toHaveBeenLastCalledWith("holdings", { instrumentId: 9 });
   });
 
   it("opens gold to how it is held, with the holdings under each", async () => {
     const { rerender } = render(<SummaryV2 {...props()} />);
-    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(headings.indexOf("By asset")).toBe(headings.indexOf("By investment type") + 1);
+    expect(screen.queryByRole("button", { name: /^Made-up Gold/ })).toBeNull();
+    byAsset();
+    expect(screen.queryByRole("button", { name: /^Made-up Metals/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Made-up Gold: show what it is made of" }));
     const table = await screen.findByRole("table", { name: "Made-up Gold, by investment type" });
     const parts = within(table).getAllByRole("rowheader").map((th) => th.closest("tr")?.textContent);
@@ -243,8 +246,22 @@ describe("SummaryV2", () => {
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Made-up Gold: show what it is made of");
   });
 
+  it("closes what is open when the grouping changes, and remembers the choice", async () => {
+    const { unmount } = render(<SummaryV2 {...props()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Made-up Metals: show what it is made of" }));
+    await screen.findByRole("table", { name: "Made-up Metals, by person" });
+    byAsset();
+    expect(screen.queryByRole("table", { name: "Made-up Metals, by person" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show as table: What you own" }));
+    expect(screen.getByRole("table", { name: "By asset type" }).textContent).toContain("Made-up Gold");
+    unmount();
+    render(<SummaryV2 {...props()} />);
+    expect(screen.getByRole("button", { name: "Made-up Gold: show what it is made of" })).toBeTruthy();
+  });
+
   it("says why a mix or a value isn't known, and never shows zero", async () => {
     render(<SummaryV2 {...props()} />);
+    byAsset();
     fireEvent.click(screen.getByRole("button", { name: "Mix not known: show what it is made of" }));
     const table = await screen.findByRole("table", { name: "Mix not known, by investment type" });
     expect(table.textContent).toContain("No price · What this PMS holds isn't recorded.");
@@ -284,6 +301,7 @@ describe("SummaryV2", () => {
       </CurrencyContext.Provider>
     );
     const { rerender } = render(screenOf(false));
+    byAsset();
     const card = await screen.findByRole("button", { name: "Liquid: show what it is made of" });
     // Net worth depends on it, so the card says so before it is opened.
     expect(screen.getAllByRole("button", { name: /Old bank balance/ })).toHaveLength(1);
@@ -342,8 +360,7 @@ describe("SummaryV2", () => {
 
   it("offers the first steps when there is nothing yet, and asks for no figures", async () => {
     render(<SummaryV2 {...props({ data: { ...DATA, holdings_count: 0 } })} />);
-    expect(screen.queryByText("By investment type")).toBeNull();
-    expect(screen.queryByText("By asset")).toBeNull();
+    expect(screen.queryByText("What you own")).toBeNull();
     expect(await screen.findByRole("link", { name: /Import & export/ })).toBeTruthy();
     expect(fetched.some((url) => url.startsWith("/api/summary-v2"))).toBe(false);
   });

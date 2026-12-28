@@ -49,7 +49,7 @@ const IN_DOLLARS: CurrencyView = {
 };
 const breakdown = { data: null, failed: null, retry: vi.fn() };
 const types = (
-  <AssetTypes by="investment" data={data} breakdown={breakdown} privacy={false} onNavigate={vi.fn()} onSelectBucket={vi.fn()} />
+  <AssetTypes data={data} breakdown={breakdown} privacy={false} onNavigate={vi.fn()} onSelectBucket={vi.fn()} />
 );
 
 describe("US holdings on the new Summary", () => {
@@ -58,7 +58,7 @@ describe("US holdings on the new Summary", () => {
     const card = screen.getByRole("group", { name: "US stocks & ETFs" }).textContent;
     expect(card).toContain("$1,500.00");
     expect(card).toContain("▲ +$500.00 (+50.0%)");
-    fireEvent.click(screen.getByRole("button", { name: "Show as table: By investment type" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show as table: What you own" }));
     const row = screen.getByText("US stocks & ETFs").closest("tr")?.textContent;
     expect(row).toContain("$1,500.00");
     expect(row).toContain("▲ +$500.00 +50.0%");
@@ -68,7 +68,7 @@ describe("US holdings on the new Summary", () => {
   it("follows the currency switch", () => {
     render(<CurrencyContext.Provider value={IN_DOLLARS}>{types}</CurrencyContext.Provider>);
     expect(screen.getByText("$1.5K")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Show as table: By investment type" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show as table: What you own" }));
     expect(screen.getByText("Total").closest("tr")?.textContent).toContain("$1,500.00");
   });
 
