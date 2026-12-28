@@ -72,6 +72,6 @@ def _list(conn: sqlite3.Connection, pan: str | None, *, as_json: bool) -> int:
         ("Assets", found["total_assets"]), ("Loans", found["loans_owed"]),
         ("Lent to family", found["lent_to_family"]), ("Net worth", net_worth),
     ):
-        if value is not None:
+        if value is not None and (label, value) != ("Lent to family", "0.00"):
             print(f"{label}: {value}")
     return 0
