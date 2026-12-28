@@ -22,14 +22,15 @@ ARCHIVE = "archive"
 INCOME = "income"
 SCHEDULE_112A = "schedule-112a"
 TAX_PACK = "tax-pack"
-KINDS = (TRANSACTIONS, ARCHIVE, INCOME, SCHEDULE_112A, TAX_PACK)
+RECURRING = "recurring"
+KINDS = (TRANSACTIONS, ARCHIVE, INCOME, SCHEDULE_112A, TAX_PACK, RECURRING)
 _YEARLY = (INCOME, SCHEDULE_112A, TAX_PACK)
 _ONE_PERSON = (SCHEDULE_112A, TAX_PACK)
 
 
 def add_parser(sub: argparse._SubParsersAction) -> None:
     text = (
-        "Save transactions, income, Schedule 112A, the tax pack or the full archive to a file. The file "
+        "Save transactions, income, Schedule 112A, the tax pack, payments that repeat or the full archive to a file. The file "
         "holds personal data (names, amounts and, in some files, full PANs), so keep it as safe as your "
         "statements. Only you can read it."
     )
@@ -95,6 +96,8 @@ def _build(what: str, cfg: Config, conn: sqlite3.Connection, pan: str | None, fy
         return export_files.transactions_file(conn, pan, sample=sample)
     if what == ARCHIVE:
         return export_files.archive_file(conn, sample=sample)
+    if what == RECURRING:
+        return export_files.recurring_file(conn, pan, sample=sample)
     cache = LedgerCache(cfg.db_path)
     try:
         if what == INCOME:

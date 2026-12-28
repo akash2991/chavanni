@@ -135,8 +135,20 @@ _STEPS = (
         created_at TEXT NOT NULL
     ) STRICT;
     """,
+    # What a person said about a payment that repeats, or doesn't. It holds for its whole series
+    # (`recurring.py`). `every` is "" when it isn't recurring.
+    """
+    CREATE TABLE bank_recurring (
+        txn_id INTEGER PRIMARY KEY REFERENCES bank_transactions(id),
+        kind TEXT NOT NULL,
+        every TEXT NOT NULL,
+        chosen_at TEXT NOT NULL
+    ) STRICT;
+    """,
 )
 BANK_SCHEMA_VERSION = len(_STEPS)
+# Reading works from here on without an upgrade: later steps only add tables that may be missing.
+_OLDEST_READABLE = 3
 
 
 class BankSchemaError(RuntimeError):
@@ -148,6 +160,17 @@ def bank_schema_version(conn: sqlite3.Connection) -> int:
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'bank_meta'"
     ).fetchone()
     return int(get_meta(conn, "schema_version") or 0) if found else 0
+
+
+def bank_tables_readable(conn: sqlite3.Connection) -> bool:
+    """Whether bank data can be read as it is, for commands that must not change it. False without any."""
+    version = bank_schema_version(conn)
+    if version and not _OLDEST_READABLE <= version <= BANK_SCHEMA_VERSION:
+        raise BankSchemaError(
+            "The bank data was saved by another version of Chavanni. Open Bank in this version first, "
+            "or upgrade Chavanni. Nothing was changed."
+        )
+    return version > 0
 
 
 def ensure_bank_schema(conn: sqlite3.Connection) -> None:

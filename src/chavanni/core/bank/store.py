@@ -13,6 +13,7 @@ from decimal import Decimal
 
 from chavanni.core.bank.narration import payee_key
 from chavanni.core.bank.schema import (
+    bank_schema_version,
     bump_revision,
     ensure_bank_schema,
     get_meta,
@@ -27,6 +28,9 @@ PERSON = "person"
 HUF = "huf"
 OTHER = "other"
 SMALL_AMOUNT_KEY = "small_amount_limit"
+NOT_RECURRING = "not_recurring"
+# The version of the bank tables that added these answers. A read-only command can meet an older one.
+_RECURRING_SINCE = 4
 
 
 @dataclass(frozen=True, slots=True)
@@ -413,6 +417,40 @@ def dismiss_loan(conn: sqlite3.Connection, payee: str, dismissed: bool = True) -
         bump_revision(conn)
 
 
+@dataclass(frozen=True, slots=True)
+class RecurringAnswer:
+    # A group of `recurring_payees.py`, or NOT_RECURRING.
+    kind: str
+    # A key of `recurring.EVERY`, or "" with NOT_RECURRING.
+    every: str = ""
+    # Not part of the answer: two that say the same are equal.
+    chosen_at: str = field(default="", compare=False)
+
+
+def load_recurring(conn: sqlite3.Connection) -> dict[int, RecurringAnswer]:
+    if bank_schema_version(conn) < _RECURRING_SINCE:
+        return {}
+    return {
+        int(r[0]): RecurringAnswer(str(r[1]), str(r[2]), str(r[3]))
+        for r in conn.execute("SELECT txn_id, kind, every, chosen_at FROM bank_recurring ORDER BY txn_id")
+    }
+
+
+def set_recurring(conn: sqlite3.Connection, txn_id: int, answer: RecurringAnswer | None) -> None:
+    """Whether the series this payment is part of repeats; None goes back to working it out."""
+    with write_tx(conn):
+        if answer is None:
+            conn.execute("DELETE FROM bank_recurring WHERE txn_id = ?", (txn_id,))
+        else:
+            conn.execute(
+                "INSERT INTO bank_recurring (txn_id, kind, every, chosen_at) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(txn_id) DO UPDATE SET kind = excluded.kind, every = excluded.every, "
+                "chosen_at = excluded.chosen_at",
+                (txn_id, answer.kind, answer.every, now_text()),
+            )
+        bump_revision(conn)
+
+
 @dataclass(slots=True)
 class Decisions:
     """What a person said, by what they said it about. None takes an answer back."""
@@ -423,6 +461,7 @@ class Decisions:
     # A payee's name to a family member.
     names: dict[str, str | None] = field(default_factory=dict)
     dismissed: dict[str, bool] = field(default_factory=dict)
+    recurring: dict[int, RecurringAnswer | None] = field(default_factory=dict)
 
 
 def decide(conn: sqlite3.Connection, new: Decisions) -> Decisions:
@@ -432,9 +471,11 @@ def decide(conn: sqlite3.Connection, new: Decisions) -> Decisions:
         rules = {(r[0], r[1]): r[2] for r in conn.execute("SELECT payee, direction, category FROM bank_rules")}
         names = dict(conn.execute("SELECT name, owner_id FROM bank_names").fetchall())
         dismissed = {r[0] for r in conn.execute("SELECT payee FROM bank_dismissed_loans")}
+        recurring = load_recurring(conn)
         before = Decisions(
             {k: choices.get(k) for k in new.choices}, {k: rules.get(k) for k in new.rules},
             {k: names.get(k) for k in new.names}, {k: k in dismissed for k in new.dismissed},
+            {k: recurring.get(k) for k in new.recurring},
         )
         for txn_id, category in new.choices.items():
             set_choice(conn, txn_id, category)
@@ -444,6 +485,8 @@ def decide(conn: sqlite3.Connection, new: Decisions) -> Decisions:
             set_family_name(conn, name, owner_id)
         for payee, hide in new.dismissed.items():
             dismiss_loan(conn, payee, hide)
+        for txn_id, answer in new.recurring.items():
+            set_recurring(conn, txn_id, answer)
     return before
 
 

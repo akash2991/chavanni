@@ -4,6 +4,7 @@ import { errorText, postJson } from "./bankShared";
 
 type Done = components["schemas"]["BankDoneResponse"];
 export type Decision = components["schemas"]["BankDecisionRequest"];
+export type RecurringAnswer = components["schemas"]["RecurringAnswerRequest"];
 
 interface Notice {
   text: string;
@@ -40,6 +41,7 @@ export function useDecisions(onChanged: () => void) {
       send("/api/bank/decisions", decision, (d) => `${d.changed === 1 ? "1 payment" : `${d.changed} payments`}: ${label}.`),
     answerLoan: (txnId: number, isLoan: boolean) =>
       send("/api/bank/loans", { txn_id: txnId, is_loan: isLoan }, () => (isLoan ? "Saved as a loan." : "Not a loan.")),
+    answerRecurring: (answer: RecurringAnswer, said: string) => send("/api/bank/recurring", answer, () => said),
     undo: (token: string) => send("/api/bank/undo", { token }, () => "Undone."),
   };
 }

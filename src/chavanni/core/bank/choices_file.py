@@ -21,14 +21,20 @@ from typing import Any
 from chavanni.core.bank import categories as cat
 from chavanni.core.bank.huf_links import HufLinkError, link_huf
 from chavanni.core.bank.reconcile import Movement, load_movements
+from chavanni.core.bank.recurring import EVERY
+from chavanni.core.bank.recurring_payees import GROUPS
 from chavanni.core.bank.schema import ensure_bank_schema, get_meta, now_text
 from chavanni.core.bank.store import (
+    NOT_RECURRING,
     SMALL_AMOUNT_KEY,
+    RecurringAnswer,
     dismiss_loan,
+    load_recurring,
     save_links,
     set_choice,
     set_family_name,
     set_payee_rules,
+    set_recurring,
     set_small_amount,
 )
 from chavanni.core.db.connect import write_tx
@@ -49,6 +55,7 @@ FAMILY_NAMES = "family_names"
 HUF_PANS = "huf_pans"
 LIMIT = "small_amount_limit"
 # Added later: a file without them is read as having none.
+RECURRING = "recurring"
 LOANS = "loans"
 PROPERTIES = "properties"
 
@@ -56,6 +63,7 @@ LABELS = {
     CATEGORIES: "Categories you chose", RULES: "Payee rules (loans included)",
     LINKS: "Investment links and rejected matches", NOT_LOANS: "Payees that aren't loans",
     FAMILY_NAMES: "Family names", HUF_PANS: "HUF PAN links", LIMIT: "Small-amount limit",
+    RECURRING: "Payments that repeat, or don't",
     PROPERTIES: "Properties", LOANS: "Loans you owe",
 }
 
@@ -239,6 +247,11 @@ def _choices(conn: sqlite3.Connection) -> Entry:
         ],
         LIMIT: get_meta(conn, SMALL_AMOUNT_KEY),
         PROPERTIES: export_properties(conn, people),
+        RECURRING: [
+            {"payment": payments[txn_id], "kind": a.kind, "every": a.every}
+            # The newest answer about a series counts, so the order is kept.
+            for txn_id, a in sorted(load_recurring(conn).items(), key=lambda r: (r[1].chosen_at, r[0]))
+        ],
         LOANS: export_loans(conn, payments, people),
     }
 
@@ -256,9 +269,12 @@ def read_choices(raw: bytes) -> Entry:
         raise ChoicesFileError("This isn't a file of bank choices.")
     if data.get("version") != VERSION:
         raise ChoicesFileError("Another version of Chavanni wrote this file, in a form this one can't read.")
+    data.setdefault(RECURRING, [])
     data.setdefault(LOANS, [])
     data.setdefault(PROPERTIES, [])
-    for name in (CATEGORIES, RULES, LINKS, NOT_LOANS, FAMILY_NAMES, HUF_PANS, PROPERTIES, LOANS):
+    for name in (
+        CATEGORIES, RULES, LINKS, NOT_LOANS, FAMILY_NAMES, HUF_PANS, RECURRING, PROPERTIES, LOANS,
+    ):
         entries = data.get(name)
         if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
             raise ChoicesFileError(f"The list “{name}” is missing from the file or damaged.")
@@ -316,6 +332,7 @@ def restore_choices(conn: sqlite3.Connection, data: Entry, *, apply: bool) -> Re
         _limit(conn, data, done)
         payments = _Finder(_payments(conn), _PAYMENT)
         _categories(conn, data, done, payments)
+        _recurring(conn, data, done, payments)
         if data[LINKS]:
             _links(conn, data, done, payments)
         _loans(conn, data[PROPERTIES], data[LOANS], done)
@@ -461,6 +478,21 @@ def _categories(conn: sqlite3.Connection, data: Entry, done: Restored, payments:
             found = conn.execute("SELECT category FROM bank_choices WHERE txn_id = ?", (txn_id,)).fetchone()
             if done.note(CATEGORIES, found and found[0], category):
                 set_choice(conn, txn_id, category)
+
+
+def _recurring(conn: sqlite3.Connection, data: Entry, done: Restored, payments: _Finder[int]) -> None:
+    saved = load_recurring(conn)
+    for n, e in enumerate(data[RECURRING], 1):
+        payment, kind, every = _part(e, "payment"), e.get("kind"), e.get("every")
+        txn_id, why = payments.find(payment)
+        if txn_id is None:
+            done.miss(RECURRING, n, why, _about(payment))
+        elif payment["direction"] != cat.OUT or not (
+            (kind == NOT_RECURRING and every == "") or (kind in GROUPS and every in EVERY)
+        ):
+            done.miss(RECURRING, n, "this version has no such answer", _about(payment))
+        elif done.note(RECURRING, saved.get(txn_id), answer := RecurringAnswer(kind, every)):
+            set_recurring(conn, txn_id, answer)
 
 
 def _links(conn: sqlite3.Connection, data: Entry, done: Restored, payments: _Finder[int]) -> None:

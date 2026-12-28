@@ -1350,6 +1350,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bank/recurring": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Recurring
+         * @description What is paid again and again, what may be, what stopped, and what it adds up to.
+         */
+        get: operations["get_recurring_api_bank_recurring_get"];
+        put?: never;
+        /**
+         * Answer Recurring
+         * @description Say that a payment repeats, as what and how often, or that it doesn't. It holds for its series.
+         */
+        post: operations["answer_recurring_api_bank_recurring_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/loans": {
         parameters: {
             query?: never;
@@ -13006,6 +13030,225 @@ export interface components {
             /** Recovery Key */
             recovery_key: string;
         };
+        /** RecurringAnswerRequest */
+        RecurringAnswerRequest: {
+            /** Txn Id */
+            txn_id: number;
+            /** Kind */
+            kind: ("rent" | "loan" | "insurance" | "bills" | "subscriptions" | "help" | "other") | "not_recurring" | null;
+            /** Every */
+            every?: ("monthly" | "quarterly" | "half_yearly" | "yearly") | null;
+        };
+        /** RecurringBehindDto */
+        RecurringBehindDto: {
+            /** Account */
+            account: string;
+            /** Owner Label */
+            owner_label: string;
+            /** Statements End */
+            statements_end: string;
+        };
+        /** RecurringCardDto */
+        RecurringCardDto: {
+            /** Monthly */
+            monthly: string;
+            /** Months */
+            months: number;
+        };
+        /** RecurringCostDto */
+        RecurringCostDto: {
+            /** Monthly */
+            monthly: string;
+            /** Yearly */
+            yearly: string;
+            /** Count */
+            count: number;
+        };
+        /** RecurringDueDto */
+        RecurringDueDto: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "rent" | "loan" | "insurance" | "bills" | "subscriptions" | "help" | "other";
+            /** Day */
+            day: string;
+            /** Amount */
+            amount: string;
+        };
+        /** RecurringGroupDto */
+        RecurringGroupDto: {
+            /** Monthly */
+            monthly: string;
+            /** Yearly */
+            yearly: string;
+            /** Count */
+            count: number;
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "rent" | "loan" | "insurance" | "bills" | "subscriptions" | "help" | "other";
+            /** Committed */
+            committed: boolean;
+        };
+        /** RecurringItemDto */
+        RecurringItemDto: {
+            /**
+             * Id
+             * @description Its newest payment. Send it back to answer about this item.
+             */
+            id: number;
+            /** Name */
+            name: string;
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "rent" | "loan" | "insurance" | "bills" | "subscriptions" | "help" | "other";
+            /**
+             * Kind
+             * @description What a policy covers, where the payments say; else empty.
+             */
+            kind: string;
+            /**
+             * Every
+             * @enum {string}
+             */
+            every: "monthly" | "quarterly" | "half_yearly" | "yearly";
+            /** Latest */
+            latest: string;
+            /**
+             * Average
+             * @description Set when the amount changes each time; the cost then uses it.
+             */
+            average: string | null;
+            /** Several A Month */
+            several_a_month: boolean;
+            /** Monthly Cost */
+            monthly_cost: string;
+            /** Yearly Cost */
+            yearly_cost: string;
+            /** First Paid */
+            first_paid: string;
+            /** Last Paid */
+            last_paid: string;
+            /** Next Expected */
+            next_expected: string | null;
+            /**
+             * Standing
+             * @enum {string}
+             */
+            standing: "on_time" | "missed" | "no_statement" | "stopped";
+            /**
+             * Statements End
+             * @description With `no_statement`: the last day of the statements that would show the payment.
+             */
+            statements_end: string | null;
+            /** Owner Id */
+            owner_id: string;
+            /** Owner Label */
+            owner_label: string;
+            /**
+             * Last Owner Label
+             * @description Who made the last payment, which can be a relative.
+             */
+            last_owner_label: string;
+            /** Confirmed */
+            confirmed: boolean;
+            /**
+             * Why
+             * @enum {string}
+             */
+            why: "" | "too_few" | "own_account" | "maybe_family" | "old_statement" | "unclear";
+            /**
+             * Card Since
+             * @description It stopped, and this person paid card bills since.
+             */
+            card_since: boolean;
+            /** Payment Count */
+            payment_count: number;
+            /** Payments */
+            payments: components["schemas"]["RecurringPaymentDto"][];
+        };
+        /** RecurringMonthDto */
+        RecurringMonthDto: {
+            /** Month */
+            month: string;
+            /** Total */
+            total: string;
+            /** By Group */
+            by_group: {
+                [key: string]: string;
+            };
+            /**
+             * Dues
+             * @description What isn't paid every month.
+             */
+            dues: components["schemas"]["RecurringDueDto"][];
+        };
+        /** RecurringOwnerDto */
+        RecurringOwnerDto: {
+            /** Monthly */
+            monthly: string;
+            /** Yearly */
+            yearly: string;
+            /** Count */
+            count: number;
+            /** Owner Id */
+            owner_id: string;
+            /** Owner Label */
+            owner_label: string;
+        };
+        /** RecurringPaymentDto */
+        RecurringPaymentDto: {
+            /** Txn Id */
+            txn_id: number;
+            /** Day */
+            day: string;
+            /** Amount */
+            amount: string;
+            /** Account */
+            account: string;
+            /** Owner Label */
+            owner_label: string;
+        };
+        /** RecurringResponse */
+        RecurringResponse: {
+            /**
+             * Has Statements
+             * @description Whether this person, or anyone, has a bank statement here.
+             */
+            has_statements: boolean;
+            total: components["schemas"]["RecurringCostDto"] | null;
+            committed: components["schemas"]["RecurringCostDto"] | null;
+            regular: components["schemas"]["RecurringCostDto"] | null;
+            /** Groups */
+            groups: components["schemas"]["RecurringGroupDto"][];
+            /** People */
+            people: components["schemas"]["RecurringOwnerDto"][];
+            /** Months */
+            months: components["schemas"]["RecurringMonthDto"][];
+            /** @description Average card bills a month. They hide what was bought. */
+            card: components["schemas"]["RecurringCardDto"] | null;
+            /**
+             * Behind
+             * @description Accounts whose statements end too early to show new payments.
+             */
+            behind: components["schemas"]["RecurringBehindDto"][];
+            /** Items */
+            items: components["schemas"]["RecurringItemDto"][];
+            /** Maybe */
+            maybe: components["schemas"]["RecurringItemDto"][];
+            /** Stopped */
+            stopped: components["schemas"]["RecurringItemDto"][];
+            /** Dismissed */
+            dismissed: components["schemas"]["RecurringItemDto"][];
+        };
         /** RegisterOptionsRequest */
         RegisterOptionsRequest: {
             /** Bootstrap Token */
@@ -18217,6 +18460,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BankImportCommitResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_recurring_api_bank_recurring_get: {
+        parameters: {
+            query?: {
+                owner?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecurringResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    answer_recurring_api_bank_recurring_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecurringAnswerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankDoneResponse"];
                 };
             };
             /** @description Validation Error */
