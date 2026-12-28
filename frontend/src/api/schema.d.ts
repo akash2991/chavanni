@@ -5043,10 +5043,11 @@ export interface components {
         };
         /**
          * BankFlowDto
-         * @description `income` and `spending` leave out investments, property, what insurers paid, family transfers
+         * @description `income` and `spending` leave out investments, property, loans, what insurers paid, family transfers
          *     and payments that came back.
          *
-         *     income + sold + insurance_in - spending - invested - property_paid + family_net + reversed_in - reversed_out
+         *     income + sold + insurance_in + borrowed - spending - invested - property_paid - repaid + family_net
+         *     + reversed_in - reversed_out
          *     = balance_change.
          */
         BankFlowDto: {
@@ -5067,6 +5068,16 @@ export interface components {
              * @description Claims, maturity money and premiums that insurers paid back.
              */
             insurance_in: string;
+            /**
+             * Borrowed
+             * @description Money a friend or a lender lent.
+             */
+            borrowed: string;
+            /**
+             * Repaid
+             * @description Loans paid back, EMIs with their interest.
+             */
+            repaid: string;
             /** Money In */
             money_in: string;
             /** Money Out */

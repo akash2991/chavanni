@@ -91,19 +91,22 @@ class Flow:
     property_paid: Decimal = ZERO
     # The part of `money_in` that insurers paid: claims and maturity money aren't income.
     insurance_in: Decimal = ZERO
+    # What was borrowed, and what was paid back with its interest, which the bank doesn't tell apart.
+    borrowed: Decimal = ZERO
+    repaid: Decimal = ZERO
     count: int = 0
 
     @property
     def income(self) -> Decimal:
-        return self.money_in - self.sold - self.insurance_in
+        return self.money_in - self.sold - self.insurance_in - self.borrowed
 
     @property
     def spending(self) -> Decimal:
-        return self.money_out - self.invested - self.property_paid
+        return self.money_out - self.invested - self.property_paid - self.repaid
 
     @property  # noqa: V106 -- the Bank route reads it by name
     def left_over(self) -> Decimal:
-        """Money in less money out, without your own investments, property and what insurers paid."""
+        """Money in less money out, without your own investments, property, loans and what insurers paid."""
         return self.income - self.spending
 
     @property
@@ -139,6 +142,10 @@ class Flow:
                 self.property_paid += t.debit
             elif t.category == cat.INSURANCE_IN:
                 self.insurance_in += t.credit
+            elif t.category == cat.BORROWED:
+                self.borrowed += t.credit
+            elif t.category == cat.LOAN_REPAYMENT:
+                self.repaid += t.debit
 
 
 @dataclass(slots=True)
@@ -189,7 +196,7 @@ class CategoryLine:
 
 
 def _group(c: CategoryTotal) -> str:
-    if c.category in (cat.FAMILY, cat.REVERSED, cat.PROPERTY, cat.INSURANCE_IN):
+    if c.category in (cat.FAMILY, cat.REVERSED, cat.PROPERTY, cat.INSURANCE_IN, cat.BORROWED, cat.LOAN_REPAYMENT):
         return MOVED
     if c.category in (cat.INVESTMENTS, cat.INVESTMENT_SOLD):
         return INVESTED

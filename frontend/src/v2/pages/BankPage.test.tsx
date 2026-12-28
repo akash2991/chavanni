@@ -30,7 +30,7 @@ const overview = (more: object = {}) => ({
   small_amount_limit: "1000.00",
   period: { start: "2025-04-01", end: "2025-04-30", missing: [] },
   totals: {
-    income: "90000.00", spending: "4500.00", left_over: "85500.00", sold: "0.00", invested: "3000.00", property_paid: "0.00", insurance_in: "0.00",
+    income: "90000.00", spending: "4500.00", left_over: "85500.00", sold: "0.00", invested: "3000.00", property_paid: "0.00", insurance_in: "0.00", borrowed: "0.00", repaid: "0.00",
     money_in: "90000.00", money_out: "7500.00", family_in: "0.00", family_out: "2000.00",
     family_net: "-2000.00", reversed_in: "0.00", reversed_out: "0.00", balance_change: "80500.00", count: 4,
   },

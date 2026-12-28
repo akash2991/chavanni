@@ -110,10 +110,11 @@ class BankCategoryDto(BaseModel):
 
 
 class BankFlowDto(BaseModel):
-    """`income` and `spending` leave out investments, property, what insurers paid, family transfers
+    """`income` and `spending` leave out investments, property, loans, what insurers paid, family transfers
     and payments that came back.
 
-    income + sold + insurance_in - spending - invested - property_paid + family_net + reversed_in - reversed_out
+    income + sold + insurance_in + borrowed - spending - invested - property_paid - repaid + family_net
+    + reversed_in - reversed_out
     = balance_change.
     """
 
@@ -124,6 +125,8 @@ class BankFlowDto(BaseModel):
     invested: str
     property_paid: str
     insurance_in: str = Field(description="Claims, maturity money and premiums that insurers paid back.")
+    borrowed: str = Field(description="Money a friend or a lender lent.")
+    repaid: str = Field(description="Loans paid back, EMIs with their interest.")
     # Income and spending with investments.
     money_in: str
     money_out: str
