@@ -268,6 +268,8 @@ test("Overview Unrealized P&L stays inside its cell, also for crores", async ({ 
       expect(space, `${figure} at ${width} px`).toBeGreaterThanOrEqual(8);
     }
   }
+  // The page may still be asking again when the test ends.
+  await page.unrouteAll({ behavior: "wait" });
 });
 
 test("Unrealized P&L in crores is not cut off on the narrowest phones", async ({ page }) => {

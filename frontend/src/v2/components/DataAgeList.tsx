@@ -1,8 +1,8 @@
-import React from "react";
+import React, { useState } from "react";
 import type { components } from "../../api/schema";
 import { LoadError } from "../../components/common/LoadError";
 import { OriginalFileButton } from "../../components/sources/OriginalFile";
-import { Badge, Card } from "../../components/ui";
+import { Badge, Button, Card } from "../../components/ui";
 import { useLoaded } from "../../hooks/useLoaded";
 import { formatDayMonth } from "../../lib/istDate";
 import { digitsHidden, HIDDEN } from "./bank/bankText";
@@ -16,6 +16,9 @@ const BASES: Record<string, string> = {
   checked: "checked with the broker's funds statement",
   given: "date you gave",
 };
+
+/** Shown at first: enough for what is oldest or has no date. */
+const FIRST = 8;
 
 const dayText = (s: Source) =>
   s.up_to === null ? "—" : `${formatDayMonth(s.up_to)}${s.days === null ? "" : ` · ${daysAgo(s.days)}`}`;
@@ -52,9 +55,13 @@ export const DataAgeList: React.FC<{ panId: string; token: unknown; privacy: boo
   privacy,
 }) => {
   const qs = panId ? `?${new URLSearchParams({ pan_id: panId })}` : "";
+  const [all, setAll] = useState(false);
   const { data, failed, retry } = useLoaded<DataAge>(`/api/data-age${qs}`, token);
   if (failed) return <LoadError title="How old your data is couldn't be loaded" message={failed} onRetry={retry} />;
   if (!data || data.sources.length === 0) return null;
+  const total = data.sources.length;
+  // One or two hidden rows aren't worth a button.
+  const shown = all || total <= FIRST + 2 ? data.sources : data.sources.slice(0, FIRST);
   return (
     <Card as="section" aria-labelledby="data-age-title" className="space-y-3 p-4 sm:p-5">
       <div className="space-y-0.5">
@@ -65,26 +72,25 @@ export const DataAgeList: React.FC<{ panId: string; token: unknown; privacy: boo
           The last day each statement or export covers, oldest first. Prices have their own dates.
         </p>
       </div>
-      <div className="max-h-96 overflow-auto" tabIndex={0} role="region" aria-label="How old is my data table">
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="How old is my data table">
         <table className="cv-ledger-table" aria-labelledby="data-age-title">
           <thead>
             <tr>
               <th>Source</th>
               <th className="num">Updated</th>
-              <th className="num">Age</th>
             </tr>
           </thead>
           <tbody>
-            {data.sources.map((s, i) => (
+            {shown.map((s, i) => (
               <tr key={i}>
                 <td>
                   <div className="font-semibold">{s.owner || "No owner"}</div>
                   <div>{nameOf(s, privacy)}</div>
                   <Origin source={s} privacy={privacy} />
                 </td>
-                <td className="num whitespace-nowrap">{s.up_to === null ? "—" : formatDayMonth(s.up_to)}</td>
                 <td className="num whitespace-nowrap">
-                  {s.days === null ? "—" : daysAgo(s.days)}
+                  {s.up_to === null ? "—" : formatDayMonth(s.up_to)}
+                  {s.days !== null && <div className="text-xs text-ink-muted">{daysAgo(s.days)}</div>}
                   {s.old && (
                     <div>
                       <Badge>Old</Badge>
@@ -96,6 +102,11 @@ export const DataAgeList: React.FC<{ panId: string; token: unknown; privacy: boo
           </tbody>
         </table>
       </div>
+      {total > FIRST + 2 && (
+        <Button size="sm" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `Show all ${total}`}
+        </Button>
+      )}
     </Card>
   );
 };

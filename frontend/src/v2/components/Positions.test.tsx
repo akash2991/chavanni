@@ -169,7 +169,7 @@ describe("Positions", () => {
   it("names a single holder without a button, and nobody when one person is chosen", async () => {
     await show();
     const funds = table("Mutual funds");
-    expect(within(funds).getByText("Asha")).toBeTruthy();
+    expect(within(funds).getByText(/· Asha$/)).toBeTruthy();
     expect(within(funds).queryByRole("button", { name: /each person's part/ })).toBeNull();
     cleanup();
     await show({ panId: "id-Asha", groups: [{ ...US_GROUP, rows: [row(1, [])] }], holdings: [US] });

@@ -67,6 +67,17 @@ describe("DataAgeList", () => {
     expect(table.textContent).toContain("40 days ago");
     expect(table.textContent).not.toContain("asha.xlsx");
     expect(table.textContent).not.toContain("4321");
-    expect(screen.getAllByRole("cell", { name: "—" })).toHaveLength(2);
+    expect(screen.getAllByRole("cell", { name: "—" })).toHaveLength(1);
+  });
+
+  it("starts with the first rows of a long list and opens to all of them", async () => {
+    const sources = Array.from({ length: 12 }, (_, i) => source({ name: `Sample source ${i + 1}` }));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ ...answer, sources }))));
+    render(<DataAgeList panId="" token={{}} privacy={false} />);
+    const rows = () => screen.getAllByRole("row").length - 1;
+    fireEvent.click(await screen.findByRole("button", { name: "Show all 12" }));
+    expect(rows()).toBe(12);
+    fireEvent.click(screen.getByRole("button", { name: "Show fewer" }));
+    expect(rows()).toBe(8);
   });
 });

@@ -72,6 +72,20 @@ export async function addOverflowFailures(
   }
 }
 
+/** Waits until colours stop changing, for example after a switch to dark: axe would measure one mid-fade. */
+async function coloursSettled(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    // A fade starts in the frame after the change.
+    await frame();
+    await frame();
+    // Not every animation ends: some are paused or follow scrolling.
+    const until = performance.now() + 1000;
+    const fading = () => document.getAnimations().some((a) => a instanceof CSSTransition && a.playState === "running");
+    while (fading() && performance.now() < until) await frame();
+  });
+}
+
 const PAGE_STRUCTURE = ["heading-order", "landmark-one-main"];
 
 export async function addAxeFailures(
@@ -79,6 +93,7 @@ export async function addAxeFailures(
   label: string,
   failures: string[]
 ): Promise<void> {
+  await coloursSettled(page);
   const results = await new AxeBuilder({ page })
     // Base UI's invisible focus guards: they take focus only to pass it to the next control.
     .exclude("[data-base-ui-focus-guard]")

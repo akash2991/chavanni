@@ -58,16 +58,24 @@ const code = ({ holding: h }: Row, privacy: boolean): string =>
     ? "At a US broker"
     : [instrumentKindLabel(h.kind), !privacy && h.fd_reference_masked].filter(Boolean).join(" · "));
 
+/** The one person who holds all of it, or null: then `Holders` names them. */
+const onlyHolder = (row: Row): string | null => {
+  const names = shortNames(row.people.map((p) => p.label));
+  return names.length === 1 && Object.keys(row.gaps).length === 0 ? names[0] : null;
+};
+
 /** Name, badges and the notes that say what is wrong or still due. */
 const Title: React.FC<
-  { row: Row; named?: boolean } & Pick<HoldingGroupProps, "privacy" | "accountName" | "pageRate">
+  { row: Row; named?: boolean } & Pick<HoldingGroupProps, "privacy" | "accountName" | "pageRate" | "family">
 > = ({
   row,
   named = true,
   privacy,
   accountName,
   pageRate,
+  family,
 }) => {
+  const owner = family ? onlyHolder(row) : null;
   const view = useCurrency();
   const h = row.holding;
   const sales = h.unmatched_sales ?? [];
@@ -83,6 +91,7 @@ const Title: React.FC<
       <div className="text-xs text-ink-muted">
         <span className="font-mono-code">{code(row, privacy)}</span>
         {h.sub_category ? ` · ${h.sub_category}` : ""}
+        {owner && ` · ${owner}`}
       </div>
       <UpdatedOn of="holdings" id={h.instrument_id} subject={holdingName(h)} />
       {sales.length > 0 && (
@@ -108,13 +117,10 @@ const Title: React.FC<
   );
 };
 
-/** Who holds it. With more than one person it opens their lines. */
+/** The people who hold it, opening to each one's line. */
 const Holders: React.FC<{ row: Row; open: boolean; onToggle: () => void }> = ({ row, open, onToggle }) => {
   const names = shortNames(row.people.map((p) => p.label));
-  const uneven = Object.keys(row.gaps).length > 0;
-  if (names.length <= 1 && !uneven) {
-    return names.length === 1 ? <div className="text-xs text-ink-muted">{names[0]}</div> : null;
-  }
+  if (names.length <= 1 && Object.keys(row.gaps).length === 0) return null;
   const count = names.length === 1 ? "1 person" : `${names.length} people`;
   return (
     <Button
