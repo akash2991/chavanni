@@ -79,7 +79,7 @@ export const MissingPage: React.FC<{ privacy: boolean }> = ({ privacy }) => {
   const { data, failed, retry } = useLoaded<components["schemas"]["MissingFilesResponse"]>("/api/missing-files", 0);
   const [showDone, setShowDone] = useState(false);
   const blocks = useMemo(() => readMarkdown(data?.text ?? ""), [data]);
-  const title = blocks[0]?.kind === "heading" ? blocks[0].text : "What's still missing";
+  const title = !privacy && blocks[0]?.kind === "heading" ? blocks[0].text : "What's still missing";
   if (failed) return <LoadError title="The list couldn't be opened" message={failed} onRetry={retry} />;
   if (!data) return <p role="status" className="text-sm text-ink-muted">Loading…</p>;
   return (

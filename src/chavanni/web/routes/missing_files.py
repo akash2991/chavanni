@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
+from chavanni.core.log_redaction import mask_pans_in_text
 from chavanni.web.auth import require_full_session
 from chavanni.web.routes.common import DbDep, get_config
 
@@ -23,4 +24,8 @@ def get_missing_files(request: Request, conn: DbDep) -> MissingFilesResponse:
     cfg = get_config(request)
     require_full_session(request, conn, cfg)
     path = cfg.data_dir / FILE_NAME
-    return MissingFilesResponse(text=path.read_text(encoding="utf-8") if path.is_file() else None)
+    if not path.is_file():
+        return MissingFilesResponse(text=None)
+    # Dots in place of the masker's asterisks, which would read as bold.
+    text = mask_pans_in_text(path.read_text(encoding="utf-8")).replace("******", "••••••")
+    return MissingFilesResponse(text=text)

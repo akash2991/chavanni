@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { MissingPage } from "./MissingPage";
 
-const TEXT = `# Still to add
+const TEXT = `# Still to add for Asha
 
 ## 1. Bank
 
@@ -26,7 +26,7 @@ afterEach(() => {
 it("shows what is open, and what was added when asked", async () => {
   answer(TEXT);
   const { container, rerender } = render(<MissingPage privacy={false} />);
-  expect(await screen.findByRole("heading", { level: 1, name: "Still to add" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { level: 1, name: "Still to add for Asha" })).toBeTruthy();
   expect(screen.getByText("2 still open")).toBeTruthy();
   expect(screen.getByText("₹5,000").tagName).toBe("STRONG");
   expect(screen.getByText("A question <img src=x>")).toBeTruthy();
