@@ -21,7 +21,7 @@ from chavanni.core.bank.store import (
 from chavanni.core.bank.summary import account_loops, summarize
 from chavanni.core.db.connect import write_tx
 from tests.bank.world import World
-from tests.support.bank_files import axis_cells
+from tests.support.bank_files import axis_cells, hdfc_cells
 
 
 def upi(name: str, reference: str, note: str = "UPI", address: str = "someone@okaxis") -> str:
@@ -62,6 +62,12 @@ def test_owner_is_the_person_and_a_huf_is_its_own(world: World) -> None:
     assert world.bank([SHOP]).owner_id == world.ids["Asha"]
     plan = world.save(axis_cells([]) + [["1", "01-04-2025", "-", "x", " ", "5", "10005.00", "1"]])
     assert (plan.owner_kind, plan.owner_label) == ("huf", "Ravi Sharma HUF")
+
+
+def test_a_holder_the_bank_misspells_is_the_person_that_name_was_given_to(world: World) -> None:
+    cells = hdfc_cells([("2025-04-03", "SHOP", "", "10", "")], holder="MR ASHAL SHARMAA")
+    set_family_name(world.conn, "Ashal Sharmaa", world.ids["Asha"])
+    assert world.save(cells).owner_label == "Asha"
 
 
 def test_account_numbers_are_not_saved(world: World) -> None:

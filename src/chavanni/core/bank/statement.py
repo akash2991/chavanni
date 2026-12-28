@@ -114,6 +114,9 @@ class BankRow:
     debit: Decimal
     credit: Decimal
     balance: Decimal
+    # HDFC undoes a card payment as a negative withdrawal. It is money in here, but the bank's own
+    # totals count it with the withdrawals.
+    reversal: bool = False
 
     @property
     def signed(self) -> Decimal:
@@ -296,6 +299,9 @@ def _read_row(
         problems.append(f"Row {line}: the date can't be read.")
         return None
     debit, credit = amounts["debit"], amounts["credit"]
+    reversal = min(debit, credit) < ZERO and max(debit, credit) == ZERO
+    if reversal:
+        debit, credit = -credit, -debit
     if debit < ZERO or credit < ZERO or (debit > ZERO) == (credit > ZERO):
         problems.append(f"Row {line}: it must have money going out or coming in, and not both.")
         return None
@@ -309,6 +315,7 @@ def _read_row(
         debit=debit,
         credit=credit,
         balance=amounts["balance"],
+        reversal=reversal,
     )
 
 
@@ -392,10 +399,11 @@ def _check_balances(rows: list[BankRow], opening: Decimal, problems: list[str]) 
 def _check_summary(
     rows: list[BankRow], opening: Decimal, summary: dict[str, Decimal], problems: list[str]
 ) -> None:
-    counts = Counter("debit" if r.debit else "credit" for r in rows)
+    counts = Counter("debit" if bool(r.debit) != r.reversal else "credit" for r in rows)
+    undone = sum((r.debit + r.credit for r in rows if r.reversal), ZERO)
     worked_out = {
-        "debits": ("total money out", sum((r.debit for r in rows), ZERO)),
-        "credits": ("total money in", sum((r.credit for r in rows), ZERO)),
+        "debits": ("total money out", sum((r.debit for r in rows), ZERO) - undone),
+        "credits": ("total money in", sum((r.credit for r in rows), ZERO) - undone),
         "closing": ("closing balance", rows[-1].balance if rows else opening),
         "debit_count": ("number of payments", Decimal(counts["debit"])),
         "credit_count": ("number of receipts", Decimal(counts["credit"])),
