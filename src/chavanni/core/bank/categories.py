@@ -25,6 +25,8 @@ REVERSED = "reversed"
 INVESTMENTS = "investments"
 INVESTMENT_SOLD = "investment_sold"
 LENT = "lent"
+# Towards buying a home or land. Only a person can say so, as it is paid to people and builders alike.
+PROPERTY = "property"
 LOAN_RETURNED = "loan_returned"
 SALARY = "salary"
 OTHER_IN = "other_in"
@@ -50,6 +52,7 @@ CATEGORIES = (
     Category(LOAN_RETURNED, "Loan returned", IN),
     Category(OTHER_IN, "Other money in", IN),
     Category(INVESTMENTS, "Investments", OUT),
+    Category(PROPERTY, "Property", OUT),
     Category("rent", "Rent", OUT),
     Category("food", "Food & groceries", OUT),
     Category("shopping", "Shopping", OUT),
@@ -121,7 +124,8 @@ _BANK_RULES = (
     _rule("refund", IN, r"^CMS/.*CREDIT CARD|^(?:MCD|IPS) REF\b|^IIN/RFND/|^(?:FT-)?BIL/? ?REV|^BIL/ONL/REVERSAL", "A payment sent back"),
     _rule("refund", IN, r"^EXC PYMT", "Extra card payment sent back"),
     _rule("insurance", OUT, r"\bPMSBY\b|\bPMJJBY\b", "Government insurance scheme"),
-    _rule("insurance", OUT, r"\bINB LIFE INSURANCE CORPORAT", "Insurer"),
+    # "TALIC" is Tata AIA Life on a bill payment. "MAX LIFE" may come after the app that collects it.
+    _rule("insurance", OUT, r"\bINB LIFE INSURANCE CORPORAT|^BIL/.*/TALIC_|\bMAX LIFE\b", "Insurer"),
     _rule(MISC, OUT, r"^UPI-LITE-.*ADD MONEY|^UPL/", "UPI Lite top-up for small payments"),
 )
 

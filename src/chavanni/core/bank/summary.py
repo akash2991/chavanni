@@ -87,6 +87,8 @@ class Flow:
     # The parts of `money_in` and `money_out` that came from investments, or went into them.
     sold: Decimal = ZERO
     invested: Decimal = ZERO
+    # The part of `money_out` paid towards buying property.
+    property_paid: Decimal = ZERO
     count: int = 0
 
     @property
@@ -95,11 +97,11 @@ class Flow:
 
     @property
     def spending(self) -> Decimal:
-        return self.money_out - self.invested
+        return self.money_out - self.invested - self.property_paid
 
     @property  # noqa: V106 -- the Bank route reads it by name
     def left_over(self) -> Decimal:
-        """Money in less money out, without your own investments."""
+        """Money in less money out, without your own investments and property."""
         return self.income - self.spending
 
     @property
@@ -131,6 +133,8 @@ class Flow:
             if t.category in (cat.INVESTMENTS, cat.INVESTMENT_SOLD):
                 self.sold += t.credit
                 self.invested += t.debit
+            elif t.category == cat.PROPERTY:
+                self.property_paid += t.debit
 
 
 @dataclass(slots=True)
@@ -181,7 +185,7 @@ class CategoryLine:
 
 
 def _group(c: CategoryTotal) -> str:
-    if c.category in (cat.FAMILY, cat.REVERSED):
+    if c.category in (cat.FAMILY, cat.REVERSED, cat.PROPERTY):
         return MOVED
     if c.category in (cat.INVESTMENTS, cat.INVESTMENT_SOLD):
         return INVESTED

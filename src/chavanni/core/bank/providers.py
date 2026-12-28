@@ -78,7 +78,8 @@ PROVIDERS = (
     _provider("ICICI Direct", (BROKER,), r"^EBA/"),
     # INDmoney was INDwealth before; its funds, US account and deposits are paid under either name.
     _provider("INDmoney", (MUTUAL_FUNDS, US, DEPOSITS), r"IND ?WEALTH|INDMONEYMF"),
-    _provider("INDmoney", (US, MUTUAL_FUNDS, DEPOSITS), r"IND ?MONEY"),
+    # It also collects premiums for an insurer.
+    _provider("INDmoney", (US, MUTUAL_FUNDS, DEPOSITS), r"^(?!.*\bMAX LIFE\b).*IND ?MONEY"),
     _provider("Vested", (US,), r"\bVESTED\b"),
     _provider("Groww", (BROKER, MUTUAL_FUNDS), r"GROWW"),
     _provider("Upstox", (BROKER,), r"UPSTOX"),

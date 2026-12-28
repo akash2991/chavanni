@@ -112,9 +112,11 @@ class BankCategoryDto(BaseModel):
 
 
 class BankFlowDto(BaseModel):
-    """`income` and `spending` leave out investments, family transfers and payments that came back.
+    """`income` and `spending` leave out investments, property, family transfers and payments that
+    came back.
 
-    income + sold - spending - invested + family_net + reversed_in - reversed_out = balance_change.
+    income + sold - spending - invested - property_paid + family_net + reversed_in - reversed_out
+    = balance_change.
     """
 
     income: str
@@ -122,6 +124,7 @@ class BankFlowDto(BaseModel):
     left_over: str
     sold: str
     invested: str
+    property_paid: str
     # Income and spending with investments.
     money_in: str
     money_out: str

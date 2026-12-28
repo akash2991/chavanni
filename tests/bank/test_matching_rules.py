@@ -5,8 +5,9 @@ from __future__ import annotations
 import pytest
 
 from chavanni.core.bank.providers import DEPOSIT_NAME, provider_in
-from chavanni.core.bank.reconcile import BY_AMOUNT
+from chavanni.core.bank.reconcile import BY_AMOUNT, investment_payments
 from chavanni.core.bank.store import save_links
+from chavanni.core.bank.summary import category_lines, summarize
 from chavanni.core.broker_deposits import save_broker_deposits
 from tests.bank.test_reconcile import paid, received, us_deposit
 from tests.bank.world import NOW, World
@@ -210,6 +211,35 @@ def test_public_names_and_bank_wording_are_filed(world: World) -> None:
         paid("2025-05-09", "1500", "CBDT/BANK REFERENCE NO:X1/ONLINE"),
     ], who="Ravi")
     assert [t.category for t in world.book().txns] == ["rent_received", "needs_review", "insurance", "tax"]
+
+
+def test_an_insurers_premium_is_not_an_investment(world: World) -> None:
+    world.bank([
+        paid("2025-05-06", "2500", "UPI-AUTOPAY-INDMONEY-SAMPLEINSURANCE@ICICI-ICIC0DC0099-000000000001-INDMONEY MAX LIFE"),
+        paid("2025-05-07", "2500", "UPI-SAMPLE PAYEE-SAMPLE@UPI-000000000002-AXIS MAX LIFE"),
+        paid("2025-05-08", "2500", "BIL/ONL/000000000003//TALIC_SAMPLE1"),
+        paid("2025-05-09", "2500", "UPI-INDMONEY-SAMPLE@ICICI-ICIC0DC0099-000000000004-PAY"),
+    ])
+    assert filed(world) == ["insurance"] * 3 + ["investments"]
+    assert [t.provider is None for t in world.book().txns] == [True] * 3 + [False]
+
+
+def test_a_property_payment_is_neither_spending_nor_an_investment(world: World) -> None:
+    world.bank([
+        received("2025-05-05", "900000", "NEFT CR-SAMP0000001-SAMPLE EMPLOYER-SALARY"),
+        paid("2025-05-06", "500000", "NEFT DR-SAMP0000001-SAMPLE SELLER-NETBANK, MUM-SAMPN00000000001-FLAT"),
+        paid("2025-05-07", "700", "UPI-SWIGGY-SAMPLE@UPI-000000000002-PAY"),
+    ])
+    assert filed(world)[1] == "needs_review"
+    choose(world, world.book().txns[1].id, "property")
+    assert filed(world)[1] == "property"
+    summary = summarize(world.book().txns)
+    flow = summary.total
+    assert (flow.property_paid, flow.invested, flow.spending) == (500000, 0, 700)
+    assert flow.balance_change == 900000 - 500000 - 700
+    (line,) = [x for x in category_lines(summary, None) if x.total.category == "property"]
+    assert (line.group, line.share) == ("moved", None)
+    assert investment_payments(world.book()) == []
 
 
 IND_WEALTH = "WDL TFR INB Ind Wealth 0000000000001 AT 00001 TOWN"

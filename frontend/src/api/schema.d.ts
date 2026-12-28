@@ -4465,9 +4465,11 @@ export interface components {
         };
         /**
          * BankFlowDto
-         * @description `income` and `spending` leave out investments, family transfers and payments that came back.
+         * @description `income` and `spending` leave out investments, property, family transfers and payments that
+         *     came back.
          *
-         *     income + sold - spending - invested + family_net + reversed_in - reversed_out = balance_change.
+         *     income + sold - spending - invested - property_paid + family_net + reversed_in - reversed_out
+         *     = balance_change.
          */
         BankFlowDto: {
             /** Income */
@@ -4480,6 +4482,8 @@ export interface components {
             sold: string;
             /** Invested */
             invested: string;
+            /** Property Paid */
+            property_paid: string;
             /** Money In */
             money_in: string;
             /** Money Out */

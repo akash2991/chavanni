@@ -44,6 +44,7 @@ export const Totals: React.FC<{ data: BankOverview; privacy: boolean }> = ({ dat
   );
   const apart: [string, React.ReactNode][] = [];
   if (some(t.invested)) apart.push(["Put into investments", money(t.invested)]);
+  if (some(t.property_paid)) apart.push(["Paid towards property", money(t.property_paid)]);
   if (some(t.sold)) apart.push(["Taken out of investments", money(t.sold)]);
   if (some(t.family_out) || some(t.family_in)) apart.push(["Family transfers", outAndIn(t.family_out, t.family_in)]);
   if (some(t.reversed_out) || some(t.reversed_in)) {
