@@ -239,3 +239,23 @@ def test_web_and_command_line_agree_and_nothing_is_written_by_looking(
     assert ASHA not in str(got) and RAVI not in str(got)
     with pytest.raises(argparse.ArgumentTypeError):
         cli._day("2999-01-01")
+
+
+def test_a_pms_from_your_own_csv_is_as_old_as_its_last_value(world: World) -> None:
+    pms = world.conn.execute(
+        "INSERT INTO instruments (kind, name, metadata) VALUES ('custom', 'Sample PMS', '{}')"
+    ).lastrowid
+    imported(world, "sample pms.csv", None, kind="chavanni_csv", instrument=pms)
+    world.conn.execute(
+        "INSERT INTO ledger_events (event_type, account_id, instrument_id, trade_date, quantity, price, amount, "
+        "fees, currency, source_kind, dedup_key, occurrence_index, created_at, import_file_id) "
+        "SELECT 'VALUATION', account_id, instrument_id, '2026-03-31', '10', '600', '6000', '0', 'INR', source_kind, "
+        "'sample-value', 0, created_at, import_file_id FROM ledger_events WHERE instrument_id = ?", (pms,),
+    )
+    # Any other holding keeps its unknown day.
+    before = age(world)
+    assert before.sources[before.holdings[pms][0]].up_to is None
+    world.conn.execute("UPDATE instruments SET metadata = ? WHERE id = ?", ('{"asset_type": "pms"}', pms))
+    found = age(world)
+    source = found.sources[found.holdings[pms][0]]
+    assert (source.up_to, source.basis) == (date(2026, 3, 31), STATED)

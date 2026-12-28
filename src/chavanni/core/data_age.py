@@ -6,7 +6,8 @@ still old. Each source's day comes from the first of these that is known:
 1. a day you gave for the file (`chavanni source-files set-date`), for files that state none;
 2. the end of the period the file itself states, but never after the day it was imported;
 3. a day in the file's name, which is only as good as the name, so it is labelled;
-4. for something typed by hand, the day it was typed; for a PMS, the day its last value is for.
+4. for something typed by hand, the day it was typed; for a PMS typed in or in your own CSV, the
+   day its last value is for.
 
 A tradebook's own end also moves on to the end of the broker's funds statement when that statement
 settles the same trades, which shows that none is missing. A row that adds up several sources has
@@ -64,6 +65,7 @@ _ZERODHA = "zerodha_tradebook"
 _EPF = "epfo_passbook"
 _BANK = "bank_statement"
 _DEPOSITS = "broker_deposits"
+# Your own CSV, and as old as something typed by hand may get.
 _HAND_LIMIT = "chavanni_csv"
 # What a broker's export may state above its table. Every other kind keeps its period when imported.
 _READ_AGAIN = (_ZERODHA, "column_mapping", _DEPOSITS)
@@ -474,8 +476,9 @@ def build_data_age(
             continue
         source = build.held(account_id, instrument_id)
         valued = wanted[instrument_id].price_date
-        if source.basis == TYPED and valued and ledger.instruments[instrument_id].asset_type == PMS:
-            source = replace(source, up_to=valued)
+        own_csv = source.kind == _HAND_LIMIT and source.up_to is None
+        if (source.basis == TYPED or own_csv) and valued and ledger.instruments[instrument_id].asset_type == PMS:
+            source = replace(source, up_to=valued, basis=STATED if own_csv else TYPED)
         rests_on[instrument_id].add(source)
     for wallet in ledger.us_wallets:
         if wallet.instrument_id not in wanted or not wallet.counted or (pan and wallet.owner_pan != pan):
