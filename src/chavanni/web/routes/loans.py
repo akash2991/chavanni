@@ -22,7 +22,15 @@ from chavanni.core.loans import store
 from chavanni.core.loans.entries import Entry
 from chavanni.core.loans.find import possible_payments
 from chavanni.core.loans.from_bank import BankLoan, loans_in_bank
-from chavanni.core.loans.owed import UNKNOWN, Loan, LoanPart, LoanTerms, explain, loan_payee, loans_in_scope
+from chavanni.core.loans.owed import (
+    UNKNOWN,
+    Loan,
+    LoanPart,
+    LoanTerms,
+    explain,
+    loan_payee,
+    loans_in_scope,
+)
 from chavanni.core.loans.properties import change_owners, saved_properties, set_property_value
 from chavanni.core.loans.schema import loan_schema_version
 from chavanni.web.auth import require_full_session

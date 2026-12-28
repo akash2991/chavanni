@@ -307,7 +307,7 @@ def test_a_loan_with_unknown_terms_changes_no_figure_until_its_statement_comes(
         None, None, None, "unknown", None, None,
     )
     assert "doesn't count" in card["explanation"]
-    [told] = mcp_call(client, "get_networth", {})["loans"]
+    [told] = mcp_call(world.cfg, "get_overview", {})["loans"]
     assert (told["owed"], told["how"]) == (None, "unknown")
     capsys.readouterr()
     assert not main(["loans", "list"])

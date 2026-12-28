@@ -17,7 +17,14 @@ test.beforeEach(async ({ context }) => signInWithCreateSession(server, context))
 /** The flat's own panel in Holdings, where its value, owners and costs are. */
 async function openFlat(page: Page) {
   await page.goto(`${server.url}/#holdings`);
-  await page.getByRole("button", { name: /Sample Flat/ }).first().click();
+  // A phone has a card that opens first; a wide screen has a table row.
+  const card = page.getByRole("article", { name: "Sample Flat" });
+  const row = page.getByRole("row", { name: /Sample Flat/ }).getByText("Sample Flat", { exact: true }).first();
+  await expect(card.or(row).first()).toBeVisible();
+  if (await card.isVisible()) {
+    await card.getByRole("button", { name: /^Sample Flat/ }).click();
+    await card.getByRole("button", { name: "View details for Sample Flat" }).click();
+  } else await row.click();
   const flat = page.getByRole("complementary").getByRole("group", { name: "Sample Flat" });
   await expect(flat).toBeVisible();
   return flat;

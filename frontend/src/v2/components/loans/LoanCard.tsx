@@ -76,7 +76,7 @@ export const LoanCard: React.FC<{
         )}
         <PaidBar
           paidName={loan.paid_count > 0 ? `Paid, ${count(loan.paid_count, "payment")}` : "Paid, none linked"}
-          paid={loan.paid}
+          paid={loan.paid_count > 0 ? loan.paid : null}
           left={loan.owed}
           pct={loan.paid_pct}
           privacy={privacy}

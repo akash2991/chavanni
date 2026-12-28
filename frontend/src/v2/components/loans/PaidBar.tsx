@@ -18,7 +18,7 @@ const Part: React.FC<{ name: string; tone: string; value: string | null; privacy
 /** What was paid back against what is left. The bar is dashed when what is left isn't known. */
 export const PaidBar: React.FC<{
   paidName: string;
-  paid: string;
+  paid: string | null;
   leftName?: string;
   left: string | null;
   /** From the server; null when it can't be told. */
@@ -27,7 +27,7 @@ export const PaidBar: React.FC<{
 }> = ({ paidName, paid, leftName = "Still owed", left, pct, privacy }) => (
   <div className="space-y-1.5">
     {pct === null ? (
-      <div aria-hidden className="h-3 rounded-full border border-dashed border-rule-strong" />
+      <div aria-hidden className="h-3 rounded-full border border-dashed border-ink-muted" />
     ) : (
       <div aria-hidden className="flex h-3 overflow-hidden rounded-full bg-chart-2">
         <div className="h-full bg-chart-1" style={{ width: `${pct}%` }} />
@@ -35,7 +35,7 @@ export const PaidBar: React.FC<{
     )}
     <dl className="flex justify-between gap-3">
       <Part name={paidName} tone="bg-chart-1" value={paid} privacy={privacy} />
-      <Part name={leftName} tone={left === null ? "border border-dashed border-rule-strong" : "bg-chart-2"} value={left} privacy={privacy} end />
+      <Part name={leftName} tone={left === null ? "border border-dashed border-ink-muted" : "bg-chart-2"} value={left} privacy={privacy} end />
     </dl>
   </div>
 );
