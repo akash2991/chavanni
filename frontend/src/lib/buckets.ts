@@ -35,3 +35,7 @@ export function topBucket(id: string): string {
 export function bucketLabel(id: string): string {
   return [...ASSET_BUCKETS, ...METAL_BUCKETS].find((b) => b.id === id)?.label ?? id;
 }
+
+export function isBucket(id: string): boolean {
+  return [...ASSET_BUCKETS, ...METAL_BUCKETS].some((b) => b.id === id);
+}

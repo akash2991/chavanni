@@ -46,7 +46,10 @@ const IN_DOLLARS: CurrencyView = {
   choice: "USD",
   usdRate: { rate: 90, date: "2026-12-24", source: "SBI" },
 };
-const types = <AssetTypes data={data} filters={{}} privacy={false} onOpen={vi.fn()} />;
+const breakdown = { data: null, failed: null, retry: vi.fn() };
+const types = (
+  <AssetTypes data={data} breakdown={breakdown} privacy={false} onNavigate={vi.fn()} onSelectBucket={vi.fn()} />
+);
 
 describe("US holdings on the new Summary", () => {
   it("shows an asset type in dollars and the total in rupees", () => {

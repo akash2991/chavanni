@@ -98,9 +98,9 @@ def test_it_is_in_net_worth_and_in_no_return(family: World) -> None:
     for name in ("total_invested", "total_gain", "xirr_pct", "twr_pct"):
         assert getattr(ov, name) == getattr(funds, name)
     rows = {r.label: r for r in ov.allocation_rows}
-    assert rows["Bank accounts"].market_value == "27200.00"
+    assert rows["Bank"].market_value == "27200.00"
     assert sum(D(r.market_value or 0) for r in ov.allocation_rows) == D(ov.net_worth or 0)
-    assert "Bank accounts" not in {r.label for r in funds.allocation_rows}
+    assert "Bank" not in {r.label for r in funds.allocation_rows}
     assert not funds.bank.accounts
 
 
@@ -143,7 +143,7 @@ def test_an_overdrawn_account_lowers_net_worth(world: World) -> None:
     world.bank([("2025-05-01", "A", "", "15000", "")], end=RECENT)
     ov = overview(world)
     assert ov.net_worth == "-5000.00"
-    assert ov.asset_mix == [] or "Bank accounts" not in {s.label for s in ov.asset_mix}
+    assert ov.asset_mix == [] or "Bank" not in {s.label for s in ov.asset_mix}
 
 
 def test_the_familys_rows_add_up_with_the_huf_on_its_own(family: World) -> None:

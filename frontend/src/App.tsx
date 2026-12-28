@@ -33,7 +33,9 @@ import {
 } from "./lib/settingsTabs";
 import { CurrencyContext } from "./lib/currency";
 import { KeepsCurrency } from "./components/money/CurrencySwitch";
-import { bucketLabel } from "./lib/buckets";
+import { bucketLabel, isBucket } from "./lib/buckets";
+import { useLoaded } from "./hooks/useLoaded";
+import type { OverviewNavigate } from "./lib/overview";
 import { panById, panOptionLabel, setKnownPans, splitPanFromHash, splitPanFromSearch } from "./lib/pan";
 import { signInCode, signInWithCode } from "./lib/signInLink";
 import { buildSameOriginUrl } from "./lib/url";
@@ -89,6 +91,9 @@ const ReconcileV2 = lazyPage(() => import("./v2/pages/ReconcileV2").then((m) => 
 const UnitsV2 = lazyPage(() => import("./v2/components/reconcile/Units").then((m) => ({ default: m.Units })));
 const Units = versioned("reconcile", UnitsV2, ReconcilePage);
 const BankPage = lazyPage(() => import("./v2/pages/BankPage").then((m) => ({ default: m.BankPage })));
+const AttentionPage = lazyPage(() =>
+  import("./v2/pages/AttentionPage").then((m) => ({ default: m.AttentionPage }))
+);
 const FilesPage = lazyPage(() => import("./v2/pages/FilesPage").then((m) => ({ default: m.FilesPage })));
 const SettingsPage = lazyPage(() =>
   import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage }))
@@ -112,6 +117,7 @@ function loadPageFile(tab: NavTab) {
   const files: Partial<Record<NavTab, { loadFile: () => Promise<unknown> }>> = {
     overview: screenVersion("overview") === "new" ? SummaryV2 : OverviewPage,
     holdings: screenVersion("holdings") === "new" ? HoldingsV2 : HoldingsPage,
+    attention: AttentionPage,
     health: DataHealthPage,
     tax: TaxPage,
     inbox: InboxPage,
@@ -136,6 +142,7 @@ type RecoveryKeyCreatedResponse = components["schemas"]["RecoveryKeyCreatedRespo
 const TAB_LOADING_LABELS: Record<NavTab, string> = {
   overview: "Loading portfolio & computing returns…",
   holdings: "Loading holdings, lots & transactions…",
+  attention: "Checking what needs your attention…",
   health: "Checking data quality, sources, feeds & backups…",
   tax: "Computing capital gains & income schedules…",
   inbox: "Loading your Inbox…",
@@ -227,6 +234,7 @@ const INITIAL_URL_STATE = (() => {
 
 const NAV_TABS: readonly NavTab[] = [
   "overview",
+  "attention",
   "holdings",
   "health",
   "tax",
@@ -467,8 +475,8 @@ const AppRoot: React.FC = () => {
     setApiDataMode(dataMode);
   }, [dataMode]);
 
-  // Import & export works with the Inbox's data: the files imported so far.
-  const dataTab = tab === "files" ? "inbox" : tab;
+  // Import & export works with the Inbox's data, the files imported so far; Attention with Summary's.
+  const dataTab = tab === "files" ? "inbox" : tab === "attention" ? "overview" : tab;
   const {
     meta,
     overview,
@@ -921,6 +929,7 @@ const AppRoot: React.FC = () => {
       if (now - gChordRef.current < 900) {
         const map: Record<string, NavTab> = {
           o: "overview",
+          a: "attention",
           h: "holdings",
           d: "health",
           t: "tax",
@@ -1028,6 +1037,7 @@ const AppRoot: React.FC = () => {
     const clean = pathPart.replace(/^\/+/, "");
     const map: Record<string, NavTab> = {
       overview: "overview",
+      attention: "attention",
       holdings: "holdings",
       health: "health",
       tax: "tax",
@@ -1083,6 +1093,8 @@ const AppRoot: React.FC = () => {
       setSettingsAccountRequest(null);
       setSettingsInstrumentRequest(null);
     }
+    const linkedBucket = target === "holdings" ? params.get("bucket") : null;
+    if (linkedBucket && isBucket(linkedBucket)) setSelectedBucket(linkedBucket);
     if (target === "holdings" || target === "tax") {
       const inst = params.get("instrument");
       const instId = inst && /^\d+$/.test(inst) ? Number(inst) : null;
@@ -1157,6 +1169,15 @@ const AppRoot: React.FC = () => {
     }
   }, [setBannerError]);
 
+  // Asked again on every page, as a page can fix something without the ledger changing.
+  const attentionQs = new URLSearchParams({ bucket: selectedBucket });
+  if (selectedPan) attentionQs.set("pan_id", selectedPan);
+  const attention = useLoaded<components["schemas"]["AttentionResponse"]>(
+    loadedTabs[dataTab] ? `/api/attention?${attentionQs}` : null,
+    `${dataEpoch}|${tab}`
+  );
+  const attentionCount = attention.data?.items.length ?? 0;
+
   const navBadges = useMemo<Partial<Record<NavTab, NavBadge>>>(() => {
     const out: Partial<Record<NavTab, NavBadge>> = {};
     const staleCount = dataHealth?.freshness_chips?.filter((c) => c.stale).length || 0;
@@ -1186,12 +1207,13 @@ const AppRoot: React.FC = () => {
     if (reconcileMismatches > 0) {
       out.reconcile = { count: reconcileMismatches, tone: "warning" };
     }
+    if (attentionCount > 0) out.attention = { count: attentionCount, tone: "warning" };
     const healthCount = dataHealth?.summary.attention_count || 0;
     if (healthCount > 0) {
       out.health = { count: healthCount, tone: "warning" };
     }
     return out;
-  }, [overview, reconcileRows, loadedTabs.reconcile, dataHealth, pendingReviewCount, otherAlertCount]);
+  }, [overview, reconcileRows, loadedTabs.reconcile, dataHealth, pendingReviewCount, otherAlertCount, attentionCount]);
 
   const closeManualPanel = useCallback(() => {
     setManualPanelOpen(false);
@@ -1476,6 +1498,36 @@ const AppRoot: React.FC = () => {
   const ownerLabel =
     panById(pans, selectedPan)?.label ??
     bankScope.extraOwners?.find((o) => o.value === bankScope.owner)?.label;
+  const navigateFromSummary: OverviewNavigate = (nextTab, extra) => {
+    if (extra?.panId) setSelectedPan(extra.panId);
+    if (extra?.instrumentId) setSelectedInstrumentId(extra.instrumentId);
+    if (extra?.inboxTab === "upload") {
+      openFiles("import");
+      return;
+    }
+    if (extra?.inboxTab) {
+      setInboxSubTab(extra.inboxTab);
+      setInboxSubTabExplicit(true);
+    }
+    if (extra?.settingsTab) setSettingsSubTabRequest(extra.settingsTab);
+    setInboxJob(extra?.inboxJob ?? null);
+    // Notes on Summary that lead here are about units.
+    if (nextTab === "reconcile") setReconcileView("units");
+    setTab(nextTab);
+  };
+  const dismissNote = async (noteKey: string, action: "dismiss" | "snooze") => {
+    try {
+      await apiJson(`/api/notes/${encodeURIComponent(noteKey)}/dismiss`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, snooze_days: 14 }),
+      });
+      await refreshData();
+    } catch (e) {
+      setBannerError(e instanceof Error ? e.message : "Failed to update note");
+    }
+  };
+
   const pagePan = tabDataStaleForChoice ? loadedScopePan : selectedPan;
   const pageBucket = tabDataStaleForChoice ? loadedScopeBucket : selectedBucket;
 
@@ -1738,35 +1790,19 @@ const AppRoot: React.FC = () => {
                 setTab("settings");
               }}
               onEnterSample={handleEnterSample}
-              onNavigate={(nextTab, extra) => {
-                if (extra?.panId) setSelectedPan(extra.panId);
-                if (extra?.instrumentId) setSelectedInstrumentId(extra.instrumentId);
-                if (extra?.inboxTab === "upload") {
-                  openFiles("import");
-                  return;
-                }
-                if (extra?.inboxTab) {
-                  setInboxSubTab(extra.inboxTab);
-                  setInboxSubTabExplicit(true);
-                }
-                if (extra?.settingsTab) setSettingsSubTabRequest(extra.settingsTab);
-                setInboxJob(extra?.inboxJob ?? null);
-                // Notes on Summary that lead here are about units.
-                if (nextTab === "reconcile") setReconcileView("units");
-                setTab(nextTab);
-              }}
-              onDismissNote={async (noteKey, action) => {
-                try {
-                  await apiJson(`/api/notes/${encodeURIComponent(noteKey)}/dismiss`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ action, snooze_days: 14 }),
-                  });
-                  await refreshData();
-                } catch (e) {
-                  setBannerError(e instanceof Error ? e.message : "Failed to update note");
-                }
-              }}
+              onNavigate={navigateFromSummary}
+              onDismissNote={dismissNote}
+            />
+          )}
+
+          {tab === "attention" && overview && (
+            <AttentionPage
+              data={overview}
+              attention={attention}
+              privacy={privacy}
+              onOpenPath={(path) => leavePanel(() => navigateQualityPath(path))}
+              onNavigate={navigateFromSummary}
+              onDismissNote={dismissNote}
             />
           )}
 

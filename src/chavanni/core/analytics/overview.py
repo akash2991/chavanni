@@ -34,7 +34,7 @@ from chavanni.core.analytics.returns import (
     twr_and_series,
 )
 from chavanni.core.analytics.risk_notes import compute_risk_notes
-from chavanni.core.bank.money import BANK_LABEL, bank_total
+from chavanni.core.bank.money import BANK_LABEL, bank_total_on
 from chavanni.core.broker_deposits import BrokerDeposit, BrokerDepositsError, load_broker_deposits
 from chavanni.core.config import Config
 from chavanni.core.jobs import latest_feed_check, latest_feed_data_date
@@ -1208,13 +1208,13 @@ def compute_overview(
             TwrPointData(
                 as_of=p.as_of.isoformat(),
                 portfolio_value=_s(
-                    p.portfolio_value + (bank_total(bank.accounts, p.as_of) or ZERO)
+                    p.portfolio_value + (bank_total_on(bank.accounts, p.as_of) or ZERO)
                 )
                 or "0.00",
                 invested=_s(p.invested) or "0.00",
                 twr_pct=_s(p.twr_pct, 1),
                 benchmark_pct=_s(p.benchmark_pct, 1),
-                bank_value=_s(bank_total(bank.accounts, p.as_of)),
+                bank_value=_s(bank_total_on(bank.accounts, p.as_of)),
             )
             for p in twr_res.points
         ],

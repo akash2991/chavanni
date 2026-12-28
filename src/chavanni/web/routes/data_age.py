@@ -49,7 +49,7 @@ class DataAgeResponse(BaseModel):
     holdings: dict[str, DataAgeDto] = Field(description="By instrument ID.")
     groups: dict[str, DataAgeDto] = Field(description="By `group_id` on Holdings.")
     asset_types: dict[str, DataAgeDto] = Field(description="By label in `allocation_rows`.")
-    people: dict[str, DataAgeDto] = Field(description="By `pan_id`. Holdings only, as net worth is.")
+    people: dict[str, DataAgeDto] = Field(description="By `pan_id`. Holdings only; bank accounts have their own dates.")
     bank_accounts: dict[str, DataAgeDto] = Field(description="By bank account ID.")
 
 

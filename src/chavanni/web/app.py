@@ -46,6 +46,7 @@ from chavanni.web.restore_coordinator import (
 from chavanni.web.routes import (
     alerts,
     analytics,
+    attention,
     auth,
     bank,
     contributions,
@@ -510,6 +511,7 @@ def create_app(
     app.include_router(us_wallet.router)
     app.include_router(net_worth.router)
     app.include_router(summary_v2.router)
+    app.include_router(attention.router)
     app.include_router(data_age.router)
     app.include_router(nps.router)
     app.include_router(tax.instrument_router)

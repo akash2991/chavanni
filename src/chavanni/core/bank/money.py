@@ -15,7 +15,7 @@ from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from chavanni.core.bank.categories import TEST_PAYMENT_MAX
 from chavanni.core.bank.schema import bank_schema_version
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 # What `load_bank_money` reads that can change.
 BANK_MONEY_TABLES = ("bank_accounts", "bank_statements")
-BANK_LABEL = "Bank accounts"
+BANK_LABEL = "Bank"
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,11 +114,23 @@ def bank_in_scope(
     return [b for b in ledger.bank_money if info is not None and b.account.owner_id == info.pan_id]
 
 
-def bank_total(accounts: Iterable[BankMoney], day: date | None = None) -> Decimal | None:
-    """What is known of it, now or at the end of a past day. None when no balance is."""
-    held = [b.balance if day is None else b.on(day) for b in accounts]
-    known = [v for v in held if v is not None]
+class _HasBalance(Protocol):
+    @property
+    def balance(self) -> Decimal | None: ...
+
+
+def _added(values: Iterable[Decimal | None]) -> Decimal | None:
+    known = [v for v in values if v is not None]
     return sum(known, ZERO) if known else None
+
+
+def bank_total(accounts: Iterable[_HasBalance]) -> Decimal | None:
+    """The sum of the balances that are known. None when none is."""
+    return _added(b.balance for b in accounts)
+
+
+def bank_total_on(accounts: Iterable[BankMoney], day: date) -> Decimal | None:
+    return _added(b.on(day) for b in accounts)
 
 
 def for_owners(

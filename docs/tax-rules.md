@@ -516,6 +516,7 @@ Current limitations (not all tax gaps; see code/tests for fixed items):
 | [Segregated portfolio](#corporate-actions-and-transfers) | Main fund keeps whole cost and is marked "Cost not verified"; no NAV split | Splitting main fund's cost by NAV is not done yet | #26 |
 | [Custom assets and bonds](#custom-assets-and-bonds) | Sales left out, reviewed by hand; FY/pack incomplete | No checked rule | #174, #176, #185 |
 | [Foreign shares and dividends](#foreign-shares-and-dividends) | Best effort, always "Not verified"; no Foreign Tax Credit, or foreign ETFs and funds | Cost conversion unsettled | #335 |
+| Dollar cash at a US broker | Its gain or loss as the exchange rate moves shows in gain and returns, but isn't in the tax estimate | No checked rule | — |
 | [Depository short codes](#depository-short-codes) | Read from secondary sources; unpriced market sale left incomplete until broker price | Unverified | #186 |
 
 Other rules match the code: per-FY rate labels and ₹1 L/₹1.25 L exemptions (FY 2024-25 exemption against 10% side first); netting per term/rate then lowest-taxed gains first (both loss orders tried); 1 Apr 2023 s.50AA cutoff; 31-Jan-2018 formula with shipped NSE/BSE list and user override; nil-cost bonus lots; demat FIFO per account; own-account moves and fund mergers non-taxable; SGB interest taxable; PPF exempt; pre-Apr-2020 dividends exempt with s.115BBDA excess per PAN/FY labelled not verified; EPF employee/employer splits, taxable corpus, and unknown splits as above.
