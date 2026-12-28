@@ -33,6 +33,7 @@ from chavanni.core.ledger.engine import (
     price_on,
     price_on_status,
     priced_per_account,
+    property_not_valued,
     replay_checkpoints,
     replay_lots,
     splits_over_held_units,
@@ -65,6 +66,7 @@ from chavanni.core.ledger.quality import (
     GIFT_MATCH_AMBIGUOUS,
     NPS_SCHEME_CHANGE,
     PRICE_MISSING,
+    PROPERTY_NOT_VALUED,
     PROVIDENT_INVESTED_UNKNOWN,
     PURCHASE_DATE_UNKNOWN,
     RETURN_LEFT_OUT_LABELS,
@@ -1125,6 +1127,8 @@ def _scope_return_reasons(
             skey, (lot.instrument_id, pan_arg, aid_arg)
         )
     for inst_id, pan_arg, aid_arg in held_price_scopes.values():
+        if property_not_valued(ledger, inst_id, pan=pan, on=cutoff):
+            base[inst_id].add(PROPERTY_NOT_VALUED)
         pt, fx_missing = latest_price_status(
             ledger,
             inst_id,
@@ -2741,7 +2745,8 @@ def _portfolio_totals_impl(
     wallets = [h.market_value for h in valued if h.us_wallet]
     wallets_without_cost = [h.market_value for h in valued if h.us_wallet and h.cost_basis is None]
     # Invested and gain cover exactly the priced holdings whose cost is known: an unpriced
-    # holding's cost is left out too, never subtracted from the gain as a made-up loss.
+    # holding's cost is left out too, never subtracted from the gain as a made-up loss. A property
+    # without a value of its own counts in invested only.
     eligible = [h for h in valued if h.cost_basis is not None]
     invested: Decimal | None = (
         sum((h.cost_basis for h in eligible if h.cost_basis is not None), ZERO)
@@ -2749,7 +2754,11 @@ def _portfolio_totals_impl(
         else None
     )
     gain: Decimal | None = None
-    if holdings_value is not None and invested is not None and eligible:
+    if (
+        holdings_value is not None
+        and invested is not None
+        and any(h.unrealized_gain is not None for h in eligible)
+    ):
         # Unrealized gain follows the tax cost (which includes a bonus-stripping adjustment),
         # while invested stays what the person paid.
         gain = sum(
@@ -2764,6 +2773,7 @@ def _portfolio_totals_impl(
         (
             h.tax_cost_basis if h.tax_cost_basis is not None else h.cost_basis
             for h in eligible
+            if h.unrealized_gain is not None
         ),
         ZERO,
     )

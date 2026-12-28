@@ -34,6 +34,7 @@ from chavanni.core.bank.store import (
 from chavanni.core.db.connect import write_tx
 from chavanni.core.ledger.engine import load_ledger
 from chavanni.core.loans.file import export_loans, load_loan
+from chavanni.core.loans.properties import export_properties, load_property, parts_come_to_less
 from chavanni.core.loans.store import LoanError
 from chavanni.core.pans import find_person
 
@@ -47,14 +48,15 @@ NOT_LOANS = "not_loans"
 FAMILY_NAMES = "family_names"
 HUF_PANS = "huf_pans"
 LIMIT = "small_amount_limit"
-# Added later: a file without it is read as having none.
+# Added later: a file without them is read as having none.
 LOANS = "loans"
+PROPERTIES = "properties"
 
 LABELS = {
     CATEGORIES: "Categories you chose", RULES: "Payee rules (loans included)",
     LINKS: "Investment links and rejected matches", NOT_LOANS: "Payees that aren't loans",
     FAMILY_NAMES: "Family names", HUF_PANS: "HUF PAN links", LIMIT: "Small-amount limit",
-    LOANS: "Loans you owe",
+    PROPERTIES: "Properties", LOANS: "Loans you owe",
 }
 
 Entry = dict[str, Any]
@@ -80,6 +82,8 @@ class Restored:
     # Different answers here that the file's replace; also counted in `saved`.
     replaced: Counter[str] = field(default_factory=Counter)
     unmatched: list[Unmatched] = field(default_factory=list)
+    # Worth knowing about what was saved.
+    notes: list[str] = field(default_factory=list)
 
     def note(self, kind: str, before: object, now: object) -> bool:
         """Count one entry. True when it has to be saved."""
@@ -234,6 +238,7 @@ def _choices(conn: sqlite3.Connection) -> Entry:
             {"huf": r["huf_id"], "owner": people.get(r["pan_id"], {"id": r["pan_id"]})} for r in hufs
         ],
         LIMIT: get_meta(conn, SMALL_AMOUNT_KEY),
+        PROPERTIES: export_properties(conn, people),
         LOANS: export_loans(conn, payments, people),
     }
 
@@ -252,7 +257,8 @@ def read_choices(raw: bytes) -> Entry:
     if data.get("version") != VERSION:
         raise ChoicesFileError("Another version of Chavanni wrote this file, in a form this one can't read.")
     data.setdefault(LOANS, [])
-    for name in (CATEGORIES, RULES, LINKS, NOT_LOANS, FAMILY_NAMES, HUF_PANS, LOANS):
+    data.setdefault(PROPERTIES, [])
+    for name in (CATEGORIES, RULES, LINKS, NOT_LOANS, FAMILY_NAMES, HUF_PANS, PROPERTIES, LOANS):
         entries = data.get(name)
         if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
             raise ChoicesFileError(f"The list “{name}” is missing from the file or damaged.")
@@ -312,19 +318,23 @@ def restore_choices(conn: sqlite3.Connection, data: Entry, *, apply: bool) -> Re
         _categories(conn, data, done, payments)
         if data[LINKS]:
             _links(conn, data, done, payments)
-        _loans(conn, data[LOANS], done)
+        _loans(conn, data[PROPERTIES], data[LOANS], done)
     return done
 
 
-def restore_loans(conn: sqlite3.Connection, entries: list[Entry], *, apply: bool) -> Restored:
-    """Only loans, such as those of a file written by hand."""
+def restore_loans(
+    conn: sqlite3.Connection, properties: list[Entry], loans: list[Entry], *, apply: bool
+) -> Restored:
+    """Only properties and loans, such as those of a file written by hand."""
     done = Restored()
     with _kept_only_if(apply, conn):
-        _loans(conn, entries, done)
+        _loans(conn, properties, loans, done)
     return done
 
 
-def _loans(conn: sqlite3.Connection, entries: list[Entry], done: Restored) -> None:
+def _loans(
+    conn: sqlite3.Connection, properties: list[Entry], entries: list[Entry], done: Restored
+) -> None:
     def person(named: object) -> str | None:
         if not isinstance(named, str):
             return _find_owner(conn, named)
@@ -333,6 +343,17 @@ def _loans(conn: sqlite3.Connection, entries: list[Entry], done: Restored) -> No
         except ValueError:
             return None
 
+    # First, as a loan can name one.
+    for n, e in enumerate(properties, 1):
+        try:
+            before, now = load_property(conn, e, person)
+        except LoanError as exc:
+            done.miss(PROPERTIES, n, str(exc).removesuffix("."))
+            continue
+        done.note(PROPERTIES, before, now)
+        if parts_come_to_less(now):
+            done.notes.append(f"{LABELS[PROPERTIES]}, entry {n}: its parts come to less than the price, so only "
+                              "the part paid counts.")
     payments = _payments(conn) if entries else []
     for n, e in enumerate(entries, 1):
         try:

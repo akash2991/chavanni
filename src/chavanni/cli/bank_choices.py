@@ -68,6 +68,8 @@ def report(done: Restored, kinds: tuple[str, ...], *, apply: bool) -> int:
     for kind in kinds:
         replaced = f" (replacing {done.replaced[kind]} different)" if done.replaced[kind] else ""
         print(f"{LABELS[kind]}: {verb} {done.saved[kind]}{replaced}, {done.already[kind]} already here")
+    for note in done.notes:
+        print(f"NOTE: {note}")
     for u in done.unmatched:
         about = f" ({u.about})" if u.about else ""
         print(f"NOT RESTORED: {LABELS[u.kind]}, entry {u.number}{about}: {u.why}.")

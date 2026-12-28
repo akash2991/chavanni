@@ -138,7 +138,8 @@ If an entry, edit, or delete would leave a sale larger than the recorded holding
   - **With an interest rate** it is carried forward by the interest and the linked payments, as far as your bank statements go.
   - **With a rate of 0** payments are taken straight off.
   - **Without a rate** it stays as it was and says **Estimated**, because how much of an EMI was interest isn't known. Chavanni never guesses a rate.
-- **A house:** add it in **Import & export → Add** as a custom asset of the type Property. Each owner adds a purchase with their part as the quantity, such as 0.6, the whole house's price as the price, and their part of stamp duty, registration and other costs as the fees. If it was paid in parts, add each part on its day. Until you add a valuation, it is shown at its purchase price with that date.
+- **A house:** add it in **Import & export → Add** as a custom asset of the type Property. Each owner adds a purchase with their part as the quantity, such as 0.6, the whole house's price as the price, and their part of stamp duty, registration and other costs as the fees. If it was paid in parts, add each part on its day. [`chavanni loans load`](cli-and-mcp.md#loans-file) does all of this from a file.
+- **What a house is worth:** until you add a valuation, it counts at its purchase price, marked **Property not valued yet**. Invested includes what it cost, but gain, XIRR and TWR leave it out, so stamp duty and other costs don't look like a loss. One owner's valuation of the whole house (quantity 1) counts for every owner by share.
 - **A loan inside the family** cancels out in the family's net worth: one member owes it, the other is owed it.
 
 ## Quality and Reconcile

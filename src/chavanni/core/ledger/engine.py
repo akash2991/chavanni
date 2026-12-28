@@ -39,6 +39,7 @@ from chavanni.core.ledger.account_links import (
 )
 from chavanni.core.ledger.account_links import account_role as _account_role
 from chavanni.core.ledger.action_rows import ACTION_WORDS_RE, settle_replaced_share_rows
+from chavanni.core.ledger.asset_types import PROPERTY
 from chavanni.core.ledger.cash import CASH_LEDGER_KINDS, FIXED_DEPOSIT_KIND, is_summary_deposit
 from chavanni.core.ledger.epf_passbook import apply_passbook_rows
 from chavanni.core.ledger.exit_loads import load_fund_exit_loads
@@ -9500,10 +9501,67 @@ def _custom_candidates(
     return cleaned
 
 
-def custom_value_is_stated(ledger: Ledger, instrument_id: int, day: date) -> bool:
-    """Whether a custom asset's price of that day was entered as its value, not taken from a trade."""
-    accounts = _custom_candidates(ledger, instrument_id).values()
-    return any(days[day]["stated"] for days in accounts if day in days)
+def _property_is_shared(ledger: Ledger, instrument_id: int) -> bool:
+    """Whether a property's units are its owners' shares of one whole, such as 0.6 and 0.4."""
+    inst = ledger.instruments.get(instrument_id)
+    if inst is None or inst.asset_type != PROPERTY or inst.isin:
+        return False
+    key = ("property_is_shared", instrument_id)
+    cached = ledger.memo.get(key)
+    if cached is None:
+        bought = sum(
+            (
+                abs(ev.quantity)
+                for ev in ledger.events
+                if ev.instrument_id == instrument_id and ev.event_type in ("BUY", "OPENING_LOT")
+            ),
+            ZERO,
+        )
+        cached = ledger.memo[key] = bought <= 1
+    return cached
+
+
+def property_not_valued(
+    ledger: Ledger, instrument_id: int, *, pan: str | None = None, on: date | None = None
+) -> bool:
+    """Whether a property has only the price paid for it, which says nothing about a gain or loss."""
+    inst = ledger.instruments.get(instrument_id)
+    if inst is None or inst.asset_type != PROPERTY:
+        return False
+    day = on or ledger.as_of
+    stated: list[bool] = []
+    for aid, days in _custom_candidates(ledger, instrument_id).items():
+        acc = ledger.accounts.get(aid)
+        if pan and not _property_is_shared(ledger, instrument_id) and (acc is None or acc.owner_pan != pan):
+            continue
+        known = [d for d in days if d <= day]
+        if known:
+            stated.append(any(days[d]["stated"] for d in known))
+    if not stated:
+        return False
+    return not (any(stated) if _property_is_shared(ledger, instrument_id) else all(stated))
+
+
+def _with_shared_value(
+    by_acc: dict[int, dict[date, dict[str, list]]],
+) -> dict[int, dict[date, dict[str, list]]]:
+    """One owner's value of the whole property counts for every owner. From then on, what was paid
+    for a part no longer says what the property is worth."""
+    stated: dict[date, list] = defaultdict(list)
+    for days in by_acc.values():
+        for day, entry in days.items():
+            if entry["stated"]:
+                stated[day].extend(entry["stated"])
+    if not stated:
+        return by_acc
+    first = min(stated)
+    return {
+        aid: {
+            **{d: e for d, e in days.items() if d < first},
+            **{d: {"stated": values, "trade": []} for d, values in stated.items()},
+        }
+        for aid, days in by_acc.items()
+    }
 
 
 def _resolve_custom_day(
@@ -9625,6 +9683,8 @@ def _custom_price_series(
     if cached is not None:
         return cached
     candidates = _custom_candidates(ledger, instrument_id)
+    if _property_is_shared(ledger, instrument_id):
+        candidates = _with_shared_value(candidates)
 
     # Every account's own day entries, merged per scope (per account without an ISIN, per
     # person with one) before choosing each day's stated value or trade price.
@@ -11419,9 +11479,11 @@ def _holdings(
                 day_chg = (display_pt.price - prev_price) * valued_units
                 day_chg_pct = (display_pt.price - prev_price) / prev_price * HUNDRED
 
+        # At the price paid, buying costs would show as a loss.
+        gain_known = not property_not_valued(ledger, inst_id, pan=pan)
         unrealized = (
             (market_val - tax_cost_basis)
-            if market_val is not None and tax_cost_basis is not None
+            if market_val is not None and tax_cost_basis is not None and gain_known
             else None
         )
         unrealized_pct = (
@@ -11433,7 +11495,7 @@ def _holdings(
         )
         paid_unrealized = (
             (market_val - cost_basis)
-            if market_val is not None and cost_basis is not None
+            if market_val is not None and cost_basis is not None and gain_known
             else None
         )
         paid_unrealized_pct = (

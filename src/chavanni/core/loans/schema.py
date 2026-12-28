@@ -51,6 +51,13 @@ _STEPS = (
         linked INTEGER NOT NULL CHECK (linked IN (0, 1))
     ) STRICT;
     """,
+    # A property of the loans file, as it was given; the ledger has its purchases.
+    """
+    CREATE TABLE property_entries (
+        instrument_id INTEGER PRIMARY KEY,
+        entry TEXT NOT NULL
+    ) STRICT;
+    """,
 )
 LOAN_SCHEMA_VERSION = len(_STEPS)
 # Every table that can change what is owed; `loan_meta` only has the version.

@@ -860,10 +860,12 @@ def compute_overview(
             {
                 "cost": ZERO,
                 "adj": ZERO,
-                "known_val": ZERO,
+                "gain": ZERO,
+                "gain_cost": ZERO,
                 "val": ZERO,
                 "day": ZERO,
                 "known": ZERO,
+                "gain_known": ZERO,
                 "unknown": ZERO,
                 "unknown_val": ZERO,
                 "unpriced": ZERO,
@@ -887,7 +889,11 @@ def compute_overview(
                 entry["known"] += Decimal("1")
                 entry["cost"] += h.cost_basis
                 entry["adj"] += h.bonus_stripping_adjustment
-                entry["known_val"] += h.market_value
+                # A property without a value of its own has a cost but no gain.
+                if h.unrealized_gain is not None:
+                    entry["gain_known"] += Decimal("1")
+                    entry["gain"] += h.unrealized_gain
+                    entry["gain_cost"] += h.cost_basis + h.bonus_stripping_adjustment
         if h.market_value is not None and h.day_change is not None:
             entry["day_has"] += Decimal("1")
             entry["day"] += h.day_change
@@ -899,9 +905,8 @@ def compute_overview(
     tot_v = sum((v["val"] for v in alloc_map.values()), ZERO) + (bank.value or ZERO)
     for lbl, d in sorted(alloc_map.items(), key=lambda x: x[1]["val"], reverse=True):
         any_known = d["known"] > ZERO
-        tax_cost = d["cost"] + d["adj"]
-        ug = (d["known_val"] - tax_cost) if any_known else None
-        ug_pct = (ug / tax_cost * HUNDRED) if ug is not None and tax_cost > ZERO else None
+        ug = d["gain"] if d["gain_known"] > ZERO else None
+        ug_pct = (ug / d["gain_cost"] * HUNDRED) if ug is not None and d["gain_cost"] > ZERO else None
         pct = (d["val"] / tot_v * HUNDRED) if d["priced"] > ZERO and tot_v > ZERO else None
         row_quality = figure_quality(
             "allocation",

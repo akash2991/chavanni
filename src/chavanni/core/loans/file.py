@@ -10,17 +10,15 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from datetime import date
-from decimal import Decimal, InvalidOperation
-from typing import Any
+from decimal import Decimal
 
 from chavanni.core.clock import today_ist
 from chavanni.core.db.connect import write_tx
+from chavanni.core.loans.entries import Entry, day_of, entries_of, list_of, number_of, text_of
 from chavanni.core.loans.owed import LoanTerms, load_loans
 from chavanni.core.loans.schema import ensure_loan_schema, loan_schema_version
 from chavanni.core.loans.store import LoanError, save_loan, set_balance, set_payee, set_payments
 
-Entry = dict[str, Any]
 # Every payment with what names it, as `choices_file` writes them.
 Payments = Sequence[tuple[int, Entry]]
 # Finds a person's `pan_id` from a label or an exported person.
@@ -78,45 +76,6 @@ def _said(conn: sqlite3.Connection, loan_id: int) -> list[tuple[int, bool]]:
     ]
 
 
-def _text(entry: Entry, name: str) -> str:
-    value = entry.get(name)
-    if not isinstance(value, str) or not value.strip():
-        raise LoanError(f"“{name}” is missing.")
-    return value.strip()
-
-
-def _day(entry: Entry, name: str) -> date:
-    try:
-        return date.fromisoformat(str(entry.get(name)))
-    except ValueError as exc:
-        raise LoanError(f"“{name}” isn't a date such as 2026-04-30.") from exc
-
-
-def _number(entry: Entry, name: str) -> Decimal:
-    value = entry.get(name)
-    # A JSON number with decimals is read as a binary float, which can't hold every amount.
-    if not isinstance(value, str | int) or isinstance(value, bool):
-        raise LoanError(f'“{name}” must be a number in quotes, such as "1500000.50".')
-    try:
-        return Decimal(str(value).replace(",", ""))
-    except InvalidOperation as exc:
-        raise LoanError(f"“{name}” isn't a number.") from exc
-
-
-def _list(entry: Entry, name: str) -> list[Any]:
-    value = entry.get(name) or []
-    if not isinstance(value, list):
-        raise LoanError(f"“{name}” must be a list.")
-    return value
-
-
-def _entries(entry: Entry, name: str) -> list[Entry]:
-    value = _list(entry, name)
-    if not all(isinstance(e, dict) for e in value):
-        raise LoanError(f"“{name}” is damaged.")
-    return value
-
-
 def _terms(conn: sqlite3.Connection, e: Entry, find_person: FindPerson) -> LoanTerms:
     def person(value: object) -> str:
         found = find_person(value)
@@ -128,14 +87,14 @@ def _terms(conn: sqlite3.Connection, e: Entry, find_person: FindPerson) -> LoanT
     if months is not None and (not isinstance(months, int) or isinstance(months, bool)):
         raise LoanError("“term_months” must be a whole number.")
     return LoanTerms(
-        lender=_text(e, "lender"),
+        lender=text_of(e, "lender"),
         lender_id=None if e.get("family_lender") is None else person(e["family_lender"]),
-        kind=_text(e, "kind"), amount=_number(e, "amount"), start=_day(e, "start_date"),
-        borrowers=tuple((person(b.get("person")), _number(b, "share")) for b in _entries(e, "borrowers")),
-        rate=None if e.get("rate") is None else _number(e, "rate"), term_months=months,
-        emi=None if e.get("emi") is None else _number(e, "emi"),
-        property_id=None if e.get("property") is None else _property(conn, _text(e, "property")),
-        note=str(e.get("note") or ""), closed_on=None if e.get("closed_on") is None else _day(e, "closed_on"),
+        kind=text_of(e, "kind"), amount=number_of(e, "amount"), start=day_of(e, "start_date"),
+        borrowers=tuple((person(b.get("person")), number_of(b, "share")) for b in entries_of(e, "borrowers")),
+        rate=None if e.get("rate") is None else number_of(e, "rate"), term_months=months,
+        emi=None if e.get("emi") is None else number_of(e, "emi"),
+        property_id=None if e.get("property") is None else _property(conn, text_of(e, "property")),
+        note=str(e.get("note") or ""), closed_on=None if e.get("closed_on") is None else day_of(e, "closed_on"),
     )
 
 
@@ -149,8 +108,8 @@ def _property(conn: sqlite3.Connection, name: str) -> int:
 
 
 def _find_payment(payments: Payments, entry: Entry) -> int:
-    day, amount = _day(entry, "date"), _number(entry, "amount")
-    balance = _number(entry, "balance") if entry.get("balance") else None
+    day, amount = day_of(entry, "date"), number_of(entry, "amount")
+    balance = number_of(entry, "balance") if entry.get("balance") else None
     wanted = {n: entry[n] for n in _NAMES if entry.get(n)} | {"date": day.isoformat(), "direction": "out"}
     fits = [
         (txn_id, p)
@@ -186,12 +145,12 @@ def load_loan(
         ).fetchone()
         before = _state(conn, found[0]) if found else None
         loan_id = save_loan(conn, terms, found[0] if found else None)
-        for b in _entries(e, "balances"):
-            set_balance(conn, loan_id, _day(b, "as_of"), _number(b, "balance"))
-        for payee in _list(e, "payees"):
+        for b in entries_of(e, "balances"):
+            set_balance(conn, loan_id, day_of(b, "as_of"), number_of(b, "balance"))
+        for payee in list_of(e, "payees"):
             set_payee(conn, loan_id, str(payee), True)
         for name, linked in (("payments", True), ("not_payments", False)):
-            for p in _entries(e, name):
+            for p in entries_of(e, name):
                 try:
                     set_payments(conn, loan_id, [_find_payment(payments, p)], linked)
                 except LoanError as exc:

@@ -23,7 +23,7 @@ class LoanError(ValueError):
     """Why a loan can't be saved, in words for the person."""
 
 
-def _amount(value: Decimal, what: str, *, zero: bool = False) -> None:
+def check_amount(value: Decimal, what: str, *, zero: bool = False) -> None:
     if not value.is_finite() or value < 0 or (value == 0 and not zero) or value > _MAX_AMOUNT:
         raise LoanError(f"{what} isn't a possible amount.")
     if value != value.quantize(Decimal("0.01")):
@@ -36,7 +36,7 @@ def _check(conn: sqlite3.Connection, t: LoanTerms) -> None:
         raise LoanError("Say who lent the money.")
     if t.kind not in KINDS:
         raise LoanError(f"The kind of loan is one of: {', '.join(KINDS)}.")
-    _amount(t.amount, "The amount borrowed")
+    check_amount(t.amount, "The amount borrowed")
     if t.start > today:
         raise LoanError("The start date is in the future.")
     if t.closed_on is not None and not t.start <= t.closed_on <= today:
@@ -46,7 +46,7 @@ def _check(conn: sqlite3.Connection, t: LoanTerms) -> None:
     if t.term_months is not None and not 1 <= t.term_months <= _MAX_TERM_MONTHS:
         raise LoanError(f"The term must be from 1 to {_MAX_TERM_MONTHS} months.")
     if t.emi is not None:
-        _amount(t.emi, "The EMI")
+        check_amount(t.emi, "The EMI")
     owners = [owner for owner, _ in t.borrowers]
     known = {str(r[0]) for r in conn.execute("SELECT pan_id FROM pans")}
     if not owners or len(set(owners)) != len(owners) or not set(owners) <= known:
@@ -141,7 +141,7 @@ def set_balance(conn: sqlite3.Connection, loan_id: int, day: date, balance: Deci
                 "DELETE FROM loan_balances WHERE loan_id = ? AND as_of = ?", (loan_id, day.isoformat())
             )
             return
-        _amount(balance, "The balance", zero=True)
+        check_amount(balance, "The balance", zero=True)
         if not loan["start_date"] <= day.isoformat() <= today_ist().isoformat():
             raise LoanError("The balance's date must be between the loan's start and today.")
         conn.execute(

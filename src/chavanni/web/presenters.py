@@ -25,6 +25,7 @@ from chavanni.core.ledger.engine import (
     latest_price,
     open_lot_tax_context,
     priced_per_account,
+    property_not_valued,
     provident_valuation_note,
     scheme_class_on,
 )
@@ -527,6 +528,7 @@ def _lot_figures(
         ledger, lot, price=price, scheme_basis=scheme_basis
     )
     known = lot.cost_known
+    gain_value = None if property_not_valued(ledger, lot.instrument_id, pan=lot.owner_pan) else mv
     return {
         "acq_date": lot.acq_date.isoformat() if lot.acquired_known else None,
         "unit_cost": (_s(lot.unit_cost) or "0.00") if known else None,
@@ -538,7 +540,7 @@ def _lot_figures(
         "paid_unit_cost": (_s(lot.paid_unit_cost) or "0.00") if known else None,
         "bonus_stripping_adjustment": _s(lot.bonus_stripping_adjustment) or "0.00",
         "bonus_stripping_note": lot.bonus_stripping_note,
-        "paid_unrealized_gain": _s(lot.paid_unrealized_gain(mv)),
+        "paid_unrealized_gain": _s(lot.paid_unrealized_gain(gain_value)),
         "holding_days": decision.holding_days if decision else None,
         "holding_from": decision.holding_from.isoformat() if decision else None,
         "term_status": decision.term if decision else None,
@@ -547,7 +549,7 @@ def _lot_figures(
         if is_foreign_currency(inst_lot)
         else None,
         "market_value": _s(mv),
-        "unrealized_gain": _s(lot.unrealized_gain(mv)),
+        "unrealized_gain": _s(lot.unrealized_gain(gain_value)),
         "recorded_on": lot.recorded_on.isoformat() if lot.recorded_on else None,
         "event_id": lot.lot_id if lot.lot_id > 0 else None,
         "cost_unknown_from_charge": bool(getattr(lot, "cost_unknown_from_charge", False)),

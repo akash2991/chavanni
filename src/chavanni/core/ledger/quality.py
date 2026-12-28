@@ -27,7 +27,6 @@ from typing import TYPE_CHECKING
 
 from chavanni.core.clock import indian_fy
 from chavanni.core.config import DEFAULT_STALENESS_DAYS
-from chavanni.core.ledger.asset_types import PROPERTY
 from chavanni.core.ledger.cash import CASH_LEDGER_KINDS, FIXED_DEPOSIT_KIND
 from chavanni.core.ledger.fmv_2018 import unverified_rule_note
 from chavanni.core.log_redaction import redact_text
@@ -86,6 +85,8 @@ SALE_NOT_RECORDED = "sale_not_recorded"
 FOREIGN_TAX_UNVERIFIED = "foreign_tax_unverified"
 # A custom asset's latest price is from an earlier date than today.
 CUSTOM_PRICE_OLD = "custom_price_old"
+# A property counts at the price paid for it: no value has been entered since.
+PROPERTY_NOT_VALUED = "property_not_valued"
 # An open fixed deposit has passed maturity or has no interest recorded in over a year.
 FD_BALANCE_ESTIMATED = "fd_balance_estimated"
 FD_SNAPSHOT_ONLY = "fd_snapshot_only"
@@ -343,6 +344,7 @@ RETURN_LEFT_OUT_LABELS = {
     FD_BALANCE_ESTIMATED: "a fixed-deposit balance may be out of date",
     FD_SNAPSHOT_ONLY: "a fixed deposit has reported balances without transaction history",
     GIFT_MATCH_AMBIGUOUS: "a transfer between family members could not be matched clearly",
+    PROPERTY_NOT_VALUED: "a property is still at the price paid for it",
 }
 # Reasons that also leave an instrument out of TWR: the units left without a value, or with no
 # purchase behind them. An unknown cost is not one: TWR values those units at market.
@@ -359,6 +361,7 @@ TWR_LEFT_OUT_REASONS = frozenset(
         FD_BALANCE_ESTIMATED,
         FD_SNAPSHOT_ONLY,
         GIFT_MATCH_AMBIGUOUS,
+        PROPERTY_NOT_VALUED,
     }
 )
 
@@ -816,6 +819,14 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
         "/holdings?fix=value",
         "Enter a newer value",
     ),
+    PROPERTY_NOT_VALUED: ReasonSpec(
+        PROPERTY_NOT_VALUED,
+        "Property not valued yet",
+        "It counts at the price paid, so gain, XIRR and TWR leave it out until you enter what it is worth.",
+        ESTIMATED,
+        "/holdings?fix=value",
+        "Enter its value",
+    ),
     FD_BALANCE_ESTIMATED: ReasonSpec(
         FD_BALANCE_ESTIMATED,
         "FD balance may be outdated",
@@ -1128,6 +1139,7 @@ REASON_ORDER: tuple[str, ...] = (
     PRICE_HISTORY_MISSING,
     CUSTOM_PRICE_HISTORY_MISSING,
     CUSTOM_PRICE_OLD,
+    PROPERTY_NOT_VALUED,
     FD_BALANCE_ESTIMATED,
     CLASSIFICATION_GUESSED,
     HOLDING_PERIOD_UNVERIFIED,
@@ -1174,6 +1186,7 @@ _NET_VALUE_CODES = frozenset(
         FX_RATE_MISSING,
         PRICE_STALE,
         CUSTOM_PRICE_OLD,
+        PROPERTY_NOT_VALUED,
         FD_BALANCE_ESTIMATED,
         UNITS_MISMATCH,
         POSSIBLE_DOUBLE_COUNT,
@@ -1202,6 +1215,7 @@ _GAIN_CODES = frozenset(
         PRICE_MISSING,
         PRICE_STALE,
         CUSTOM_PRICE_OLD,
+        PROPERTY_NOT_VALUED,
         FD_BALANCE_ESTIMATED,
         UNITS_MISMATCH,
         POSSIBLE_DOUBLE_COUNT,
@@ -1468,7 +1482,7 @@ def _reason_text(r: QualityReason) -> str:
 
 
 # Their link opens a form in one holding's panel, so it needs that holding (`_with_holding_links`).
-_FIX_IN_HOLDING = frozenset({COST_UNKNOWN, PURCHASE_DATE_UNKNOWN, CUSTOM_PRICE_OLD})
+_FIX_IN_HOLDING = frozenset({COST_UNKNOWN, PURCHASE_DATE_UNKNOWN, CUSTOM_PRICE_OLD, PROPERTY_NOT_VALUED})
 
 
 def _with_holding_links(
@@ -2493,13 +2507,20 @@ def sgb_price_estimated_for(ledger, instrument_id: int, price_source: str | None
     return not details.price_basis_known
 
 
-def _purchase_price_note(ledger, inst, price_date: date) -> str | None:
-    """Says so when a property is still valued at what was paid for it."""
-    from chavanni.core.ledger.engine import custom_value_is_stated
+def _old_custom_price_reason(
+    ledger, inst, price_date: date | None, *, value: Decimal | None, pan: str | None
+) -> QualityReason | None:
+    """Why a custom asset's price is doubtful: a property still at what was paid for it, or an old price."""
+    from chavanni.core.ledger.engine import property_not_valued
 
-    if inst is None or inst.asset_type != PROPERTY or custom_value_is_stated(ledger, inst.id, price_date):
+    if price_date is None:
         return None
-    return f"{inst.name} is at its purchase price of {price_date:%-d %b %Y}."
+    if inst is not None and property_not_valued(ledger, inst.id, pan=pan):
+        return make_reason(
+            PROPERTY_NOT_VALUED, value=value,
+            detail=f"{inst.name} is at its purchase price of {price_date:%-d %b %Y}.",
+        )
+    return make_reason(CUSTOM_PRICE_OLD, value=value) if price_date < ledger.as_of else None
 
 
 def lot_quality(
@@ -2547,12 +2568,12 @@ def lot_quality(
                 )
             )
     else:
-        if kind == "custom" and price_date is not None and price_date < ledger.as_of:
-            reasons.append(
-                make_reason(
-                    CUSTOM_PRICE_OLD, value=value, detail=_purchase_price_note(ledger, inst_lot, price_date)
-                )
+        if kind == "custom" and (
+            old := _old_custom_price_reason(
+                ledger, inst_lot, price_date, value=value, pan=getattr(lot, "owner_pan", None)
             )
+        ):
+            reasons.append(old)
         elif (
             price_date is not None
             and kind is not None
@@ -3277,8 +3298,12 @@ def holding_quality(
             unvalued_reason(ledger, h, pan=pan, priced_part=getattr(h, "priced_part", None))
         )
     else:
-        if kind == "custom" and price_date is not None and price_date < ledger.as_of:
-            reasons.append(make_reason(CUSTOM_PRICE_OLD, value=market_value))
+        if kind == "custom" and (
+            old := _old_custom_price_reason(
+                ledger, ledger.instruments.get(h.instrument_id), price_date, value=market_value, pan=pan
+            )
+        ):
+            reasons.append(old)
         elif kind == FIXED_DEPOSIT_KIND:
             from chavanni.core.ledger.fixed_deposits import fd_balance_estimate_reason
 

@@ -70,6 +70,7 @@ from chavanni.core.ledger.engine import (
     latest_price,
     load_ledger,
     open_lot_tax_context,
+    property_not_valued,
     replay_lots,
     scheme_class_on,
 )
@@ -1858,6 +1859,7 @@ def create_ext_read_service(
                 account_id=lot.account_id,
             )
             mv = (lot.remaining_units * px.price) if px is not None else None
+            gain_value = None if property_not_valued(ledger, lot.instrument_id, pan=eff_pan) else mv
             basis_now = scheme_class_on(ledger, lot.instrument_id, eff_date)
             basis = basis_now.basis
             # An unknown purchase date has no term; an unknown cost no cost or gain. A split lot's
@@ -1901,12 +1903,12 @@ def create_ext_read_service(
                     "bonus_stripping_note": lot.bonus_stripping_note,
                     "paid_unrealized_gain": (
                         f"{to_paisa(pug):.2f}"
-                        if (pug := lot.paid_unrealized_gain(mv)) is not None
+                        if (pug := lot.paid_unrealized_gain(gain_value)) is not None
                         else None
                     ),
                     "latest_price": f"{to_paisa(px.price):.2f}" if px is not None else None,
                     "market_value": f"{to_paisa(mv):.2f}" if mv is not None else None,
-                    "unrealized_gain": f"{to_paisa(ug):.2f}" if (ug := lot.unrealized_gain(mv)) is not None else None,
+                    "unrealized_gain": f"{to_paisa(ug):.2f}" if (ug := lot.unrealized_gain(gain_value)) is not None else None,
                     "holding_days": decision.holding_days if decision else None,
                     "holding_from": decision.holding_from.isoformat() if decision else None,
                     "rule_note": _join_notes(

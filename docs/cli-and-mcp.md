@@ -24,10 +24,10 @@ Data commands default to real data and print `Data source: real data (...)`; pas
 | `chavanni source-files repair [--from <folder>] [--apply]` | Save originals that older imports didn't keep, found in the folder by content, and the row number of each bank row. The file of saved US broker deposits is found by its name and must have every one of them in it. Says what it would do unless `--apply` is given; a row that differs from its file is left alone. |
 | `chavanni source-files dates [--apply]` | How old your data is: the last day each statement or export covers, oldest first. `--apply` first keeps the days stated in saved originals that older imports left out. |
 | `chavanni source-files set-date <file> <YYYY-MM-DD>` | Say up to which day an imported file goes, when neither the file nor its name says it. The file is recognised by its content. No figure changes. |
-| `chavanni bank-choices export <file> [--overwrite]` | Save what you decided about bank payments (categories, payee rules, investment links, loan answers, family names, HUF PANs) and your loans to one JSON file. It has payees and amounts in plain text. |
+| `chavanni bank-choices export <file> [--overwrite]` | Save what you decided about bank payments (categories, payee rules, investment links, loan answers, family names, HUF PANs) and your loans and the properties you loaded from a file to one JSON file. It has payees and amounts in plain text. |
 | `chavanni bank-choices restore <file> [--apply]` | Put them back after a rebuild. Payments are found by bank, last four digits, date, amount, balance and reference. Says what it would do unless `--apply` is given; names every entry that fits nothing, and then exits with 1. |
 | `chavanni loans list [--person <person>] [--json]` | What is owed on each loan, and net worth before and after loans. Read-only. |
-| `chavanni loans load <file> [--apply]` | Add or change loans, with balances and repayments, from a JSON file ([format](#loans-file)). Says what it would save unless `--apply` is given; names what didn't fit, and then exits with 1. |
+| `chavanni loans load <file> [--apply]` | Add or change properties, and loans with balances and repayments, from a JSON file ([format](#loans-file)). Says what it would save unless `--apply` is given; names what didn't fit, and then exits with 1. |
 | `chavanni tax-documents import <folder> [--apply]` | Read every Form 26AS, AIS, TIS, ITR acknowledgment and tax computation in the folder. Says what it would save, and which documents don't add up; saves only with `--apply` |
 | `chavanni bank-statements import <file or folder>... [--owner <person>] [--names <file>] [--apply] [--json]` | Read bank and Zerodha funds statements, oldest first, with the same checks as the **Bank & tax papers** tab. Says what it would save unless `--apply` is given; exits with 1 if a file has a problem, though the others are still saved. `--owner` says whose Zerodha account it is; `--names` is a JSON file of spellings a bank prints, such as `{"ASHA SHRMA": "Asha"}`. `--json` adds each file's totals and balances. |
 | `chavanni export <what> <file or folder> [--person <person>] [--fy 2025-26] [--overwrite] [--json]` | Save `transactions`, `archive`, `income`, `schedule-112a` or `tax-pack`: the same files as the **Export** tab. `schedule-112a` and `tax-pack` need `--person`, a name or id from `chavanni pans`. Without `--fy`, it's this financial year. The files have personal data in plain text; only you can read them. |
@@ -77,6 +77,24 @@ Over HTTPS the cookie is `__Host-chavanni_session`. The session skips the review
 
 ```json
 {
+  "properties": [
+    {
+      "name": "Sample Flat",
+      "price": "6000000",
+      "owners": [
+        { "person": "Asha", "share": "60" },
+        { "person": "Ravi", "share": "40" }
+      ],
+      "parts": [
+        { "date": "2026-06-01", "amount": "100000", "paid_by": "Ravi" },
+        { "date": "2026-06-10", "amount": "5900000", "paid_by": "Sample Uncle" }
+      ],
+      "costs": [
+        { "kind": "Stamp duty", "amount": "300000", "date": "2026-06-10", "paid_by": "Asha" },
+        { "kind": "Registration", "amount": "30000" }
+      ]
+    }
+  ],
   "loans": [
     {
       "lender": "Sample Bank",
@@ -106,9 +124,21 @@ Over HTTPS the cookie is `__Host-chavanni_session`. The session skips the review
 }
 ```
 
+A file can have either list, or both. People are named by their label or id from `chavanni pans`.
+
+**Properties**
+
+- `parts` are what was paid for the property itself on each day, by whoever paid: the booking amount, what the bank paid the seller, and tax you deducted for the seller (TDS). Each part is split among the owners by share, whoever paid it. If the parts come to less than the price, only the part paid counts.
+- `costs` are on top of the price: stamp duty, registration, the dealer. They are in the cost of the property, never in its value.
+- `paid_by` and the `date` of a cost are optional. Anyone can be named in `paid_by`; Chavanni only keeps it.
+- `values` are optional: `[{ "date": "2026-12-01", "value": "6500000" }]`, each for the whole property.
+- A property is known by its name. Loading it again changes nothing; a changed entry reverses its old purchases and adds the new ones. One you added in the app is left alone, and the command says so.
+
+**Loans**
+
 - Only `lender`, `kind` (`home`, `car`, `family` or `other`), `amount`, `start_date` and `borrowers` are needed. Shares add up to 100, and amounts go in quotes.
 - `rate` is percent a year. Use `"0"` for a loan without interest, and leave it out if you don't know it. `term_months`, `emi`, `note` and `closed_on` are optional too.
-- `property` is the name of a property you already added in Chavanni. Name a `family_lender` when a member of the family lent the money: the loan then cancels out in the family's net worth.
+- `property` is the name of a property in this file, or one you already added in Chavanni. Name a `family_lender` when a member of the family lent the money: the loan then cancels out in the family's net worth.
 - `payees` link every payment a borrower makes to that payee: the payee as **Bank** names it, or `EMI` and the loan's number when the bank prints only that. `payments` link single ones; add `bank`, `last4` or `balance` when more than one has that date and amount. `not_payments` leaves payments out.
 - A loan is known by its lender, kind and start date. Loading it again replaces its other fields, and adds balances, payees and payments to those saved.
 

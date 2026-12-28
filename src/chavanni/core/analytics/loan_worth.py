@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import TypedDict
 
 from chavanni.core.analytics.returns import PortfolioTotals
-from chavanni.core.ledger.engine import compute_holdings, custom_value_is_stated
+from chavanni.core.ledger.engine import compute_holdings, property_not_valued
 from chavanni.core.ledger.models import ZERO, Ledger, ReplayResult
 from chavanni.core.ledger.quality import LOAN_ESTIMATED, QualityReason, make_reason
 from chavanni.core.loans.owed import LoanPart
@@ -109,7 +109,7 @@ def property_equity(
     return [
         PropertyEquity(
             h.instrument_id, h.name, h.market_value, h.price_date,
-            h.price_date is not None and not custom_value_is_stated(ledger, h.instrument_id, h.price_date),
+            property_not_valued(ledger, h.instrument_id, pan=pan),
             owed.get(h.instrument_id),
         )
         for h in compute_holdings(ledger, replay, pan=pan, bucket="property")

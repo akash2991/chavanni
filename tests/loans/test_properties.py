@@ -1,0 +1,236 @@
+"""A property from the loans file: whole, split by share, and never an investment loss."""
+
+from __future__ import annotations
+
+import json
+from datetime import timedelta
+from decimal import Decimal
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from chavanni.cli.main import main
+from chavanni.core.bank.choices_file import export_choices, read_choices, restore_choices
+from chavanni.core.clock import today_ist
+from chavanni.core.ledger.mutations import delete_events
+from tests.bank.world import ASHA, World
+from tests.support.app import client_for, mcp_call
+
+D = Decimal
+ORIGIN = {"Origin": "https://localhost"}
+START = today_ist() - timedelta(days=90)
+
+
+def days(n: int) -> str:
+    return (START + timedelta(days=n)).isoformat()
+
+
+FLAT: dict[str, Any] = {
+    "name": "Sample Flat", "price": "1000000",
+    "owners": [{"person": "Asha", "share": "60"}, {"person": "Ravi", "share": "40"}],
+    # Ravi's uncle isn't in the family here, and Asha pays for both.
+    "parts": [
+        {"date": days(0), "amount": "50000", "paid_by": "Sample Uncle"},
+        {"date": days(20), "amount": "190000.55", "paid_by": "Asha"},
+        {"date": days(30), "amount": "759999.45"},
+    ],
+    "costs": [
+        {"kind": "Stamp duty", "amount": "60000", "date": days(25), "paid_by": "Ravi"},
+        {"kind": "Registration", "amount": "10000.01"},
+        {"kind": "Dealer", "amount": "5000", "date": days(0)},
+    ],
+}
+
+
+@pytest.fixture(autouse=True)
+def _folders(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CHAVANNI_DATA_DIR", str(world.cfg.data_dir))
+    monkeypatch.setenv("CHAVANNI_CONFIG_DIR", str(world.cfg.config_dir))
+
+
+@pytest.fixture
+def client(world: World) -> TestClient:
+    return client_for(world.cfg, world.conn)
+
+
+def load(world: World, data: dict[str, Any], *, apply: bool = True) -> int:
+    file = world.cfg.data_dir.parent / "house.json"
+    file.write_text(json.dumps(data))
+    try:
+        main(["loans", "load", str(file), *(["--apply"] if apply else [])])
+    except SystemExit as exc:
+        return int(exc.code or 0)
+    return 0
+
+
+def events(world: World) -> int:
+    return int(world.conn.execute("SELECT COUNT(*) FROM ledger_events").fetchone()[0])
+
+
+def overview(client: TestClient, who: str | None = None) -> dict[str, Any]:
+    return client.get("/api/overview", params={"period": "ALL", **({"pan_id": who} if who else {})}).json()
+
+
+def value(client: TestClient, amount: str, pan: str = ASHA, quantity: str = "1") -> None:
+    res = client.post(
+        "/api/manual-events", headers=ORIGIN,
+        json={
+            "pan": pan, "kind": "custom", "asset_type": "property", "name": "Sample Flat",
+            "event_type": "VALUATION", "trade_date": days(60), "quantity": quantity, "price": "0", "amount": amount,
+        },
+    )
+    assert res.status_code == 200, res.text
+
+
+def test_a_house_paid_in_parts_is_whole_and_split_by_share(world: World, client: TestClient) -> None:
+    assert load(world, {"properties": [FLAT]}, apply=False) == 0
+    assert events(world) == 0
+    assert load(world, {"properties": [FLAT]}) == 0
+    family, asha, ravi = (overview(client, w) for w in (None, world.ids["Asha"], world.ids["Ravi"]))
+    assert [o["net_worth"] for o in (family, asha, ravi)] == ["1000000.00", "600000.00", "400000.00"]
+    assert family["total_invested"] == "1075000.01"
+    assert D(asha["total_invested"]) + D(ravi["total_invested"]) == D("1075000.01")
+    first = family["twr_series"][0]
+    assert (first["as_of"], first["portfolio_value"]) == (days(0), "50000.00")
+    # Again, and tried again: nothing is added twice.
+    had = events(world)
+    assert load(world, {"properties": [FLAT]}) == 0
+    assert events(world) == had
+
+
+def test_buying_costs_are_not_a_loss_until_the_owner_values_it(world: World, client: TestClient) -> None:
+    client.post(
+        "/api/manual-events", headers=ORIGIN,
+        json={
+            "pan": ASHA, "kind": "custom", "name": "Sample Note", "event_type": "BUY", "trade_date": days(0),
+            "quantity": "1", "price": "1000", "amount": "1000", "fees": "0",
+        },
+    )
+    client.post(
+        "/api/manual-events", headers=ORIGIN,
+        json={
+            "pan": ASHA, "kind": "custom", "name": "Sample Note", "event_type": "VALUATION",
+            "trade_date": days(60), "quantity": "1", "price": "0", "amount": "1100",
+        },
+    )
+    before = overview(client)
+    load(world, {"properties": [FLAT]})
+    after = overview(client)
+    same = ("total_gain", "total_gain_pct", "xirr_pct", "twr_pct")
+    assert {k: after[k] for k in same if k in after} == {k: before[k] for k in same if k in before}
+    assert before["total_gain"] == "100.00"
+    for figure in ("gain_quality", "xirr_quality", "twr_quality", "net_worth_quality"):
+        reasons = [r for r in after[figure]["reasons"] if r["code"] == "property_not_valued"]
+        assert len(reasons) == 1, figure
+    (row,) = [r for r in after["allocation_rows"] if r["market_value"] == "1000000.00"]
+    assert (row["cost_basis"], row["unrealized_gain"]) == ("1075000.01", None)
+    told = mcp_call(world.cfg, "get_overview", {})
+    assert told["unrealized_gain"] == "100.00"
+    held = next(h for h in client.get("/api/holdings").json() if h["name"] == "Sample Flat")
+    assert (held["unrealized_gain"], held["paid_unrealized_gain"], held["xirr_pct"]) == (None, None, None)
+    assert held["cost_basis"] == "1075000.01"
+
+    # One owner values the whole flat, and it is split by share.
+    value(client, "1500000")
+    family, asha, ravi = (overview(client, w) for w in (None, world.ids["Asha"], world.ids["Ravi"]))
+    assert [o["net_worth"] for o in (family, asha, ravi)] == ["1501100.00", "901100.00", "600000.00"]
+    assert family["total_gain"] == "425099.99"
+    assert "property_not_valued" not in json.dumps(family)
+    assert "property_not_valued" not in json.dumps(ravi)
+
+
+def test_a_part_paid_after_the_value_keeps_the_value(world: World, client: TestClient) -> None:
+    load(world, {"properties": [{**FLAT, "values": [{"date": days(25), "value": "1200000"}]}]})
+    assert overview(client)["net_worth"] == "1200000.00"
+
+
+def test_two_separate_plots_keep_their_own_values(world: World, client: TestClient) -> None:
+    """Whole units are not shares of one property, so one person's value isn't the other's."""
+    for who, amount in ((ASHA, "100"), ("FGHIJ5678K", "300")):
+        res = client.post(
+            "/api/manual-events", headers=ORIGIN,
+            json={
+                "pan": who, "kind": "custom", "asset_type": "property", "name": "Sample Flat",
+                "event_type": "BUY", "trade_date": days(0), "quantity": "1", "price": amount, "amount": amount,
+                "fees": "0",
+            },
+        )
+        assert res.status_code == 200, res.text
+    value(client, "150")
+    assert overview(client)["net_worth"] == "450.00"
+    assert "property_not_valued" in json.dumps(overview(client))
+
+
+def test_a_changed_entry_replaces_its_purchases(world: World, client: TestClient, capsys: pytest.CaptureFixture[str]) -> None:
+    load(world, {"properties": [FLAT]})
+    value(client, "1100000")
+    half = [{"person": "Asha", "share": "50"}, {"person": "Ravi", "share": "50"}]
+    assert load(world, {"properties": [{**FLAT, "owners": half, "parts": FLAT["parts"][:2]}]}) == 0
+    assert "NOTE" in capsys.readouterr().out
+    # 240,000.55 of 1,000,000 is paid, and the value the owner entered stays.
+    assert overview(client)["net_worth"] == "264000.61"
+    assert abs(D(overview(client, world.ids["Ravi"])["net_worth"]) - D("132000.30")) <= D("0.01")
+    assert world.conn.execute("SELECT COUNT(*) FROM ledger_events WHERE event_type = 'REVERSAL'").fetchone()[0] == 6
+
+
+def test_a_loan_can_name_the_property_of_the_same_file(world: World, client: TestClient) -> None:
+    owed = {
+        "lender": "Sample Bank", "kind": "home", "amount": "500000", "start_date": days(30),
+        "borrowers": [{"person": "Asha", "share": "100"}], "property": "Sample Flat",
+    }
+    assert load(world, {"properties": [FLAT], "loans": [owed]}, apply=False) == 0
+    assert load(world, {"properties": [FLAT], "loans": [owed]}) == 0
+    assert overview(client)["net_worth"] == "500000.00"
+    (flat,) = client.get("/api/loans").json()["properties"]
+    assert (flat["equity"], flat["at_purchase_price"]) == ("500000.00", True)
+
+
+def test_the_choices_file_brings_a_property_back(world: World, client: TestClient) -> None:
+    load(world, {"properties": [FLAT]})
+    kept = export_choices(world.conn)
+    assert kept["properties"][0]["parts"][0]["paid_by"] == "Sample Uncle"
+    assert kept["properties"][0]["parts"][1]["paid_by"]["label"] == "Asha"
+    raw = json.dumps(kept).encode()
+    assert restore_choices(world.conn, read_choices(raw), apply=True).already["properties"] == 1
+    ids = [r["id"] for r in world.conn.execute("SELECT id FROM ledger_events")]
+    delete_events(world.conn, ids)
+    assert export_choices(world.conn)["properties"] == []
+    assert restore_choices(world.conn, read_choices(raw), apply=True).saved["properties"] == 1
+    assert overview(client)["net_worth"] == "1000000.00"
+
+
+@pytest.mark.parametrize(
+    ("wrong", "why"),
+    [
+        ({"parts": [{"date": days(0), "amount": "1000000.01"}]}, "more than the price"),
+        ({"parts": []}, "parts"),
+        ({"owners": [{"person": "Asha", "share": "60"}]}, "100%"),
+        ({"owners": [{"person": "Nobody", "share": "100"}]}, "owner"),
+        ({"price": "0"}, "price"),
+        ({"parts": [{"date": "2999-01-01", "amount": "1"}]}, "future"),
+        ({"values": [{"date": "2001-01-01", "value": "1"}]}, "before the first part"),
+        ({"costs": [{"kind": "Stamp duty", "amount": "-1"}]}, "cost"),
+    ],
+)
+def test_what_cannot_be_true_is_refused(
+    world: World, capsys: pytest.CaptureFixture[str], wrong: dict[str, Any], why: str
+) -> None:
+    assert load(world, {"properties": [{**FLAT, **wrong}]}) == 1
+    assert why in capsys.readouterr().out
+    assert events(world) == 0
+
+
+def test_a_property_added_by_hand_is_not_added_again(
+    world: World, client: TestClient, capsys: pytest.CaptureFixture[str]
+) -> None:
+    client.post(
+        "/api/manual-events", headers=ORIGIN,
+        json={
+            "pan": ASHA, "kind": "custom", "asset_type": "property", "name": "Sample flat", "event_type": "BUY",
+            "trade_date": days(0), "quantity": "1", "price": "1000000", "amount": "1000000", "fees": "0",
+        },
+    )
+    assert load(world, {"properties": [FLAT]}) == 1
+    assert "added in another way" in capsys.readouterr().out
+    assert overview(client)["net_worth"] == "1000000.00"
