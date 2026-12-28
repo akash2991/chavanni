@@ -281,4 +281,12 @@ describe("an empty view", () => {
     render(<SummaryV2 {...props({ data: empty, ...over })} />);
     expect(await screen.findByRole("heading", { name: title })).toBeTruthy();
   });
+
+  it("shows the net worth of someone with only a bank account", async () => {
+    const bank = { value: "50000.00", old_value: null, accounts: [], starts: [], gaps: [] };
+    const data = { ...empty, net_worth: "50000.00", bank };
+    render(<SummaryV2 {...props({ data, panId: "id-Asha", hasAccounts: true })} />);
+    expect((await screen.findAllByText("₹50,000")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("No holdings in this view yet")).toBeNull();
+  });
 });
