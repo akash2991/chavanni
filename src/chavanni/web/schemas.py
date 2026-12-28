@@ -527,7 +527,7 @@ class AllocationRowDto(BaseModel):
 class TwrPointDto(BaseModel):
     as_of: str
     portfolio_value: str = Field(
-        description="Holdings, dollar cash and bank money that day, as in `net_worth`."
+        description="Holdings, dollar cash and bank money that day less loans, as in `net_worth`."
     )
     invested: str
     twr_pct: str | None = Field(
@@ -537,6 +537,19 @@ class TwrPointDto(BaseModel):
     bank_value: str | None = Field(
         default=None,
         description="The bank's part of `portfolio_value`. None before any statement begins.",
+    )
+    loans_value: str | None = Field(
+        default=None,
+        description="What loans took off `portfolio_value`. None before the first one began.",
+    )
+
+
+class LoansInNetWorthDto(BaseModel):
+    """The scope's part of every loan, as `/api/loans` gives them."""
+
+    owed: str
+    lent: str = Field(
+        description="What this person lent a family member, which adds to net worth. 0 for the family."
     )
 
 
@@ -905,7 +918,17 @@ class PluginActionResponse(BaseModel):
 class OverviewResponse(BaseModel):
     as_of: str
     scope_label: str
-    net_worth: str | None
+    net_worth: str | None = Field(description="`total_assets` less `loans`.")
+    total_assets: str | None = Field(
+        default=None, description="Holdings, dollar cash at US brokers and bank money."
+    )
+    loans: LoansInNetWorthDto | None = Field(
+        default=None,
+        description=(
+            "Loans: in net worth, but not in invested, gain, XIRR, TWR or the asset allocation. None "
+            "without any in the scope, and with an asset filter."
+        ),
+    )
     total_invested: str | None = Field(
         description=(
             "Cost of priced holdings whose cost is known. Holdings with no price are counted in "

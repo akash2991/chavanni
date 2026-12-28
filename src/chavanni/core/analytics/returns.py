@@ -76,6 +76,7 @@ from chavanni.core.ledger.quality import (
 from chavanni.core.ledger.settlement import event_source_natural_key, is_market_sale
 from chavanni.core.ledger.shared import shared
 from chavanni.core.ledger.us_account import account_flows, rupee_wallets
+from chavanni.core.loans.owed import LoanTotals, loan_totals, loans_in_scope
 from chavanni.core.rsu import rsu_linked_vest_key
 
 INFLOW_TYPES = frozenset(
@@ -2666,7 +2667,8 @@ def _twr_and_series_impl(
 class PortfolioTotals:
     """Net worth, invested, gain and XIRR for a list of holdings, without made-up costs.
 
-    `net_worth` is `holdings_value`, every priced holding, and `bank_value`. Invested and gain cover only holdings whose cost is
+    `total_assets` is `holdings_value`, every priced holding, and `bank_value`. `net_worth` is that
+    less `loans`, what is owed on the scope's loans. Invested and gain cover only holdings whose cost is
     known and which have a price. A holding with no price counts in `unpriced_count` only, whatever
     its cost; `cost_unknown_count`/`cost_unknown_value` cover only priced holdings with an unknown
     cost. XIRR also leaves out every instrument that `returns_left_out()` lists
@@ -2697,6 +2699,9 @@ class PortfolioTotals:
     holdings_value: Decimal | None = None
     # Balances the banks printed: in net worth, not in invested, gain, XIRR or TWR.
     bank_value: Decimal | None = None
+    total_assets: Decimal | None = None
+    # None without a loan. In net worth only.
+    loans: LoanTotals | None = None
     bonus_stripping_adjustment: Decimal = ZERO
 
 
@@ -2723,9 +2728,11 @@ def _portfolio_totals_impl(
     if holdings_list and not valued:
         holdings_value = None
     bank_value = bank_total(bank_in_scope(ledger, pan=pan, bucket=bucket))
-    net_worth = (
+    total_assets = (
         holdings_value if bank_value is None else (holdings_value or ZERO) + bank_value
     )
+    loans = loan_totals(ledger, loans_in_scope(ledger, pan=pan, bucket=bucket), ledger.as_of)
+    net_worth = total_assets if total_assets is None or loans is None else total_assets - loans.net
 
     # A holding with no price counts only in unpriced_count, whatever its cost; unknown cost
     # then counts only priced holdings, and its value is the value of those priced holdings.
@@ -2807,6 +2814,8 @@ def _portfolio_totals_impl(
         us_wallet_cost_unknown=sum(wallets_without_cost, ZERO) if wallets_without_cost else None,
         holdings_value=holdings_value,
         bank_value=bank_value,
+        total_assets=total_assets,
+        loans=loans,
         bonus_stripping_adjustment=sum(
             (h.bonus_stripping_adjustment for h in holdings_list), ZERO
         ),
@@ -2823,7 +2832,8 @@ def portfolio_totals(
 ) -> PortfolioTotals:
     """Net worth, invested, gain and XIRR for a list of holdings, without made-up costs.
 
-    `net_worth` values every priced holding and adds the bank balances of the scope. Invested and gain cover only holdings whose cost is
+    `net_worth` values every priced holding, adds the bank balances of the scope and takes off its
+    loans. Invested and gain cover only holdings whose cost is
     known and which have a price. A holding with no price counts in `unpriced_count` only, whatever
     its cost; `cost_unknown_count`/`cost_unknown_value` cover only priced holdings with an unknown
     cost. XIRR also leaves out the instruments of `returns_left_out()` (`xirr_excluded_count`).

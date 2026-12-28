@@ -59,6 +59,7 @@ from chavanni.web.routes import (
     holdings_v2,
     imports,
     jobs,
+    loans,
     net_worth,
     nps,
     originals,
@@ -517,6 +518,7 @@ def create_app(
     app.include_router(tax.instrument_router)
     app.include_router(reconcile.router)
     app.include_router(bank.router)
+    app.include_router(loans.router)
     app.include_router(source_files.router)
     app.include_router(originals.router)
     app.include_router(tax_documents.router)

@@ -26,6 +26,7 @@ from chavanni.core.account_labels import account_label as format_account_label
 from chavanni.core.analytics.bank_worth import bank_in_net_worth, bank_payload, bank_reasons
 from chavanni.core.analytics.data_health import build_data_health
 from chavanni.core.analytics.income import compute_income
+from chavanni.core.analytics.loan_worth import loan_reasons, loans_payload
 from chavanni.core.analytics.lookthrough import compute_look_through, lookthrough_payload
 from chavanni.core.analytics.returns import (
     day_change_summary,
@@ -111,6 +112,7 @@ from chavanni.core.ledger.quality import (
     statement_display_amount,
 )
 from chavanni.core.ledger.us_wallet import us_wallet_reasons, wallets_in_scope
+from chavanni.core.loans.owed import for_people, loans_in_scope
 from chavanni.core.log_redaction import redact_text, redact_text_keep_example, uvicorn_log_config
 from chavanni.core.nps import nps_details_payload as _nps_payload
 from chavanni.core.number_format import plain_decimal, plain_detail_decimal
@@ -262,6 +264,11 @@ def restrict_ledger(ledger: Ledger, allowed_pans: set[str]) -> Ledger:
             ledger.bank_money,
             {info.pan_id for p, info in ledger.pans.items() if p in allowed_pans},
             everyone=set(ledger.pans) <= set(allowed_pans),
+        ),
+        loans=for_people(
+            ledger.loans,
+            {info.pan_id for p, info in ledger.pans.items() if p in allowed_pans},
+            "a family member",
         ),
         # The messages can name other people.
         us_wallet_errors=(
@@ -1265,7 +1272,7 @@ def create_ext_read_service(
         bucket: BucketFilter = "all",
         as_of: str | None = None,
     ) -> dict[str, Any]:
-        """Return portfolio net worth, cost basis, TWR, XIRR, and provenance as of date."""
+        """Return portfolio net worth (assets less loans), cost basis, TWR, XIRR, and provenance as of date."""
         eff_date = _parse_as_of(as_of)
         conn = _open_ro()
         try:
@@ -1312,8 +1319,10 @@ def create_ext_read_service(
         bank = bank_in_net_worth(
             ledger, today=eff_date, staleness=staleness, pan=eff_pan, bucket=bucket
         )
+        loan_parts = loans_in_scope(ledger, pan=eff_pan, bucket=bucket)
         is_empty = (
             not hs and not has_events and not scope_mismatches and not bank.accounts
+            and totals.loans is None
         )
         total_parts = (
             reasons_except(hq.values(), {UNITS_MISMATCH})
@@ -1322,7 +1331,7 @@ def create_ext_read_service(
         )
         net_quality = figure_quality(
             "net_worth",
-            total_parts + bank_reasons(bank),
+            total_parts + bank_reasons(bank) + loan_reasons(loan_parts, eff_date),
             figure_known=net_worth is not None,
             empty=is_empty,
         )
@@ -1407,6 +1416,7 @@ def create_ext_read_service(
                 else None
             ),
             **bank_payload(bank),
+            **loans_payload(totals, loan_parts, eff_date),
             "us_wallets": [
                 {
                     "person": redact_text(ledger.pans[w.owner_pan].label),

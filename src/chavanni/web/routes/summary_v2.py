@@ -23,7 +23,12 @@ from chavanni.web.presenters import _s, _scope_pan
 from chavanni.web.routes.common import DbDep, get_config, get_ledger_cache
 from chavanni.web.routes.contributions import _in_family_order
 from chavanni.web.routes.portfolio import _scope_holdings, build_overview
-from chavanni.web.schemas import AllocationRowDto, OverviewResponse, QualityDto
+from chavanni.web.schemas import (
+    AllocationRowDto,
+    LoansInNetWorthDto,
+    OverviewResponse,
+    QualityDto,
+)
 
 router = APIRouter()
 
@@ -45,7 +50,10 @@ class SummaryPersonDto(BaseModel):
     holdings_count: int
     net_worth: str | None
     net_worth_quality: QualityDto
-    share_pct: str | None = Field(description="Share of the family's net worth, to one decimal.")
+    loans: LoansInNetWorthDto | None = Field(default=None, description="What `net_worth` is after.")
+    share_pct: str | None = Field(
+        description="Share of what the family has, before loans, to one decimal."
+    )
     total_gain: str | None
     total_gain_pct: str | None
     gain_quality: QualityDto
@@ -134,14 +142,17 @@ def get_summary_v2(
     rows_of: dict[str, tuple[str, list[AllocationRowDto]]] = {}
     no_owner: Decimal | None = None
     if pan is None:
-        family = _decimal(whole.net_worth)
+        # Shares and money without an owner are parts of what there is, which loans don't change.
+        family = _decimal(whole.total_assets)
+        named = ZERO
         for owner in _in_family_order(ledger, ledger.pans):
             info = ledger.pans[owner]
             own = build_overview(ledger_cache, conn, cfg, owner, bucket, _PERIOD)
-            if own.holdings_count == 0 and own.bank is None:
+            if own.holdings_count == 0 and own.bank is None and own.loans is None:
                 continue
             rows_of[info.pan_id] = (redact_text(info.label), own.allocation_rows)
-            share = share_pct(_decimal(own.net_worth), family)
+            share = share_pct(_decimal(own.total_assets), family)
+            named += _decimal(own.total_assets) or ZERO
             people.append(
                 SummaryPersonDto(
                     **own.model_dump(include=set(SummaryPersonDto.model_fields)),
@@ -154,7 +165,7 @@ def get_summary_v2(
                     ],
                 )
             )
-        rest = (family or ZERO) - sum((_decimal(p.net_worth) or ZERO for p in people), ZERO)
+        rest = (family or ZERO) - named
         for label, value in without_pan(bank_in_scope(ledger, bucket=bucket)):
             share = share_pct(value, family)
             holders.append(

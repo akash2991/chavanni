@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING
 
 from chavanni.core.clock import indian_fy
 from chavanni.core.config import DEFAULT_STALENESS_DAYS
+from chavanni.core.ledger.asset_types import PROPERTY
 from chavanni.core.ledger.cash import CASH_LEDGER_KINDS, FIXED_DEPOSIT_KIND
 from chavanni.core.ledger.fmv_2018 import unverified_rule_note
 from chavanni.core.log_redaction import redact_text
@@ -92,6 +93,7 @@ FD_SNAPSHOT_ONLY = "fd_snapshot_only"
 US_WALLET_INCOMPLETE = "us_wallet_incomplete"
 BANK_BALANCE_OLD = "bank_balance_old"
 BANK_BALANCE_UNKNOWN = "bank_balance_unknown"
+LOAN_ESTIMATED = "loan_estimated"
 
 # Keys in `ledger_events.detail`.
 COST_KNOWN_KEY = "cost_known"
@@ -1081,6 +1083,15 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
         "/bank",
         "Open Bank",
     ),
+    LOAN_ESTIMATED: ReasonSpec(
+        LOAN_ESTIMATED,
+        "Loan estimated",
+        "What is owed on a loan isn't from the lender's statement, so net worth can be a little off. Add "
+        "the balance on the newest statement.",
+        ESTIMATED,
+        "/loans",
+        "Open Loans",
+    ),
     SEGREGATION_COST_UNVERIFIED: ReasonSpec(
         SEGREGATION_COST_UNVERIFIED,
         "Cost not verified",
@@ -1140,6 +1151,7 @@ REASON_ORDER: tuple[str, ...] = (
     US_WALLET_INCOMPLETE,
     BANK_BALANCE_UNKNOWN,
     BANK_BALANCE_OLD,
+    LOAN_ESTIMATED,
 )
 _REASON_INDEX = {code: i for i, code in enumerate(REASON_ORDER)}
 
@@ -1248,7 +1260,7 @@ _TWR_CODES = (TWR_LEFT_OUT_REASONS - {FD_SNAPSHOT_ONLY}) | frozenset(
     }
 )
 FIGURE_REASON_CODES: dict[str, frozenset[str]] = {
-    "net_worth": _NET_VALUE_CODES | _BANK_CODES,
+    "net_worth": _NET_VALUE_CODES | _BANK_CODES | {LOAN_ESTIMATED},
     "market_value": _NET_VALUE_CODES,
     "day_change": _NET_VALUE_CODES,
     "allocation": _NET_VALUE_CODES | _BANK_CODES,
@@ -2481,6 +2493,15 @@ def sgb_price_estimated_for(ledger, instrument_id: int, price_source: str | None
     return not details.price_basis_known
 
 
+def _purchase_price_note(ledger, inst, price_date: date) -> str | None:
+    """Says so when a property is still valued at what was paid for it."""
+    from chavanni.core.ledger.engine import custom_value_is_stated
+
+    if inst is None or inst.asset_type != PROPERTY or custom_value_is_stated(ledger, inst.id, price_date):
+        return None
+    return f"{inst.name} is at its purchase price of {price_date:%-d %b %Y}."
+
+
 def lot_quality(
     ledger,
     lot,
@@ -2527,7 +2548,11 @@ def lot_quality(
             )
     else:
         if kind == "custom" and price_date is not None and price_date < ledger.as_of:
-            reasons.append(make_reason(CUSTOM_PRICE_OLD, value=value))
+            reasons.append(
+                make_reason(
+                    CUSTOM_PRICE_OLD, value=value, detail=_purchase_price_note(ledger, inst_lot, price_date)
+                )
+            )
         elif (
             price_date is not None
             and kind is not None

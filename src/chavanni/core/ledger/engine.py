@@ -174,6 +174,7 @@ from chavanni.core.ledger.us_wallet import (
     wallet_instrument,
     wallets_in_scope,
 )
+from chavanni.core.loans.owed import load_loans
 from chavanni.core.number_format import format_inr
 from chavanni.core.number_format import plain_decimal as _plain_decimal_text
 from chavanni.core.rounding import to_paisa
@@ -1730,6 +1731,7 @@ def load_ledger(
         us_wallets=us_wallets,
         us_wallet_errors=us_wallet_errors,
         bank_money=load_bank_money(conn, effective_as_of) if instrument_ids is None else (),
+        loans=load_loans(conn, effective_as_of) if instrument_ids is None else (),
     )
     # For a linked share the holding panel's value belongs to the ISIN it had on 31 Jan 2018.
     for survivor in survivors:
@@ -9496,6 +9498,12 @@ def _custom_candidates(
             cleaned[aid] = kept
     ledger.memo[key] = cleaned
     return cleaned
+
+
+def custom_value_is_stated(ledger: Ledger, instrument_id: int, day: date) -> bool:
+    """Whether a custom asset's price of that day was entered as its value, not taken from a trade."""
+    accounts = _custom_candidates(ledger, instrument_id).values()
+    return any(days[day]["stated"] for days in accounts if day in days)
 
 
 def _resolve_custom_day(

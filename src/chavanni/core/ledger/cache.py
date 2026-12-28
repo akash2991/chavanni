@@ -16,7 +16,7 @@ Tables whose content can change a cached ledger result (all read by `load_ledger
 `prices`, `scheme_classification`, `nav_2018_01_31`, `statement_snapshots`, `import_files`,
 `import_file_coverage`, `skipped_conflicts`, `mf_portfolio_holdings`, `statement_account_lists`,
 `instrument_links`, `fund_expense_ratios`, the `broker_deposits` row of `app_settings`, `bank_accounts`,
-`bank_statements`, `import_commits` for the sales E*TRADE's Benefit
+`bank_statements`, the loan tables, `import_commits` for the sales E*TRADE's Benefit
 History lists, and `corporate_action_feed` and rejected `review_items` for listed splits.
 """
 
@@ -52,6 +52,7 @@ from chavanni.core.ledger.models import (
 from chavanni.core.ledger.reported_sales import ETRADE_BENEFIT_HISTORY_SQL
 from chavanni.core.ledger.scope import instruments_that_matter
 from chavanni.core.ledger.shared import mark_shared
+from chavanni.core.loans.schema import LOAN_TABLES, loan_schema_version
 
 _MAX_ENTRIES = 8
 # About a dozen answers for each person and asset filter.
@@ -199,6 +200,9 @@ def _fingerprint_and_foreign(conn: sqlite3.Connection) -> tuple[bytes, bool]:
         # A saved bank transaction never changes, and new ones only come with a statement.
         for table in BANK_MONEY_TABLES:
             _hash_query(h, conn, table, f'SELECT * FROM "{table}" ORDER BY id', ())
+    if loan_schema_version(conn):
+        for table in LOAN_TABLES:
+            _hash_query(h, conn, table, f'SELECT * FROM "{table}" ORDER BY rowid', ())
     if foreign_bases:
         sorted_bases = sorted(foreign_bases)
         marks = ",".join("?" for _ in sorted_bases)

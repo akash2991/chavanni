@@ -1,0 +1,345 @@
+"""What is owed on a loan on any day, from what is known about it.
+
+It starts from the newest balance on the lender's statement, or from the amount borrowed. With a rate,
+interest is added day by day on the principal and each linked payment pays the interest first. That
+needs every payment, so it goes only as far as the bank statements do, and stays there. A rate of 0
+takes payments straight off. Without a rate nothing is worked out: how much of an EMI was interest
+isn't known, and a rate is never guessed.
+"""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from collections import defaultdict
+from collections.abc import Collection, Iterable
+from dataclasses import dataclass, replace
+from datetime import date, timedelta
+from decimal import Decimal
+
+from chavanni.core.bank.narration import payee_key, read_party
+from chavanni.core.bank.schema import bank_schema_version
+from chavanni.core.bank.store import load_coverage
+from chavanni.core.ledger.models import HUNDRED, ZERO, Ledger
+from chavanni.core.loans.schema import loan_schema_version
+
+_DAYS_IN_YEAR = 365
+# HDFC Bank prints an EMI of its own loan as "EMI 000000001 CHQ ...", without a name.
+_OWN_EMI_RE = re.compile(r"\bEMI\s+(\d{6,})", re.IGNORECASE)
+
+# How the amount owed is known.
+STATEMENT = "statement"
+WORKED_OUT = "worked_out"
+REPAID = "repaid"
+BORROWED = "borrowed"
+CLOSED = "closed"
+
+
+@dataclass(frozen=True, slots=True)
+class LoanTerms:
+    """What a person says about a loan. None is something they didn't say."""
+
+    lender: str
+    # The lender's `pan_id`, when a member of the family lent it.
+    lender_id: str | None
+    kind: str
+    amount: Decimal
+    start: date
+    # Each borrower's `pan_id` and share, in percent.
+    borrowers: tuple[tuple[str, Decimal], ...]
+    rate: Decimal | None = None
+    term_months: int | None = None
+    emi: Decimal | None = None
+    property_id: int | None = None
+    note: str = ""
+    closed_on: date | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class LoanPayment:
+    txn_id: int
+    day: date
+    amount: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class Owed:
+    amount: Decimal
+    how: str
+    # The day `amount` is true for. It can be earlier than the day asked about.
+    as_of: date
+    # Linked payments up to the day asked about that `amount` doesn't take off.
+    not_taken_off: int = 0
+
+    @property
+    def estimated(self) -> bool:
+        return self.how in (BORROWED, WORKED_OUT) or self.not_taken_off > 0
+
+
+@dataclass(frozen=True, slots=True)
+class Loan:
+    id: int
+    terms: LoanTerms
+    # Oldest first.
+    balances: tuple[tuple[date, Decimal], ...] = ()
+    payments: tuple[LoanPayment, ...] = ()
+    # Days for which every payment is known: those the paying accounts' statements cover.
+    known: tuple[tuple[date, date], ...] = ()
+
+    def paid(self, day: date) -> Decimal:
+        return sum((p.amount for p in self.payments if p.day <= day), ZERO)
+
+    def owed(self, day: date) -> Owed | None:
+        """None before the loan began."""
+        t = self.terms
+        if day < t.start:
+            return None
+        if t.closed_on is not None and day >= t.closed_on:
+            return Owed(ZERO, CLOSED, t.closed_on)
+        since, base, how = t.start, t.amount, BORROWED
+        for on, balance in self.balances:
+            if on <= day:
+                # The lender's figure has that day's payment in it already.
+                since, base, how = on + timedelta(days=1), balance, STATEMENT
+        later = [p for p in self.payments if since <= p.day <= day]
+        start = since if how == BORROWED else since - timedelta(days=1)
+        if t.rate == 0:
+            left = max(ZERO, base - sum((p.amount for p in later), ZERO))
+            return Owed(left, REPAID if later or how == BORROWED else how, day if later else start)
+        until = self._known_until(since)
+        if t.rate is None or until is None or (how == BORROWED and not self.payments):
+            return Owed(base, how, start, len(later))
+        until = min(until, day)
+        counted = [p for p in later if p.day <= until]
+        return Owed(
+            _with_interest(base, t.rate, start, until, counted), WORKED_OUT, until,
+            len(later) - len(counted),
+        )
+
+    def _known_until(self, first: date) -> date | None:
+        """The last day up to which no payment since `first` can be missing."""
+        return next((end for start, end in self.known if start <= first <= end), None)
+
+    def part(self, people: Collection[str] | None) -> tuple[Decimal, Decimal]:
+        """How much of the loan these people owe, and are owed, as parts of 1. None is the family.
+
+        What one of them lent another cancels out.
+        """
+        share = sum(
+            (s for owner, s in self.terms.borrowers if people is None or owner in people), ZERO
+        ) / HUNDRED
+        lender = self.terms.lender_id
+        if lender is not None and (people is None or lender in people):
+            return ZERO, 1 - share
+        return share, ZERO
+
+
+def _with_interest(
+    base: Decimal, rate: Decimal, start: date, until: date, payments: Iterable[LoanPayment]
+) -> Decimal:
+    principal, interest, last = base, ZERO, start
+    for day, amount in [*((p.day, p.amount) for p in payments), (until, ZERO)]:
+        interest += principal * rate / HUNDRED * (day - last).days / _DAYS_IN_YEAR
+        last = day
+        to_interest = min(interest, amount)
+        interest -= to_interest
+        principal = max(ZERO, principal - (amount - to_interest))
+    return (principal + interest).quantize(Decimal("0.01"))
+
+
+def loan_payee(narration: str) -> str:
+    """What "always for this payee" is saved under: as in the bank's own rules, or the loan's number."""
+    party = read_party(narration)
+    if found := party.payee or payee_key(party.upi_id):
+        return found
+    own = _OWN_EMI_RE.search(narration)
+    return f"EMI {own[1]}" if own else ""
+
+
+def load_loans(conn: sqlite3.Connection, as_of: date) -> tuple[Loan, ...]:
+    """Every loan, with its balances and payments up to that day. Oldest first."""
+    if loan_schema_version(conn) == 0:
+        return ()
+    borrowers: dict[int, list[tuple[str, Decimal]]] = defaultdict(list)
+    for loan_id, owner_id, share in conn.execute(
+        "SELECT loan_id, owner_id, share FROM loan_borrowers ORDER BY rowid"
+    ):
+        borrowers[loan_id].append((str(owner_id), Decimal(share)))
+    balances: dict[int, list[tuple[date, Decimal]]] = defaultdict(list)
+    for loan_id, day, balance in conn.execute(
+        "SELECT loan_id, as_of, balance FROM loan_balances WHERE as_of <= ? ORDER BY as_of",
+        (as_of.isoformat(),),
+    ):
+        balances[loan_id].append((date.fromisoformat(day), Decimal(balance)))
+    loans = [
+        Loan(
+            r["id"],
+            LoanTerms(
+                lender=r["lender"], lender_id=r["lender_id"], kind=r["kind"], amount=Decimal(r["amount"]),
+                start=date.fromisoformat(r["start_date"]), borrowers=tuple(borrowers[r["id"]]),
+                rate=None if r["rate"] is None else Decimal(r["rate"]), term_months=r["term_months"],
+                emi=None if r["emi"] is None else Decimal(r["emi"]), property_id=r["property_id"],
+                note=r["note"], closed_on=date.fromisoformat(r["closed_on"]) if r["closed_on"] else None,
+            ),
+            tuple(balances[r["id"]]),
+        )
+        for r in conn.execute("SELECT * FROM loans ORDER BY start_date, id")
+    ]
+    if not loans or bank_schema_version(conn) == 0:
+        return tuple(loans)
+    return _with_payments(conn, loans, as_of)
+
+
+def _with_payments(conn: sqlite3.Connection, loans: list[Loan], as_of: date) -> tuple[Loan, ...]:
+    payees = {str(r[0]): int(r[1]) for r in conn.execute("SELECT payee, loan_id FROM loan_payees")}
+    said = {
+        int(r[0]): (int(r[1]), bool(r[2]))
+        for r in conn.execute("SELECT txn_id, loan_id, linked FROM loan_payments")
+    }
+    terms = {loan.id: loan.terms for loan in loans}
+    paid: dict[int, list[LoanPayment]] = defaultdict(list)
+    accounts: dict[int, set[int]] = defaultdict(set)
+    first = min(t.start for t in terms.values()).isoformat()
+    for txn_id, account_id, owner_id, day, debit, narration in conn.execute(
+        "SELECT t.id, t.account_id, a.owner_id, t.txn_date, t.debit, t.narration "
+        "FROM bank_transactions t JOIN bank_accounts a ON a.id = t.account_id "
+        "WHERE t.txn_date BETWEEN ? AND ? AND t.debit != '0.00' "
+        "ORDER BY t.txn_date, t.account_id, t.day_position",
+        (first, as_of.isoformat()),
+    ):
+        loan_id, linked = said.get(txn_id, (None, True))
+        if loan_id is None and payees:
+            loan_id = payees.get(loan_payee(narration))
+            # A payee can be anybody's; only a borrower's payments repay the loan by themselves.
+            linked = loan_id is not None and owner_id in {o for o, _ in terms[loan_id].borrowers}
+        if loan_id is None or not linked or date.fromisoformat(day) < terms[loan_id].start:
+            continue
+        paid[loan_id].append(LoanPayment(txn_id, date.fromisoformat(day), Decimal(debit)))
+        accounts[loan_id].add(account_id)
+    coverage = load_coverage(conn)
+    return tuple(
+        replace(
+            loan,
+            payments=tuple(paid[loan.id]),
+            known=_joined((c.start, c.end) for c in coverage if c.account_id in accounts[loan.id]),
+        )
+        for loan in loans
+    )
+
+
+def _joined(spans: Iterable[tuple[date, date]]) -> tuple[tuple[date, date], ...]:
+    out: list[tuple[date, date]] = []
+    for start, end in sorted(spans):
+        if out and start <= out[-1][1] + timedelta(days=1):
+            out[-1] = (out[-1][0], max(out[-1][1], end))
+        else:
+            out.append((start, end))
+    return tuple(out)
+
+
+@dataclass(frozen=True, slots=True)
+class LoanPart:
+    """One loan as it counts for some people."""
+
+    loan: Loan
+    # Parts of 1. At most one of them isn't 0.
+    owes: Decimal
+    lent: Decimal
+
+
+def loans_in_scope(
+    ledger: Ledger, *, pan: str | None = None, bucket: str | None = None
+) -> list[LoanPart]:
+    """The loans that count for one person, or for the family. A loan is no asset type, so any asset
+    filter leaves it out."""
+    if bucket not in (None, "", "all"):
+        return []
+    info = ledger.pans.get(pan) if pan is not None else None
+    people = None if pan is None else {info.pan_id} if info is not None else set()
+    parts = (LoanPart(loan, *loan.part(people)) for loan in ledger.loans)
+    return [p for p in parts if p.owes or p.lent]
+
+
+def for_people(loans: Iterable[Loan], pan_ids: Collection[str], label: str) -> tuple[Loan, ...]:
+    """Loans as these people may see them: others' names and shares are left out."""
+    return tuple(
+        replace(
+            loan,
+            terms=replace(
+                loan.terms,
+                borrowers=tuple(b for b in loan.terms.borrowers if b[0] in pan_ids),
+                lender=label if hidden else loan.terms.lender,
+                lender_id=None if hidden else loan.terms.lender_id,
+            ),
+        )
+        for loan in loans
+        if any(owner in pan_ids for owner, _ in loan.terms.borrowers) or loan.terms.lender_id in pan_ids
+        for hidden in (loan.terms.lender_id is not None and loan.terms.lender_id not in pan_ids,)
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class LoanTotals:
+    owed: Decimal
+    # What someone outside this scope, but in the family, owes these people.
+    lent: Decimal
+
+    @property
+    def net(self) -> Decimal:
+        """What net worth takes off."""
+        return self.owed - self.lent
+
+
+def loan_totals(ledger: Ledger, parts: Iterable[LoanPart], day: date) -> LoanTotals | None:
+    """None when none of them was open that day, which isn't the same as nothing owed."""
+    owed = lent = ZERO
+    is_open = False
+    for part in parts:
+        known = _owed_on(ledger, part.loan, day)
+        if known is None or known.how == CLOSED:
+            continue
+        is_open = True
+        owed += known.amount * part.owes
+        lent += known.amount * part.lent
+    return LoanTotals(owed, lent) if is_open else None
+
+
+def _owed_on(ledger: Ledger, loan: Loan, day: date) -> Owed | None:
+    """Remembered with the ledger: the chart asks for hundreds of days, once for each person."""
+    key = ("loan-owed", loan.id, day)
+    if key not in ledger.memo:
+        ledger.memo[key] = loan.owed(day)
+    return ledger.memo[key]
+
+
+def explain(loan: Loan, owed: Owed) -> str | None:
+    """Why the amount is an estimate, in words for the person. None when it isn't one."""
+    left, on = owed.not_taken_off, f"{owed.as_of:%-d %b %Y}"
+    payments = "1 payment" if left == 1 else f"{left} payments"
+    verb = "isn't" if left == 1 else "aren't"
+    if owed.how == BORROWED and loan.terms.rate is None:
+        return (
+            "This is the amount borrowed. EMIs paid aren't taken off, because how much of them was interest "
+            "isn't known. Add the interest rate, or the balance on a loan statement."
+        )
+    if owed.how == BORROWED:
+        return "This is the amount borrowed. " + (
+            "The bank statements here don't cover every payment since the loan began, so add the balance on "
+            "a loan statement."
+            if loan.payments
+            else "Link the bank payments that repaid it, or add the balance on a loan statement."
+        )
+    if owed.how == WORKED_OUT:
+        later = f" {payments} after a missing bank statement {verb} taken off." if left else ""
+        return (
+            f"Worked out from the interest rate and the payments up to {on}. The lender's own figure can "
+            f"differ a little.{later}"
+        )
+    if left:
+        why = (
+            "how much of it was interest isn't known"
+            if loan.terms.rate is None
+            else "bank statements for some of the days are missing"
+        )
+        return f"The balance on the statement of {on}. {payments} since {verb} taken off, because {why}."
+    return None

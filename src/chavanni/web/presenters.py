@@ -79,6 +79,7 @@ from chavanni.web.schemas import (
     CorporateActionPreviewResponse,
     FreshnessChipDto,
     HoldingDto,
+    LoansInNetWorthDto,
     MonthlyCashflowDto,
     NpsDetailsDto,
     OverviewHoldingDto,
@@ -921,6 +922,12 @@ def overview_response(data, ledger: Ledger, *, replay=None) -> OverviewResponse:
         as_of=data.as_of,
         scope_label=data.scope_label,
         net_worth=data.net_worth,
+        total_assets=data.total_assets,
+        loans=(
+            LoansInNetWorthDto(owed=_s(data.loans.owed) or "0.00", lent=_s(data.loans.lent) or "0.00")
+            if data.loans
+            else None
+        ),
         total_invested=data.total_invested,
         total_gain=data.total_gain,
         total_gain_pct=data.total_gain_pct,
@@ -969,6 +976,7 @@ def overview_response(data, ledger: Ledger, *, replay=None) -> OverviewResponse:
                 twr_pct=p.twr_pct,
                 benchmark_pct=p.benchmark_pct,
                 bank_value=p.bank_value,
+                loans_value=p.loans_value,
             )
             for p in data.twr_series
         ],
