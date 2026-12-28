@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from decimal import Decimal
 
 from chavanni.core.ledger.models import HUNDRED, ZERO, HoldingSummary, Ledger, classify_asset_label
@@ -10,7 +10,7 @@ from chavanni.core.ledger.models import HUNDRED, ZERO, HoldingSummary, Ledger, c
 LIQUID_FUNDS_LABEL = "Liquid & Money Market MFs"
 DEBT_FUNDS_LABEL = "Debt MFs"
 # A metal fund is also under Mutual funds or ETFs, which can happen to be narrower.
-_METAL_FILTERS = {"Gold": "gold", "Silver": "silver", "Gold & Silver": "metals"}
+_METAL_FILTERS = {"Gold": "gold", "Silver": "silver", "Gold & silver mixed": "metals"}
 
 
 def share_pct(part: Decimal | None, whole: Decimal | None) -> Decimal | None:
@@ -44,16 +44,19 @@ def asset_label(ledger: Ledger, h: HoldingSummary) -> str:
     )
 
 
-def filters_by_asset_type(
-    ledger: Ledger, holdings: Iterable[HoldingSummary], filters: Iterable[str]
+def filters_by_label(
+    ledger: Ledger,
+    holdings: Iterable[HoldingSummary],
+    filters: Iterable[str],
+    label_of: Callable[[int], str],
 ) -> dict[str, str]:
-    """The narrowest of `filters` that shows everything counted under each asset type's label.
+    """The narrowest of `filters` that shows everything `label_of` puts under each label.
 
     A metal opens its own filter whenever that one is offered.
     """
     held: dict[str, set[int]] = {}
     for h in holdings:
-        held.setdefault(asset_label(ledger, h), set()).add(h.instrument_id)
+        held.setdefault(label_of(h.instrument_id), set()).add(h.instrument_id)
     everything = set().union(*held.values()) if held else set()
     shown = {f: {i for i in everything if ledger.instruments[i].matches_bucket(f)} for f in filters}
     found = {

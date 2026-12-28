@@ -11,9 +11,9 @@ import { YEAR } from "../testRange";
 vi.mock("../../charts/LedgerChart", () => ({ LedgerChart: () => null }));
 
 const data = {
-  allocation_rows: [
+  investment_rows: [
     {
-      label: "US Stocks & ETFs",
+      label: "US stocks & ETFs",
       cost_basis: "80000",
       market_value: "135000",
       pct: "100.0",
@@ -49,17 +49,17 @@ const IN_DOLLARS: CurrencyView = {
 };
 const breakdown = { data: null, failed: null, retry: vi.fn() };
 const types = (
-  <AssetTypes data={data} breakdown={breakdown} privacy={false} onNavigate={vi.fn()} onSelectBucket={vi.fn()} />
+  <AssetTypes by="investment" data={data} breakdown={breakdown} privacy={false} onNavigate={vi.fn()} onSelectBucket={vi.fn()} />
 );
 
 describe("US holdings on the new Summary", () => {
   it("shows an asset type in dollars and the total in rupees", () => {
     render(types);
-    const card = screen.getByRole("group", { name: "US Stocks & ETFs" }).textContent;
+    const card = screen.getByRole("group", { name: "US stocks & ETFs" }).textContent;
     expect(card).toContain("$1,500.00");
     expect(card).toContain("▲ +$500.00 (+50.0%)");
-    fireEvent.click(screen.getByRole("button", { name: "Show as table: By asset type" }));
-    const row = screen.getByText("US Stocks & ETFs").closest("tr")?.textContent;
+    fireEvent.click(screen.getByRole("button", { name: "Show as table: By investment type" }));
+    const row = screen.getByText("US stocks & ETFs").closest("tr")?.textContent;
     expect(row).toContain("$1,500.00");
     expect(row).toContain("▲ +$500.00 +50.0%");
     expect(screen.getByText("Total").closest("tr")?.textContent).not.toContain("$");
@@ -68,7 +68,7 @@ describe("US holdings on the new Summary", () => {
   it("follows the currency switch", () => {
     render(<CurrencyContext.Provider value={IN_DOLLARS}>{types}</CurrencyContext.Provider>);
     expect(screen.getByText("$1.5K")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Show as table: By asset type" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show as table: By investment type" }));
     expect(screen.getByText("Total").closest("tr")?.textContent).toContain("$1,500.00");
   });
 

@@ -28,7 +28,7 @@ export const daysAgo = (days: number) =>
   days === 0 ? "today" : days === 1 ? "yesterday" : `${days.toLocaleString("en-IN")} days ago`;
 
 interface UpdatedOnProps {
-  of: "holdings" | "groups" | "asset_types" | "people" | "bank_accounts";
+  of: "holdings" | "groups" | "investment_types" | "assets" | "people" | "bank_accounts";
   id: string | number;
   /** What it is about, for a screen reader that lists the buttons on the page. */
   subject: string;

@@ -1,8 +1,6 @@
-import React, { useState } from "react";
+import React from "react";
 import type { components } from "../../api/schema";
-import { Money, ReturnBadge } from "../../components/money/Money";
-import { Button } from "../../components/ui";
-import { useLoaded } from "../hooks/useLoaded";
+import { Money } from "../../components/money/Money";
 import { formatDayMonth } from "../../lib/istDate";
 import { rupeeText, type CurrencyView } from "../lib/currency";
 import { digitsHidden } from "./bank/bankText";
@@ -12,77 +10,24 @@ import { OneMark, type Note } from "./OneMark";
 type Overview = components["schemas"]["OverviewResponse"];
 type Notes = components["schemas"]["NetWorthNotesResponse"];
 
-/** An old balance is a doubt, not an amount: other money may have moved that no statement here shows. */
-const Unsure: React.FC<{ u: Notes["unsure_balances"][number]; privacy: boolean }> = ({ u, privacy }) => (
-  <div>
-    <p className="text-warning">
-      {u.owner}&apos;s balance in {digitsHidden(u.accounts.join(" and "), privacy)} is old:{" "}
-      <Money value={u.balance} privacy={privacy} /> on {formatDayMonth(u.as_of)}. Since then{" "}
-      {u.left && (
-        <>
-          <Money value={u.left} privacy={privacy} /> left it for family accounts
-        </>
-      )}
-      {u.left && u.reached && " and "}
-      {u.reached && (
-        <>
-          <Money value={u.reached} privacy={privacy} /> reached it from family accounts
-        </>
-      )}
-      , so the real balance isn&apos;t known.
-      {u.too_high_by_at_most && (
-        <>
-          {" "}
-          Net worth can be too high by at most <Money value={u.too_high_by_at_most} privacy={privacy} />, unless
-          the account was overdrawn.
-        </>
-      )}
-    </p>
-    <details>
-      <summary className="cursor-pointer">Transfers ({u.transfers.length})</summary>
-      <ul>
-        {u.transfers.map((t, i) => (
-          <li key={i}>
-            {formatDayMonth(t.day)}: <Money value={t.amount} privacy={privacy} /> from{" "}
-            {t.left ? u.owner : t.other_owner} to {t.left ? t.other_owner : u.owner}
-          </li>
-        ))}
-      </ul>
-    </details>
-  </div>
-);
-
-const Details: React.FC<{ data: Overview; panId: string; privacy: boolean }> = ({ data, panId, privacy }) => {
-  const { data: notes, failed } = useLoaded<Notes>(
-    `/api/net-worth-notes${panId ? `?pan_id=${encodeURIComponent(panId)}` : ""}`,
-    data
-  );
-  const us = notes?.us_account;
-  return (
-    <div className="space-y-2 text-sm text-ink-muted">
-      <ul>
-        {(data.bank?.accounts ?? []).map((a) => (
-          <li key={`${a.owner}-${a.account}`} className={a.old ? "text-warning" : undefined}>
-            {a.owner}, {digitsHidden(a.account, privacy)}: <Money value={a.balance} privacy={privacy} />
-            {a.as_of ? ` on ${formatDayMonth(a.as_of)}${a.old ? " (old)" : ""}` : ", no statement yet"}
-          </li>
-        ))}
-      </ul>
-      {failed && <p role="alert">Transfers since the old balances couldn&apos;t be loaded.</p>}
-      {notes?.unsure_balances.map((u) => (
-        <Unsure key={`${u.owner}-${u.accounts.join()}`} u={u} privacy={privacy} />
-      ))}
-      {us && (
-        <p>
-          US account, shares and cash: put in <Money value={us.put_in} privacy={privacy} />, worth{" "}
-          <Money value={us.value} privacy={privacy} />, gain{" "}
-          <Money value={us.gain} privacy={privacy} signed />, XIRR{" "}
-          <ReturnBadge kind="XIRR" ratePct={us.xirr_pct} annualised={us.xirr_annualised} compact />
-        </p>
-      )}
-    </div>
-  );
-};
+/** Old balances that family transfers have changed since. It is a doubt, not an amount: other money may have moved too. */
+export function sinceOldBalances(notes: Notes | null, failed: boolean, privacy: boolean, view: CurrencyView): Note[] {
+  if (failed) return [{ label: "Old bank balances", note: "Transfers since then couldn't be loaded." }];
+  const money = (value: string | null) => (value === null ? "—" : rupeeText(value, privacy, view));
+  return (notes?.unsure_balances ?? []).map((u) => {
+    const moved = [
+      u.left && `${money(u.left)} left it for family accounts`,
+      u.reached && `${money(u.reached)} reached it from family accounts`,
+    ].filter(Boolean);
+    const most = u.too_high_by_at_most
+      ? ` Net worth can be too high by at most ${money(u.too_high_by_at_most)}, unless the account was overdrawn.`
+      : "";
+    return {
+      label: `${u.owner}'s old bank balance`,
+      note: `${money(u.balance)} on ${formatDayMonth(u.as_of)}. Since then ${moved.join(" and ")}, so the real balance isn't known.${most}`,
+    };
+  });
+}
 
 /** Assets and loans, which net worth is the difference of. Nothing without a loan. */
 export const AfterLoans: React.FC<{ data: Overview; privacy: boolean }> = ({ data, privacy }) =>
@@ -119,25 +64,6 @@ export function besidesHoldings(data: Overview, privacy: boolean, view: Currency
     },
   ].filter((n): n is Note => Boolean(n));
 }
-
-/** The accounts and the US cash inside net worth, one by one. */
-export const NetWorthParts: React.FC<{ data: Overview; panId: string; privacy: boolean }> = ({
-  data,
-  panId,
-  privacy,
-}) => {
-  const [open, setOpen] = useState(false);
-  const { bank, us_wallet_value: wallet } = data;
-  if (!bank && !wallet) return null;
-  return (
-    <div className="space-y-1">
-      <Button variant="link" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? "Hide the parts" : "Show the parts"}
-      </Button>
-      {open && <Details data={data} panId={panId} privacy={privacy} />}
-    </div>
-  );
-};
 
 /** Under the chart: where it steps, or stands still, because of the statements there are. */
 export const BankOnChart: React.FC<{ bank: Overview["bank"]; privacy: boolean }> = ({ bank, privacy }) => {

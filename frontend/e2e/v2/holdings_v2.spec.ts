@@ -27,13 +27,13 @@ test("our Holdings works on a phone and a desktop, and gives way to the original
   await expect(funds.getByText("XIRR")).toBeVisible();
   await funds.getByRole("button", { name: "Mutual funds: go to its holdings" }).press("Enter");
   await expect(page.getByRole("heading", { name: /^Mutual funds/ })).toBeFocused();
-  await page.getByRole("button", { name: "Show as table: By asset type" }).click();
-  await expectFiguresLineUp(page.getByRole("table", { name: "By asset type" }), ["Share", "Gain", "XIRR"]);
+  await page.getByRole("button", { name: "Show as table: By investment type" }).click();
+  await expectFiguresLineUp(page.getByRole("table", { name: "By investment type" }), ["Share", "Gain", "XIRR"]);
   await expectPrivacyHidesAmounts(page);
 
   // Under the MFs filter, one card and one table follow the chosen fund type.
   await choiceIn(choices(page, "Asset type filter"), "MFs").click();
-  await expect(page.getByRole("heading", { name: "By asset type" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "By investment type" })).toHaveCount(0);
   await expect(page.getByRole("group", { name: "All mutual funds" })).toBeVisible();
   const types = choices(page, "Fund type");
   await choiceIn(types, /^All/).focus();

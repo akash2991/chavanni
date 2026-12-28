@@ -1,23 +1,32 @@
-"""Figures only the new Summary screen shows: by person, each asset type split, and liquid money."""
+"""Figures only the new Summary screen shows: by person, and what each type and asset is."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from decimal import Decimal
 
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
-from chavanni.core.analytics.liquids import Amount, build_liquids
-from chavanni.core.analytics.summary import asset_label, filters_by_asset_type, share_pct
-from chavanni.core.bank.balances import bank_balances
-from chavanni.core.bank.display import masked
-from chavanni.core.bank.money import BANK_LABEL, bank_in_scope, without_pan
+from chavanni.core.analytics.exposure import (
+    BANK_ACCOUNTS,
+    CASH,
+    MUTUAL_FUNDS,
+    US_WALLET,
+    Money,
+    asset_held,
+    investment_type,
+    no_value_reason,
+    parts_of,
+)
+from chavanni.core.analytics.summary import filters_by_label, share_pct
+from chavanni.core.bank.money import bank_in_scope, without_pan
 from chavanni.core.clock import today_ist
 from chavanni.core.ledger.cache import LedgerCache
 from chavanni.core.ledger.engine import foreign_holding_breakdowns
-from chavanni.core.ledger.models import ZERO
+from chavanni.core.ledger.models import ZERO, ForeignHoldingBreakdown, HoldingSummary
+from chavanni.core.ledger.us_wallet import wallets_in_scope
 from chavanni.core.log_redaction import redact_text
-from chavanni.core.settings import effective_staleness_days, source_staleness_limit
 from chavanni.web.auth import require_full_session
 from chavanni.web.presenters import _s, _scope_pan
 from chavanni.web.routes.common import DbDep, get_config, get_ledger_cache
@@ -66,19 +75,44 @@ class BankHolderDto(BaseModel):
 
 
 class AssetPartDto(BaseModel):
-    """One person's part of an asset type, or one holding of it."""
+    """One person's part of an investment type or asset, or one holding or bank account of it."""
 
     pan_id: str | None = None
     instrument_id: int | None = None
     label: str
     market_value: str | None
-    share_pct: str | None = Field(description="Share of the asset type, to one decimal.")
+    share_pct: str | None = Field(description="Share of the type or asset, to one decimal.")
     unrealized_gain: str | None
     unrealized_gain_pct: str | None
     native_currency: str | None = None
     native_market_value: str | None = None
     native_unrealized_gain: str | None = None
     native_unrealized_gain_pct: str | None = None
+    note: str | None = Field(
+        default=None, description="Why it has no value, or why what it holds isn't known."
+    )
+    bank_account_id: int | None = None
+    as_of: str | None = Field(
+        default=None, description="Of a bank account: the last day its newest statement covers."
+    )
+    old: bool = Field(default=False, description="Whether that statement is old.")
+
+
+class ExposurePartDto(BaseModel):
+    """What an investment type has of one asset, or an asset of one investment type."""
+
+    label: str
+    market_value: str | None
+    share_pct: str | None = Field(description="Share of the type or asset, to one decimal.")
+    native_currency: str | None = Field(description="Only when all of it is in this one currency.")
+    native_market_value: str | None
+    quality: QualityDto | None = Field(
+        default=None,
+        description="Of the whole investment type, when all of it is in this asset; else null.",
+    )
+    holdings: list[AssetPartDto] = Field(
+        description="Largest first. Only for an asset: an investment type has `split`."
+    )
 
 
 class AssetTypeSplitDto(BaseModel):
@@ -87,6 +121,12 @@ class AssetTypeSplitDto(BaseModel):
     no_owner_value: str | None = Field(
         default=None, description="What accounts without an owner hold of it: in no part."
     )
+
+
+class ExposureDto(BaseModel):
+    filter: str | None = Field(description="The narrowest of `filters` that shows all of it.")
+    parts: list[ExposurePartDto] = Field(description="Largest first. They add up to its value.")
+    split: AssetTypeSplitDto | None = Field(description="By person or holding. Null for an asset.")
 
 
 class SummaryV2Response(BaseModel):
@@ -99,11 +139,11 @@ class SummaryV2Response(BaseModel):
     no_owner_net_worth: str | None = Field(
         description="What accounts without an owner hold: in the family's net worth, in no row."
     )
-    asset_type_filters: dict[str, str] = Field(
-        description="For each label in `allocation_rows`, the one of `filters` that shows it."
+    investment_types: dict[str, ExposureDto] = Field(
+        description="What each row of `investment_rows` is made of, by its label."
     )
-    asset_type_splits: dict[str, AssetTypeSplitDto] = Field(
-        description="What makes up each row of `allocation_rows`, by its label."
+    assets: dict[str, ExposureDto] = Field(
+        description="What each row of `asset_rows` is made of, by its label."
     )
 
 
@@ -119,7 +159,7 @@ def get_summary_v2(
     bucket: str = Query(default="all"),
     filters: str = Query(default="", max_length=400, description="The asset filters on offer."),
 ) -> SummaryV2Response:
-    """Each person's figures side by side, and the asset filter that shows each asset type."""
+    """Each person's figures side by side, and what each investment type and asset is made of."""
     ledger_cache, cfg = get_ledger_cache(request), get_config(request)
     require_full_session(request, conn, cfg)
     pan = _scope_pan(conn, pan_id)
@@ -141,7 +181,7 @@ def get_summary_v2(
             own = build_overview(ledger_cache, conn, cfg, owner, bucket, _PERIOD)
             if own.holdings_count == 0 and own.bank is None and own.loans is None:
                 continue
-            rows_of[info.pan_id] = (redact_text(info.label), own.allocation_rows)
+            rows_of[info.pan_id] = (redact_text(info.label), own.investment_rows)
             share = share_pct(_decimal(own.total_assets), family)
             named += _decimal(own.total_assets) or ZERO
             people.append(
@@ -165,21 +205,176 @@ def get_summary_v2(
             rest -= value or ZERO
         # Each person's figure is rounded to the paisa, so a sliver isn't money without an owner.
         no_owner = rest if abs(rest) >= 1 else None
+    held_parts = _held_parts(ledger_cache, whole, pan, bucket)
+    qualities = {row.label: row.quality for row in whole.investment_rows}
+
+    def held_as(row: AllocationRowDto) -> list[ExposurePartDto]:
+        """An asset by investment type."""
+        parts = _parts(row, [(h.investment, h) for h in held_parts if h.asset == row.label])
+        for part in parts:
+            if all(h.asset == row.label for h in held_parts if h.investment == part.label):
+                part.quality = qualities.get(part.label)
+            if row.label == CASH and part.label == MUTUAL_FUNDS:
+                part.label = "Liquid mutual funds"
+        return parts
+
     if len(rows_of) + len(holders) > 1 or no_owner is not None:
         splits = {
-            row.label: _by_person(row, rows_of, holders if row.label == BANK_LABEL else [])
-            for row in whole.allocation_rows
+            row.label: _by_person(row, rows_of, holders if row.label == BANK_ACCOUNTS else [])
+            for row in whole.investment_rows
         }
     else:
-        splits = _by_holding(ledger_cache, whole.allocation_rows, pan, bucket)
-        _add_accounts(splits, whole)
+        splits = {
+            row.label: _by_holding(row, [h for h in held_parts if h.investment == row.label])
+            for row in whole.investment_rows
+        }
+
+    def investment(instrument_id: int) -> str:
+        return investment_type(ledger, instrument_id)
+
+    def asset(instrument_id: int) -> str:
+        return asset_held(ledger, instrument_id).label
+
+    type_filters = filters_by_label(ledger, held, offered, investment)
+    asset_filters = filters_by_label(ledger, held, offered, asset)
     return SummaryV2Response(
         people=people,
         bank_holders=holders,
         no_owner_net_worth=_s(no_owner),
-        asset_type_filters=filters_by_asset_type(ledger, held, offered),
-        asset_type_splits=splits,
+        investment_types={
+            row.label: ExposureDto(
+                filter=type_filters.get(row.label),
+                parts=[
+                    part.model_copy(update={"holdings": []})
+                    for part in _parts(row, [(h.asset, h) for h in held_parts if h.investment == row.label])
+                ],
+                split=splits[row.label],
+            )
+            for row in whole.investment_rows
+        },
+        assets={
+            row.label: ExposureDto(
+                filter=asset_filters.get(row.label),
+                parts=held_as(row),
+                split=None,
+            )
+            for row in whole.asset_rows
+        },
     )
+
+
+@dataclass(frozen=True, slots=True)
+class _Held:
+    """One holding or bank account, with the type and the asset it counts under."""
+
+    investment: str
+    asset: str
+    value: Decimal | None
+    native_value: Decimal | None
+    dto: AssetPartDto
+
+
+def _held_parts(
+    ledger_cache: LedgerCache, whole: OverviewResponse, pan: str | None, bucket: str
+) -> list[_Held]:
+    ledger, native_ledger = ledger_cache.get_with_native(today_ist())
+    native_replay = ledger_cache.replay(native_ledger) if native_ledger is not None else None
+
+    def held_by(owner: str | None) -> list[tuple[HoldingSummary, ForeignHoldingBreakdown | None]]:
+        rows = _scope_holdings(ledger_cache, ledger, owner, bucket)
+        native = foreign_holding_breakdowns(
+            ledger, native_ledger, rows, native_replay=native_replay, pan=owner, bucket=bucket
+        )
+        return [(h, native.get(h.instrument_id)) for h in rows]
+
+    # A wallet is one holding for everyone at a broker, so in the family's view it is shown by person.
+    held = [("", h, own) for h, own in held_by(pan) if pan or not h.us_wallet]
+    if pan is None and ledger.us_wallets:
+        held += [
+            (f"{redact_text(ledger.pans[owner].label)}, ", h, own)
+            for owner in _in_family_order(ledger, ledger.pans)
+            for h, own in held_by(owner)
+            if h.us_wallet
+        ]
+    out = []
+    for whose, h, own in held:
+        asset = asset_held(ledger, h.instrument_id)
+        notes = [note for note in (no_value_reason(h), asset.missing) if note]
+        dto = AssetPartDto(
+            instrument_id=h.instrument_id,
+            label=whose + redact_text(h.name),
+            market_value=_s(h.market_value),
+            share_pct=None,
+            unrealized_gain=_s(h.unrealized_gain),
+            unrealized_gain_pct=_s(h.unrealized_gain_pct, 1),
+            native_currency=own.native_currency if own else None,
+            native_market_value=_s(own.native_market_value) if own else None,
+            native_unrealized_gain=_s(own.native_unrealized_gain) if own else None,
+            native_unrealized_gain_pct=_s(own.native_unrealized_gain_pct, 1) if own else None,
+            note=" · ".join(notes) or None,
+        )
+        out.append(
+            _Held(
+                investment_type(ledger, h.instrument_id), asset.label, h.market_value,
+                own.native_market_value if own else None, dto,
+            )
+        )
+    for w in wallets_in_scope(ledger, pan=pan, bucket=bucket):
+        if not w.counted:
+            name = redact_text(ledger.instruments[w.instrument_id].name)
+            dto = _no_value(
+                name if pan else f"{redact_text(ledger.pans[w.owner_pan].label)}, {name}",
+                f"Not counted. {redact_text(' '.join(w.problems))}",
+            )
+            out.append(_Held(US_WALLET, CASH, None, None, dto))
+    accounts = whole.bank.accounts if whole.bank else []
+    for b, a in zip(bank_in_scope(ledger, pan=pan, bucket=bucket), accounts, strict=True):
+        # One person's accounts are all theirs.
+        label = a.account if pan else f"{a.owner}, {a.account}"
+        dto = _no_value(label, "No statement yet" if a.balance is None else None).model_copy(
+            update={"bank_account_id": b.account.id, "as_of": a.as_of, "old": a.old}
+        )
+        out.append(_Held(BANK_ACCOUNTS, CASH, _decimal(a.balance), None, dto))
+    return out
+
+
+def _no_value(label: str, note: str | None) -> AssetPartDto:
+    return AssetPartDto(
+        label=label,
+        market_value=None,
+        share_pct=None,
+        unrealized_gain=None,
+        unrealized_gain_pct=None,
+        note=note,
+    )
+
+
+def _parts(row: AllocationRowDto, held: list[tuple[str, _Held]]) -> list[ExposurePartDto]:
+    """The holdings of one row by their label on the other side."""
+    money = [Money(label, h.value, at) for at, (label, h) in enumerate(held)]
+    out = []
+    for part in parts_of(money, _decimal(row.market_value)):
+        inside = [(held[int(at)][1], value) for at, value in part.items]
+        currencies = {h.dto.native_currency for h, _value in inside}
+        dollars = [h.native_value for h, _value in inside if h.native_value is not None]
+        # As in `allocation_rows`: only when every holding is in it, and none lacks a figure.
+        native = len(currencies) == 1 and None not in currencies and len(dollars) == len(inside)
+        out.append(
+            ExposurePartDto(
+                label=part.label,
+                market_value=_s(part.value),
+                share_pct=_share_text(part.value, row),
+                native_currency=currencies.pop() if native else None,
+                native_market_value=_s(sum(dollars, ZERO)) if native else None,
+                holdings=[
+                    h.dto.model_copy(
+                        update={"market_value": _s(value), "share_pct": _share_text(value, row)}
+                    )
+                    for h, value in inside
+                ],
+            )
+        )
+    return out
 
 
 def _largest_first(parts: list[AssetPartDto]) -> list[AssetPartDto]:
@@ -235,159 +430,10 @@ def _bank_part(label: str, value: str | None, whole: AllocationRowDto) -> AssetP
     )
 
 
-def _add_accounts(splits: dict[str, AssetTypeSplitDto], whole: OverviewResponse) -> None:
-    """One person's bank money by account."""
-    row = next((r for r in whole.allocation_rows if r.label == BANK_LABEL), None)
-    if row is None or whole.bank is None:
-        return
-    parts = [_bank_part(a.account, a.balance, row) for a in whole.bank.accounts]
-    splits[BANK_LABEL] = AssetTypeSplitDto(by="account", parts=_largest_first(parts))
-
-
-def _by_holding(
-    ledger_cache: LedgerCache, rows: list[AllocationRowDto], pan: str | None, bucket: str
-) -> dict[str, AssetTypeSplitDto]:
-    ledger, native_ledger = ledger_cache.get_with_native(today_ist())
-    held = _scope_holdings(ledger_cache, ledger, pan, bucket)
-    native = foreign_holding_breakdowns(
-        ledger,
-        native_ledger,
-        held,
-        native_replay=ledger_cache.replay(native_ledger) if native_ledger is not None else None,
-        pan=pan,
-        bucket=bucket,
-    )
-    whole = {row.label: row for row in rows}
-    parts: dict[str, list[AssetPartDto]] = {label: [] for label in whole}
-    for h in held:
-        label = asset_label(ledger, h)
-        if label not in whole:
-            continue
-        own = native.get(h.instrument_id)
-        parts[label].append(
-            AssetPartDto(
-                instrument_id=h.instrument_id,
-                label=redact_text(h.name),
-                market_value=_s(h.market_value),
-                share_pct=_share_text(h.market_value, whole[label]),
-                unrealized_gain=_s(h.unrealized_gain),
-                unrealized_gain_pct=_s(h.unrealized_gain_pct, 1),
-                native_currency=own.native_currency if own else None,
-                native_market_value=_s(own.native_market_value) if own else None,
-                native_unrealized_gain=_s(own.native_unrealized_gain) if own else None,
-                native_unrealized_gain_pct=_s(own.native_unrealized_gain_pct, 1) if own else None,
-            )
-        )
-    return {
-        label: AssetTypeSplitDto(by="holding", parts=_largest_first(p)) for label, p in parts.items()
-    }
-
-
-class LiquidAmountDto(BaseModel):
-    value: str | None = Field(description="What is known of it, in rupees. None when none of it is.")
-    complete: bool = Field(description="False when a part of it isn't known.")
-    native_value: str | None = Field(description="In dollars, for money held only in dollars.")
-    share_pct: str | None = Field(
-        default=None, description="Of the total, to one decimal. None until all of the total is known."
-    )
-
-
-class LiquidOwnerDto(BaseModel):
-    """A part is null when the owner has none of it, which is not the same as unknown."""
-
-    id: str | None = Field(description="A `pan_id`, a HUF's own id, or null for no owner.")
-    label: str | None
-    bank: LiquidAmountDto | None
-    us_wallet: LiquidAmountDto | None
-    liquid_funds: LiquidAmountDto | None
-    total: LiquidAmountDto
-
-
-class LiquidBankDto(BaseModel):
-    id: int
-    label: str
-    owner_id: str
-    balance: str | None = Field(description="The newest balance a statement printed.")
-    as_of: str | None
-    old: bool
-
-
-class LiquidsResponse(BaseModel):
-    """Bank balances, dollar cash at US brokers and liquid mutual funds."""
-
-    total: LiquidAmountDto
-    bank: LiquidAmountDto | None
-    us_wallet: LiquidAmountDto | None
-    liquid_funds: LiquidAmountDto | None
-    owners: list[LiquidOwnerDto]
-    bank_accounts: list[LiquidBankDto]
-    old_count: int = Field(description="Accounts whose newest statement is old.")
-    oldest: str | None = Field(description="The day of the oldest of those balances.")
-    missing: list[str] = Field(description="What the total leaves out, as its amount isn't known.")
-
-
-def _amount_dto(a: Amount) -> LiquidAmountDto:
-    return LiquidAmountDto(value=_s(a.value), complete=a.complete, native_value=_s(a.usd))
-
-
-@router.get("/api/liquids", response_model=LiquidsResponse, tags=["portfolio"])
-def get_liquids(
-    request: Request, conn: DbDep, pan_id: str | None = Query(default=None)
-) -> LiquidsResponse:
-    """Money that can be used soon, by person and bank account."""
-    ledger_cache, cfg = get_ledger_cache(request), get_config(request)
-    require_full_session(request, conn, cfg)
-    pan = _scope_pan(conn, pan_id)
-    today = today_ist()
-    ledger = ledger_cache.get(today)
-    limit = source_staleness_limit("bank_statement", effective_staleness_days(conn, cfg))
-    owners = [pan] if pan else _in_family_order(ledger, ledger.pans)
-    found = build_liquids(
-        ledger,
-        {owner: _scope_holdings(ledger_cache, ledger, owner, "all") for owner in owners},
-        bank_balances(conn, today, limit, pan_id or None),
-        None if pan else _scope_holdings(ledger_cache, ledger, None, "all"),
-    )
-    old = [b.as_of for b in found.banks if b.old and b.as_of is not None]
-
-    def part(a: Amount | None) -> LiquidAmountDto | None:
-        return None if a is None else _amount_dto(a)
-
-    def whole_part(a: Amount | None) -> LiquidAmountDto | None:
-        dto = part(a)
-        share = share_pct(a.value, found.total.value) if a and found.total.complete else None
-        if dto is not None and share is not None:
-            dto.share_pct = f"{share:.1f}"
-        return dto
-
-    return LiquidsResponse(
-        total=_amount_dto(found.total),
-        bank=whole_part(found.bank),
-        us_wallet=whole_part(found.us_wallet),
-        liquid_funds=whole_part(found.liquid_funds),
-        owners=[
-            LiquidOwnerDto(
-                id=o.owner_id,
-                label=None if o.label is None else masked(o.label),
-                bank=part(o.bank),
-                us_wallet=part(o.us_wallet),
-                liquid_funds=part(o.liquid_funds),
-                total=_amount_dto(o.total),
-            )
-            for o in found.owners
-        ],
-        bank_accounts=[
-            LiquidBankDto(
-                id=b.account.id,
-                label=b.account.label,
-                owner_id=b.account.owner_id,
-                balance=_s(b.balance),
-                as_of=b.as_of.isoformat() if b.as_of else None,
-                old=b.old,
-            )
-            for b in found.banks
-        ],
-        old_count=len(old),
-        oldest=min(old).isoformat() if old else None,
-        missing=[masked(m) for m in found.missing],
+def _by_holding(row: AllocationRowDto, held: list[_Held]) -> AssetTypeSplitDto:
+    """One person's holdings of a type, or bank accounts."""
+    parts = _parts(row, [(row.label, h) for h in held])
+    return AssetTypeSplitDto(
+        by="account" if row.label == BANK_ACCOUNTS else "holding",
+        parts=[h for part in parts for h in part.holdings],
     )

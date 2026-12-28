@@ -27,6 +27,7 @@ from decimal import Decimal
 from itertools import islice
 from typing import Any
 
+from chavanni.core.analytics.exposure import BANK_ACCOUNTS, CASH, asset_held, investment_type
 from chavanni.core.analytics.fund_types import fund_type
 from chavanni.core.analytics.holdings_split import holding_group
 from chavanni.core.analytics.summary import asset_label
@@ -130,6 +131,8 @@ class DataAge:
     holdings: dict[int, list[int]] = field(default_factory=dict)
     groups: dict[str, list[int]] = field(default_factory=dict)
     asset_types: dict[str, list[int]] = field(default_factory=dict)
+    investment_types: dict[str, list[int]] = field(default_factory=dict)
+    assets: dict[str, list[int]] = field(default_factory=dict)
     people: dict[str, list[int]] = field(default_factory=dict)
     bank_accounts: dict[int, int] = field(default_factory=dict)
 
@@ -148,6 +151,8 @@ class DataAge:
             "holdings": combined(self.holdings),
             "groups": combined(self.groups),
             "asset_types": combined(self.asset_types),
+            "investment_types": combined(self.investment_types),
+            "assets": combined(self.assets),
             "people": combined(self.people),
             "bank_accounts": combined({k: [at] for k, at in self.bank_accounts.items()}),
         }
@@ -502,6 +507,8 @@ def build_data_age(
     out = DataAge(sources, bank_accounts={k: at[s] for k, s in banks.items()})
     groups: dict[str, set[int]] = defaultdict(set)
     types: dict[str, set[int]] = defaultdict(set)
+    investments: dict[str, set[int]] = defaultdict(set)
+    assets: dict[str, set[int]] = defaultdict(set)
     people: dict[str, set[int]] = defaultdict(set)
     for instrument_id, parts in rests_on.items():
         places = {at[s] for s in parts}
@@ -510,11 +517,18 @@ def build_data_age(
         if kind := fund_type(ledger, instrument_id):
             groups[f"fund_type:{kind}"] |= places
         types[asset_label(ledger, wanted[instrument_id])] |= places
+        investments[investment_type(ledger, instrument_id)] |= places
+        assets[asset_held(ledger, instrument_id).label] |= places
         for s in parts:
             if s.owner_id:
                 people[s.owner_id].add(at[s])
     out.groups = {k: sorted(v) for k, v in groups.items()}
     out.asset_types = {k: sorted(v) for k, v in types.items()}
+    if banks:
+        investments[BANK_ACCOUNTS] |= {at[s] for s in banks.values()}
+        assets[CASH] |= {at[s] for s in banks.values()}
+    out.investment_types = {k: sorted(v) for k, v in investments.items()}
+    out.assets = {k: sorted(v) for k, v in assets.items()}
     out.people = {k: sorted(v) for k, v in people.items()}
     return out
 

@@ -291,6 +291,13 @@ def round_to_total(parts: Sequence[Decimal], total: Decimal) -> list[Decimal] | 
     """The parts to the paisa, adding up to the rounded total. None when they really differ."""
     if not parts or abs(sum(parts, ZERO) - total) > MONEY_TOLERANCE:
         return None
+    return fit_to_paisa(parts, total)
+
+
+def fit_to_paisa(parts: Sequence[Decimal], total: Decimal) -> list[Decimal]:
+    """The parts to the paisa, adding up to the rounded total, which they do but for rounding."""
+    if not parts:
+        return []
     rounded = [to_paisa(p) for p in parts]
     left = to_paisa(total) - sum(rounded, ZERO)
     step = PAISE if left > ZERO else -PAISE

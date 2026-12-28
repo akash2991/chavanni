@@ -73,8 +73,8 @@ def test_each_new_filter_shows_only_its_own_and_fixed_keeps_the_rest(client: Tes
     labels = {r["label"] for r in client.get("/api/overview").json()["allocation_rows"]}
     assert {"EPF", "PPF", "ESOPs", "Property", "Other Assets", "US Stocks & ETFs"} <= labels
     links = client.get(f"/api/summary-v2?filters=all,fixed,{','.join(NEW_FILTERS)}").json()
-    assert links["asset_type_filters"].items() >= {
-        "EPF": "epf", "PPF": "ppf", "ESOPs": "esops", "Property": "property",
+    assert {label: t["filter"] for label, t in links["investment_types"].items()}.items() >= {
+        "EPF": "epf", "PPF": "ppf", "ESOPs": "esops", "Property": "property", "RSUs": "rsus",
     }.items()
 
 
@@ -131,12 +131,12 @@ def test_a_saved_asset_can_be_marked_as_a_pms_without_a_new_entry(client: TestCl
     assert (group["id"], group["label"], group["rows"][0]["manager"]) == ("pms", "PMS", "Sample Managers")
     assert "PMS" in {r["label"] for r in client.get("/api/overview").json()["allocation_rows"]}
     links = client.get("/api/summary-v2?filters=all,fixed,pms").json()
-    assert links["asset_type_filters"] == {"PMS": "pms"}
+    assert {label: t["filter"] for label, t in links["investment_types"].items()} == {"PMS": "pms"}
     # As old as its last value, however lately that was typed.
     ages = client.get("/api/data-age").json()
-    assert ages["holdings"][str(saved)]["up_to"] == ages["asset_types"]["PMS"]["up_to"] == "2026-03-31"
+    assert ages["holdings"][str(saved)]["up_to"] == ages["asset_types"]["PMS"]["up_to"] == ages["investment_types"]["PMS"]["up_to"] == "2026-03-31"
     # It is never cash, whatever it may hold.
-    assert client.get("/api/liquids").json()["total"]["value"] in (None, "0.00")
+    assert [r["label"] for r in client.get("/api/overview").json()["asset_rows"]] == ["Mix not known"]
 
 
 def test_an_asset_type_can_be_corrected_and_taken_away(client: TestClient) -> None:

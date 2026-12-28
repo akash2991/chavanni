@@ -194,10 +194,10 @@ export const GroupCards: React.FC<{ groups: GroupRows[]; totalValue: number | nu
   const shareText = (share: number | null) => (share === null ? "—" : `${share.toFixed(1)}%`);
   return (
     <CardsOrTable
-      title="By asset type"
+      title="By investment type"
       table={
-        <Card className="overflow-x-auto" tabIndex={0} role="region" aria-label="By asset type table">
-          <table className="cv-ledger-table" aria-label="By asset type">
+        <Card className="overflow-x-auto" tabIndex={0} role="region" aria-label="By investment type table">
+          <table className="cv-ledger-table" aria-label="By investment type">
             <thead>
               <tr>
                 <th>Type</th>

@@ -64,16 +64,23 @@ def test_every_asset_type_opens_the_narrowest_filter_that_shows_it(world: World)
     _hold(world, world.acc_a, "etf", "Sample Silver ETF", "INF000A01020", "2")
     _hold(world, world.acc_a, "mutual_fund", "Sample Gold and Silver Passive FoF", "INF000A01038", "2")
     client = world.client()
-    labels = {r["label"] for r in client.get("/api/overview").json()["allocation_rows"]}
-    found = client.get("/api/summary-v2", params={"filters": FILTERS}).json()["asset_type_filters"]
-    assert set(found) == labels
-    assert found["Indian Stocks & ETFs"] == "india_stocks"
-    assert {label: found[label] for label in ("Gold", "Silver", "Gold & Silver")} == {
-        "Gold": "gold", "Silver": "silver", "Gold & Silver": "metals",
+    overview = client.get("/api/overview").json()
+
+    def filters(section: str, offered: str = FILTERS) -> dict[str, str | None]:
+        got = client.get("/api/summary-v2", params={"filters": offered}).json()[section]
+        return {label: t["filter"] for label, t in got.items()}
+
+    for section, rows in (("investment_types", "investment_rows"), ("assets", "asset_rows")):
+        assert set(filters(section)) == {r["label"] for r in overview[rows]}
+    # Shares and a silver ETF are held alike; the metals are assets of their own.
+    assert filters("investment_types")["Indian stocks & ETFs"] == "india_stocks"
+    assert {k: v for k, v in filters("assets").items() if "old" in k or "ilver" in k} == {
+        "Gold": "gold", "Silver": "silver", "Gold & silver mixed": "metals",
     }
-    narrow = client.get("/api/summary-v2", params={"filters": "equity,india_stocks,nps"}).json()
-    assert set(narrow["asset_type_filters"].values()) <= {"equity", "india_stocks"}
-    assert client.get("/api/summary-v2").json()["asset_type_filters"] == {}
+    narrow = "equity,india_stocks,nps"
+    assert filters("investment_types", narrow)["Indian stocks & ETFs"] in ("equity", "india_stocks")
+    assert set(filters("assets", narrow).values()) <= {"equity", "india_stocks", None}
+    assert set(filters("assets", "").values()) == {None}
 
 
 def test_one_person_has_no_rows_and_strangers_are_refused(world: World) -> None:

@@ -3,13 +3,14 @@ import type { components } from "../../api/schema";
 import { InfoTip } from "../../components/common/InfoTip";
 import { Money, ReturnBadge } from "../../components/money/Money";
 import { Button } from "../../components/ui";
+import { useLoaded } from "../hooks/useLoaded";
 import type { RangeChoice, RangedReport } from "../hooks/useRangedReport";
 import { formatDayMonth } from "../../lib/istDate";
 import { screenText } from "../../lib/privacy";
 import { rupeeText, useCurrency } from "../lib/currency";
 import { CONTRIBUTIONS_CARD_ID, REALIZED_CARD_ID } from "./cards";
 import { FigureCard } from "./FigureCard";
-import { AfterLoans, besidesHoldings, NetWorthParts } from "./NetWorthParts";
+import { AfterLoans, besidesHoldings, sinceOldBalances } from "./NetWorthParts";
 import { OneMark } from "./OneMark";
 import { PanelRange, rangeText } from "./PanelRange";
 import { RealizedMoney } from "./RealizedMoney";
@@ -160,6 +161,10 @@ export const NetWorthCard: React.FC<{
   privacy: boolean;
 }> = ({ data, panId, privacy }) => {
   const view = useCurrency();
+  const sinceOld = useLoaded<components["schemas"]["NetWorthNotesResponse"]>(
+    data.bank?.old_value ? `/api/net-worth-notes${panId ? `?pan_id=${encodeURIComponent(panId)}` : ""}` : null,
+    data
+  );
   const dates = data.day_change_dates ?? [];
   const priced = dates.map((d) => formatDayMonth(d)).join(", ");
   const known = data.day_change !== null;
@@ -205,10 +210,10 @@ export const NetWorthCard: React.FC<{
                 : "Not known: no holding has prices for two days to compare.",
             },
             ...besidesHoldings(data, privacy, view),
+            ...sinceOldBalances(sinceOld.data, sinceOld.failed !== null, privacy, view),
           ]}
         />
       </div>
-      <NetWorthParts data={data} panId={panId} privacy={privacy} />
       {data.pending_bonus_note && (
         <p className="text-sm text-warning">{screenText(data.pending_bonus_note, privacy)}</p>
       )}

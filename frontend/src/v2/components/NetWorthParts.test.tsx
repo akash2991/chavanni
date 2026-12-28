@@ -1,11 +1,11 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { components } from "../../api/schema";
 import { OWN_CURRENCIES } from "../lib/currency";
 import { buildHeroChartOption } from "../adapted/lib/overviewCharts";
 import type { ChartTokens } from "../../charts/theme";
 import { MARK_NAME, withBankMarks } from "./bankMarks";
-import { BankOnChart, NetWorthParts } from "./NetWorthParts";
+import { BankOnChart, sinceOldBalances } from "./NetWorthParts";
 
 type Overview = components["schemas"]["OverviewResponse"];
 
@@ -27,42 +27,31 @@ const DATA = {
   },
 } as unknown as Overview;
 
-afterEach(() => vi.unstubAllGlobals());
-
 describe("what net worth is made of", () => {
-  it("says how much is bank money, how much of it is old, and which balance is in doubt", async () => {
-    const notes = {
-      us_account: null,
-      unsure_balances: [
-        {
-          owner: "Ravi HUF", accounts: ["Axis Bank ••2222"], as_of: "2026-03-31", balance: "20000.00",
-          left: "50000.00", reached: null, too_high_by_at_most: "20000.00",
-          transfers: [{ day: "2026-07-18", other_owner: "Asha", other_account: "SBI ••1111", amount: "50000.00", left: true }],
-        },
-      ],
-    };
-    const asked = vi.fn(async (_url: string) => new Response(JSON.stringify(notes), {
-      headers: { "Content-Type": "application/json" },
-    }));
-    vi.stubGlobal("fetch", asked);
-    const { container } = render(<NetWorthParts data={DATA} panId="" privacy={false} />);
-    expect(container.textContent).toBe("Show the parts");
-    expect(asked).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Show the parts" }));
-    await screen.findByText(/real balance isn't known/);
-    expect(container.textContent).toContain("Since then ₹50,000 left it for family accounts, so");
+  const unsure = {
+    owner: "Ravi HUF", accounts: ["Axis Bank ••2222"], as_of: "2026-03-31", balance: "20000.00",
+    left: "50000.00", reached: null, too_high_by_at_most: "20000.00",
+    transfers: [{ day: "2026-07-18", other_owner: "Asha", other_account: "SBI ••1111", amount: "50000.00", left: true }],
+  };
+
+  it("says which old balance is in doubt, and by how much at most", () => {
+    const notes = { us_account: null, unsure_balances: [unsure] };
+    const [note, ...others] = sinceOldBalances(notes, false, false, OWN_CURRENCIES);
+    expect(others).toEqual([]);
+    expect(note.label).toBe("Ravi HUF's old bank balance");
+    expect(note.note).toContain("Since then ₹50,000 left it for family accounts, so the real balance isn't known.");
     // Never more than the old balance, however much was sent since.
-    expect(container.textContent).toContain("too high by at most ₹20,000, unless the account was overdrawn");
-    expect(container.textContent).toContain("₹50,000 from Ravi HUF to Asha");
-    // A balance nobody knows isn't zero.
-    expect(container.textContent).toContain("SBI ••3333: —, no statement yet");
+    expect(note.note).toContain("too high by at most ₹20,000, unless the account was overdrawn");
+    expect(sinceOldBalances(notes, false, true, OWN_CURRENCIES)[0].note).not.toMatch(/₹\s?\d/);
   });
 
-  it("shows nothing without bank money or dollar cash", () => {
-    const { container } = render(
-      <NetWorthParts data={{ ...DATA, bank: null, us_wallet_value: null }} panId="" privacy={false} />
-    );
-    expect(container.innerHTML).toBe("");
+  it("says a balance nobody knows isn't zero, and when it couldn't ask", () => {
+    const notes = { us_account: null, unsure_balances: [{ ...unsure, balance: null, too_high_by_at_most: null }] };
+    const [note] = sinceOldBalances(notes, false, false, OWN_CURRENCIES);
+    expect(note.note).toContain("— on 31 Mar");
+    expect(note.note).not.toContain("too high");
+    expect(sinceOldBalances(null, false, false, OWN_CURRENCIES)).toEqual([]);
+    expect(sinceOldBalances(null, true, false, OWN_CURRENCIES)[0].note).toContain("couldn't be loaded");
   });
 
   it("marks the first point after an account joins, and names it", () => {

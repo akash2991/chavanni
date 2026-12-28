@@ -16,7 +16,7 @@ test("our Summary works on a phone and a desktop, and gives way to the original"
   for (const width of [360, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`${appServer.url}/#overview`);
-    await expect(page.getByRole("heading", { name: "By asset type" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "By investment type" })).toBeVisible();
     await expect(page.getByText("Adding up liquid money…")).toHaveCount(0);
     const more = page.getByRole("region", { name: "More" }).getByRole("button", { name: "More" });
     if ((await more.getAttribute("aria-expanded")) === "false") await more.click();
@@ -25,15 +25,15 @@ test("our Summary works on a phone and a desktop, and gives way to the original"
     await addAxeFailures(page, `Summary at ${width}`, failures);
   }
   expect(failures).toEqual([]);
-  await page.getByRole("button", { name: "Show as table: By asset type" }).click();
-  await expectFiguresLineUp(page.getByRole("table", { name: "By asset type" }), ["Gain"]);
+  await page.getByRole("button", { name: "Show as table: By investment type" }).click();
+  await expectFiguresLineUp(page.getByRole("table", { name: "By investment type" }), ["Gain"]);
   await expectPrivacyHidesAmounts(page);
-  await page.getByRole("button", { name: "Show as cards: By asset type" }).click();
+  await page.getByRole("button", { name: "Show as cards: By investment type" }).click();
   await expectPrivacyHidesAmounts(page);
 
   // The ring answers where its colour is, not only in its middle.
   await page.evaluate(() => document.querySelector("main")?.scrollTo(0, 0));
-  const ring = page.getByRole("img", { name: /^Ring chart of each asset type/ });
+  const ring = page.getByRole("img", { name: /^Ring chart of each investment type/ });
   await ring.scrollIntoViewIfNeeded();
   const box = (await ring.boundingBox())!;
   const first = page.getByRole("button", { name: /: show what it is made of$/ }).first();
@@ -55,15 +55,30 @@ test("our Summary works on a phone and a desktop, and gives way to the original"
   expect(failures).toEqual([]);
   await expectFiguresLineUp(split, ["Value"]);
   await expectPrivacyHidesAmounts(page);
-  await page.getByRole("button", { name: "← All asset types" }).click();
+  await page.getByRole("button", { name: "← All investment types" }).click();
   await expect(split).toHaveCount(0);
+
+  // Gold, however it is held, by the keyboard alone.
+  await page.getByRole("button", { name: "Gold: show what it is made of" }).press("Enter");
+  const gold = page.getByRole("table", { name: "Gold, by investment type" });
+  await expect(gold).toBeVisible();
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await addOverflowFailures(page, `Gold at ${width}`, failures);
+    await addAxeFailures(page, `Gold at ${width}`, failures);
+  }
+  expect(failures).toEqual([]);
+  await expectPrivacyHidesAmounts(page);
+  await page.getByRole("button", { name: "← All assets" }).press("Enter");
+  await expect(gold).toHaveCount(0);
 
   await page.getByRole("button", { name: "Show original screen" }).click();
   await expect(page.getByText("Invested Capital")).toBeVisible();
   await page.reload();
   await expect(page.getByText("Invested Capital")).toBeVisible();
   await page.getByRole("button", { name: "Show new screens" }).click();
-  await expect(page.getByRole("heading", { name: "By asset type" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "By investment type" })).toBeVisible();
 });
 
 test("Tax counts every asset type, whatever another page is filtered by", async ({ appServer, context, page }) => {

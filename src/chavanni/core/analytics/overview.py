@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -16,6 +16,14 @@ from chavanni.core.analytics.bank_worth import (
     shares_with_bank,
 )
 from chavanni.core.analytics.cashflows import MonthlyCashflowData, monthly_cashflows
+from chavanni.core.analytics.exposure import (
+    BANK_ACCOUNTS,
+    CASH,
+    US_WALLET,
+    asset_held,
+    investment_type,
+)
+from chavanni.core.analytics.holdings_split import fit_to_paisa
 from chavanni.core.analytics.loan_worth import loan_reasons
 from chavanni.core.analytics.lookthrough import (
     compute_look_through,
@@ -60,6 +68,7 @@ from chavanni.core.ledger.quality import (
     TWR_LEFT_OUT_REASONS,
     UNITS_MISMATCH,
     UNRECORDED_US_SPLIT,
+    QualityReason,
     figure_quality,
     holding_quality,
     mismatch_reasons,
@@ -175,6 +184,9 @@ class OverviewData:
     lead_sentence: str
     freshness_chips: list[FreshnessChipData]
     allocation_rows: list[AllocationRowData]
+    # The same money by how it is held and by what it is: see `exposure`.
+    investment_rows: list[AllocationRowData]
+    asset_rows: list[AllocationRowData]
     twr_series: list[TwrPointData]
     recent_events: list[Any]
     risk_notes: list[Any]
@@ -338,6 +350,130 @@ def _native_row_figures(
         "native_unrealized_gain": _s(gain),
         "native_unrealized_gain_pct": _s(gain_pct, 1),
     }
+
+
+_ROW_SUMS = (
+    "cost", "adj", "gain", "gain_cost", "val", "day", "known", "gain_known", "unknown",
+    "unknown_val", "unpriced", "rate_missing", "priced", "day_has",
+)
+
+
+def _allocation_label(ledger: Ledger, instrument_id: int) -> str:
+    fund_class = scheme_class_on(ledger, instrument_id, ledger.as_of)
+    return ledger.instruments[instrument_id].allocation_label(
+        fund_class.basis, guessed=fund_class.guessed
+    )
+
+
+def _allocation_rows(
+    ledger: Ledger,
+    holdings: Sequence[HoldingSummary],
+    label_of: Callable[[int], str],
+    bank: BankInNetWorth,
+    bank_label: str,
+    *,
+    left_out: Mapping[str, Sequence[QualityReason]],
+    mismatches: Sequence[Any],
+    qualities: Mapping[int, Any],
+    foreign: Mapping[int, ForeignHoldingBreakdown],
+    pan: str | None,
+    exact: bool = False,
+) -> list[AllocationRowData]:
+    """Holdings and bank money added up by `label_of`, largest first.
+
+    `exact` rounds the values so that they add up to the rounded total. `left_out` is what a label
+    lacks besides its holdings: it has a row for that alone, without a value.
+    """
+    mismatches_by_label: dict[str, list] = {}
+    for r in mismatches:
+        if r.instrument_id in ledger.instruments:
+            mismatches_by_label.setdefault(label_of(r.instrument_id), []).extend(
+                mismatch_reasons(ledger, [r], pan=pan)
+            )
+    alloc_map: dict[str, dict[str, Decimal]] = {}
+    alloc_holdings: dict[str, list] = {}
+    for h in holdings:
+        lbl = label_of(h.instrument_id)
+        alloc_holdings.setdefault(lbl, []).append(h)
+        entry = alloc_map.setdefault(lbl, dict.fromkeys(_ROW_SUMS, ZERO))
+        if h.market_value is None:
+            # A holding with no price counts only as unpriced, whatever its cost.
+            entry["unpriced"] += Decimal("1")
+            if h.fx_missing_date is not None:
+                entry["rate_missing"] += Decimal("1")
+        else:
+            entry["priced"] += Decimal("1")
+            entry["val"] += h.market_value
+            if h.cost_basis is None:
+                entry["unknown"] += Decimal("1")
+                entry["unknown_val"] += h.market_value
+            else:
+                entry["known"] += Decimal("1")
+                entry["cost"] += h.cost_basis
+                entry["adj"] += h.bonus_stripping_adjustment
+                # A property without a value of its own has a cost but no gain.
+                if h.unrealized_gain is not None:
+                    entry["gain_known"] += Decimal("1")
+                    entry["gain"] += h.unrealized_gain
+                    entry["gain_cost"] += h.cost_basis + h.bonus_stripping_adjustment
+        if h.market_value is not None and h.day_change is not None:
+            entry["day_has"] += Decimal("1")
+            entry["day"] += h.day_change
+
+    if bank.accounts:
+        # Only a value: bank money has no cost, gain or price.
+        entry = alloc_map.setdefault(bank_label, dict.fromkeys(_ROW_SUMS, ZERO))
+        entry["val"] += bank.value or ZERO
+        entry["priced"] += ZERO if bank.value is None else Decimal("1")
+
+    for lbl in left_out:
+        alloc_map.setdefault(lbl, dict.fromkeys(_ROW_SUMS, ZERO))
+
+    # Cost and gain per row cover only priced holdings whose cost is known, as the headline
+    # invested does, so the rows add up to it; the rest is reported per row as
+    # cost_unknown_* (priced) and unpriced_count (no price).
+    alloc_rows: list[AllocationRowData] = []
+    ordered = sorted(alloc_map.items(), key=lambda x: x[1]["val"], reverse=True)
+    tot_v = sum((d["val"] for _, d in ordered), ZERO)
+    shown = {lbl: d["val"] for lbl, d in ordered if d["priced"] > ZERO}
+    if exact:
+        shown = dict(zip(shown, fit_to_paisa(list(shown.values()), tot_v), strict=True))
+    for lbl, d in ordered:
+        banked = lbl == bank_label and bool(bank.accounts)
+        any_known = d["known"] > ZERO
+        ug = d["gain"] if d["gain_known"] > ZERO else None
+        ug_pct = (ug / d["gain_cost"] * HUNDRED) if ug is not None and d["gain_cost"] > ZERO else None
+        pct = (d["val"] / tot_v * HUNDRED) if d["priced"] > ZERO and tot_v > ZERO else None
+        row_quality = figure_quality(
+            "allocation",
+            reasons_except(
+                (qualities[h.instrument_id] for h in alloc_holdings.get(lbl, ())),
+                {UNITS_MISMATCH},
+            )
+            + mismatches_by_label.get(lbl, [])
+            + (bank_reasons(bank) if banked else [])
+            + list(left_out.get(lbl, ())),
+            figure_known=d["priced"] > ZERO,
+        )
+        alloc_rows.append(
+            AllocationRowData(
+                label=lbl,
+                cost_basis=(_s(d["cost"]) or "0.00") if any_known else None,
+                market_value=_s(shown.get(lbl)),
+                pct=f"{pct:.1f}" if pct is not None else None,
+                day_change=_s(d["day"]) if d["day_has"] > ZERO else None,
+                unrealized_gain=_s(ug),
+                unrealized_gain_pct=_s(ug_pct, 1),
+                bonus_stripping_adjustment=_s(d["adj"]) or "0.00",
+                cost_unknown_count=int(d["unknown"]),
+                cost_unknown_value=_s(d["unknown_val"]) if d["unknown"] > ZERO else None,
+                unpriced_count=int(d["unpriced"]),
+                rate_missing_count=int(d["rate_missing"]),
+                quality=row_quality,
+                **({} if banked else _native_row_figures(alloc_holdings.get(lbl, []), foreign)),
+            )
+        )
+    return alloc_rows
 
 
 def _map_overview_holding(
@@ -837,129 +973,21 @@ def compute_overview(
         staleness_days=staleness,
         replay=rep,
     )
-    scope_mismatches_by_label: dict[str, list] = {}
-    for r in reconcile_rows_ov:
-        if r.status != "mismatch":
-            continue
-        inst = ledger.instruments.get(r.instrument_id)
-        if inst is None:
-            continue
-        fund_class = scheme_class_on(ledger, inst.id, ledger.as_of)
-        lbl = inst.allocation_label(fund_class.basis, guessed=fund_class.guessed)
-        scope_mismatches_by_label.setdefault(lbl, []).extend(
-            mismatch_reasons(ledger, [r], pan=pan or None)
-        )
-    alloc_map: dict[str, dict[str, Decimal]] = {}
-    alloc_holdings: dict[str, list] = {}
-    for h in holdings_list:
-        lbl = ledger.instruments[h.instrument_id].allocation_label(
-            h.scheme_basis, guessed=h.scheme_basis_source == "guess"
-        )
-        alloc_holdings.setdefault(lbl, []).append(h)
-        entry = alloc_map.setdefault(
-            lbl,
-            {
-                "cost": ZERO,
-                "adj": ZERO,
-                "gain": ZERO,
-                "gain_cost": ZERO,
-                "val": ZERO,
-                "day": ZERO,
-                "known": ZERO,
-                "gain_known": ZERO,
-                "unknown": ZERO,
-                "unknown_val": ZERO,
-                "unpriced": ZERO,
-                "rate_missing": ZERO,
-                "priced": ZERO,
-                "day_has": ZERO,
-            },
-        )
-        if h.market_value is None:
-            # A holding with no price counts only as unpriced, whatever its cost.
-            entry["unpriced"] += Decimal("1")
-            if h.fx_missing_date is not None:
-                entry["rate_missing"] += Decimal("1")
-        else:
-            entry["priced"] += Decimal("1")
-            entry["val"] += h.market_value
-            if h.cost_basis is None:
-                entry["unknown"] += Decimal("1")
-                entry["unknown_val"] += h.market_value
-            else:
-                entry["known"] += Decimal("1")
-                entry["cost"] += h.cost_basis
-                entry["adj"] += h.bonus_stripping_adjustment
-                # A property without a value of its own has a cost but no gain.
-                if h.unrealized_gain is not None:
-                    entry["gain_known"] += Decimal("1")
-                    entry["gain"] += h.unrealized_gain
-                    entry["gain_cost"] += h.cost_basis + h.bonus_stripping_adjustment
-        if h.market_value is not None and h.day_change is not None:
-            entry["day_has"] += Decimal("1")
-            entry["day"] += h.day_change
+    wallet_reasons = us_wallet_reasons(ledger, pan=pan or None, bucket=bucket)
 
-    # Cost and gain per row cover only priced holdings whose cost is known, as the headline
-    # invested does, so the rows add up to it; the rest is reported per row as
-    # cost_unknown_* (priced) and unpriced_count (no price).
-    alloc_rows: list[AllocationRowData] = []
-    tot_v = sum((v["val"] for v in alloc_map.values()), ZERO) + (bank.value or ZERO)
-    for lbl, d in sorted(alloc_map.items(), key=lambda x: x[1]["val"], reverse=True):
-        any_known = d["known"] > ZERO
-        ug = d["gain"] if d["gain_known"] > ZERO else None
-        ug_pct = (ug / d["gain_cost"] * HUNDRED) if ug is not None and d["gain_cost"] > ZERO else None
-        pct = (d["val"] / tot_v * HUNDRED) if d["priced"] > ZERO and tot_v > ZERO else None
-        row_quality = figure_quality(
-            "allocation",
-            reasons_except(
-                (hq_by_inst[h.instrument_id] for h in alloc_holdings.get(lbl, ())),
-                {UNITS_MISMATCH},
-            )
-            + scope_mismatches_by_label.get(lbl, []),
-            figure_known=bool(alloc_holdings.get(lbl))
-            and any(h.market_value is not None for h in alloc_holdings.get(lbl, ())),
-        )
-        alloc_rows.append(
-            AllocationRowData(
-                label=lbl,
-                cost_basis=(_s(d["cost"]) or "0.00") if any_known else None,
-                market_value=_s(d["val"]) if d["priced"] > ZERO else None,
-                pct=f"{pct:.1f}" if pct is not None else None,
-                day_change=_s(d["day"]) if d["day_has"] > ZERO else None,
-                unrealized_gain=_s(ug),
-                unrealized_gain_pct=_s(ug_pct, 1),
-                bonus_stripping_adjustment=_s(d["adj"]) or "0.00",
-                cost_unknown_count=int(d["unknown"]),
-                cost_unknown_value=_s(d["unknown_val"]) if d["unknown"] > ZERO else None,
-                unpriced_count=int(d["unpriced"]),
-                rate_missing_count=int(d["rate_missing"]),
-                quality=row_quality,
-                **_native_row_figures(alloc_holdings.get(lbl, []), foreign_map),
-            )
+    def rows_by(
+        label_of: Callable[[int], str], bank_label: str, wallet_label: str | None = None
+    ) -> list[AllocationRowData]:
+        return _allocation_rows(
+            ledger, holdings_list, label_of, bank, bank_label,
+            left_out={wallet_label: wallet_reasons} if wallet_label and wallet_reasons else {},
+            mismatches=[r for r in reconcile_rows_ov if r.status == "mismatch"],
+            qualities=hq_by_inst, foreign=foreign_map, pan=pan or None, exact=wallet_label is not None,
         )
 
-    if bank.accounts:
-        bank_pct = shares_with_bank([tot_v - (bank.value or ZERO)], bank.value)[1]
-        alloc_rows.append(
-            AllocationRowData(
-                label=BANK_LABEL,
-                cost_basis=None,
-                market_value=_s(bank.value),
-                pct=_s(bank_pct, 1),
-                day_change=None,
-                unrealized_gain=None,
-                unrealized_gain_pct=None,
-                bonus_stripping_adjustment="0.00",
-                cost_unknown_count=0,
-                cost_unknown_value=None,
-                unpriced_count=0,
-                rate_missing_count=0,
-                quality=figure_quality(
-                    "allocation", bank_reasons(bank), figure_known=bank.value is not None
-                ),
-            )
-        )
-        alloc_rows.sort(key=lambda r: Decimal(r.market_value or 0), reverse=True)
+    alloc_rows = rows_by(lambda i: _allocation_label(ledger, i), BANK_LABEL)
+    investment_rows = rows_by(lambda i: investment_type(ledger, i), BANK_ACCOUNTS, US_WALLET)
+    asset_rows = rows_by(lambda i: asset_held(ledger, i).label, CASH, CASH)
 
     # Recent events (top 12)
     recent = []
@@ -1077,6 +1105,8 @@ def compute_overview(
         lead_sentence=lead,
         freshness_chips=chips,
         allocation_rows=alloc_rows,
+        investment_rows=investment_rows,
+        asset_rows=asset_rows,
         twr_series=[
             TwrPointData(
                 as_of=p.as_of.isoformat(),

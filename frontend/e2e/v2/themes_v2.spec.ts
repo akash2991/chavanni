@@ -14,7 +14,7 @@ test.afterAll(async () => disposeServer(server));
 
 /** The address, a heading, and what to open there. */
 const SCREENS: Array<[string, RegExp, string?]> = [
-  ["/#overview", /^By asset type/],
+  ["/#overview", /^By investment type/],
   ["/#holdings", /^Mutual funds/],
   ["/bank", /^Where the money went/],
   ["/recurring", /./],

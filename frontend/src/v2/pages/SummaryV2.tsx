@@ -13,7 +13,6 @@ import { AssetTypes } from "../components/AssetTypes";
 import { NetWorthChart } from "../components/Charts";
 import { NetWorthCard, Returns } from "../components/Headline";
 import { HoldingList } from "../components/HoldingList";
-import { Liquids } from "../components/Liquids";
 import { DataAgeProvider } from "../components/UpdatedOn";
 
 // Only an empty portfolio needs these.
@@ -34,7 +33,6 @@ const MoreCards = React.lazy(() => import("../components/MoreCards"));
 type CashflowsResponse = components["schemas"]["CashflowsResponse"];
 type ContributionsResponse = components["schemas"]["ContributionsResponse"];
 type RealizedProfitResponse = components["schemas"]["RealizedProfitResponse"];
-type LiquidsResponse = components["schemas"]["LiquidsResponse"];
 type SummaryV2Response = components["schemas"]["SummaryV2Response"];
 
 export interface SummaryV2Props extends Omit<
@@ -60,7 +58,7 @@ function savedMore(): boolean {
   }
 }
 
-/** Our Summary: net worth, returns and asset types as cards and charts; the rest under More. */
+/** Our Summary: net worth, returns, investment types and assets as cards and charts; the rest under More. */
 export const SummaryV2: React.FC<SummaryV2Props> = (props) => {
   const { data, privacy, onNavigate, pluginsRefresh = null } = props;
   // Someone with only a bank account or a loan has a net worth to show.
@@ -122,11 +120,6 @@ const Filled: React.FC<SummaryV2Props> = ({
   const qs = new URLSearchParams({ bucket, filters: FILTERS });
   if (panId) qs.set("pan_id", panId);
   const breakdown = useLoaded<SummaryV2Response>(`/api/summary-v2?${qs}`, data);
-  // Bank balances have no asset type, so under a filter the section wouldn't add up.
-  const liquids = useLoaded<LiquidsResponse>(
-    bucket === "all" ? `/api/liquids${panId ? `?pan_id=${encodeURIComponent(panId)}` : ""}` : null,
-    data
-  );
 
   const openMore = (open: boolean) => {
     setMore(open);
@@ -160,21 +153,24 @@ const Filled: React.FC<SummaryV2Props> = ({
           setGoTo({ cardId });
         }}
       />
-      {bucket === "all" && <Liquids report={liquids} privacy={privacy} />}
       {!panId && breakdown.failed && (
         <LoadError
-          title="Asset type details couldn't be loaded"
+          title="What each type and asset is made of couldn't be loaded"
           message={breakdown.failed}
           onRetry={breakdown.retry}
         />
       )}
-      <AssetTypes
-        data={data}
-        breakdown={breakdown}
-        privacy={privacy}
-        onNavigate={onNavigate}
-        onSelectBucket={onSelectBucket}
-      />
+      {(["investment", "asset"] as const).map((by) => (
+        <AssetTypes
+          key={by}
+          by={by}
+          data={data}
+          breakdown={breakdown}
+          privacy={privacy}
+          onNavigate={onNavigate}
+          onSelectBucket={onSelectBucket}
+        />
+      ))}
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
         <Suspense fallback={<div className="h-64" />}>
           <CashflowChart report={cashflows} themeKey={themeKey} privacy={privacy} />

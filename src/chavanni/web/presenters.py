@@ -915,6 +915,32 @@ def _bank_dto(data) -> BankInNetWorthDto | None:
     )
 
 
+def _row_dtos(rows) -> list[AllocationRowDto]:
+    return [
+        AllocationRowDto(
+            label=r.label,
+            cost_basis=r.cost_basis,
+            market_value=r.market_value,
+            pct=r.pct,
+            day_change=r.day_change,
+            unrealized_gain=r.unrealized_gain,
+            unrealized_gain_pct=r.unrealized_gain_pct,
+            bonus_stripping_adjustment=r.bonus_stripping_adjustment,
+            cost_unknown_count=r.cost_unknown_count,
+            cost_unknown_value=r.cost_unknown_value,
+            unpriced_count=r.unpriced_count,
+            rate_missing_count=r.rate_missing_count,
+            quality=_quality_dto(r.quality),
+            native_currency=r.native_currency,
+            native_cost_basis=r.native_cost_basis,
+            native_market_value=r.native_market_value,
+            native_unrealized_gain=r.native_unrealized_gain,
+            native_unrealized_gain_pct=r.native_unrealized_gain_pct,
+        )
+        for r in rows
+    ]
+
+
 def overview_response(data, ledger: Ledger, *, replay=None) -> OverviewResponse:
     """Build the Overview response DTO from the core calculation result."""
     from chavanni.core.analytics.overview import OverviewData
@@ -948,29 +974,9 @@ def overview_response(data, ledger: Ledger, *, replay=None) -> OverviewResponse:
         xirr_multi_root_warning=data.xirr_multi_root_warning,
         lead_sentence=data.lead_sentence,
         freshness_chips=freshness_chip_dtos(data.freshness_chips),
-        allocation_rows=[
-            AllocationRowDto(
-                label=r.label,
-                cost_basis=r.cost_basis,
-                market_value=r.market_value,
-                pct=r.pct,
-                day_change=r.day_change,
-                unrealized_gain=r.unrealized_gain,
-                unrealized_gain_pct=r.unrealized_gain_pct,
-                bonus_stripping_adjustment=r.bonus_stripping_adjustment,
-                cost_unknown_count=r.cost_unknown_count,
-                cost_unknown_value=r.cost_unknown_value,
-                unpriced_count=r.unpriced_count,
-                rate_missing_count=r.rate_missing_count,
-                quality=_quality_dto(r.quality),
-                native_currency=r.native_currency,
-                native_cost_basis=r.native_cost_basis,
-                native_market_value=r.native_market_value,
-                native_unrealized_gain=r.native_unrealized_gain,
-                native_unrealized_gain_pct=r.native_unrealized_gain_pct,
-            )
-            for r in data.allocation_rows
-        ],
+        allocation_rows=_row_dtos(data.allocation_rows),
+        investment_rows=_row_dtos(data.investment_rows),
+        asset_rows=_row_dtos(data.asset_rows),
         twr_series=[
             TwrPointDto(
                 as_of=p.as_of,

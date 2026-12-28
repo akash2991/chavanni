@@ -307,6 +307,17 @@ def names_overseas(name: str | None) -> bool:
     return _Name(name).overseas
 
 
+def names_debt(name: str | None) -> bool:
+    return _Name(name).debt
+
+
+def names_mix(name: str | None) -> bool:
+    """Whether a fund's name says it holds shares and bonds, or several kinds of asset."""
+    parsed = _Name(name)
+    mixes = (_GSEC_HYBRID, _MULTI_ASSET, _FOF_AGGRESSIVE, _CONSERVATIVE_HYBRID_NAME)
+    return any(parsed.has(pattern) for pattern in mixes)
+
+
 # --- Resolvers: what a name settles inside a mixed category ------------------------------------
 
 _GOLD_NOTE = (

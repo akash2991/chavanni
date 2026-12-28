@@ -1,55 +1,18 @@
 import React from "react";
 import type { components } from "../../api/schema";
-import { DualMoney } from "./money/DualMoney";
 import { Money } from "../../components/money/Money";
 import { Button, Card } from "../../components/ui";
 import type { OverviewNavigate } from "../lib/navigate";
+import { BANK_ACCOUNTS } from "../lib/assetTypes";
 import { digitsHidden } from "./bank/bankText";
 import { ShareBar } from "./drawings";
+import { TypeGain, TypeValue } from "./TypeAmounts";
 
 type Row = components["schemas"]["AllocationRowDto"];
 type Split = components["schemas"]["AssetTypeSplitDto"];
 type Part = Split["parts"][number];
-type Amounts = Pick<
-  Row,
-  | "market_value"
-  | "unrealized_gain"
-  | "unrealized_gain_pct"
-  | "native_currency"
-  | "native_market_value"
-  | "native_unrealized_gain"
-  | "native_unrealized_gain_pct"
->;
 
-const Value: React.FC<{ of: Amounts; privacy: boolean }> = ({ of, privacy }) => (
-  <DualMoney
-    value={of.market_value}
-    native={of.native_market_value}
-    nativeCurrency={of.native_currency}
-    privacy={privacy}
-  />
-);
-
-export const TypeGain: React.FC<{ of: Amounts; privacy: boolean; inColumn?: boolean }> = ({
-  of,
-  privacy,
-  inColumn = false,
-}) => (
-  <DualMoney
-    value={of.unrealized_gain}
-    native={of.native_unrealized_gain}
-    nativePct={of.native_unrealized_gain_pct}
-    nativeCurrency={of.native_currency}
-    privacy={privacy}
-    signed
-    showArrow
-    pct={of.unrealized_gain_pct}
-    inColumn={inColumn}
-    wrapPct={!inColumn}
-  />
-);
-
-/** One asset type split across the family, or into one person's holdings. */
+/** One investment type split across the family, or into one person's holdings. */
 export const AssetTypeSplit: React.FC<{
   row: Row;
   split: Split;
@@ -90,7 +53,7 @@ export const AssetTypeSplit: React.FC<{
                       size="sm"
                       className="h-auto! min-h-7 shrink! whitespace-normal! text-left"
                       aria-label={byPerson
-                          ? row.label === "Bank"
+                          ? row.label === BANK_ACCOUNTS
                             ? `${part.label}: open Bank`
                             : `${part.label}: open ${row.label} in Holdings`
                           : undefined}
@@ -104,7 +67,7 @@ export const AssetTypeSplit: React.FC<{
                   <ShareBar pct={Number(part.share_pct ?? 0)} className={colour} />
                 </td>
                 <td className="num font-semibold">
-                  <Value of={part} privacy={privacy} />
+                  <TypeValue of={part} privacy={privacy} />
                   <div className="text-xs font-normal sm:hidden">
                     <div className="text-ink-muted">{share(part)}</div>
                     <TypeGain of={part} privacy={privacy} />
@@ -132,7 +95,7 @@ export const AssetTypeSplit: React.FC<{
           <tr>
             <td>Total</td>
             <td className="num">
-              <Value of={row} privacy={privacy} />
+              <TypeValue of={row} privacy={privacy} />
             </td>
             <td className="num hidden sm:table-cell" />
             <td className="num hidden sm:table-cell">

@@ -15,7 +15,7 @@ const answer = {
   ],
   holdings: {},
   groups: {},
-  asset_types: {},
+  asset_types: {}, investment_types: {}, assets: {},
   people: { p1: { up_to: "2026-12-10", days: 40, old: true, not_known: 1, sources: [0, 1] } },
   bank_accounts: {},
 };

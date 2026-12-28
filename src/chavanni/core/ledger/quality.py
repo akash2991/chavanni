@@ -1072,7 +1072,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
         US_WALLET_INCOMPLETE,
         "US wallet incomplete",
         "The cash at a US broker can't be worked out from the saved deposits, withdrawals and "
-        "trades, so net worth and the returns leave it out. The US wallet card on Summary says what is missing.",
+        "trades, so net worth and the returns leave it out. The US wallet card in Holdings, under US stocks, says what is missing.",
         INCOMPLETE,
         None,
         None,

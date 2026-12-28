@@ -1006,6 +1006,12 @@ class OverviewResponse(BaseModel):
     lead_sentence: str
     freshness_chips: list[FreshnessChipDto]
     allocation_rows: list[AllocationRowDto]
+    investment_rows: list[AllocationRowDto] = Field(
+        description="By how it is held, such as mutual funds. Adds up to assets before loans."
+    )
+    asset_rows: list[AllocationRowDto] = Field(
+        description="The same money by what it is, such as gold, however it is held."
+    )
     twr_series: list[TwrPointDto]
     range: RangeDto | None = Field(
         default=None, description="The days `twr_series` and TWR cover, for the period asked for."

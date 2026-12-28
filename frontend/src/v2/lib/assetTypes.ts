@@ -16,6 +16,9 @@ export const ASSET_TYPES = [
 ] as const;
 export type AssetType = (typeof ASSET_TYPES)[number]["id"];
 
+/** The server's label of the investment type that Bank shows, and Holdings doesn't. */
+export const BANK_ACCOUNTS = "Bank accounts";
+
 export const PMS_CONTENTS = "What's inside isn't known until its statement is added.";
 
 export const assetType = (id: string) => ASSET_TYPES.find((t) => t.id === id);

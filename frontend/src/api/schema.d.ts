@@ -620,29 +620,9 @@ export interface paths {
         };
         /**
          * Get Summary V2
-         * @description Each person's figures side by side, and the asset filter that shows each asset type.
+         * @description Each person's figures side by side, and what each investment type and asset is made of.
          */
         get: operations["get_summary_v2_api_summary_v2_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/liquids": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Liquids
-         * @description Money that can be used soon, by person and bank account.
-         */
-        get: operations["get_liquids_api_liquids_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4366,7 +4346,7 @@ export interface components {
         };
         /**
          * AssetPartDto
-         * @description One person's part of an asset type, or one holding of it.
+         * @description One person's part of an investment type or asset, or one holding or bank account of it.
          */
         AssetPartDto: {
             /** Pan Id */
@@ -4379,7 +4359,7 @@ export interface components {
             market_value: string | null;
             /**
              * Share Pct
-             * @description Share of the asset type, to one decimal.
+             * @description Share of the type or asset, to one decimal.
              */
             share_pct: string | null;
             /** Unrealized Gain */
@@ -4394,6 +4374,24 @@ export interface components {
             native_unrealized_gain?: string | null;
             /** Native Unrealized Gain Pct */
             native_unrealized_gain_pct?: string | null;
+            /**
+             * Note
+             * @description Why it has no value, or why what it holds isn't known.
+             */
+            note?: string | null;
+            /** Bank Account Id */
+            bank_account_id?: number | null;
+            /**
+             * As Of
+             * @description Of a bank account: the last day its newest statement covers.
+             */
+            as_of?: string | null;
+            /**
+             * Old
+             * @description Whether that statement is old.
+             * @default false
+             */
+            old: boolean;
         };
         /**
          * AssetPaymentDto
@@ -6993,6 +6991,20 @@ export interface components {
                 [key: string]: components["schemas"]["DataAgeDto"];
             };
             /**
+             * Investment Types
+             * @description By label in `investment_rows`.
+             */
+            investment_types: {
+                [key: string]: components["schemas"]["DataAgeDto"];
+            };
+            /**
+             * Assets
+             * @description By label in `asset_rows`.
+             */
+            assets: {
+                [key: string]: components["schemas"]["DataAgeDto"];
+            };
+            /**
              * People
              * @description By `pan_id`. Holdings only; bank accounts have their own dates.
              */
@@ -7901,6 +7913,50 @@ export interface components {
             oldest_date: string;
             /** Newest Date */
             newest_date: string;
+        };
+        /** ExposureDto */
+        ExposureDto: {
+            /**
+             * Filter
+             * @description The narrowest of `filters` that shows all of it.
+             */
+            filter: string | null;
+            /**
+             * Parts
+             * @description Largest first. They add up to its value.
+             */
+            parts: components["schemas"]["ExposurePartDto"][];
+            /** @description By person or holding. Null for an asset. */
+            split: components["schemas"]["AssetTypeSplitDto"] | null;
+        };
+        /**
+         * ExposurePartDto
+         * @description What an investment type has of one asset, or an asset of one investment type.
+         */
+        ExposurePartDto: {
+            /** Label */
+            label: string;
+            /** Market Value */
+            market_value: string | null;
+            /**
+             * Share Pct
+             * @description Share of the type or asset, to one decimal.
+             */
+            share_pct: string | null;
+            /**
+             * Native Currency
+             * @description Only when all of it is in this one currency.
+             */
+            native_currency: string | null;
+            /** Native Market Value */
+            native_market_value: string | null;
+            /** @description Of the whole investment type, when all of it is in this asset; else null. */
+            quality?: components["schemas"]["QualityDto"] | null;
+            /**
+             * Holdings
+             * @description Largest first. Only for an asset: an investment type has `split`.
+             */
+            holdings: components["schemas"]["AssetPartDto"][];
         };
         /** ExposureSourceDto */
         ExposureSourceDto: {
@@ -10182,93 +10238,6 @@ export interface components {
             /** Error */
             error: string | null;
         };
-        /** LiquidAmountDto */
-        LiquidAmountDto: {
-            /**
-             * Value
-             * @description What is known of it, in rupees. None when none of it is.
-             */
-            value: string | null;
-            /**
-             * Complete
-             * @description False when a part of it isn't known.
-             */
-            complete: boolean;
-            /**
-             * Native Value
-             * @description In dollars, for money held only in dollars.
-             */
-            native_value: string | null;
-            /**
-             * Share Pct
-             * @description Of the total, to one decimal. None until all of the total is known.
-             */
-            share_pct?: string | null;
-        };
-        /** LiquidBankDto */
-        LiquidBankDto: {
-            /** Id */
-            id: number;
-            /** Label */
-            label: string;
-            /** Owner Id */
-            owner_id: string;
-            /**
-             * Balance
-             * @description The newest balance a statement printed.
-             */
-            balance: string | null;
-            /** As Of */
-            as_of: string | null;
-            /** Old */
-            old: boolean;
-        };
-        /**
-         * LiquidOwnerDto
-         * @description A part is null when the owner has none of it, which is not the same as unknown.
-         */
-        LiquidOwnerDto: {
-            /**
-             * Id
-             * @description A `pan_id`, a HUF's own id, or null for no owner.
-             */
-            id: string | null;
-            /** Label */
-            label: string | null;
-            bank: components["schemas"]["LiquidAmountDto"] | null;
-            us_wallet: components["schemas"]["LiquidAmountDto"] | null;
-            liquid_funds: components["schemas"]["LiquidAmountDto"] | null;
-            total: components["schemas"]["LiquidAmountDto"];
-        };
-        /**
-         * LiquidsResponse
-         * @description Bank balances, dollar cash at US brokers and liquid mutual funds.
-         */
-        LiquidsResponse: {
-            total: components["schemas"]["LiquidAmountDto"];
-            bank: components["schemas"]["LiquidAmountDto"] | null;
-            us_wallet: components["schemas"]["LiquidAmountDto"] | null;
-            liquid_funds: components["schemas"]["LiquidAmountDto"] | null;
-            /** Owners */
-            owners: components["schemas"]["LiquidOwnerDto"][];
-            /** Bank Accounts */
-            bank_accounts: components["schemas"]["LiquidBankDto"][];
-            /**
-             * Old Count
-             * @description Accounts whose newest statement is old.
-             */
-            old_count: number;
-            /**
-             * Oldest
-             * @description The day of the oldest of those balances.
-             */
-            oldest: string | null;
-            /**
-             * Missing
-             * @description What the total leaves out, as its amount isn't known.
-             */
-            missing: string[];
-        };
         /** LoanBalanceDto */
         LoanBalanceDto: {
             /** As Of */
@@ -11900,6 +11869,16 @@ export interface components {
             freshness_chips: components["schemas"]["FreshnessChipDto"][];
             /** Allocation Rows */
             allocation_rows: components["schemas"]["AllocationRowDto"][];
+            /**
+             * Investment Rows
+             * @description By how it is held, such as mutual funds. Adds up to assets before loans.
+             */
+            investment_rows: components["schemas"]["AllocationRowDto"][];
+            /**
+             * Asset Rows
+             * @description The same money by what it is, such as gold, however it is held.
+             */
+            asset_rows: components["schemas"]["AllocationRowDto"][];
             /** Twr Series */
             twr_series: components["schemas"]["TwrPointDto"][];
             /** @description The days `twr_series` and TWR cover, for the period asked for. */
@@ -15045,18 +15024,18 @@ export interface components {
              */
             no_owner_net_worth: string | null;
             /**
-             * Asset Type Filters
-             * @description For each label in `allocation_rows`, the one of `filters` that shows it.
+             * Investment Types
+             * @description What each row of `investment_rows` is made of, by its label.
              */
-            asset_type_filters: {
-                [key: string]: string;
+            investment_types: {
+                [key: string]: components["schemas"]["ExposureDto"];
             };
             /**
-             * Asset Type Splits
-             * @description What makes up each row of `allocation_rows`, by its label.
+             * Assets
+             * @description What each row of `asset_rows` is made of, by its label.
              */
-            asset_type_splits: {
-                [key: string]: components["schemas"]["AssetTypeSplitDto"];
+            assets: {
+                [key: string]: components["schemas"]["ExposureDto"];
             };
         };
         /** SupportedFormatDto */
@@ -17444,37 +17423,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SummaryV2Response"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_liquids_api_liquids_get: {
-        parameters: {
-            query?: {
-                pan_id?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LiquidsResponse"];
                 };
             };
             /** @description Validation Error */

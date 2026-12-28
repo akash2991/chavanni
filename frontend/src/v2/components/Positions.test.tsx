@@ -168,8 +168,8 @@ describe("Positions", () => {
     expect(card("Fixed deposits").textContent).toContain("1 not in XIRR");
     fireEvent.click(within(us).getByRole("button", { name: /go to its holdings/ }));
     expect(document.activeElement?.textContent).toBe("US stocks & ETFs (1)");
-    fireEvent.click(screen.getByRole("button", { name: "Show as table: By asset type" }));
-    expect(cells(within(table("By asset type")).getByRole("row", { name: /^Mutual funds/ }))).toEqual([
+    fireEvent.click(screen.getByRole("button", { name: "Show as table: By investment type" }));
+    expect(cells(within(table("By investment type")).getByRole("row", { name: /^Mutual funds/ }))).toEqual([
       "Mutual funds", "₹4,500", "3.0%", "▼ −₹500 −10.0%", "▼ −3.0% p.a.",
     ]);
   });
@@ -189,7 +189,7 @@ describe("Positions", () => {
 
   it("has no card per asset type when there is only one", async () => {
     await show({ holdings: [US], groups: [US_GROUP] });
-    expect(screen.queryByRole("heading", { name: "By asset type" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "By investment type" })).toBeNull();
   });
 
   it("names a single holder without a button, and nobody when one person is chosen", async () => {
@@ -348,7 +348,7 @@ describe("Positions", () => {
 
     it("has one card for all funds, which follows the chosen type", async () => {
       await show(options);
-      expect(screen.queryByRole("heading", { name: "By asset type" })).toBeNull();
+      expect(screen.queryByRole("heading", { name: "By investment type" })).toBeNull();
       const all = card("All mutual funds").textContent;
       for (const text of ["₹10,000", "+₹1,000", "−3.0% p.a.", "3 holdings"]) expect(all).toContain(text);
       expect(all).not.toContain("100.0%");

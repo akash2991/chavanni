@@ -1,4 +1,4 @@
-"""Liquid money by person and account, each asset type's split, and the list of what needs attention."""
+"""What Cash & liquid is made of, each investment type's split, and the list of what needs attention."""
 
 from __future__ import annotations
 
@@ -52,42 +52,48 @@ def _fund(world: UsWorld, account: int, units: str, price: str | None = "50") ->
     return fund
 
 
-def test_the_parts_add_up_by_person_with_a_huf_on_its_own(world: UsWorld) -> None:
+def _cash(client, **params: str) -> dict:
+    """The Cash & liquid row, with its parts by label."""
+    row = {r["label"]: r for r in client.get("/api/overview", params=params).json()["asset_rows"]}["Cash & liquid"]
+    made = client.get("/api/summary-v2", params=params).json()["assets"]["Cash & liquid"]
+    return {"row": row, "parts": {p["label"]: p for p in made["parts"]}}
+
+
+def test_cash_opens_to_each_account_wallet_and_fund_with_whose_it_is(world: UsWorld) -> None:
     yesterday = (today_ist() - timedelta(days=1)).isoformat()
     _bank(world, "2025-04-03", yesterday)
     _statement(world, HUF)
     _fund(world, world.acc_b, "10")
-    save_broker_deposits(world.conn, [transfer("2026-06-01", "100")])
-    client = world.client()
-    got = client.get("/api/liquids").json()
-
-    assert [o["label"] for o in got["owners"]] == ["A", "B", "Ravi Sharma HUF"]
-    a, b, huf = got["owners"]
-    assert (a["bank"]["value"], a["us_wallet"]["value"], a["us_wallet"]["native_value"]) == (
-        "10005.00", "9000.00", "100.00",
+    save_broker_deposits(
+        world.conn, [transfer("2026-06-01", "100"), transfer("2026-06-01", "50", owner="B")]
     )
-    # Having none of a part isn't the same as not knowing it.
-    assert a["liquid_funds"] is None and b["bank"] is None
-    assert b["liquid_funds"]["value"] == "500.00"
-    assert huf["total"]["value"] == "10005.00"
-    assert got["total"] == {
-        "value": "29510.00", "complete": True, "native_value": None, "share_pct": None,
+    client = world.client()
+    got = _cash(client)
+    parts = got["parts"]
+    assert {label: p["market_value"] for label, p in parts.items()} == {
+        "Bank accounts": "20010.00", "US wallet": "13500.00", "Liquid mutual funds": "500.00",
     }
-    parts = ("bank", "us_wallet", "liquid_funds")
-    assert [got[p]["share_pct"] for p in parts] == ["67.8", "30.5", "1.7"]
-    assert sum(Decimal(o["total"]["value"]) for o in got["owners"]) == Decimal("29510.00")
-    assert [(x["label"], x["as_of"], x["old"]) for x in got["bank_accounts"]] == [
-        ("HDFC Bank ••1111", yesterday, False),
-        ("Axis Bank " + got["bank_accounts"][1]["label"].split()[-1], "2026-03-31", True),
-    ]
-    assert (got["old_count"], got["oldest"], got["missing"]) == (1, "2026-03-31", [])
+    assert got["row"]["market_value"] == "34010.00"
 
-    one = client.get("/api/liquids", params={"pan_id": a["id"]}).json()
-    assert [o["label"] for o in one["owners"]] == ["A"]
-    assert one["total"]["value"] == "19005.00"
-    assert client.get("/api/liquids", params={"pan_id": "nobody"}).status_code == 404
-    client.cookies.clear()
-    assert client.get("/api/liquids").status_code == 401
+    bank, wallet = parts["Bank accounts"], parts["US wallet"]
+    accounts = {h["label"].split(", ")[0]: h for h in bank["holdings"]}
+    assert accounts["A"]["label"] == "A, HDFC Bank ••1111"
+    assert (accounts["A"]["as_of"], accounts["A"]["old"]) == (yesterday, False)
+    assert (accounts["Ravi Sharma HUF"]["as_of"], accounts["Ravi Sharma HUF"]["old"]) == ("2026-03-31", True)
+    assert wallet["native_market_value"] == "150.00"
+    assert [(h["label"].split(", ")[0], h["market_value"], h["native_market_value"]) for h in wallet["holdings"]] == [
+        ("A", "9000.00", "100.00"), ("B", "4500.00", "50.00"),
+    ]
+    # Net worth depends on the old balance, so the card and the part both say so; the wallet has none.
+    for quality in (got["row"]["quality"], bank["quality"]):
+        assert "bank_balance_old" in {r["code"] for r in quality["reasons"]}
+    assert "bank_balance_old" not in {r["code"] for r in wallet["quality"]["reasons"]}
+
+    people = {p["label"]: p["pan_id"] for p in client.get("/api/meta").json()["pans"]}
+    one = _cash(client, pan_id=people["A"])
+    assert one["row"]["market_value"] == "19005.00"
+    assert [h["label"] for h in one["parts"]["Bank accounts"]["holdings"]] == ["HDFC Bank ••1111"]
+    assert not one["parts"]["US wallet"]["holdings"][0]["label"].startswith("A, ")
 
 
 def test_the_newest_statement_gives_the_balance(world: UsWorld) -> None:
@@ -97,34 +103,33 @@ def test_the_newest_statement_gives_the_balance(world: UsWorld) -> None:
         start="2025-07-01", end="2025-07-31",
     )
     _statement(world, later)
-    (account,) = world.client().get("/api/liquids").json()["bank_accounts"]
-    assert (account["balance"], account["as_of"]) == ("9000.00", "2025-07-31")
+    (account,) = _cash(world.client())["parts"]["Bank accounts"]["holdings"]
+    assert (account["market_value"], account["as_of"]) == ("9000.00", "2025-07-31")
 
 
-def test_what_isnt_known_is_named_and_never_zero(world: UsWorld) -> None:
+def test_cash_that_isnt_known_is_named_and_never_zero(world: UsWorld) -> None:
     _bank(world, "2025-04-03", "2025-06-30")
     with write_tx(world.conn):
         world.conn.execute("DELETE FROM bank_transactions")
         world.conn.execute("DELETE FROM bank_statements")
     _fund(world, world.acc_b, "10", price=None)
     save_broker_deposits(world.conn, [transfer("2026-06-01", None)])
-    got = world.client().get("/api/liquids").json()
-    assert got["total"]["value"] is None and got["total"]["complete"] is False
-    assert got["bank"] == {"value": None, "complete": False, "native_value": None, "share_pct": None}
-    assert got["liquid_funds"]["share_pct"] is None
-    assert got["us_wallet"]["value"] is None
-    missing = " | ".join(got["missing"])
-    assert "HDFC Bank ••1111 has no statement" in missing
-    assert "US wallet of A" in missing
-    assert "Sample Liquid Fund has no price" in missing
+    client = world.client()
+    got = _cash(client)
+    assert got["row"]["market_value"] is None
+    assert {label: p["market_value"] for label, p in got["parts"].items()} == {
+        "Bank accounts": None, "US wallet": None, "Liquid mutual funds": None,
+    }
+    assert [len(p["holdings"]) for p in got["parts"].values()] == [1, 1, 1]
+    notes = {label: p["holdings"][0]["note"] for label, p in got["parts"].items()}
+    assert notes["Bank accounts"] == "No statement yet"
+    assert notes["US wallet"].startswith("Not counted. ") and len(notes["US wallet"]) > 20
+    assert "price" in notes["Liquid mutual funds"].lower()
+    assert "us_wallet_incomplete" in {r["code"] for r in got["row"]["quality"]["reasons"]}
+    assert "us_wallet_incomplete" in {r["code"] for r in got["parts"]["US wallet"]["quality"]["reasons"]}
 
 
-def test_an_empty_ledger_has_no_liquids(world: UsWorld) -> None:
-    got = world.client().get("/api/liquids").json()
-    assert (got["owners"], got["total"]["value"], got["missing"]) == ([], None, [])
-
-
-def test_each_asset_type_splits_by_person_and_then_by_holding(world: UsWorld) -> None:
+def test_each_investment_type_splits_by_person_and_then_by_holding(world: UsWorld) -> None:
     world.buy(world.us_a, world.share, "2026-06-02", "3", "300")
     world.buy(world.us_b, world.share, "2026-06-02", "1", "100")
     nobody = world.account(None, "C1")
@@ -133,23 +138,23 @@ def test_each_asset_type_splits_by_person_and_then_by_holding(world: UsWorld) ->
     world.price(alpha, "50")
     client = world.client()
     family = client.get("/api/overview").json()
-    got = client.get("/api/summary-v2").json()["asset_type_splits"]
-    assert set(got) == {r["label"] for r in family["allocation_rows"]}
+    got = client.get("/api/summary-v2").json()["investment_types"]
+    assert set(got) == {r["label"] for r in family["investment_rows"]}
 
-    us = got["US Stocks & ETFs"]
+    us = got["US stocks & ETFs"]["split"]
     assert us["by"] == "person" and us["no_owner_value"] is None
     assert [(p["label"], p["share_pct"], p["native_market_value"]) for p in us["parts"]] == [
         ("A", "75.0", "390.00"), ("B", "25.0", "130.00"),
     ]
-    whole = next(r for r in family["allocation_rows"] if r["label"] == "US Stocks & ETFs")
+    whole = next(r for r in family["investment_rows"] if r["label"] == "US stocks & ETFs")
     for figure in ("market_value", "unrealized_gain"):
         assert sum(Decimal(p[figure]) for p in us["parts"]) == Decimal(whole[figure])
-    assert got["Indian Stocks & ETFs"] == {"by": "person", "parts": [], "no_owner_value": "100.00"}
+    assert got["Indian stocks & ETFs"]["split"] == {"by": "person", "parts": [], "no_owner_value": "100.00"}
 
     a = us["parts"][0]
-    own = client.get("/api/summary-v2", params={"pan_id": a["pan_id"]}).json()["asset_type_splits"]
-    (held,) = own["US Stocks & ETFs"]["parts"]
-    assert own["US Stocks & ETFs"]["by"] == "holding"
+    own = client.get("/api/summary-v2", params={"pan_id": a["pan_id"]}).json()["investment_types"]
+    (held,) = own["US stocks & ETFs"]["split"]["parts"]
+    assert own["US stocks & ETFs"]["split"]["by"] == "holding"
     assert (held["instrument_id"], held["share_pct"], held["market_value"], held["unrealized_gain"]) == (
         world.share, "100.0", a["market_value"], a["unrealized_gain"],
     )
@@ -161,17 +166,17 @@ def test_bank_money_splits_by_person_with_a_huf_on_its_own_and_then_by_account(w
     _statement(world, HUF)
     client = world.client()
     got = client.get("/api/summary-v2").json()
-    bank = got["asset_type_splits"]["Bank"]
+    bank = got["investment_types"]["Bank accounts"]["split"]
     assert (bank["by"], bank["no_owner_value"], got["no_owner_net_worth"]) == ("person", None, None)
     assert [(p["label"], p["market_value"]) for p in bank["parts"]] == [
         ("A", "10005.00"), ("Ravi Sharma HUF", "10005.00"),
     ]
     assert [h["label"] for h in got["bank_holders"]] == ["Ravi Sharma HUF"]
-    assert client.get("/api/overview").json()["net_worth"] == client.get("/api/liquids").json()["total"]["value"]
+    assert client.get("/api/overview").json()["net_worth"] == "20010.00"
 
     own = client.get("/api/summary-v2", params={"pan_id": got["people"][0]["pan_id"]}).json()
-    assert own["asset_type_splits"]["Bank"]["by"] == "account"
-    assert [(p["label"], p["market_value"]) for p in own["asset_type_splits"]["Bank"]["parts"]] == [
+    assert own["investment_types"]["Bank accounts"]["split"]["by"] == "account"
+    assert [(p["label"], p["market_value"]) for p in own["investment_types"]["Bank accounts"]["split"]["parts"]] == [
         ("HDFC Bank ••1111", "10005.00"),
     ]
 
