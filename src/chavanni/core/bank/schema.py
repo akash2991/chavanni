@@ -145,6 +145,25 @@ _STEPS = (
         chosen_at TEXT NOT NULL
     ) STRICT;
     """,
+    # Family transfers that are rent for tax, or aren't (`family_rent.py`): one payment, or all from
+    # one person to another from a day on. Nothing reads this step's number, so before a release it
+    # can move behind another new step.
+    """
+    CREATE TABLE IF NOT EXISTS bank_family_rent (
+        txn_id INTEGER PRIMARY KEY REFERENCES bank_transactions(id),
+        is_rent INTEGER NOT NULL CHECK (is_rent IN (0, 1)),
+        chosen_at TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS bank_family_rent_rules (
+        payer_id TEXT NOT NULL,
+        receiver_id TEXT NOT NULL,
+        start_date TEXT NOT NULL,
+        end_date TEXT,
+        amount TEXT,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (payer_id, receiver_id, start_date)
+    ) STRICT;
+    """,
 )
 BANK_SCHEMA_VERSION = len(_STEPS)
 # Reading works from here on without an upgrade: later steps only add tables that may be missing.
@@ -198,6 +217,13 @@ def ensure_bank_schema(conn: sqlite3.Connection) -> None:
             (secrets.token_hex(32),),
         )
         set_meta(conn, "schema_version", str(BANK_SCHEMA_VERSION))
+
+
+def has_table(conn: sqlite3.Connection, name: str) -> bool:
+    """A read-only command can meet tables from before a later step."""
+    return conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)
+    ).fetchone() is not None
 
 
 def get_meta(conn: sqlite3.Connection, key: str) -> str | None:

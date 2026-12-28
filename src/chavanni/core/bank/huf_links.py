@@ -103,11 +103,19 @@ def link_huf(conn: sqlite3.Connection, huf_id: str, pan_id: str) -> None:
             (pan_id, person[1], huf_id, HUF),
         )
         conn.execute("UPDATE bank_names SET owner_id = ? WHERE owner_id = ?", (pan_id, huf_id))
+        _move_rent_rules(conn, huf_id, pan_id)
         bump_revision(conn)
 
 
+def _move_rent_rules(conn: sqlite3.Connection, old_id: str, new_id: str) -> None:
+    for column in ("payer_id", "receiver_id"):
+        conn.execute(
+            f"UPDATE OR REPLACE bank_family_rent_rules SET {column} = ? WHERE {column} = ?", (new_id, old_id)
+        )
+
+
 def unlink_huf(conn: sqlite3.Connection, pan_id: str) -> None:
-    """Undo `link_huf`. Accounts and names added since then go to the HUF too: they are its own."""
+    """Undo `link_huf`. Accounts, names and rent rules added since then go to the HUF too: they are its own."""
     ensure_bank_schema(conn)
     with write_tx(conn):
         link = conn.execute(
@@ -128,5 +136,6 @@ def unlink_huf(conn: sqlite3.Connection, pan_id: str) -> None:
                 if r[0] not in own
             ],
         )
+        _move_rent_rules(conn, pan_id, link[0])
         conn.execute("DELETE FROM bank_huf_links WHERE pan_id = ?", (pan_id,))
         bump_revision(conn)

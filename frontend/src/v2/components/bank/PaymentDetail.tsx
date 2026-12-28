@@ -3,8 +3,9 @@ import type { components } from "../../../api/schema";
 import { Rupees } from "./bankShared";
 import { Badge, Button } from "../../../components/ui";
 import { formatDayMonth } from "../../../lib/istDate";
-import { digitsHidden, HIDDEN, payeeText, type BankOverview } from "./bankText";
+import { categoryText, digitsHidden, HIDDEN, payeeText, type BankOverview } from "./bankText";
 import { CategoryPicker } from "./CategoryPicker";
+import { RentForTax } from "./RentForTax";
 import { SourceFile } from "./SourceFile";
 import type { Decisions } from "./useDecisions";
 import { FilesLink } from "../FilesLink";
@@ -64,7 +65,7 @@ export const PaymentDetail: React.FC<
   } & PaymentActions
 > = ({ payment: r, data, privacy, listedAbove = false, decisions, onOpenReconcile, onOpenHolding }) => {
   const t = r.transaction;
-  const category = t && (data.categories.find((c) => c.key === t.category)?.label ?? t.category);
+  const category = t && categoryText(data, t);
   const others = t ? t.payee_count - 1 : 0;
   return (
     <div className="space-y-3 text-sm">
@@ -107,6 +108,7 @@ export const PaymentDetail: React.FC<
             source={t.source === "user" || t.source === "rule" ? t.source : undefined}
             decisions={decisions}
           />
+          {t.family_rent && <RentForTax key={`rent-${t.id}`} payment={t} rent={t.family_rent} privacy={privacy} decisions={decisions} />}
         </div>
       )}
       <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-2">

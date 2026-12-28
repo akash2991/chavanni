@@ -1,9 +1,12 @@
 import { useCallback, useState } from "react";
 import type { components } from "../../../api/schema";
+import { count } from "./bankText";
 import { errorText, postJson } from "./bankShared";
 
 type Done = components["schemas"]["BankDoneResponse"];
 export type Decision = components["schemas"]["BankDecisionRequest"];
+export type RentRule = components["schemas"]["FamilyRentRuleRequest"];
+export type RentRuleKey = components["schemas"]["FamilyRentRuleKey"];
 export type RecurringAnswer = components["schemas"]["RecurringAnswerRequest"];
 
 interface Notice {
@@ -42,6 +45,12 @@ export function useDecisions(onChanged: () => void) {
     answerLoan: (txnId: number, isLoan: boolean) =>
       send("/api/bank/loans", { txn_id: txnId, is_loan: isLoan }, () => (isLoan ? "Saved as a loan." : "Not a loan.")),
     answerRecurring: (answer: RecurringAnswer, said: string) => send("/api/bank/recurring", answer, () => said),
+    answerRent: (txnId: number, isRent: boolean) =>
+      send("/api/bank/family-rent", { txn_id: txnId, is_rent: isRent }, () => (isRent ? "Rent for tax." : "Not rent.")),
+    saveRentRule: (rule: RentRule) =>
+      send("/api/bank/family-rent/rules", rule, (d) => `Rule saved. It fits ${count(d.changed, "payment")} so far.`),
+    removeRentRule: (key: RentRuleKey) =>
+      send("/api/bank/family-rent/rules/remove", key, (d) => `Rule removed. It fitted ${count(d.changed, "payment")}.`),
     undo: (token: string) => send("/api/bank/undo", { token }, () => "Undone."),
   };
 }

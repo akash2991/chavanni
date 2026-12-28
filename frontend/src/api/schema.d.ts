@@ -1374,6 +1374,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bank/family-rent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Family Rent
+         * @description Rent one family member pays another, by financial year, newest first.
+         */
+        get: operations["get_family_rent_api_bank_family_rent_get"];
+        put?: never;
+        /**
+         * Choose Family Rent
+         * @description Say that one family transfer is rent for tax, or isn't. Both of its sides follow.
+         */
+        post: operations["choose_family_rent_api_bank_family_rent_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bank/family-rent/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save Family Rent Rule
+         * @description Transfers from one person to another are rent for tax. `changed` is how many fit so far.
+         */
+        post: operations["save_family_rent_rule_api_bank_family_rent_rules_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bank/family-rent/rules/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove Family Rent Rule */
+        post: operations["remove_family_rent_rule_api_bank_family_rent_rules_remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/loans": {
         parameters: {
             query?: never;
@@ -4695,6 +4756,24 @@ export interface components {
             /** One Side Amount */
             one_side_amount: string;
         };
+        /**
+         * BankFamilyRentDto
+         * @description Whether a transfer between two family members is rent for tax.
+         */
+        BankFamilyRentDto: {
+            /** Is Rent */
+            is_rent: boolean;
+            /** Source */
+            source: ("user" | "rule" | "text") | null;
+            /** Payer Id */
+            payer_id: string;
+            /** Payer Label */
+            payer_label: string;
+            /** Receiver Id */
+            receiver_id: string;
+            /** Receiver Label */
+            receiver_label: string;
+        };
         /** BankFindRequest */
         BankFindRequest: {
             /** Text */
@@ -5524,6 +5603,7 @@ export interface components {
             payee_count: number;
             /** Matched */
             matched: boolean | null;
+            family_rent: components["schemas"]["BankFamilyRentDto"] | null;
         };
         /** BankTransactionsResponse */
         BankTransactionsResponse: {
@@ -7923,6 +8003,115 @@ export interface components {
              * @description Shown to the owner in the Inbox.
              */
             title?: string | null;
+        };
+        /** FamilyRentChoiceRequest */
+        FamilyRentChoiceRequest: {
+            /** Txn Id */
+            txn_id: number;
+            /** Is Rent */
+            is_rent: boolean | null;
+        };
+        /** FamilyRentPersonDto */
+        FamilyRentPersonDto: {
+            /** Fy */
+            fy: string;
+            /** Owner Id */
+            owner_id: string;
+            /** Owner Label */
+            owner_label: string;
+            /**
+             * Paid
+             * @description None when a part isn't known.
+             */
+            paid: string | null;
+            /** Received */
+            received: string | null;
+        };
+        /** FamilyRentResponse */
+        FamilyRentResponse: {
+            /** Years */
+            years: components["schemas"]["FamilyRentYearDto"][];
+            /** People */
+            people: components["schemas"]["FamilyRentPersonDto"][];
+            /** Rules */
+            rules: components["schemas"]["FamilyRentRuleDto"][];
+        };
+        /** FamilyRentRuleDto */
+        FamilyRentRuleDto: {
+            /** Payer Id */
+            payer_id: string;
+            /** Payer Label */
+            payer_label: string;
+            /** Receiver Id */
+            receiver_id: string;
+            /** Receiver Label */
+            receiver_label: string;
+            /** Start */
+            start: string;
+            /** End */
+            end: string | null;
+            /** Amount */
+            amount: string | null;
+        };
+        /** FamilyRentRuleKey */
+        FamilyRentRuleKey: {
+            /** Payer Id */
+            payer_id: string;
+            /** Receiver Id */
+            receiver_id: string;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+        };
+        /** FamilyRentRuleRequest */
+        FamilyRentRuleRequest: {
+            /** Payer Id */
+            payer_id: string;
+            /** Receiver Id */
+            receiver_id: string;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /** End */
+            end?: string | null;
+            /** Amount */
+            amount?: number | string | null;
+        };
+        /** FamilyRentYearDto */
+        FamilyRentYearDto: {
+            /** Fy */
+            fy: string;
+            /** Payer Id */
+            payer_id: string;
+            /** Payer Label */
+            payer_label: string;
+            /** Receiver Id */
+            receiver_id: string;
+            /** Receiver Label */
+            receiver_label: string;
+            /**
+             * Amount
+             * @description None when no payment was seen and a month has no statement.
+             */
+            amount: string | null;
+            /** Count */
+            count: number;
+            /** Paid Months */
+            paid_months: string[];
+            /**
+             * Unpaid Months
+             * @description The statements cover them and have no payment.
+             */
+            unpaid_months: string[];
+            /**
+             * Unknown Months
+             * @description No payment seen, and the statements don't cover them.
+             */
+            unknown_months: string[];
         };
         /** FixedDepositChangeResponse */
         FixedDepositChangeResponse: {
@@ -18514,6 +18703,136 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RecurringAnswerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankDoneResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_family_rent_api_bank_family_rent_get: {
+        parameters: {
+            query?: {
+                owner?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyRentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    choose_family_rent_api_bank_family_rent_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FamilyRentChoiceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankDoneResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_family_rent_rule_api_bank_family_rent_rules_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FamilyRentRuleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankDoneResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_family_rent_rule_api_bank_family_rent_rules_remove_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FamilyRentRuleKey"];
             };
         };
         responses: {

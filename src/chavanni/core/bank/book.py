@@ -26,8 +26,11 @@ from chavanni.core.bank.store import (
     SMALL_AMOUNT_KEY,
     BankAccount,
     Coverage,
+    RentRule,
     load_accounts,
     load_coverage,
+    load_rent_choices,
+    load_rent_rules,
 )
 from chavanni.core.clock import indian_fy
 from chavanni.core.ledger.models import ZERO
@@ -62,9 +65,10 @@ class Txn:
     other_owner: str | None = None
     # The other side's transaction: of a family transfer, or of a reversed payment.
     pair_id: int | None = None
-    # A transfer to or from another member that either side calls rent: still not income or spending
-    # here, but rent for tax.
+    # A transfer to or from another member that is rent for tax: still not income or spending here.
     family_rent: bool = False
+    # What decided that: user, rule or text; "" when nothing says it is rent.
+    rent_source: str = ""
 
     @property
     def channels(self) -> tuple[str, ...]:
@@ -124,6 +128,8 @@ class BankBook:
     dismissed: set[str] = field(default_factory=set)
     choices: dict[int, str] = field(default_factory=dict)
     rules: dict[tuple[str, str], str] = field(default_factory=dict)
+    rent_choices: dict[int, bool] = field(default_factory=dict)
+    rent_rules: list[RentRule] = field(default_factory=list)
 
     def by_id(self) -> dict[int, Txn]:
         return {t.id: t for t in self.txns}
@@ -149,6 +155,8 @@ def load_book(conn: sqlite3.Connection) -> BankBook:
             (str(r[0]), str(r[1])): str(r[2])
             for r in conn.execute("SELECT payee, direction, category FROM bank_rules")
         },
+        rent_choices=load_rent_choices(conn),
+        rent_rules=load_rent_rules(conn),
     )
     for r in conn.execute(
         "SELECT id, account_id, txn_date, value_date, narration, reference, debit, credit, balance "
@@ -173,6 +181,7 @@ def load_book(conn: sqlite3.Connection) -> BankBook:
     book.family.learn(t.party for t in book.txns)
     _find_reversals(book)
     _find_family_transfers(book)
+    _find_family_rent(book)
     return book
 
 
@@ -345,9 +354,34 @@ def _find_family_transfers(book: BankBook) -> None:
     for t in book.txns:
         if t.id in named and t.pair_id is not None:
             t.other_owner = by_id[t.pair_id].account.owner_id
-        if t.other_owner not in (None, t.account.owner_id) and t.amount > cat.TEST_PAYMENT_MAX:
-            sides = [t, by_id[t.pair_id]] if t.pair_id is not None else [t]
-            t.family_rent = any(cat.says_rent(side.narration) for side in sides)
+
+
+def family_ends(t: Txn) -> tuple[str, str] | None:
+    """(who paid, who received) of a transfer between two members; None for anything else."""
+    if t.other_owner is None or t.other_owner == t.account.owner_id:
+        return None
+    return (t.account.owner_id, t.other_owner) if t.debit else (t.other_owner, t.account.owner_id)
+
+
+def _find_family_rent(book: BankBook) -> None:
+    """Which transfers are rent for tax: the person's choice, their rule, then the word on a payment."""
+    by_id = book.by_id()
+    for t in book.txns:
+        ends = family_ends(t)
+        if ends is None:
+            continue
+        # Both sides are judged by the same facts, so they always agree. The payer's comes first.
+        sides = [t] if t.pair_id is None else sorted((t, by_id[t.pair_id]), key=lambda s: not s.debit)
+        paid = sides[0]
+        chosen = next((book.rent_choices[s.id] for s in sides if s.id in book.rent_choices), None)
+        if chosen is not None:
+            t.family_rent, t.rent_source = chosen, "user"
+        elif paid.amount <= cat.TEST_PAYMENT_MAX:
+            continue
+        elif any(r.fits(*ends, paid.posted, (paid.amount, paid.moved)) for r in book.rent_rules):
+            t.family_rent, t.rent_source = True, "rule"
+        elif any(cat.says_rent(s.narration) for s in sides):
+            t.family_rent, t.rent_source = True, "text"
 
 
 def _pair(out: list[Txn], back: list[Txn], rank) -> None:  # noqa: ANN001 -- see pair_best

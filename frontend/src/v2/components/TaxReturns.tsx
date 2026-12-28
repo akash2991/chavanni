@@ -5,6 +5,7 @@ import { Badge, Button, Callout, Card, Select } from "../../components/ui";
 import { useLoaded } from "../hooks/useLoaded";
 import { formatDayMonth } from "../../lib/istDate";
 import { maskPanText } from "../../lib/pan";
+import { FamilyRent } from "./FamilyRent";
 import { Fact } from "./FigureCard";
 import { ListBadge, regimeName, TaxReturnYear } from "./TaxReturnYear";
 
@@ -210,6 +211,7 @@ export const TaxReturns: React.FC<{
               />
             </div>
           )}
+          {data && <FamilyRent key={panId} owner={panId} year={year === ALL_YEARS ? "" : year} privacy={privacy} />}
           {listed.map((owner) => (
             <OwnerYears
               key={owner.pan_id ?? owner.label}
