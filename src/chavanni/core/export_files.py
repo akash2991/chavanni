@@ -93,14 +93,16 @@ def recurring_file(conn: sqlite3.Connection, pan: str | None, *, sample: bool) -
     writer = csv.writer(out)
     writer.writerow([
         "Status", "Payee", "Group", "Kind", "Person", "Every", "Latest amount", "Average amount",
-        "Cost a month", "Cost a year", "Last paid", "Next expected",
+        "Cost a month", "Cost a year", "Estimated", "Last paid", "Next expected",
     ])
     if bank_tables_readable(conn):
         book = load_snapshot(conn, load_ledger(conn)).book
         found = find_recurring(book, load_recurring(conn), today_ist())
         names = {a.owner_id: a.owner_label for a in book.accounts}
         owner = conn.execute("SELECT pan_id FROM pans WHERE pan = ?", (pan,)).fetchone() if pan else None
-        for status, items in (("current", found.items), ("maybe", found.maybe), ("stopped", found.stopped)):
+        for status, items in (
+            ("current", found.items), ("maybe", found.maybe), ("maybe by card", found.by_card), ("stopped", found.stopped),
+        ):
             for i in items:
                 if owner is not None and i.owner_id != str(owner[0]):
                     continue
@@ -108,6 +110,7 @@ def recurring_file(conn: sqlite3.Connection, pan: str | None, *, sample: bool) -
                     status if status != "current" else i.standing, _csv_safe(masked(i.name)), i.group, i.kind,
                     _csv_safe(masked(names.get(i.owner_id, ""))), i.every.key, f"{i.latest:.2f}",
                     "" if i.average is None else f"{i.average:.2f}", f"{i.yearly / 12:.2f}", f"{i.yearly:.2f}",
+                    i.estimated,
                     i.last.isoformat(), i.next.isoformat() if i.next else "",
                 ])
     name = f"recurring_{'sample_' if sample else ''}{_person_part(conn, pan)}.csv"

@@ -16,7 +16,7 @@ from chavanni.core.clock import add_months, today_ist
 from chavanni.core.config import Config
 from chavanni.core.db.connect import connect_rw
 
-MONTHS = 14
+MONTHS = 17
 
 
 def upi(who: str, n: int, note: str = "UPI") -> str:
@@ -44,9 +44,12 @@ def aarav(months: list[str]) -> list[Row]:
             rows.append(out(f"{m}-14", upi("NETFLIX", n + 4), 649))
         if i % 6 == 1:
             rows.append(out(f"{m}-15", "ACH D- SAMPLE LIFE INSURANCE-000000000001", 14200))
-        if i in (0, 12):
+        if i in (2, 14):
             rows.append(out(f"{m}-18", "ACH D- SAMPLE HEALTH INSURANCE-000000000002", 26000))
-    return rows
+    # Yearly by bank until last year, then perhaps by card; and a phone recharged at odd times.
+    rows.append(out(f"{months[0]}-21", "ACH D- SAMPLE TERM LIFE INSURANCE-000000000003", 23600))
+    rows += [out(f"{months[i]}-23", upi("JIO PREPAID", 5000 + i), amount) for i, amount in ((3, 349), (4, 155), (8, 899), (13, 349))]
+    return sorted(rows, key=lambda r: r[0])
 
 
 def meera(months: list[str]) -> list[Row]:

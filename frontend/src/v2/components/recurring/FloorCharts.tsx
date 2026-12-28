@@ -8,7 +8,7 @@ import { OWN_CURRENCIES, tableRupees } from "../../lib/currency";
 import { fmtCompactInr } from "../../lib/compact";
 import { monthLabel, Rupees } from "../bank/bankShared";
 import { payeeText, shortMonth } from "../bank/bankText";
-import { GROUPS, groupLabel, type Recurring } from "./recurringText";
+import { costIn, GROUPS, groupLabel, type Recurring, type Unit, UNIT_TEXT } from "./recurringText";
 
 const colour = (tokens: ChartTokens, group: string) => tokens.palette[GROUPS.findIndex((g) => g.value === group)];
 
@@ -36,9 +36,9 @@ const names = (tokens: ChartTokens, data: string[]) => ({
   axisLabel: { color: tokens.inkMuted, fontSize: 11 },
 });
 
-/** What a month costs at least, by what it is for or by who pays. */
-export const FloorSplit: React.FC<{ data: Recurring; themeKey: string; privacy: boolean }> = ({
-  data, themeKey, privacy,
+/** What a year or a month costs at least, by what it is for or by who pays. */
+export const FloorSplit: React.FC<{ data: Recurring; unit: Unit; themeKey: string; privacy: boolean }> = ({
+  data, unit, themeKey, privacy,
 }) => {
   const [by, setBy] = useState<"group" | "person">("group");
   const many = data.people.length > 1;
@@ -46,9 +46,9 @@ export const FloorSplit: React.FC<{ data: Recurring; themeKey: string; privacy: 
   const rows = useMemo(
     () =>
       shown === "group"
-        ? data.groups.map((g) => ({ label: groupLabel(g.group), group: g.group as string, monthly: g.monthly }))
-        : data.people.map((p) => ({ label: p.owner_label, group: "", monthly: p.monthly })),
-    [data, shown]
+        ? data.groups.map((g) => ({ label: groupLabel(g.group), group: g.group as string, cost: costIn(g, unit) }))
+        : data.people.map((p) => ({ label: p.owner_label, group: "", cost: costIn(p, unit) })),
+    [data, shown, unit]
   );
   const option = useMemo(
     () => (tokens: ChartTokens): EChartsOption => ({
@@ -58,11 +58,11 @@ export const FloorSplit: React.FC<{ data: Recurring; themeKey: string; privacy: 
       yAxis: { ...names(tokens, rows.map((r) => r.label)), inverse: true },
       series: [
         {
-          name: "A month",
+          name: unit === "year" ? "A year" : "A month",
           type: "bar",
           barMaxWidth: 22,
           data: rows.map((r) => ({
-            value: Number(r.monthly),
+            value: Number(r.cost),
             itemStyle: { color: r.group ? colour(tokens, r.group) : tokens.main, borderRadius: [0, 4, 4, 0] },
           })),
           label: {
@@ -75,15 +75,15 @@ export const FloorSplit: React.FC<{ data: Recurring; themeKey: string; privacy: 
         },
       ],
     }),
-    [rows, privacy]
+    [rows, unit, privacy]
   );
   return (
     <LedgerChart
       title="Where it goes"
-      ariaSummary={`Bar chart of the monthly minimum by ${shown === "group" ? "what it is for" : "who pays"}.`}
+      ariaSummary={`Bar chart of the minimum ${UNIT_TEXT[unit]} by ${shown === "group" ? "what it is for" : "who pays"}.`}
       height={248}
       headingLevel={2}
-      themeKey={`${themeKey}-${shown}-${privacy}`}
+      themeKey={`${themeKey}-${shown}-${unit}-${privacy}`}
       buildOption={option}
       headerExtra={
         many && (
@@ -96,8 +96,8 @@ export const FloorSplit: React.FC<{ data: Recurring; themeKey: string; privacy: 
           />
         )
       }
-      tableHeaders={[shown === "group" ? "Type" : "Person", "A month (₹)"]}
-      tableRows={rows.map((r) => [r.label, tableRupees(r.monthly, privacy, OWN_CURRENCIES)])}
+      tableHeaders={[shown === "group" ? "Type" : "Person", `${unit === "year" ? "A year" : "A month"} (₹)`]}
+      tableRows={rows.map((r) => [r.label, tableRupees(r.cost, privacy, OWN_CURRENCIES)])}
     />
   );
 };

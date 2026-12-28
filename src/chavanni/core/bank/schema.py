@@ -146,8 +146,7 @@ _STEPS = (
     ) STRICT;
     """,
     # Family transfers that are rent for tax, or aren't (`family_rent.py`): one payment, or all from
-    # one person to another from a day on. Nothing reads this step's number, so before a release it
-    # can move behind another new step.
+    # one person to another from a day on.
     """
     CREATE TABLE IF NOT EXISTS bank_family_rent (
         txn_id INTEGER PRIMARY KEY REFERENCES bank_transactions(id),
@@ -164,9 +163,16 @@ _STEPS = (
         PRIMARY KEY (payer_id, receiver_id, start_date)
     ) STRICT;
     """,
+    # For one that no longer shows in the bank: "paying" (by card, say) or "ended", with the amount
+    # and the month (2026-01) it was last paid, where the person gave them.
+    """
+    ALTER TABLE bank_recurring ADD COLUMN unseen TEXT NOT NULL DEFAULT '';
+    ALTER TABLE bank_recurring ADD COLUMN amount TEXT;
+    ALTER TABLE bank_recurring ADD COLUMN paid_month TEXT;
+    """,
 )
 BANK_SCHEMA_VERSION = len(_STEPS)
-# Reading works from here on without an upgrade: later steps only add tables that may be missing.
+# Reading works from here on without an upgrade: later steps only add tables and columns that may be missing.
 _OLDEST_READABLE = 3
 
 

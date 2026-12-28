@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import json
 from collections.abc import Iterator
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -18,8 +19,14 @@ from chavanni.core.bank.choices_file import (
     read_choices,
     restore_choices,
 )
-from chavanni.core.bank.store import NOT_RECURRING, RecurringAnswer, load_recurring, set_recurring
-from tests.bank.test_recurring import bank, rent
+from chavanni.core.bank.store import (
+    NOT_RECURRING,
+    PAYING,
+    RecurringAnswer,
+    load_recurring,
+    set_recurring,
+)
+from tests.bank.test_recurring import CARD, bank, out, rent
 from tests.bank.world import World
 from tests.support.app import client_for
 
@@ -84,6 +91,8 @@ def test_answers_survive_a_rebuild_and_an_older_file_still_reads(tmp_path: Path)
     first, last = old.book().txns[0].id, old.book().txns[-1].id
     set_recurring(old.conn, last, RecurringAnswer("rent", "quarterly"))
     set_recurring(old.conn, first, RecurringAnswer(NOT_RECURRING))
+    middle = old.book().txns[5].id
+    set_recurring(old.conn, middle, RecurringAnswer("rent", "yearly", PAYING, Decimal("31000.50"), "2026-01"))
     saved = export_choices(old.conn)
     done = restore_choices(new.conn, saved, apply=True)
     assert done.unmatched == []
@@ -107,14 +116,19 @@ def test_the_export_lists_each_item(world: World, tmp_path: Path, monkeypatch: p
     assert [(r["Group"], r["Every"], r["Cost a year"]) for r in rows] == [("rent", "monthly", "360000.00")]
 
 
+@pytest.mark.parametrize("version", ["3", "4"])
 def test_an_export_leaves_an_older_database_as_it_was(
-    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    version: str, world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("CHAVANNI_DATA_DIR", str(world.cfg.data_dir))
     monkeypatch.setenv("CHAVANNI_CONFIG_DIR", str(world.cfg.config_dir))
     bank(world, rent())
-    world.conn.execute("DROP TABLE bank_recurring")
-    world.conn.execute("UPDATE bank_meta SET value = '3' WHERE key = 'schema_version'")
+    if version == "3":
+        world.conn.execute("DROP TABLE bank_recurring")
+    else:
+        for column in ("unseen", "amount", "paid_month"):
+            world.conn.execute(f"ALTER TABLE bank_recurring DROP COLUMN {column}")
+    world.conn.execute(f"UPDATE bank_meta SET value = '{version}' WHERE key = 'schema_version'")
     world.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     world.conn.close()
     before = world.cfg.db_path.read_bytes()
@@ -125,3 +139,19 @@ def test_an_export_leaves_an_older_database_as_it_was(
         assert len(list(csv.DictReader(f))) == 1
     wal = Path(f"{world.cfg.db_path}-wal")
     assert not wal.exists() or wal.stat().st_size == 0
+
+
+def test_still_paying_by_card_moves_a_premium_into_the_year(client: TestClient, world: World) -> None:
+    bank(world, [out("2025-02-10", "ACH D- SAMPLE LIFE INSURANCE-000000000001", "11800"), *CARD])
+    before = client.get("/api/bank/recurring").json()
+    assert (before["total"], before["by_card_cost"]["yearly"]) == (None, "10000.00")
+    said = {"txn_id": before["by_card"][0]["id"], "kind": "insurance", "every": "yearly", "unseen": "paying"}
+    for wrong in ({"amount": "0"}, {"paid_month": "2099-01"}, {"paid_month": "January"}, {"unseen": "ended", "amount": "5"}):
+        assert client.post("/api/bank/recurring", json=said | wrong).status_code in (400, 422)
+    done = client.post("/api/bank/recurring", json=said | {"amount": "10250.50", "paid_month": "2026-01"})
+    assert done.status_code == 200, done.text
+    after = client.get("/api/bank/recurring").json()
+    assert (after["total"]["yearly"], after["by_card_cost"]) == ("10250.50", None)
+    assert (after["items"][0]["standing"], after["items"][0]["said_month"]) == ("unseen", "2026-01")
+    client.post("/api/bank/undo", json={"token": done.json()["undo"]})
+    assert client.get("/api/bank/recurring").json()["total"] is None

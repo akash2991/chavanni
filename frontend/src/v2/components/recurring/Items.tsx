@@ -1,14 +1,17 @@
 import React, { useState } from "react";
 import { formatDayMonth } from "../../../lib/istDate";
-import { Badge, Button } from "../../../components/ui";
+import { Button } from "../../../components/ui";
 import { FigureCard } from "../FigureCard";
-import { Rupees } from "../bank/bankShared";
+import { monthLabel, Rupees } from "../bank/bankShared";
 import { count, digitsHidden } from "../bank/bankText";
 import type { Decisions } from "../bank/useDecisions";
 import { AnswerForm } from "./AnswerForm";
-import { groupLabel, itemName, per, type RecurringItem } from "./recurringText";
+import { Mark } from "./Mark";
+import { groupLabel, itemName, per, type RecurringItem, type Unit, UNIT_TEXT } from "./recurringText";
 
 const GRID = "grid grid-cols-1 items-start gap-3 sm:grid-cols-2 xl:grid-cols-3";
+
+export const ItemGrid: React.FC<{ children: React.ReactNode }> = ({ children }) => <div className={GRID}>{children}</div>;
 
 const WHY: Record<string, string> = {
   too_few: "Too few payments to be sure.",
@@ -36,55 +39,71 @@ const Payments: React.FC<{ item: RecurringItem; privacy: boolean }> = ({ item, p
   </div>
 );
 
-/** When it was paid, when it is due, and whether that is late. */
-const Dates: React.FC<{ item: RecurringItem; privacy: boolean }> = ({ item, privacy }) => (
-  <>
-    <p className="text-sm text-ink-muted">
-      {item.owner_label} · paid {formatDayMonth(item.last_paid)}
-      {item.last_owner_label !== item.owner_label && ` by ${item.last_owner_label}`}
-      {item.next_expected && item.standing === "on_time" && <> · next about {formatDayMonth(item.next_expected)}</>}
-      {item.several_a_month && " · several payments a month"}
-    </p>
-    {item.average !== null && (
-      <p className="text-sm text-ink-muted">
-        Average. Latest <Rupees value={item.latest} privacy={privacy} whole />
-      </p>
+/** When it was paid and when it is due next. */
+const Dates: React.FC<{ item: RecurringItem }> = ({ item }) => (
+  <p className="text-sm text-ink-muted">
+    {item.owner_label} ·{" "}
+    {item.said_month ? `paid ${monthLabel(item.said_month)}` : `paid ${formatDayMonth(item.last_paid)}`}
+    {item.last_owner_label !== item.owner_label && ` by ${item.last_owner_label}`}
+    {item.next_expected && (item.standing === "on_time" || item.standing === "unseen") && (
+      <> · next about {formatDayMonth(item.next_expected)}</>
     )}
-    {item.standing === "missed" && (
-      <p>
-        <Badge tone="warning">
-          Expected{item.next_expected && ` ${formatDayMonth(item.next_expected)}`}, not seen
-        </Badge>
-      </p>
-    )}
-    {item.standing === "no_statement" && (
-      <p className="text-sm text-warning">
-        Can&apos;t tell if it was paid again: statements end {item.statements_end && formatDayMonth(item.statements_end)}.
-      </p>
-    )}
-  </>
+    {item.several_a_month && " · several payments a month"}
+  </p>
 );
 
-const ItemCard: React.FC<{ item: RecurringItem; privacy: boolean; decisions: Decisions; children?: React.ReactNode }> = ({
-  item, privacy, decisions, children,
-}) => {
+/** What is paid and how often, then what that makes of a year, or a month. */
+const Cost: React.FC<{ item: RecurringItem; unit: Unit; privacy: boolean }> = ({ item, unit, privacy }) => {
+  const odd = item.every === "irregular";
+  const same = item.every === (unit === "year" ? "yearly" : "monthly") || (odd && unit === "year");
+  const average = item.average !== null && !odd;
+  return (
+    <>
+      <p>
+        <span className="text-2xl font-semibold tabular-nums">
+          <Rupees value={item.amount} privacy={privacy} whole />
+        </span>{" "}
+        <span className="text-sm text-ink-muted">{per(item.every)}</span>
+      </p>
+      {(!same || average) && (
+        <p className="text-sm">
+          {!same && (
+            <>
+              <Rupees value={unit === "year" ? item.yearly_cost : item.monthly_cost} privacy={privacy} whole /> {UNIT_TEXT[unit]}
+            </>
+          )}
+          {average && (
+            <span className="text-ink-muted">
+              {!same && " · "}average, latest <Rupees value={item.latest} privacy={privacy} whole />
+            </span>
+          )}
+        </p>
+      )}
+      {odd && <p className="text-sm text-ink-muted">{count(item.counted, "payment")}</p>}
+    </>
+  );
+};
+
+export const ItemCard: React.FC<{
+  item: RecurringItem;
+  unit: Unit;
+  privacy: boolean;
+  decisions: Decisions;
+  /** Every item of its group lacks payments, so the card needn't say it. */
+  seenOnly?: boolean;
+  children?: React.ReactNode;
+}> = ({ item, unit, privacy, decisions, seenOnly = false, children }) => {
   const [open, setOpen] = useState(false);
   const name = itemName(item, privacy);
   return (
     <FigureCard
       label={name}
       title={<span className="break-words [overflow-wrap:anywhere] text-ink">{name}</span>}
-      action={<Badge>{groupLabel(item.group)}</Badge>}
-      figure={
-        <p>
-          <span className="text-2xl font-semibold tabular-nums">
-            <Rupees value={item.average ?? item.latest} privacy={privacy} whole />
-          </span>{" "}
-          <span className="text-sm text-ink-muted">{per(item.every)}</span>
-        </p>
-      }
+      action={<span className="text-xs">{groupLabel(item.group)}</span>}
+      figure={<Cost item={item} unit={unit} privacy={privacy} />}
     >
-      <Dates item={item} privacy={privacy} />
+      <Dates item={item} />
+      {(!seenOnly || item.estimated) && <Mark item={seenOnly ? { ...item, standing: "stopped" } : item} privacy={privacy} />}
       {children}
       <Button variant="link" size="sm" aria-expanded={open} aria-label={`${open ? "Hide details" : "Details"}: ${name}`} onClick={() => setOpen(!open)}>
         {open ? "Hide details" : "Details"}
@@ -92,7 +111,7 @@ const ItemCard: React.FC<{ item: RecurringItem; privacy: boolean; decisions: Dec
       {open && (
         <div className="space-y-3 border-t border-rule pt-2 text-sm">
           <p>
-            <Rupees value={item.yearly_cost} privacy={privacy} whole /> a year · {count(item.payment_count, "payment")} since{" "}
+            {count(item.payment_count, "payment")} since{" "}
             {formatDayMonth(item.first_paid)}
           </p>
           <Payments item={item} privacy={privacy} />
@@ -104,6 +123,19 @@ const ItemCard: React.FC<{ item: RecurringItem; privacy: boolean; decisions: Dec
             decisions={decisions}
             canStop
           />
+          {item.standing === "unseen" && (
+            <Button
+              size="sm"
+              disabled={decisions.busy}
+              onClick={() =>
+                void decisions.answerRecurring(
+                  { txn_id: item.id, kind: item.group, every: item.every, unseen: "ended" }, "Moved to Stopped."
+                )
+              }
+            >
+              Ended
+            </Button>
+          )}
         </div>
       )}
     </FigureCard>
@@ -111,29 +143,29 @@ const ItemCard: React.FC<{ item: RecurringItem; privacy: boolean; decisions: Dec
 };
 
 /** What is counted: first what has to be paid, then the rest. */
-export const Items: React.FC<{ title: string; items: RecurringItem[]; privacy: boolean; decisions: Decisions }> = ({
-  title, items, privacy, decisions,
+export const Items: React.FC<{ title: string; items: RecurringItem[]; unit: Unit; privacy: boolean; decisions: Decisions }> = ({
+  title, items, unit, privacy, decisions,
 }) =>
   items.length > 0 && (
     <section className="space-y-2">
       <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
-      <div className={GRID}>
-        {items.map((i) => <ItemCard key={i.id} item={i} privacy={privacy} decisions={decisions} />)}
-      </div>
+      <ItemGrid>
+        {items.map((i) => <ItemCard key={i.id} item={i} unit={unit} privacy={privacy} decisions={decisions} />)}
+      </ItemGrid>
     </section>
   );
 
 /** What may repeat. None of it is counted until someone says so. */
-export const Maybe: React.FC<{ items: RecurringItem[]; privacy: boolean; decisions: Decisions }> = ({
-  items, privacy, decisions,
+export const Maybe: React.FC<{ items: RecurringItem[]; unit: Unit; privacy: boolean; decisions: Decisions }> = ({
+  items, unit, privacy, decisions,
 }) =>
   items.length > 0 && (
     <section className="space-y-2">
       <h2 className="text-lg font-semibold tracking-tight">Maybe recurring</h2>
       <p className="text-sm text-ink-muted">Not counted until you say yes.</p>
-      <div className={GRID}>
+      <ItemGrid>
         {items.map((i) => (
-          <ItemCard key={i.id} item={i} privacy={privacy} decisions={decisions}>
+          <ItemCard key={i.id} item={i} unit={unit} privacy={privacy} decisions={decisions}>
             <p className="text-sm">{WHY[i.why]}</p>
             <div className="flex flex-wrap gap-2 py-1">
               <Button
@@ -164,7 +196,7 @@ export const Maybe: React.FC<{ items: RecurringItem[]; privacy: boolean; decisio
             </div>
           </ItemCard>
         ))}
-      </div>
+      </ItemGrid>
     </section>
   );
 
@@ -189,11 +221,10 @@ export const Past: React.FC<{
               <div className="break-words [overflow-wrap:anywhere]">{itemName(i, privacy)}</div>
               <div className="text-sm text-ink-muted">
                 {i.owner_label} · last paid {formatDayMonth(i.last_paid)}
-                {i.card_since && i.group === "insurance" && ". Paid by card now?"}
               </div>
             </div>
             <div className="shrink-0 text-right">
-              <span className="tabular-nums"><Rupees value={i.average ?? i.latest} privacy={privacy} whole /></span>
+              <span className="tabular-nums"><Rupees value={i.amount} privacy={privacy} whole /></span>
               <div className="text-sm text-ink-muted">{per(i.every)}</div>
               {action?.(i)}
             </div>

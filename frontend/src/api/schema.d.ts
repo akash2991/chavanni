@@ -13319,7 +13319,20 @@ export interface components {
             /** Kind */
             kind: ("rent" | "loan" | "insurance" | "bills" | "subscriptions" | "help" | "other") | "not_recurring" | null;
             /** Every */
-            every?: ("monthly" | "quarterly" | "half_yearly" | "yearly") | null;
+            every?: ("monthly" | "two_monthly" | "quarterly" | "half_yearly" | "yearly" | "irregular") | null;
+            /**
+             * Unseen
+             * @default
+             * @enum {string}
+             */
+            unseen: "" | "paying" | "ended";
+            /** Amount */
+            amount?: number | string | null;
+            /**
+             * Paid Month
+             * @default
+             */
+            paid_month: string;
         };
         /** RecurringBehindDto */
         RecurringBehindDto: {
@@ -13334,6 +13347,8 @@ export interface components {
         RecurringCardDto: {
             /** Monthly */
             monthly: string;
+            /** Yearly */
+            yearly: string;
             /** Months */
             months: number;
         };
@@ -13401,7 +13416,7 @@ export interface components {
              * Every
              * @enum {string}
              */
-            every: "monthly" | "quarterly" | "half_yearly" | "yearly";
+            every: "monthly" | "two_monthly" | "quarterly" | "half_yearly" | "yearly" | "irregular";
             /** Latest */
             latest: string;
             /**
@@ -13411,6 +13426,32 @@ export interface components {
             average: string | null;
             /** Several A Month */
             several_a_month: boolean;
+            /**
+             * Amount
+             * @description What each time costs. With `irregular`, all of a year; for a policy no longer seen, the last known.
+             */
+            amount: string;
+            /**
+             * Estimated
+             * @description `part_year`: scaled up from fewer months. `tax_removed`: without the 18% GST the bank payment had.
+             * @enum {string}
+             */
+            estimated: "" | "part_year" | "tax_removed";
+            /**
+             * Counted
+             * @description With `irregular`: how many payments the amount adds up.
+             */
+            counted: number;
+            /**
+             * Covered Months
+             * @description With `irregular`: how many of the 12 months have statements.
+             */
+            covered_months: number;
+            /**
+             * Said Month
+             * @description The month a person says it was last paid, such as 2026-01; else empty.
+             */
+            said_month: string;
             /** Monthly Cost */
             monthly_cost: string;
             /** Yearly Cost */
@@ -13425,7 +13466,7 @@ export interface components {
              * Standing
              * @enum {string}
              */
-            standing: "on_time" | "missed" | "no_statement" | "stopped";
+            standing: "on_time" | "missed" | "no_statement" | "stopped" | "unseen";
             /**
              * Statements End
              * @description With `no_statement`: the last day of the statements that would show the payment.
@@ -13526,6 +13567,13 @@ export interface components {
             items: components["schemas"]["RecurringItemDto"][];
             /** Maybe */
             maybe: components["schemas"]["RecurringItemDto"][];
+            /**
+             * By Card
+             * @description Yearly ones the bank no longer shows, whose payer has card bills. Not in any total.
+             */
+            by_card: components["schemas"]["RecurringItemDto"][];
+            /** @description What `by_card` would add. */
+            by_card_cost: components["schemas"]["RecurringCostDto"] | null;
             /** Stopped */
             stopped: components["schemas"]["RecurringItemDto"][];
             /** Dismissed */

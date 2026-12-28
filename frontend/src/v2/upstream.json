@@ -11,6 +11,9 @@
     "v2/pages/SummaryV2.tsx": [
       "pages/OverviewPage.tsx"
     ],
+    "v2/components/RecentActivity.tsx": [
+      "components/overview/OverviewRecentActivity.tsx"
+    ],
     "v2/components/Headline.tsx": [
       "components/overview/OverviewHero.tsx"
     ],

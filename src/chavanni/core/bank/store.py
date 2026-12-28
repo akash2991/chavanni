@@ -30,6 +30,9 @@ HUF = "huf"
 OTHER = "other"
 SMALL_AMOUNT_KEY = "small_amount_limit"
 NOT_RECURRING = "not_recurring"
+# Answers about one that no longer shows in the bank.
+PAYING = "paying"
+ENDED = "ended"
 # The version of the bank tables that added these answers. A read-only command can meet an older one.
 _RECURRING_SINCE = 4
 
@@ -424,6 +427,11 @@ class RecurringAnswer:
     kind: str
     # A key of `recurring.EVERY`, or "" with NOT_RECURRING.
     every: str = ""
+    # For one that no longer shows in the bank: PAYING or ENDED. Holds until it shows again.
+    unseen: str = ""
+    # With PAYING, what was last paid and in which month (2026-01), where the person said.
+    amount: Decimal | None = None
+    paid_month: str = ""
     # Not part of the answer: two that say the same are equal.
     chosen_at: str = field(default="", compare=False)
 
@@ -431,23 +439,30 @@ class RecurringAnswer:
 def load_recurring(conn: sqlite3.Connection) -> dict[int, RecurringAnswer]:
     if bank_schema_version(conn) < _RECURRING_SINCE:
         return {}
+    columns = {str(r[1]) for r in conn.execute("PRAGMA table_info(bank_recurring)")}
+    more = "unseen, amount, paid_month" if "unseen" in columns else "'', NULL, NULL"
     return {
-        int(r[0]): RecurringAnswer(str(r[1]), str(r[2]), str(r[3]))
-        for r in conn.execute("SELECT txn_id, kind, every, chosen_at FROM bank_recurring ORDER BY txn_id")
+        int(r[0]): RecurringAnswer(
+            str(r[1]), str(r[2]), str(r[4]), None if r[5] is None else Decimal(r[5]), str(r[6] or ""), str(r[3])
+        )
+        for r in conn.execute(f"SELECT txn_id, kind, every, chosen_at, {more} FROM bank_recurring ORDER BY txn_id")
     }
 
 
 def set_recurring(conn: sqlite3.Connection, txn_id: int, answer: RecurringAnswer | None) -> None:
     """Whether the series this payment is part of repeats; None goes back to working it out."""
+    ensure_bank_schema(conn)
     with write_tx(conn):
         if answer is None:
             conn.execute("DELETE FROM bank_recurring WHERE txn_id = ?", (txn_id,))
         else:
             conn.execute(
-                "INSERT INTO bank_recurring (txn_id, kind, every, chosen_at) VALUES (?, ?, ?, ?) "
-                "ON CONFLICT(txn_id) DO UPDATE SET kind = excluded.kind, every = excluded.every, "
-                "chosen_at = excluded.chosen_at",
-                (txn_id, answer.kind, answer.every, now_text()),
+                "INSERT OR REPLACE INTO bank_recurring (txn_id, kind, every, chosen_at, unseen, amount, paid_month) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    txn_id, answer.kind, answer.every, now_text(), answer.unseen,
+                    None if answer.amount is None else str(answer.amount), answer.paid_month or None,
+                ),
             )
         bump_revision(conn)
 

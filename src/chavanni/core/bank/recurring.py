@@ -19,7 +19,7 @@ from chavanni.core.bank import recurring_payees as who
 from chavanni.core.bank.book import BankBook, Txn
 from chavanni.core.bank.periods import month_end, month_start
 from chavanni.core.bank.recurring_payees import Paid
-from chavanni.core.bank.store import NOT_RECURRING, RecurringAnswer, covers
+from chavanni.core.bank.store import ENDED, NOT_RECURRING, PAYING, RecurringAnswer, covers
 from chavanni.core.bank.summary import bank_name
 from chavanni.core.clock import add_months
 from chavanni.core.ledger.models import ZERO
@@ -40,11 +40,15 @@ class Every:
 EVERY = {
     e.key: e
     for e in (
-        Every("monthly", 1, 30, 9, 10, 45), Every("quarterly", 3, 91, 16, 20, 75),
+        Every("monthly", 1, 30, 9, 10, 45), Every("two_monthly", 2, 61, 12, 14, 60),
+        Every("quarterly", 3, 91, 16, 20, 75),
         Every("half_yearly", 6, 182, 30, 30, 120), Every("yearly", 12, 365, 50, 45, 180),
+        # At odd times. Its amount is all that was paid in a year.
+        Every("irregular", 12, 365, 0, 0, 0),
     )
 }
-MONTHLY, YEARLY = EVERY["monthly"], EVERY["yearly"]
+MONTHLY, YEARLY, IRREGULAR = EVERY["monthly"], EVERY["yearly"], EVERY["irregular"]
+_REGULAR = tuple(e for e in EVERY.values() if e is not IRREGULAR)
 
 # Where a series stands today.
 ON_TIME = "on_time"
@@ -52,6 +56,12 @@ MISSED = "missed"
 # Its account has no statement for the days that would show the payment.
 NO_STATEMENT = "no_statement"
 STOPPED = "stopped"
+# It no longer shows in the bank, and the person said it is still paid.
+UNSEEN = "unseen"
+
+# Why an amount isn't just what the bank shows.
+PART_YEAR = "part_year"
+TAX_REMOVED = "tax_removed"
 
 # Why something is only offered.
 TOO_FEW = "too_few"
@@ -66,7 +76,9 @@ _SURE, _MAYBE, _NO = "sure", "maybe", "no"
 _APART_DAYS = 15
 _SAME_AMOUNT = Decimal("0.05")
 # A relative who pays someone's premium pays the same one, but for a change of tax.
-_SAME_POLICY = Decimal("0.03")
+_SAME_POLICY = Decimal("0.02")
+# One policy is never paid twice within this many days, unless that is its rhythm.
+_POLICY_DAYS = 140
 _MOST_RISE = Decimal("1.6")
 # A single payment this many times the usual one is left out of an average.
 _UNUSUAL_TIMES = 4
@@ -75,6 +87,15 @@ _MIN_MAYBE = Decimal(100)
 _CROWDED_MIN = 6
 _RECENT_MONTHS = 6
 _YEAR_MONTHS = 12
+_YEAR_DAYS = 365
+# A year is scaled up only from this many days of statements; a few missing days don't matter.
+_HALF_YEAR_DAYS = 182
+_FULL_YEAR_DAYS = 350
+# How far back a premium the bank no longer shows is still asked about.
+_ASK_YEARS = 3
+# GST of 18% went off individual life and health cover on this day. LIC's savings plans had far less of it.
+_TAX_OFF = date(2025, 9, 22)
+_TAX_RATE = Decimal("1.18")
 
 
 @dataclass(slots=True, eq=False)
@@ -87,6 +108,10 @@ class _Series:
     # Paid several times in a month, so months are added up.
     summed: bool = False
     confirmed: bool = False
+    # What a person said about one that the bank no longer shows.
+    said: RecurringAnswer | None = None
+    # How often it was paid before its payments stopped coming in time.
+    was: Every | None = None
 
 
 @dataclass(slots=True, eq=False)
@@ -119,9 +144,19 @@ class Item:
     # It stopped, and the same person paid card bills since: a card may pay it now.
     card_since: bool
     payments: list[Txn]
+    # Used instead of the latest: a year's payments, what a person said, or a premium without its tax.
+    known: Decimal | None = None
+    estimated: str = ""
+    # For one paid at odd times: the payments that count, and the months of the year with statements.
+    counted: int = 0
+    covered_months: int = _YEAR_MONTHS
+    # The month a person says it was last paid, such as 2026-01.
+    said_month: str = ""
 
     @property
     def amount(self) -> Decimal:
+        if self.known is not None:
+            return self.known
         return self.latest if self.average is None else self.average
 
     @property
@@ -151,10 +186,11 @@ def _every(days: Sequence[date]) -> Every | None:
     """How often, from the gaps between payments. A gap of two or three periods is a missed payment."""
     gaps = [(b - a).days for a, b in zip(days, days[1:], strict=False)][-12:]
     best, most = None, 0
-    for e in EVERY.values():
+    for e in _REGULAR:
         direct = sum(abs(g - e.days) <= e.drift for g in gaps)
         skipped = sum(any(abs(g - n * e.days) <= e.drift * n for n in (2, 3)) for g in gaps if g > e.days + e.drift)
-        if direct > most and (direct + skipped) * 10 >= len(gaps) * 7:
+        # Mostly missed isn't a rhythm: gaps of any length are near some number of months.
+        if direct > most and direct * 2 >= len(gaps) and (direct + skipped) * 10 >= len(gaps) * 7:
             best, most = e, direct
     return best
 
@@ -217,14 +253,20 @@ def _joined(chains: list[list[Paid]], low: Decimal, high: Decimal) -> list[list[
 
 
 def _premium_every(days: list[date]) -> Every | None:
-    """Premiums are often paid weeks late, or once by card, so the newest few and the average count too."""
-    for part in (days, days[-3:], days[-2:]):
-        if found := _every(part):
-            return found
-    if len(days) < 3:
-        return None
-    usual = (days[-1] - days[0]).days / (len(days) - 1)
-    return next((e for e in (EVERY["half_yearly"], YEARLY) if abs(usual - e.days) <= e.drift), None)
+    """Premiums are often paid weeks late, or once by card, so gaps far from the usual one are normal.
+
+    One late payment makes a yearly policy look half-yearly once, so yearly wins unless half a year is
+    seen more often.
+    """
+    found = _every(days)
+    if found and found.months < 6:
+        return found
+    gaps = [(b - a).days for a, b in zip(days, days[1:], strict=False)]
+    half, year = (sum(abs(g - e.days) <= e.drift for g in gaps) for e in (EVERY["half_yearly"], YEARLY))
+    if half or year:
+        return YEARLY if year >= half else EVERY["half_yearly"]
+    # Longer apart than half a year ever is: some were paid another way, or very late.
+    return YEARLY if gaps and min(gaps) > EVERY["half_yearly"].days + EVERY["half_yearly"].drift else None
 
 
 _LIMITS = {
@@ -234,6 +276,7 @@ _LIMITS = {
     # GST of 18% was taken off premiums in September 2025; a late fee adds a little.
     who.INSURANCE: (Decimal("0.84"), Decimal("1.06")),
 }
+_EXACT_PREMIUM = (Decimal("0.999"), Decimal("1.001"))
 _USUAL_LIMITS = (Decimal("0.8"), Decimal("1.25"))
 _EXACT_LIMITS = (Decimal("0.99"), Decimal("1.01"))
 
@@ -247,11 +290,13 @@ def _judge(paid: list[Paid], group: str) -> _Series:
         # again half a year or a year later.
         long = every.months >= 6
         enough = 2 if (mandate and steady) or (group == who.INSURANCE and long) else 3
-        if long and group in (who.HELP, who.OTHER):
+        # People and shops are paid far apart by chance.
+        chance = every.months not in (1, 3) and group in (who.HELP, who.OTHER)
+        if chance:
             enough = 4
         if count >= enough and (steady or group in (who.RENT, who.INSURANCE)):
             return _Series(paid, group, _SURE, every)
-        if count == 2 and steady and paid[-1].amount >= _MIN_MAYBE and not (long and group in (who.HELP, who.OTHER)):
+        if count == 2 and steady and paid[-1].amount >= _MIN_MAYBE and not chance:
             return _Series(paid, group, _MAYBE, every, TOO_FEW)
     if group == who.INSURANCE and paid[-1].amount >= _MIN_MAYBE:
         return _Series(paid, group, _MAYBE, MONTHLY if mandate and count == 1 else YEARLY, TOO_FEW)
@@ -291,6 +336,8 @@ def _often(paid: list[Paid], group: str, book: BankBook, today: date) -> _Series
 def _of_payee(paid: list[Paid], book: BankBook, today: date) -> list[_Series]:
     """Every series with one payee, and what is left of its payments."""
     group = Counter(p.group for p in paid[-12:]).most_common(1)[0][0]
+    if paid[-1].payee == who.OTHER_BILLS:
+        return [_Series(paid, who.BILLS, _SURE, IRREGULAR)]
     if who.is_grocer(paid[-1]):
         often = _often(paid, group, book, today)
         return [often or _Series(paid, group, _NO, None)]
@@ -319,9 +366,15 @@ def _of_payee(paid: list[Paid], book: BankBook, today: date) -> list[_Series]:
         return series
     # What no fixed amount explains may still come every month or quarter, as a power bill does.
     rest = sorted((p for s in series if s.verdict != _SURE for p in s.paid), key=lambda p: (p.txn.posted, p.txn.id))
-    every = _every([p.txn.posted for p in rest]) if group == who.BILLS and len(rest) >= 3 else None
-    found = _Series(rest, group, _SURE, every) if every else _often(rest, group, book, today)
-    return series if found is None else [*(s for s in series if s.verdict == _SURE), found]
+    sure = [s for s in series if s.verdict == _SURE]
+    if group == who.BILLS:
+        every = _every([p.txn.posted for p in rest]) if len(rest) >= 3 else None
+        if sure and every is None:
+            # Beside a bill known to repeat, a much larger one is something else, such as a fee.
+            rest = [p for p in rest if p.amount <= 2 * max(s.paid[-1].amount for s in sure)]
+        return [*sure, *([_Series(rest, group, _SURE, every or IRREGULAR)] if rest else [])]
+    often = _often(rest, group, book, today)
+    return series if often is None else [*sure, often]
 
 
 def _alike(paid: list[Paid]) -> bool:
@@ -356,29 +409,65 @@ def _twice_a_month(series: list[_Series]) -> list[_Series]:
 
 
 def _policies(paid: list[Paid]) -> list[_Series]:
-    """One insurer can have several policies, told apart by their premiums."""
+    """One insurer can have several policies, told apart by their premiums and the time of year."""
     by_payee: dict[str, list[Paid]] = defaultdict(list)
     for p in who.insurer_known(paid):
         by_payee[p.payee].append(p)
-    low, high = _LIMITS[who.INSURANCE]
     out: list[list[Paid]] = []
-    for chain in sorted(
-        (c for ps in by_payee.values() for c in _chains(ps, low, high)), key=lambda c: (c[0].txn.posted, c[0].txn.id)
-    ):
-        first = chain[0]
-        for other in out:
-            last = other[-1]
-            # Health cover can rise a lot. It is the same policy when no other with this insurer is due then.
-            if (
-                first.payee == last.payee and 1 < first.amount / last.amount <= _MOST_RISE
-                and abs((first.txn.posted - last.txn.posted).days - YEARLY.days) <= MONTHLY.days
-                and sum(abs((p.txn.posted - first.txn.posted).days) <= MONTHLY.days for p in by_payee[first.payee]) == 1
-            ):
-                other += chain
+    for ps in by_payee.values():
+        # The very same premium is the same policy, whoever paid it. Then the nearest amounts go together.
+        chains = _chains(ps, *_EXACT_PREMIUM)
+        while True:
+            near = [
+                (far, i, j) for i, a in enumerate(chains) for j, b in enumerate(chains[:i])
+                if (far := _policy_distance(a, b)) is not None
+            ]
+            if not near:
                 break
-        else:
-            out.append(list(chain))
+            _, i, j = min(near)
+            chains[j] = _in_order([*chains[j], *chains.pop(i)])
+        chains.sort(key=lambda c: (c[0].txn.posted, c[0].txn.id))
+        kept: list[list[Paid]] = []
+        for chain in chains:
+            first = chain[0]
+            for other in kept:
+                last = other[-1]
+                # Health cover can rise a lot. It is the same policy when no other with this insurer is due then.
+                if (
+                    1 < first.amount / last.amount <= _MOST_RISE
+                    and abs((first.txn.posted - last.txn.posted).days - YEARLY.days) <= MONTHLY.days
+                    and sum(abs((p.txn.posted - first.txn.posted).days) <= MONTHLY.days for p in ps) == 1
+                ):
+                    other += chain
+                    break
+            else:
+                kept.append(chain)
+        out += kept
     return [_judge(c, who.INSURANCE) for c in out]
+
+
+def _in_order(paid: Iterable[Paid]) -> list[Paid]:
+    return sorted(paid, key=lambda p: (p.txn.posted, p.txn.id))
+
+
+def _policy_distance(a: list[Paid], b: list[Paid]) -> Decimal | None:
+    """How far apart two runs of premiums are, or None when they can't be one policy."""
+    low, high = _LIMITS[who.INSURANCE]
+    shared = {p.txn.account.id for p in a} & {p.txn.account.id for p in b}
+    ids, far = {p.txn.id for p in a}, ZERO
+    both = _in_order([*a, *b])
+    for p, q in zip(both, both[1:], strict=False):
+        if (p.txn.id in ids) == (q.txn.id in ids):
+            continue
+        ratio, days = q.amount / p.amount, (q.txn.posted - p.txn.posted).days
+        if not low <= ratio <= high or (not shared and abs(ratio - 1) > _SAME_POLICY):
+            return None
+        if days < _POLICY_DAYS:
+            rhythm = next((e for run in (a, b) if len(run) > 2 and (e := _every([x.txn.posted for x in run]))), None)
+            if rhythm is None or abs(days - rhythm.days) > rhythm.drift:
+                return None
+        far = max(far, abs(ratio - 1))
+    return far + (0 if shared else 2 * _SAME_POLICY)
 
 
 def _family_key(t: Txn) -> tuple[str, str | None, str]:
@@ -401,13 +490,19 @@ def _to_own_account(book: BankBook) -> list[_Series]:
     return out
 
 
-def _answered(book: BankBook, series: list[_Series], paid: list[Paid], anchor: Txn, today: date) -> _Series:
+def _answered(
+    book: BankBook, series: list[_Series], paid: list[Paid], anchor: Txn, answer: RecurringAnswer, today: date
+) -> _Series:
     """The series a person's answer is about, made when nothing was found by itself."""
     known = {p.txn.id: p for p in paid}
     found = next((s for s in series if any(p.txn.id == anchor.id for p in s.paid)), None)
     if found is not None and found.verdict != _NO:
-        return found
-    if anchor.id not in known:
+        if found.every is not IRREGULAR or answer.every in ("", IRREGULAR.key):
+            return found
+        # One plan among payments at odd times: only the ones like it.
+        low, high = _LIMITS.get(answer.kind, _USUAL_LIMITS)
+        made = _Series([p for p in found.paid if low <= p.amount / anchor.debit <= high], answer.kind, _NO, None)
+    elif anchor.id not in known:
         # A family transfer: only the ones like it, as the same person gets other money too.
         low, high = _LIMITS[who.LOAN]
         pool = [
@@ -513,28 +608,77 @@ def _label(s: _Series, labels: Mapping[str, str]) -> str:
     return " ".join(w if w in _ACRONYMS else w.title() for w in longest.split()) if longest.isupper() else longest
 
 
+def _in_year(s: _Series, book: BankBook, today: date) -> tuple[list[Paid], int]:
+    """The payments of the last year with statements, without a clear one-off, and how many of its days are covered."""
+    accounts = {p.txn.account.id for p in s.paid}
+    end = min(today, max((c.end for c in book.coverage if c.account_id in accounts), default=today))
+    if (today - end).days > _YEAR_DAYS:
+        return [], 0
+    start = end - timedelta(days=_YEAR_DAYS - 1)
+    covered = sum(
+        any(c.account_id in accounts and c.start <= day <= c.end for c in book.coverage)
+        for day in (start + timedelta(days=n) for n in range(_YEAR_DAYS))
+    )
+    inside = [p for p in s.paid if start <= p.txn.posted <= end]
+    if len(inside) > 2:
+        most = median(p.amount for p in inside) * _UNUSUAL_TIMES
+        inside = [p for p in inside if p.amount <= most]
+    return inside, covered
+
+
+def _odd_times(item: Item, s: _Series, book: BankBook, today: date) -> Item:
+    """What was really paid in a year. A shorter time with statements is scaled up when it is long enough to say."""
+    inside, covered = _in_year(s, book, today)
+    item.known, item.counted = sum((p.amount for p in inside), ZERO), len(inside)
+    item.covered_months = min(_YEAR_MONTHS, round(covered * _YEAR_MONTHS / _YEAR_DAYS))
+    if _HALF_YEAR_DAYS <= covered < _FULL_YEAR_DAYS:
+        item.known, item.estimated = item.known * _YEAR_DAYS / covered, PART_YEAR
+    return item
+
+
+def _last_known(item: Item, said: RecurringAnswer | None, today: date) -> Item:
+    """For one the bank no longer shows: what it costs now, as far as anyone knows."""
+    if said and said.amount is not None:
+        item.known = said.amount
+    elif item.kind in ("Life", "Term", "Medical") and item.last < _TAX_OFF:
+        item.known, item.estimated = item.latest / _TAX_RATE, TAX_REMOVED
+    if said:
+        item.standing, item.statements_end, item.said_month = UNSEEN, None, said.paid_month
+        due = date.fromisoformat(f"{said.paid_month}-01") if said.paid_month else item.last
+        while due < today:
+            due = add_months(due, item.every.months)
+        item.next = due
+    return item
+
+
 def _item(book: BankBook, s: _Series, every: Every, today: date, labels: Mapping[str, str]) -> Item:
     last = s.paid[-1].txn
-    due = last.posted + timedelta(days=every.days) if s.summed else _next(s, every)
-    standing, end = _standing(book, s, every, due, today)
+    # What stopped coming in time was due by its old rhythm.
+    rhythm = s.was or every
+    due = last.posted + timedelta(days=rhythm.days) if s.summed else _next(s, rhythm)
+    if every is IRREGULAR:
+        standing, end = (MISSED if s.was else ON_TIME), None
+    else:
+        standing, end = _standing(book, s, every, due, today)
     payers = Counter(p.txn.account.owner_id for p in s.paid[-6:])
     most = max(payers.values())
     owner = next(p.txn.account.owner_id for p in reversed(s.paid) if payers[p.txn.account.owner_id] == most)
     name = _label(s, labels)
-    return Item(
+    item = Item(
         id=last.id, name=name, group=s.group,
         kind=who.insurance_kind(name, (p.txn.narration for p in s.paid)) if s.group == who.INSURANCE else "",
         every=every, latest=last.debit, average=_average(s, book, today), summed=s.summed,
         first=s.paid[0].txn.posted, last=last.posted,
-        next=None if s.summed or standing == STOPPED else due,
+        next=None if s.summed or standing == STOPPED or (every is IRREGULAR and not s.was) else due,
         standing=standing, statements_end=end, owner_id=owner, last_owner_id=last.account.owner_id,
         confirmed=s.confirmed, why=s.why,
-        card_since=standing == STOPPED and any(
+        card_since=standing in (MISSED, STOPPED) and any(
             t.category == "card_payment" and t.debit and t.posted > last.posted and t.account.owner_id == owner
             for t in book.txns
         ),
         payments=[p.txn for p in reversed(s.paid)],
     )
+    return _odd_times(item, s, book, today) if every is IRREGULAR else item
 
 
 @dataclass(slots=True)
@@ -543,6 +687,8 @@ class Found:
 
     items: list[Item] = field(default_factory=list)
     maybe: list[Item] = field(default_factory=list)
+    # Premiums and other yearly ones that the bank no longer shows, while this person pays card bills.
+    by_card: list[Item] = field(default_factory=list)
     # Those of the last two years, newest first.
     stopped: list[Item] = field(default_factory=list)
     # What a person said doesn't repeat, so that they can take it back.
@@ -557,8 +703,10 @@ def find_recurring(book: BankBook, answers: Mapping[int, RecurringAnswer], today
         if p.group != who.INSURANCE:
             by_payee[p.payee].append(p)
     series = _policies([p for p in paid if p.group == who.INSURANCE])
+    _pool_single_bills(by_payee)
     for ps in by_payee.values():
-        series += _of_payee(ps, book, today)
+        for s in _of_payee(ps, book, today):
+            series += _by_payer(s) if s.every is IRREGULAR else [s]
     series += _to_own_account(book)
 
     txns = book.by_id()
@@ -568,7 +716,7 @@ def find_recurring(book: BankBook, answers: Mapping[int, RecurringAnswer], today
         anchor = txns.get(txn_id)
         if anchor is None or not can_repeat(anchor):
             continue
-        s = _answered(book, series, paid, anchor, today)
+        s = _answered(book, series, paid, anchor, answer, today)
         if answer.kind == NOT_RECURRING:
             dismissed.append(s)
             continue
@@ -577,6 +725,8 @@ def find_recurring(book: BankBook, answers: Mapping[int, RecurringAnswer], today
         s.group, s.verdict, s.confirmed, s.why = answer.kind, _SURE, True, ""
         s.every = EVERY.get(answer.every, s.every or MONTHLY)
         s.summed = s.summed and s.every is MONTHLY
+        # Seen in the bank again since the answer: then the bank says more.
+        s.said = answer if answer.unseen and s.paid[-1].txn.posted <= anchor.posted else None
 
     found = Found()
     labels = {a.owner_id: a.owner_label for a in book.accounts} | book.family.labels
@@ -590,8 +740,42 @@ def find_recurring(book: BankBook, answers: Mapping[int, RecurringAnswer], today
             s.verdict, s.why = _MAYBE, MAYBE_FAMILY
         elif not s.confirmed and s.verdict == _SURE and s.group == who.OTHER and not who.is_grocer(s.paid[-1]):
             s.verdict, s.why = _MAYBE, UNCLEAR
+        if (
+            s.group == who.INSURANCE and s.verdict == _MAYBE and s.every is MONTHLY
+            and (today - s.paid[-1].txn.posted).days > MONTHLY.days + MONTHLY.over
+        ):
+            # Not paid again the next month, so it isn't monthly.
+            s.every = YEARLY
         item = _item(book, s, s.every, today, labels)
+        if (
+            item.standing == STOPPED and s.group == who.BILLS and s.said is None and 1 < s.every.months
+            and _in_year(s, book, today)[0] and not _goes_on(s, series, today)
+        ):
+            # A bill that didn't come this time still cost what was paid in the year.
+            s.was, s.every = s.every, IRREGULAR
+            item = _item(book, s, s.every, today, labels)
+        if s.every is IRREGULAR:
+            if item.counted:
+                found.items.append(item)
+            continue
+        if s.said is not None:
+            if s.said.unseen == ENDED:
+                item.standing, item.next = STOPPED, None
+                found.stopped.append(item)
+            else:
+                found.items.append(_last_known(item, s.said, today))
+            continue
         too_old = (today - item.last).days > s.every.days + s.every.over
+        gone = item.standing == STOPPED or (item.standing == MISSED and s.verdict == _MAYBE)
+        if item.latest < _MIN_MAYBE and (gone or s.verdict == _MAYBE):
+            continue
+        if gone and s.every.months >= 6 and s.why in ("", TOO_FEW) and (s.verdict == _SURE or s.group == who.INSURANCE):
+            if item.card_since and item.last >= add_months(today, -_ASK_YEARS * _YEAR_MONTHS):
+                found.by_card.append(_last_known(item, None, today))
+                continue
+            if item.standing == STOPPED:
+                found.stopped.append(item)
+                continue
         if s.verdict == _MAYBE:
             if item.standing != STOPPED and not too_old:
                 found.maybe.append(item)
@@ -610,10 +794,60 @@ def find_recurring(book: BankBook, answers: Mapping[int, RecurringAnswer], today
         i for i in found.stopped
         if i.last >= since and (i.confirmed or i.group in who.COMMITTED or (i.name, i.group) not in going)
     ]
-    for items in (found.items, found.maybe):
+    for items in (found.items, found.maybe, found.by_card):
         items.sort(key=lambda i: (-i.yearly, i.id))
     found.stopped.sort(key=lambda i: (i.last, i.id), reverse=True)
     return found
+
+
+def _pool_single_bills(by_payee: dict[str, list[Paid]]) -> None:
+    """A bill paid once to someone unknown says nothing alone, so it goes with the other ones like it."""
+    for payee, ps in list(by_payee.items()):
+        if len(ps) == 1 and ps[0].group == who.BILLS and not who.is_public(payee):
+            ps[0].payee = who.OTHER_BILLS
+            by_payee[who.OTHER_BILLS] = _in_order([*by_payee[who.OTHER_BILLS], *by_payee.pop(payee)])
+
+
+def _by_payer(s: _Series) -> list[_Series]:
+    """Bills at odd times aren't one bill that relatives share, so each person has their own."""
+    owners: dict[str, list[Paid]] = defaultdict(list)
+    for p in s.paid:
+        owners[p.txn.account.owner_id].append(p)
+    return [_Series(ps, s.group, s.verdict, s.every) for ps in owners.values()]
+
+
+def _goes_on(s: _Series, series: Iterable[_Series], today: date) -> bool:
+    """The same bill under another name, paid lately."""
+    return any(
+        o is not s and o.group == s.group and o.every is s.every and _is_current(o, today)
+        and _near(o.paid[-1].amount, s.paid[-1].amount) for o in series
+    )
+
+
+def answer_fault(answer: RecurringAnswer, today: date) -> str:
+    """What is wrong with an answer, in words for a person; "" when it can be saved."""
+    if answer.kind == NOT_RECURRING:
+        return "Nothing else goes with “not recurring”." if answer.every or answer.unseen else ""
+    if answer.kind not in who.GROUPS:
+        return "This version has no such answer."
+    if answer.every not in EVERY:
+        return "Say how often it is paid."
+    if answer.unseen not in ("", PAYING, ENDED):
+        return "This version has no such answer."
+    if answer.unseen != PAYING and (answer.amount is not None or answer.paid_month):
+        return "An amount and a month go only with “still paying”."
+    if answer.unseen == PAYING and answer.every == IRREGULAR.key:
+        return "Say how often it is paid."
+    if answer.amount is not None and not (answer.amount.is_finite() and answer.amount > 0):
+        return "The amount has to be more than zero."
+    if answer.paid_month:
+        try:
+            month = date.fromisoformat(f"{answer.paid_month}-01")
+        except ValueError:
+            return "Give the month as 2026-01."
+        if month > today:
+            return "The month it was last paid can't be in the future."
+    return ""
 
 
 def can_repeat(t: Txn) -> bool:
@@ -671,6 +905,13 @@ class Floor:
     card: CardSpending | None = None
 
 
+def cost_of(items: Iterable[Item]) -> Cost:
+    cost = Cost()
+    for item in items:
+        cost.add(item)
+    return cost
+
+
 def work_out_floor(book: BankBook, items: Sequence[Item], owner: str | None, today: date) -> Floor:
     """`items` are the current ones of `owner`, or everyone's."""
     floor = Floor(card=_card_spending(book, owner, today), months=_months(items, today))
@@ -688,9 +929,10 @@ def _months(items: Iterable[Item], today: date) -> list[DueMonth]:
     first = month_start(today)
     months = {add_months(first, n): DueMonth(add_months(first, n)) for n in range(_YEAR_MONTHS)}
     for item in items:
-        if item.every is MONTHLY:
+        if item.every is MONTHLY or item.every is IRREGULAR:
+            # One paid at odd times has no known day, so each month has its share.
             for m in months.values():
-                m.by_group[item.group] = m.by_group.get(item.group, ZERO) + item.amount
+                m.by_group[item.group] = m.by_group.get(item.group, ZERO) + item.yearly / _YEAR_MONTHS
             continue
         if item.next is None:
             continue

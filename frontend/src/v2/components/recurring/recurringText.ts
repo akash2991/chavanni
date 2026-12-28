@@ -20,11 +20,34 @@ export const groupLabel = (group: string) => GROUPS.find((g) => g.value === grou
 
 export const EVERY: { value: Every; label: string; per: string }[] = [
   { value: "monthly", label: "Every month", per: "a month" },
+  { value: "two_monthly", label: "Every 2 months", per: "every 2 months" },
   { value: "quarterly", label: "Every 3 months", per: "every 3 months" },
   { value: "half_yearly", label: "Every 6 months", per: "every 6 months" },
   { value: "yearly", label: "Every year", per: "a year" },
+  { value: "irregular", label: "At odd times", per: "in the last year" },
 ];
 export const per = (every: Every) => EVERY.find((e) => e.value === every)!.per;
+
+/** Every cost on the page is for a year, or that divided by 12. */
+export type Unit = "year" | "month";
+export const UNIT_TEXT: Record<Unit, string> = { year: "a year", month: "a month" };
+export const costIn = (cost: { yearly: string; monthly: string }, unit: Unit) => (unit === "year" ? cost.yearly : cost.monthly);
+
+const KEY = "chavanni_recurring_unit";
+export function savedUnit(): Unit {
+  try {
+    return localStorage.getItem(KEY) === "month" ? "month" : "year";
+  } catch {
+    return "year";
+  }
+}
+export function saveUnit(unit: Unit): void {
+  try {
+    localStorage.setItem(KEY, unit);
+  } catch {
+    // Storage is full or blocked: the choice lasts until the page closes.
+  }
+}
 
 /** What it is called on its card. A policy's kind tells two with one insurer apart. */
 export function itemName(item: RecurringItem, privacy: boolean): string {

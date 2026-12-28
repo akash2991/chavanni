@@ -9,7 +9,9 @@ import pytest
 
 from chavanni.core.bank.recurring import EVERY, Found, Item, find_recurring, work_out_floor
 from chavanni.core.bank.store import (
+    ENDED,
     NOT_RECURRING,
+    PAYING,
     RecurringAnswer,
     load_recurring,
     set_choice,
@@ -82,6 +84,7 @@ def test_a_month_paid_by_a_relative_is_still_the_same_rent(world: World) -> None
     [
         ("quarterly", ["2025-12-05", "2026-03-09", "2026-06-04", "2026-09-07", "2026-12-06"]),
         ("yearly", ["2025-02-10", "2026-02-14"]),
+        ("two_monthly", ["2026-02-04", "2026-04-07", "2026-06-02", "2026-08-10", "2026-10-06", "2026-12-08"]),
         ("half_yearly", ["2025-06-10", "2025-12-12", "2026-06-15", "2026-12-10"]),
     ],
 )
@@ -227,3 +230,115 @@ def test_small_changes_and_a_one_off_to_the_lender_leave_the_emi_as_it_is(world:
     ])
     item = only(found(world).items)
     assert (item.group, item.every.key, item.latest, len(item.payments)) == ("loan", "monthly", Decimal(70200), 2)
+
+
+def bill(day: str, name: str, n: int, amount: str, note: str = "UPI") -> Row:
+    return out(day, upi(name, n, note), amount)
+
+
+def test_a_bill_every_two_months_is_neither_monthly_nor_quarterly(world: World) -> None:
+    days = ["2026-02-11", "2026-04-14", "2026-06-10", "2026-08-13", "2026-10-09", "2026-12-12"]
+    amounts = ["2100", "2900", "3300", "2500", "2200", "2600"]
+    bank(world, [bill(d, "BSES", i, a) for i, (d, a) in enumerate(zip(days, amounts, strict=True))])
+    item = only(found(world).items)
+    assert (item.name, item.every.key, item.average, item.yearly) == ("BSES", "two_monthly", Decimal(2600), Decimal(15600))
+
+
+def test_bills_at_odd_times_count_what_was_paid_in_the_year(world: World) -> None:
+    # One phone, paid through three apps at odd gaps, a year with a payment too old to count.
+    rows = [("2025-11-02", "GPAY", "900"), ("2026-01-09", "GPAY", "400"), ("2026-02-20", "PAYTM", "700"),
+            ("2026-05-28", "PHONEPE", "300"), ("2026-06-30", "GPAY", "650"), ("2026-11-19", "PAYTM", "500")]
+    bank(world, [bill(d, app, i, a, "AIRTEL BILL") for i, (d, app, a) in enumerate(rows)])
+    for t in world.book().txns:
+        set_choice(world.conn, t.id, "bills")
+    item = only(found(world).items)
+    assert (item.name, item.every.key, item.yearly, item.counted) == ("Airtel", "irregular", Decimal(2550), 5)
+    assert (item.estimated, item.standing) == ("", "on_time")
+
+
+def test_a_collecting_app_says_only_other_bills_and_a_one_off_is_left_out(world: World) -> None:
+    rows = [("2026-01-09", "400"), ("2026-02-20", "700"), ("2026-05-28", "300"), ("2026-06-30", "44000"), ("2026-11-19", "500")]
+    bank(world, [bill(d, "GPAY UTILITY", i, a) for i, (d, a) in enumerate(rows)])
+    for t in world.book().txns:
+        set_choice(world.conn, t.id, "bills")
+    item = only(found(world).items)
+    assert (item.name, item.yearly, item.counted) == ("Other bills", Decimal(1900), 4)
+
+
+@pytest.mark.parametrize(("start", "estimated", "yearly"), [("2026-04-20", "part_year", 1800), ("2026-08-20", "", 1200)])
+def test_a_short_time_with_statements_is_scaled_only_from_half_a_year(
+    world: World, start: str, estimated: str, yearly: int
+) -> None:
+    rows = [("2026-08-28", "300"), ("2026-09-04", "400"), ("2026-11-19", "500")]
+    bank(world, [bill(d, "AIRTEL", i, a) for i, (d, a) in enumerate(rows)], start=start)
+    item = only(found(world).items)
+    assert item.estimated == estimated
+    assert item.covered_months < 12
+    assert round(item.yearly, -2) == yearly
+
+
+def test_a_plan_whose_last_payment_is_missing_still_costs_what_was_paid(world: World) -> None:
+    bank(world, [bill(d, "EXCITEL BROADBAND", i, "3500") for i, d in enumerate(["2025-01-14", "2025-07-14", "2026-01-14"])])
+    item = only(found(world).items)
+    assert (item.every.key, item.yearly, item.standing, item.next) == ("irregular", Decimal(3500), "missed", date(2026, 7, 14))
+
+
+def test_a_top_up_beside_a_regular_recharge_is_counted_once(world: World) -> None:
+    days = ["2026-01-02", "2026-03-27", "2026-06-19", "2026-09-11", "2026-12-04"]
+    bank(world, [bill(d, "JIO PREPAID", i, "860") for i, d in enumerate(days)] + [bill("2026-07-20", "JIO PREPAID", 9, "149")])
+    items = found(world).items
+    assert {(i.every.key, i.yearly) for i in items} == {("quarterly", Decimal(3440)), ("irregular", Decimal(149))}
+    paid = [t.id for i in items for t in i.payments]
+    assert len(paid) == len(set(paid)) == 6
+
+
+CARD = [out(f"{m}-10", "IB BILLPAY DR-HDFCCS-123456XXXXXX7890", "20000") for m in months(1, 12)]
+
+
+def test_a_premium_no_longer_seen_is_asked_about_when_cards_are_paid(world: World) -> None:
+    bank(world, [out("2025-02-10", "ACH D- SAMPLE LIFE INSURANCE-000000000001", "11800"), *CARD])
+    result = found(world)
+    assert result.items == result.maybe == result.stopped == []
+    asked = only(result.by_card)
+    # Tax was taken off such premiums after it was paid.
+    assert (asked.yearly, asked.estimated) == (Decimal(10000), "tax_removed")
+
+    set_recurring(world.conn, asked.id, RecurringAnswer("insurance", "yearly", PAYING))
+    item = only(found(world).items)
+    assert (item.standing, item.yearly, item.estimated) == ("unseen", Decimal(10000), "tax_removed")
+    set_recurring(world.conn, asked.id, RecurringAnswer("insurance", "yearly", PAYING, Decimal("10500"), "2026-01"))
+    item = only(found(world).items)
+    assert (item.yearly, item.estimated, item.said_month, item.next) == (Decimal(10500), "", "2026-01", date(2027, 1, 1))
+    set_recurring(world.conn, asked.id, RecurringAnswer("insurance", "yearly", ENDED))
+    result = found(world)
+    assert result.items == result.by_card == []
+    assert only(result.stopped).id == asked.id
+
+
+def test_an_answer_about_an_unseen_premium_ends_when_the_bank_shows_it_again(world: World) -> None:
+    words = "ACH D- SAMPLE LIFE INSURANCE-000000000001"
+    bank(world, [out("2025-02-10", words, "10000"), out("2026-02-12", words, "10000"), *CARD])
+    first = next(t for t in world.book().txns if t.category == "insurance")
+    set_recurring(world.conn, first.id, RecurringAnswer("insurance", "yearly", PAYING, Decimal(9000)))
+    item = only(found(world).items)
+    assert (item.standing, item.yearly) == ("on_time", Decimal(10000))
+
+
+def test_an_old_premium_of_someone_without_a_card_is_listed_as_stopped(world: World) -> None:
+    bank(world, [out("2025-02-10", "ACH D- SAMPLE LIFE INSURANCE-000000000001", "11800")])
+    result = found(world)
+    assert (result.by_card, only(result.stopped).last) == ([], date(2025, 2, 10))
+
+
+def test_late_premiums_and_a_relatives_payment_stay_one_yearly_policy(world: World) -> None:
+    # Late once, so two payments are half a year apart; the newest came from a relative.
+    words = "ACH D- LIC OF INDIA-000000000001"
+    bank(world, [
+        out("2025-01-20", words, "17500"), out("2025-08-10", words, "16800"),
+        out("2025-03-05", words, "9900"), out("2026-03-09", words, "9900"),
+    ])
+    world.bank([out("2026-07-13", "WDL TFR UPI/DR/500000000777/LIC BILL/HDFC/lic.billde/UPI", "16800")], who="Ravi", **SPAN)
+    items = found(world).items
+    assert {(i.every.key, i.latest, len(i.payments)) for i in items} == {
+        ("yearly", Decimal(16800), 3), ("yearly", Decimal(9900), 2),
+    }
