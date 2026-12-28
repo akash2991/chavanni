@@ -339,7 +339,8 @@ def test_a_days_debits_match_later_purchases_only_as_a_whole(
         assert world.statuses().count("ambiguous") == ambiguous
 
 
-def test_an_epf_withdrawal_matches_its_credit(world: World) -> None:
+@pytest.mark.parametrize("narration", ["ACH/Payment for PF Advance/0001", "ACH C- CLAIM PAYMENT FOR PF-CMP000000001"])
+def test_an_epf_withdrawal_matches_its_credit(world: World, narration: str) -> None:
     with write_tx(world.conn):
         world.accounts["EPF"] = world.conn.execute(
             "INSERT INTO accounts (kind, institution, external_id, owner_pan, status, created_at) "
@@ -351,7 +352,7 @@ def test_an_epf_withdrawal_matches_its_credit(world: World) -> None:
     world.event("2025-09-09", "70000", who="EPF", event_type="WITHDRAWAL", instrument=epf)
     world.event("2026-08-04", "50000", who="EPF", event_type="WITHDRAWAL", instrument=epf)
     world.event("2025-12-01", "20000", who="EPF", event_type="WITHDRAWAL", instrument=epf)
-    world.bank([received("2025-09-10", "70000", "ACH/Payment for PF Advance/0001")])
+    world.bank([received("2025-09-10", "70000", narration)])
     items = {i.day.isoformat(): i for i in world.items("provident")}
     assert {day: (i.status, i.provider, i.needs_attention) for day, i in items.items()} == {
         "2025-09-09": ("matched", "EPF", False),
