@@ -32,9 +32,11 @@ from chavanni.core.bank.insurance_store import (
     checked_premium,
     load_insurance,
     load_insurers,
+    load_policy_parts,
     load_premiums,
     set_insurance,
     set_insurer,
+    set_policy_part,
 )
 from chavanni.core.bank.reconcile import Movement, load_movements
 from chavanni.core.bank.recurring import answer_fault
@@ -82,6 +84,7 @@ RENT_RULES = "family_rent_rules"
 INSURANCE = "insurance"
 INSURERS = "insurers"
 PREMIUMS = "insurance_premiums"
+PARTS = "insurance_policy_parts"
 
 LABELS = {
     CATEGORIES: "Categories you chose", RULES: "Payee rules (loans included)",
@@ -90,7 +93,7 @@ LABELS = {
     RECURRING: "Payments that repeat, or don't",
     RENT_RULES: "Rules for rent within the family", FAMILY_RENT: "Family transfers that are rent, or aren't",
     INSURANCE: "What insurance payments are for", INSURERS: "What an insurer covers",
-    PREMIUMS: "Premiums entered by hand",
+    PREMIUMS: "Premiums entered by hand", PARTS: "Premiums of separate policies",
     PROPERTIES: "Properties", LOANS: "Loans you owe",
 }
 
@@ -296,6 +299,7 @@ def _choices(conn: sqlite3.Connection) -> Entry:
             for txn_id, a in sorted(load_insurance(conn).items(), key=lambda r: (r[1].chosen_at, r[0]))
         ],
         INSURERS: [{"payee": payee, "type": kind} for payee, kind in load_insurers(conn).items()],
+        PARTS: [{"payment": payments[i], "part": part} for i, part in load_policy_parts(conn).items()],
         PREMIUMS: [
             {
                 "owner": people.get(p.owner_id, {"id": p.owner_id}), "type": p.type, "insurer": p.insurer,
@@ -320,7 +324,7 @@ def read_choices(raw: bytes) -> Entry:
         raise ChoicesFileError("This isn't a file of bank choices.")
     if data.get("version") != VERSION:
         raise ChoicesFileError("Another version of Chavanni wrote this file, in a form this one can't read.")
-    later = (RECURRING, LOANS, PROPERTIES, FAMILY_RENT, RENT_RULES, INSURANCE, INSURERS, PREMIUMS)
+    later = (RECURRING, LOANS, PROPERTIES, FAMILY_RENT, RENT_RULES, INSURANCE, INSURERS, PREMIUMS, PARTS)
     for name in later:
         data.setdefault(name, [])
     for name in (CATEGORIES, RULES, LINKS, NOT_LOANS, FAMILY_NAMES, HUF_PANS, *later):
@@ -385,6 +389,7 @@ def restore_choices(conn: sqlite3.Connection, data: Entry, *, apply: bool) -> Re
         _rent_rules(conn, data, done)
         _family_rent(conn, data, done, payments)
         _insurance(conn, data, done, payments)
+        _policy_parts(conn, data, done, payments)
         _premiums(conn, data, done)
         if data[LINKS]:
             _links(conn, data, done, payments)
@@ -622,6 +627,19 @@ def _insurance(conn: sqlite3.Connection, data: Entry, done: Restored, payments: 
             done.miss(INSURERS, n, "the entry is damaged")
         elif done.note(INSURERS, insurers.get(payee), kind):
             set_insurer(conn, payee, kind)
+
+
+def _policy_parts(conn: sqlite3.Connection, data: Entry, done: Restored, payments: _Finder[int]) -> None:
+    saved = load_policy_parts(conn)
+    for n, e in enumerate(data[PARTS], 1):
+        payment, part = _part(e, "payment"), e.get("part")
+        txn_id, why = payments.find(payment)
+        if txn_id is None:
+            done.miss(PARTS, n, why, _about(payment))
+        elif not isinstance(part, str) or not part or payment["direction"] != cat.OUT:
+            done.miss(PARTS, n, "the entry is damaged", _about(payment))
+        elif done.note(PARTS, saved.get(txn_id), part):
+            set_policy_part(conn, txn_id, part)
 
 
 def _premiums(conn: sqlite3.Connection, data: Entry, done: Restored) -> None:

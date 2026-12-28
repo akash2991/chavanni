@@ -210,7 +210,7 @@ Family transfers, investments, tax, cash, refunds and buying property never coun
 
 **Insurance** has every payment to and from insurers in your bank statements. **Premiums a year** is the same figure as Insurance in Recurring. Filter by type (**Health**, **Car**, **Term**, **LIC**) and by **Premiums**, **Claims** or **Maturity**; **Payments** has its own dates, and a row opens the bank payment it came from.
 
-- **Policies** are told apart by insurer, amount and time of year. One that can't be counted yet says why, and a policy with one payment counts once you say how often it is paid.
+- **Policies** are told apart by insurer, amount and time of year. One that can't be counted yet says why, and a policy with one payment counts once you say how often it is paid. If two were joined, open **Details** and use **Two policies?** to say which premiums belong to the other one. A premium that was due and isn't in the bank says **no payment found**, unless you said it was paid.
 - **Needs a type** has insurers that sell more than one kind of cover. Say it once for everything with that insurer, or one at a time.
 - **Paid by insurers** is a category of its own in Bank, for claims, maturity money and premiums given back. It is in neither money in nor money out there, and is never taken off premiums or medical spending. Without a word from the bank, money from a general insurer is shown as **Reimbursement received**; open it to say what it was.
 - **Entered by hand** is for premiums paid by card or from an account without statements here. They count in Recurring too. Choose **Once, or for several years** for one that isn't a yearly cost. If the same premium turns up in a bank statement within 10 days, only the bank's counts.

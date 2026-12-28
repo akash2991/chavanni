@@ -1418,6 +1418,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bank/insurance/separate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Separate Policies
+         * @description Say that premiums shown as one policy are of two. Later ones join the policy they fit.
+         */
+        post: operations["separate_policies_api_bank_insurance_separate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bank/insurance/premiums": {
         parameters: {
             query?: never;
@@ -10580,8 +10600,26 @@ export interface components {
             amount: string;
             /** Yearly */
             yearly: string | null;
-            /** Next Expected */
+            /**
+             * Next Expected
+             * @description Never a day that has passed.
+             */
             next_expected: string | null;
+            /**
+             * Due Unseen
+             * @description A day that has passed on which one was due: no payment was found, and nobody said it was paid.
+             */
+            due_unseen: string | null;
+            /**
+             * Said Month
+             * @description The month a person says it was last paid, such as 2026-01.
+             */
+            said_month: string | null;
+            /**
+             * Separated
+             * @description Whether a person told its premiums apart from another policy's.
+             */
+            separated: boolean;
             /** Standing */
             standing: ("on_time" | "missed" | "no_statement" | "stopped" | "unseen") | null;
             /** Statements End */
@@ -15120,6 +15158,20 @@ export interface components {
             /** Value */
             value: string;
         };
+        /** SeparatePoliciesRequest */
+        SeparatePoliciesRequest: {
+            /**
+             * Txn Ids
+             * @description Premiums of one policy that belong to another one.
+             */
+            txn_ids: number[];
+            /**
+             * Clear
+             * @description Take back what was said about the policies these are in.
+             * @default false
+             */
+            clear: boolean;
+        };
         /** SessionDto */
         SessionDto: {
             /** Id */
@@ -19447,6 +19499,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["InsuranceAnswerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankDoneResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    separate_policies_api_bank_insurance_separate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeparatePoliciesRequest"];
             };
         };
         responses: {

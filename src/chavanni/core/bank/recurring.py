@@ -418,7 +418,8 @@ def _policies(paid: list[Paid]) -> list[_Series]:
     out: list[list[Paid]] = []
     for ps in by_payee.values():
         # The very same premium is the same policy, whoever paid it. Then the nearest amounts go together.
-        chains = _chains(ps, *_EXACT_PREMIUM)
+        chains = [[p for p in ps if p.part == part] for part in sorted({p.part for p in ps} - {""})]
+        chains += _chains([p for p in ps if not p.part], *_EXACT_PREMIUM)
         while True:
             near = [
                 (far, i, j) for i, a in enumerate(chains) for j, b in enumerate(chains[:i])
@@ -437,6 +438,9 @@ def _policies(paid: list[Paid]) -> list[_Series]:
                 # Health cover can rise a lot. It is the same policy when no other with this insurer is due then.
                 if (
                     1 < first.amount / last.amount <= _MOST_RISE
+                    # Two relatives can each have their own there.
+                    and first.txn.account.owner_id == last.txn.account.owner_id
+                    and not _told_apart(chain, other)
                     and abs((first.txn.posted - last.txn.posted).days - YEARLY.days) <= MONTHLY.days
                     and sum(abs((p.txn.posted - first.txn.posted).days) <= MONTHLY.days for p in ps) == 1
                 ):
@@ -452,8 +456,14 @@ def _in_order(paid: Iterable[Paid]) -> list[Paid]:
     return sorted(paid, key=lambda p: (p.txn.posted, p.txn.id))
 
 
+def _told_apart(a: list[Paid], b: list[Paid]) -> bool:
+    return len({p.part for p in [*a, *b]} - {""}) > 1
+
+
 def _policy_distance(a: list[Paid], b: list[Paid]) -> Decimal | None:
     """How far apart two runs of premiums are, or None when they can't be one policy."""
+    if _told_apart(a, b):
+        return None
     low, high = _LIMITS[who.INSURANCE]
     shared = {p.txn.account.id for p in a} & {p.txn.account.id for p in b}
     ids, far = {p.txn.id for p in a}, ZERO
@@ -704,16 +714,19 @@ class Found:
 
 
 def find_recurring(
-    book: BankBook, answers: Mapping[int, RecurringAnswer], today: date, by_hand: Sequence[Txn] = ()
+    book: BankBook, answers: Mapping[int, RecurringAnswer], today: date, by_hand: Sequence[Txn] = (),
+    parts: Mapping[int, str] | None = None,
 ) -> Found:
     """`book` needs its categories. `answers` are the person's own, by payment.
 
-    `by_hand` are premiums that no statement shows, with ids below zero.
+    `by_hand` are premiums that no statement shows, with ids below zero. `parts` are
+    premiums a person told apart, each with the policy it is of.
     """
     every_txn = sorted([*book.txns, *by_hand], key=lambda t: t.posted) if by_hand else book.txns
     paid = who.repeatable([t for t in every_txn if t.posted <= today])
     by_payee: dict[str, list[Paid]] = defaultdict(list)
     for p in paid:
+        p.part = (parts or {}).get(p.txn.id, "")
         if p.group != who.INSURANCE:
             by_payee[p.payee].append(p)
     series = _policies([p for p in paid if p.group == who.INSURANCE])

@@ -71,6 +71,21 @@ test("a premium entered by hand counts here and in Recurring, until it is remove
   await expect.poll(() => total.innerText()).toBe(before);
 });
 
+test("premiums of two policies are told apart, here and in Recurring", async ({ page }) => {
+  await page.goto(`${server.url}/insurance`);
+  const health = page.getByRole("region", { name: "Health" });
+  await health.getByRole("button", { name: /^Details.*: Star Health/ }).click();
+  await health.getByRole("button", { name: /^Two policies/ }).click();
+  await health.getByRole("checkbox").last().check();
+  const failures: string[] = [];
+  await addAxeFailures(page, "Two policies", failures);
+  expect(failures).toEqual([]);
+  await health.getByRole("button", { name: "Make them another policy" }).click();
+  await expect(health.getByRole("button", { name: /^Show 1 that ended/ })).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(health.getByRole("button", { name: /^Show 1 that ended/ })).toHaveCount(0);
+});
+
 test("privacy mode hides amounts and insurers", async ({ page }) => {
   await page.goto(`${server.url}/insurance`);
   await expect(page.getByRole("group", { name: "Premiums a year" })).toContainText("₹");

@@ -5,7 +5,7 @@ import { InsurancePage } from "./InsurancePage";
 
 const policy = (over: Partial<Policy>): Policy => ({
   id: 1, type: "lic", chosen: false, insurer: "LIC", last4: "", owner_id: "a", owner_label: "Asha", state: "current", every: "yearly",
-  last_amount: "9000.00", last_paid: "2026-03-05", amount: "9000.00", yearly: "9000.00", next_expected: "2027-03-05", standing: "on_time",
+  last_amount: "9000.00", last_paid: "2026-03-05", amount: "9000.00", yearly: "9000.00", next_expected: "2027-03-05", standing: "on_time", due_unseen: null, said_month: null, separated: false,
   statements_end: null, estimated: false, payments: [], ...over,
 });
 const row = (over: Partial<InsuranceRow>): InsuranceRow => ({
@@ -29,11 +29,13 @@ const DATA: Insurance = {
 };
 
 let posted: unknown[];
+let served: Insurance;
 beforeEach(() => {
   posted = [];
+  served = DATA;
   vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
     if (init?.method === "POST") posted.push(JSON.parse(String(init.body)));
-    return new Response(JSON.stringify(init?.method === "POST" ? { changed: 1, undo: "u" } : DATA), {
+    return new Response(JSON.stringify(init?.method === "POST" ? { changed: 1, undo: "u" } : served), {
       status: 200, headers: { "Content-Type": "application/json" },
     });
   }));
@@ -58,6 +60,31 @@ it("has all four sections, and says what is missing in an empty one", async () =
   expect(document.body.textContent).not.toContain("1,234");
   fireEvent.click(screen.getByRole("button", { name: /^Show 1 that ended/ }));
   expect(document.body.textContent).toContain("1,234");
+});
+
+it("says when a premium wasn't found, and believes a person who said it was paid", async () => {
+  served = { ...DATA, policies: [
+    policy({ insurer: "First Life", next_expected: null, due_unseen: "2026-01-17", standing: "missed" }),
+    policy({ id: 2, insurer: "Second Life", last_paid: "2025-01-16", next_expected: "2027-01-01", said_month: "2026-01", standing: "unseen" }),
+  ] };
+  await show();
+  const first = screen.getByRole("group", { name: "First Life, Asha" }).textContent;
+  expect(first).toMatch(/Due about 17 Jan.*no payment found/);
+  expect(first).not.toContain("next");
+  const second = screen.getByRole("group", { name: "Second Life, Asha" }).textContent;
+  expect(second).toMatch(/Paid Jan\w* 2026, as you said · next about Jan\w* 2027/);
+  expect(second).not.toContain("no payment found");
+});
+
+it("tells the premiums of two policies apart", async () => {
+  const paid = (txn_id: number, day: string) => ({ txn_id, premium_id: null, day, amount: "9000.00", account: "Sample Bank ••1111", owner_label: "Asha" });
+  served = { ...DATA, policies: [policy({ payments: [paid(1, "2026-03-05"), paid(7, "2025-03-05")] })] };
+  await show();
+  fireEvent.click(screen.getByRole("button", { name: /^Details.*LIC/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Two policies/ }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /5 Mar 2025/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Make them another policy" }));
+  await waitFor(() => expect(posted).toEqual([{ txn_ids: [7], clear: false }]));
 });
 
 it("filters by type and by what a payment is, and doesn't call an unproven payout maturity money", async () => {

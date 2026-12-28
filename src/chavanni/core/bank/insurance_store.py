@@ -170,3 +170,19 @@ def remove_premium(conn: sqlite3.Connection, premium_id: int) -> bool:
         gone = conn.execute("DELETE FROM bank_premiums WHERE id = ?", (premium_id,)).rowcount > 0
         bump_revision(conn)
     return gone
+
+
+def load_policy_parts(conn: sqlite3.Connection) -> dict[int, str]:
+    """Premiums that a person told apart, each with the part it is in."""
+    if not has_table(conn, "bank_policy_parts"):
+        return {}
+    return {int(r[0]): str(r[1]) for r in conn.execute("SELECT txn_id, part FROM bank_policy_parts ORDER BY txn_id")}
+
+
+def set_policy_part(conn: sqlite3.Connection, txn_id: int, part: str | None) -> None:
+    ensure_bank_schema(conn)
+    with write_tx(conn):
+        conn.execute("DELETE FROM bank_policy_parts WHERE txn_id = ?", (txn_id,))
+        if part is not None:
+            conn.execute("INSERT INTO bank_policy_parts (txn_id, part) VALUES (?, ?)", (txn_id, part))
+        bump_revision(conn)

@@ -20,11 +20,14 @@ from chavanni.core.bank.insurance_store import (
     checked_premium,
     load_insurance,
     load_insurers,
+    load_policy_parts,
     load_premiums,
     set_insurance,
     set_insurer,
+    set_policy_part,
 )
 from chavanni.core.bank.recurring import cost_of
+from chavanni.core.bank.store import PAYING, RecurringAnswer, set_recurring
 from chavanni.core.bank.summary import summarize
 from tests.bank.test_recurring import SPAN, TODAY, bank, out, upi
 from tests.bank.world import World
@@ -134,6 +137,50 @@ def test_a_premium_for_several_years_is_shown_but_no_yearly_cost(world: World) -
     assert work.find_payments(world.conn, world.book(), TODAY).maybe == []
 
 
+def test_a_day_that_passed_without_a_payment_is_told_unless_someone_said_it_was_paid(world: World) -> None:
+    bank(world, [
+        out("2024-12-01", upi("STAR HEALTH", 1), "30000"), out("2025-12-01", upi("STAR HEALTH", 2), "30000"),
+    ], start="2024-01-01")
+    policy, = page(world).policies
+    assert (policy.state, policy.due_unseen(TODAY)) == ("current", date(2026, 12, 1))
+    assert policy.due_unseen(date(2026, 12, 1)) is None
+    paid = max(world.book().txns, key=lambda t: t.posted)
+    set_recurring(world.conn, paid.id, RecurringAnswer("insurance", "yearly", PAYING, None, "2026-12"))
+    policy, = page(world).policies
+    assert (policy.due_unseen(TODAY), policy.item and policy.item.said_month) == (None, "2026-12")
+
+
+def test_two_relatives_with_one_insurer_have_their_own_policies(world: World) -> None:
+    # A rise like this joins one person's premiums, never two people's.
+    bank(world, [out("2024-01-17", upi("TATA AIG GENERAL INS", 1), "30000")], start="2024-01-01")
+    world.bank([out("2025-01-16", upi("TATA AIG GENERAL INS", 2), "42000")], who="Ravi", **SPAN)
+    assert sorted(len(p.payments) for p in page(world).policies) == [1, 1]
+
+
+def test_premiums_told_apart_stay_apart_and_later_ones_join_theirs(client: TestClient, world: World) -> None:
+    rows = [
+        out("2025-03-01", upi("STAR HEALTH", 1), "20000"), out("2026-03-02", upi("STAR HEALTH", 2), "20500"),
+    ]
+    bank(world, rows, end="2026-06-30")
+    policy, = page(world).policies
+    newest, oldest = (t.id for t in policy.payments)
+    url = "/api/bank/insurance"
+    client.post(url, json={"txn_id": newest, "type": "other"})
+    assert client.post(f"{url}/separate", json={"txn_ids": [newest, oldest]}).status_code == 400
+    done = client.post(f"{url}/separate", json={"txn_ids": [oldest]}).json()
+    # What was said about the one policy holds for both.
+    assert [(len(p.payments), p.type) for p in page(world).policies] == [(1, "other"), (1, "other")]
+    assert all(p["separated"] for p in client.get(url).json()["policies"])
+
+    more = dict(start="2026-07-01", opening=str(9000000 - 40500))
+    bank(world, [out("2026-09-01", upi("STAR HEALTH", 3), "20500")], **more)
+    assert sorted(len(p.payments) for p in page(world).policies) == [1, 2]
+    assert client.post(f"{url}/separate", json={"txn_ids": [oldest], "clear": True}).status_code == 200
+    client.post("/api/bank/undo", json={"token": done["undo"]})
+    assert load_policy_parts(world.conn) == {}
+    assert len(page(world).policies) == 1
+
+
 def test_a_premium_by_hand_that_is_due_again_is_missed_and_never_guessed_as_stopped(world: World) -> None:
     hand(world, day=date(2025, 6, 10))
     bank(world, [])
@@ -183,6 +230,8 @@ def test_the_choices_file_keeps_every_answer(world: World, tmp_path_factory: pyt
     set_insurer(world.conn, "Tata AIA Life", "term")
     hand(world)
     hand(world)
+    premium = next(t for t in world.book().txns if t.debit)
+    set_policy_part(world.conn, premium.id, "one")
     data = read_choices(json.dumps(export_choices(world.conn)).encode())
 
     again = World(tmp_path_factory.mktemp("again"))
@@ -191,6 +240,7 @@ def test_the_choices_file_keeps_every_answer(world: World, tmp_path_factory: pyt
     assert done.unmatched == []
     assert list(load_insurance(again.conn).values()) == [InsuranceAnswer("health", "premium_refund")]
     assert load_insurers(again.conn) == {"Tata AIA Life": "term"}
+    assert list(load_policy_parts(again.conn).values()) == ["one"]
     assert [p.amount for p in load_premiums(again.conn)] == [12000, 12000]
     # A second time changes nothing.
     assert not restore_choices(again.conn, data, apply=True).saved

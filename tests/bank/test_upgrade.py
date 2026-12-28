@@ -28,7 +28,10 @@ from tests.bank.world import World
 
 def make_older(world: World, version: int) -> None:
     """Take back the later steps, as in a database last opened by that version."""
-    for table in ("bank_insurance", "bank_insurers", "bank_premiums"):
+    tables = ["bank_policy_parts"]
+    if version < 7:
+        tables += ["bank_insurance", "bank_insurers", "bank_premiums"]
+    for table in tables:
         world.conn.execute(f"DROP TABLE {table}")
     if version < 6:
         for column in ("unseen", "amount", "paid_month"):
@@ -49,7 +52,7 @@ def shape(world: World) -> dict[str, list[tuple[object, ...]]]:
     return {n: [tuple(r)[1:] for r in world.conn.execute(f"PRAGMA table_info({n})")] for n in names}
 
 
-@pytest.mark.parametrize("version", [3, 4, 5, 6])
+@pytest.mark.parametrize("version", [3, 4, 5, 6, 7])
 def test_an_older_database_keeps_its_answers_and_takes_the_new_ones(world: World, version: int) -> None:
     pay(world)
     rows = [t for t in world.book().txns if t.debit]

@@ -50,6 +50,7 @@ export function useDecisions(onChanged: () => void) {
       send("/api/bank/loans", { txn_id: txnId, is_loan: isLoan }, () => (isLoan ? "Saved as a loan." : "Not a loan.")),
     answerRecurring: (answer: RecurringAnswer, said: string) => send("/api/bank/recurring", answer, () => said),
     answerInsurance: (answer: InsuranceAnswer, said: string) => send("/api/bank/insurance", answer, () => said),
+    separatePolicies: (txnIds: number[], clear: boolean, said: string) => send("/api/bank/insurance/separate", { txn_ids: txnIds, clear }, () => said),
     addPremium: (premium: HandPremium) => send("/api/bank/insurance/premiums", premium, () => "Premium added."),
     removePremium: (id: number) => send("/api/bank/insurance/premiums/remove", { id }, () => "Premium removed."),
     answerRent: (txnId: number, isRent: boolean) =>

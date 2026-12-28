@@ -131,6 +131,8 @@ class Paid:
     group: str
     # A standing instruction, which repeats by itself.
     mandate: bool = False
+    # The policy a person put this premium in; "" when they said nothing.
+    part: str = ""
 
     @property
     def amount(self) -> Decimal:

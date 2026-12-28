@@ -19,8 +19,17 @@ from chavanni.core.bank import insurance_store as ins
 from chavanni.core.bank import recurring_payees as who
 from chavanni.core.bank.book import BankBook, Txn
 from chavanni.core.bank.narration import Party
-from chavanni.core.bank.recurring import Cost, Found, Item, cost_of, find_recurring
+from chavanni.core.bank.recurring import (
+    IRREGULAR,
+    UNSEEN,
+    Cost,
+    Found,
+    Item,
+    cost_of,
+    find_recurring,
+)
 from chavanni.core.bank.store import PERSON, BankAccount, RecurringAnswer, load_recurring
+from chavanni.core.clock import add_months
 from chavanni.core.ledger.models import ZERO
 
 BY_HAND = "Entered by hand"
@@ -46,10 +55,12 @@ class Said:
     payments: dict[int, ins.InsuranceAnswer]
     insurers: dict[str, str]
     premiums: list[ins.HandPremium]
+    # Premiums told apart, each with the policy it is of.
+    parts: dict[int, str] = field(default_factory=dict)
 
 
 def load_said(conn: sqlite3.Connection) -> Said:
-    return Said(ins.load_insurance(conn), ins.load_insurers(conn), ins.load_premiums(conn))
+    return Said(ins.load_insurance(conn), ins.load_insurers(conn), ins.load_premiums(conn), ins.load_policy_parts(conn))
 
 
 # --- What was paid ---------------------------------------------------------------------------
@@ -98,7 +109,7 @@ def find_payments(conn: sqlite3.Connection, book: BankBook, today: date) -> Foun
     answers = load_recurring(conn) | {
         -p.id: RecurringAnswer(who.INSURANCE, p.every, chosen_at=p.created_at) for p in said.premiums if p.id in left
     }
-    found = find_recurring(book, answers, today, by_hand)
+    found = find_recurring(book, answers, today, by_hand, said.parts)
     for item in _insurance_items(found):
         kind, chosen = _type_of_item(item, said)
         if kind and chosen:
@@ -164,6 +175,14 @@ class Policy:
     @property
     def id(self) -> int:
         return self.item.id if self.item else self.payments[0].id
+
+    def due_unseen(self, today: date) -> date | None:
+        """The first day one was due after the last payment, when that has passed and no one said it was paid."""
+        item = self.item
+        if not item or self.state == ENDED or item.every is IRREGULAR or item.summed or item.standing == UNSEEN:
+            return None
+        due = item.next or add_months(self.payments[0].posted, item.every.months)
+        return due if due < today else None
 
 
 @dataclass(slots=True)
@@ -294,6 +313,11 @@ def shape_fault(direction: str, answer: ins.InsuranceAnswer) -> str:
 def same_policy(insurance: Insurance, txn_id: int) -> list[Txn]:
     """The payments that an answer about this one also holds for."""
     return next((p.payments for p in insurance.policies if any(t.id == txn_id for t in p.payments)), [])
+
+
+def parts_after_split(policy: Sequence[Txn], chosen: set[int], new_part: str, rest_part: str) -> dict[int, str | None]:
+    """What to save so that `chosen` are one policy and the policy's other premiums another."""
+    return {t.id: new_part if t.id in chosen else rest_part for t in policy if t.id > 0}
 
 
 def merged(answers: Mapping[int, ins.InsuranceAnswer], txn_id: int, new: ins.InsuranceAnswer) -> ins.InsuranceAnswer:

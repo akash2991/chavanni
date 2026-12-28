@@ -196,6 +196,13 @@ _STEPS = (
         created_at TEXT NOT NULL
     ) STRICT;
     """,
+    # Premiums a person told apart: those with the same `part` are one policy, two parts never are.
+    """
+    CREATE TABLE bank_policy_parts (
+        txn_id INTEGER PRIMARY KEY REFERENCES bank_transactions(id),
+        part TEXT NOT NULL
+    ) STRICT;
+    """,
 )
 BANK_SCHEMA_VERSION = len(_STEPS)
 # Reading works from here on without an upgrade: later steps only add tables and columns that may be missing.

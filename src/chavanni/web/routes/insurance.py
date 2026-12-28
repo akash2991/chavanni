@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -64,7 +65,10 @@ class InsurancePolicyDto(BaseModel):
     last_paid: str
     amount: str = Field(description="What each premium costs now, as far as it is known.")
     yearly: str | None
-    next_expected: str | None
+    next_expected: str | None = Field(description="Never a day that has passed.")
+    due_unseen: str | None = Field(description="A day that has passed on which one was due: no payment was found, and nobody said it was paid.")
+    said_month: str | None = Field(description="The month a person says it was last paid, such as 2026-01.")
+    separated: bool = Field(description="Whether a person told its premiums apart from another policy's.")
     standing: Literal["on_time", "missed", "no_statement", "stopped", "unseen"] | None
     statements_end: str | None
     estimated: bool = Field(description="The amount is the last payment without the 18% GST it had.")
@@ -145,6 +149,15 @@ class InsuranceAnswerRequest(BaseModel):
     clear: bool = Field(default=False, description="Take back what was said about this payment, or its policy.")
 
 
+class SeparatePoliciesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    txn_ids: Annotated[list[SqliteId], Field(min_length=1, max_length=500)] = Field(
+        description="Premiums of one policy that belong to another one."
+    )
+    clear: bool = Field(default=False, description="Take back what was said about the policies these are in.")
+
+
 class HandPremiumRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -184,12 +197,14 @@ def get_insurance(
 ) -> InsuranceResponse:
     """Every insurance payment. The dates are for the list of payments and `sums`; policies show all of theirs."""
     require_full_session(request, conn, get_config(request))
-    snapshot, days = _snapshot(request, conn), date_range(period, today_ist())
+    today = today_ist()
+    snapshot, days = _snapshot(request, conn), date_range(period, today)
     book = snapshot.book if snapshot else BankBook()
     page = work.of_owner(_load(request, conn, book) if snapshot else work.Insurance([], [], {}, []), owner)
     people = {str(r[0]): masked(str(r[1])) for r in conn.execute("SELECT pan_id, label FROM pans ORDER BY rowid")}
     labels = {a.owner_id: masked(a.owner_label) for a in book.accounts} | people
     last4 = {p.id: p.last4 for p in page.premiums}
+    parts = ins.load_policy_parts(conn)
 
     def payment(t: Txn) -> dict[str, object]:
         by_hand = t.id < 0
@@ -207,7 +222,10 @@ def get_insurance(
             owner_id=p.owner_id, owner_label=labels.get(p.owner_id, ""), state=p.state,
             every=i and i.every.key, last_amount=_text(last.amount), last_paid=last.posted.isoformat(),
             amount=_text(i.amount if i else last.amount), yearly=_text(i.yearly) if i else None,
-            next_expected=i.next.isoformat() if i and i.next else None, standing=i and i.standing,
+            next_expected=i.next.isoformat() if i and i.next and i.next >= today else None,
+            due_unseen=due.isoformat() if (due := p.due_unseen(today)) else None, said_month=(i and i.said_month) or None,
+            separated=any(t.id in parts for t in p.payments),
+            standing=i and i.standing,
             statements_end=i.statements_end.isoformat() if i and i.statements_end else None,
             estimated=bool(i and i.estimated), payments=[InsurancePaymentDto(**payment(t)) for t in p.payments],
         )
@@ -274,6 +292,32 @@ def answer_insurance(body: InsuranceAnswerRequest, request: Request, conn: DbDep
     new = store.Decisions(insurance={i: None for i in ids if i in said})
     new.insurance[t.id] = None if body.clear else work.merged(said, t.id, given)
     return _decide(request, conn, new, len(ids))
+
+
+@router.post("/api/bank/insurance/separate", response_model=BankDoneResponse)
+def separate_policies(body: SeparatePoliciesRequest, request: Request, conn: DbDep) -> BankDoneResponse:
+    """Say that premiums shown as one policy are of two. Later ones join the policy they fit."""
+    require_full_session(request, conn, get_config(request))
+    snapshot = _need_snapshot(request, conn)
+    chosen = {_txn_or_404(snapshot, i).id for i in body.txn_ids}
+    page, said = _load(request, conn, snapshot.book), work.load_said(conn)
+    policy = next((p for p in page.policies if chosen <= {t.id for t in p.payments}), None)
+    if policy is None:
+        raise HTTPException(status_code=400, detail="These premiums aren't shown as one policy.")
+    ids = {t.id for t in policy.payments if t.id > 0}
+    if body.clear:
+        return _decide(request, conn, store.Decisions(policy_parts=dict.fromkeys(ids & said.parts.keys())), len(ids))
+    if chosen == ids:
+        raise HTTPException(status_code=400, detail="Leave at least one premium in this policy.")
+    new = store.Decisions(policy_parts=work.parts_after_split(
+        policy.payments, chosen, secrets.token_hex(8), secrets.token_hex(8)
+    ))
+    if policy.chosen and policy.type:
+        # What was said about the one policy still holds for both.
+        for part in (chosen, ids - chosen):
+            if not any((a := said.payments.get(i)) and a.type for i in part):
+                new.insurance[max(part)] = ins.InsuranceAnswer(policy.type)
+    return _decide(request, conn, new, len(chosen))
 
 
 @router.post("/api/bank/insurance/premiums", response_model=BankDoneResponse)
