@@ -1,6 +1,6 @@
 /** Pure field rules for the manual transaction form. */
 
-import { assetType } from "../v2/lib/assetTypes.ts";
+import { exampleName } from "../v2/lib/assetTypes.ts";
 import { isBalanceAsset } from "./manualAccounts.ts";
 
 const CATALOG_SEARCH_KINDS = ["equity", "etf", "mutual_fund", "sgb"] as const;
@@ -38,8 +38,8 @@ export function catalogSearchPlaceholder(kind: string): string {
 }
 
 export function instrumentNamePlaceholder(kind: string): string {
-  const own = assetType(kind);
-  if (own) return own.example;
+  const own = exampleName(kind);
+  if (own) return own;
   switch (kind) {
     case "epf":
       return "e.g. EPF account";
@@ -48,7 +48,7 @@ export function instrumentNamePlaceholder(kind: string): string {
     case "fixed_deposit":
       return "e.g. Example Bank FD 1";
     case "custom":
-      return "e.g. Gold coins or a painting";
+      return "e.g. Plot in Pune or Gold coins";
     default:
       return "e.g. HDFC Bank Ltd";
   }

@@ -66,7 +66,7 @@ for s in WANT:
     p=f"{d}/styles.css"; t=open(p).read()
     t=re.sub(r"^@source .*?;\n","",t,flags=re.M)
     t=t.replace('@import "./tokens.css";','@import "../reset.css";\n@reference "../../styles/names.css";\n@import "./tokens.css";',1)
-    t=t.replace("source(none);\n}\n",'source(none);\n}\n@source "./";\n@source "../kit.tsx";\n@source "../../App.tsx";\n@source "../../components";\n@source "../../pages";\n@source "../../charts";\n@source "../../design-system";\n@source "../../lib";\n@source not "../../**/*.test.tsx";\n',1)
+    t=t.replace("source(none);\n}\n",'source(none);\n}\n@source "./";\n@source "../kit.tsx";\n@source "../../App.tsx";\n@source "../../components";\n@source "../../pages";\n@source "../../charts";\n@source "../../design-system";\n@source "../../lib";\n@source "../../v2";\n@source not "../../**/*.test.tsx";\n',1)
     t=re.sub(r"^@utility .*$",lambda l:re.sub(r"(?<![\w-])text-(xs|sm|base|lg|xl|2xl|3xl)(?![\w-])",lambda m:"text-"+SIZES[m.group(1)],l.group(0)),t,flags=re.M)
     t=re.sub(r"^\s*--\*: initial;\n","",t,flags=re.M)
     t=re.sub(rf"^(\s*)--color-({'|'.join(COLORS)}):",r"\1--color-x-\2:",t,flags=re.M)

@@ -20,6 +20,10 @@ export const PMS_CONTENTS = "What's inside isn't known until its statement is ad
 
 export const assetType = (id: string) => ASSET_TYPES.find((t) => t.id === id);
 
+/** What the form suggests as a name. A plot has a type of its own here, so a custom asset is something else. */
+export const exampleName = (kind: string) =>
+  kind === "custom" ? "e.g. Gold coins or a painting" : assetType(kind)?.example;
+
 /** The form's asset kinds are the server's, and the types a custom asset can have. */
 export function kindAndType(choice: string): { kind: string; asset_type: "" | AssetType } {
   const type = assetType(choice);

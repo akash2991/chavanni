@@ -43,6 +43,7 @@
   "changed": {
     "frontend/e2e/fixtures.ts": 6,
     "frontend/knip.jsonc": 4,
+    "frontend/scripts/vendor-systems.py": 2,
     "frontend/src/assets/chavanni_import_template.csv": 16,
     "frontend/src/components/common/InfoTip.tsx": 4,
     "frontend/src/components/holdings/EventEditFields.tsx": 2,
@@ -56,7 +57,7 @@
     "frontend/src/lib/api.ts": 6,
     "frontend/src/lib/duplicateEvent.ts": 1,
     "frontend/src/lib/eventEdit.ts": 7,
-    "frontend/src/lib/manualEntry.ts": 5,
+    "frontend/src/lib/manualEntry.ts": 3,
     "frontend/src/lib/sourceLabels.ts": 1,
     "frontend/src/main.tsx": 2,
     "frontend/src/systems/glaze/styles.css": 1,
