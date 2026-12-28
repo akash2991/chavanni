@@ -81,6 +81,7 @@ def computation(
     header: Sequence[Row] = (),
     printed: str = "20.07.2025",
     stt_gain: int = 1000,
+    provisions: str = " [As per Normal Provisions]",
 ) -> bytes:
     """Salary of 10,50,000, two kinds of interest, dividends and a short-term gain; old regime."""
     other = 9000 + 21000 + dividend
@@ -93,7 +94,7 @@ def computation(
         [(48, "Status"), (188, "Individual"), (373, "Assessment Year"), (508, year)],
         [(48, "PAN"), (188, pan)],
         *header,
-        [(48, "Computation of Total Income [As per Normal Provisions]")],
+        [(48, f"Computation of Total Income{provisions}")],
         [(48, "Income from Salary (Chapter IV A)"), right(578, "10,00,000")],
         [(60, "SAMPLE EMPLOYER LIMITED")],
         [(70, "Salary"), right(408, "11,00,000")],

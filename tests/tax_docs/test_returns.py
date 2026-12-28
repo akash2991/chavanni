@@ -120,6 +120,43 @@ def test_a_lone_computation_is_not_taken_as_filed(world: World) -> None:
     assert save(world, files.computation(ASHA, NAME))[0].status == "not_known"
 
 
+NEW_REGIME = " [As per Section 115BAC (New Tax Regime)]"
+
+
+def test_the_regime_is_what_the_filed_version_prints(world: World) -> None:
+    other = files.computation(
+        ASHA, NAME, dividend=900, printed="25.07.2025", provisions=NEW_REGIME
+    )
+    filed = files.computation(ASHA, NAME)
+    year = save(world, filed, files.acknowledgment(ASHA, NAME))[0]
+    assert (year.regime(), year.regime_note()) == ("old", None)
+    year = save(world, other)[0]
+    assert year.regime() == "old"
+    assert year.regime_note() == "Another computation here uses the other regime."
+
+
+def test_the_regime_says_when_it_is_not_sure_or_not_known(world: World) -> None:
+    def note(*raws: bytes) -> tuple[str | None, str]:
+        world.conn.execute("DELETE FROM tax_document_figures")
+        world.conn.execute("DELETE FROM tax_document_problems")
+        world.conn.execute("DELETE FROM tax_documents")
+        year = save(world, *raws)[0]
+        return year.regime(), year.regime_note() or ""
+
+    ensure_tax_docs_schema(world.conn)
+    new = files.computation(ASHA, NAME, provisions=NEW_REGIME)
+    filed = files.acknowledgment(ASHA, NAME, income="8,77,500")
+    assert note(new) == ("new", "From a computation that may not be what was filed.")
+    assert note(new, filed) == ("new", "From a computation that isn't quite what was filed.")
+    assert note(filed) == (None, "Needs the tax computation. The acknowledgment doesn't say.")
+    assert note(files.computation(ASHA, NAME, provisions="")) == (
+        None,
+        "The computation doesn't say.",
+    )
+    early = files.computation(ASHA, NAME, year="2020-2021")
+    assert note(early) == ("old", "There was only one regime that year.")
+
+
 def test_income_missing_from_the_return_is_marked(world: World) -> None:
     year = save(
         world,
@@ -249,6 +286,7 @@ def test_the_api_lists_years_and_opens_one(world: World) -> None:
             "6000.00",
             "matched",
         )
+        assert (row["regime"], row["regime_note"]) == ("old", None)
         assert (row["lower_lines"], row["missing"]) == (1, ["Form 26AS", "AIS"])
         assert huf["years"][0]["not_adding_up"] == 1
         answer = client.get(f"/api/tax-returns/{row['id']}")
