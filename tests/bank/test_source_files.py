@@ -180,6 +180,22 @@ def test_a_deleted_ledger_row_is_explained_but_a_silent_change_is_not(world: Wor
     assert [(v.field, v.file, v.database) for v in changed.differences[0].values] == [("Amount", "1000", "1001")]
 
 
+def test_the_tax_held_back_on_a_deposit_is_compared(world: World) -> None:
+    account = "Sample Bank,ABCDE1234F,fixed_deposit,Sample FD"
+    raw = (
+        "account,pan,kind,name,event_type,trade_date,amount,tds\n"
+        f"{account},CONTRIBUTION,2025-04-10,1000,\n{account},WITHDRAWAL,2026-04-10,1000,70.50\n"
+    ).encode()
+    import_file(world.conn, world.cfg, {"raw": raw, "name": "deposit.csv"})
+    assert check(world).status == "verified"
+    world.conn.execute("DROP TRIGGER trg_ledger_events_no_update")
+    change(
+        world, "UPDATE ledger_events SET detail = json_set(detail, '$.tds', '7.50') WHERE event_type = 'WITHDRAWAL'"
+    )
+    (difference,) = check(world).differences
+    assert [(v.field, v.file, v.database) for v in difference.values] == [("Tax held back", "70.5", "7.5")]
+
+
 def test_deposits_are_not_a_pass_and_typed_entries_are_apart(world: World) -> None:
     deposit = {
         "date": "2025-09-09", "owner_id": world.ids["Ravi"], "owner_label": "Ravi", "broker": "INDmoney",

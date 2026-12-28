@@ -143,6 +143,7 @@ _MERCHANT_RULES = (
 )
 _RENT_RE = re.compile(r"\bRENT", re.IGNORECASE)
 _RENT_NOTE_RE = re.compile(r"(?:HOUSE |FLAT |ROOM )?RENT", re.IGNORECASE)
+_RENT_WORD_RE = re.compile(r"\bRENT\b", re.IGNORECASE)
 _SALARY_RE = re.compile(r"\bSALARY\b|\bSAL CREDIT\b", re.IGNORECASE)
 _COMPANY_RE = re.compile(r"\b(?:PVT|PRIVATE|PRIV|LTD|LIMITED|LLP|INC|LIM)\b", re.IGNORECASE)
 
@@ -167,6 +168,10 @@ def merchant_rule(name: str, upi_id: str, note: str, direction: str) -> tuple[st
     if direction == IN and _RENT_NOTE_RE.fullmatch(note.strip()):
         return "rent_received", "The payment says rent"
     return None
+
+
+def says_rent(narration: str) -> bool:
+    return bool(_RENT_WORD_RE.search(narration))
 
 
 def is_company(name: str) -> bool:

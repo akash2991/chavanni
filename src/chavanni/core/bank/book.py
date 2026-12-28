@@ -62,6 +62,9 @@ class Txn:
     other_owner: str | None = None
     # The other side's transaction: of a family transfer, or of a reversed payment.
     pair_id: int | None = None
+    # A transfer to or from another member that either side calls rent: still not income or spending
+    # here, but rent for tax.
+    family_rent: bool = False
 
     @property
     def channels(self) -> tuple[str, ...]:
@@ -220,6 +223,8 @@ def _recognised(
     if t.other_owner is not None:
         who = book.family.labels.get(t.other_owner, "the family")
         verb = "To" if t.debit else "From"
+        if t.family_rent:
+            who += ", as rent"
         if t.pair_id is not None:
             return cat.FAMILY, "auto", f"{verb} {who}: both sides found"
         return cat.FAMILY, "auto", f"{verb} {who}: other side not seen"
@@ -245,7 +250,7 @@ def _recognised(
     merchant = cat.merchant_rule(t.party.name, t.party.upi_id, t.party.note, t.direction)
     if merchant:
         return merchant[0], "auto", merchant[1]
-    if t.debit and t.party.payee in landlords:
+    if t.debit and t.party.payee in landlords and t.amount >= book.small_amount:
         return "rent", "auto", "You pay this person rent"
     return None
 
@@ -333,6 +338,9 @@ def _find_family_transfers(book: BankBook) -> None:
     for t in book.txns:
         if t.id in named and t.pair_id is not None:
             t.other_owner = by_id[t.pair_id].account.owner_id
+        if t.other_owner not in (None, t.account.owner_id) and t.amount > cat.TEST_PAYMENT_MAX:
+            sides = [t, by_id[t.pair_id]] if t.pair_id is not None else [t]
+            t.family_rent = any(cat.says_rent(side.narration) for side in sides)
 
 
 def _pair(out: list[Txn], back: list[Txn], rank) -> None:  # noqa: ANN001 -- see pair_best

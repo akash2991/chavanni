@@ -222,6 +222,23 @@ def test_chavannis_own_figures_leave_unknown_as_unknown(world: World) -> None:
     assert own.bank == {"interest_total": Decimal(75)}
 
 
+def test_rent_from_family_is_rent_for_tax(world: World) -> None:
+    world.bank([
+        ("2025-05-05", "NEFT CR-SBIN0000001-RAVI SHARMA-ASHA SHARMA-SBINN00000000001-RENT MAY", "", "", "20000"),
+        ("2025-05-06", "NEFT CR-SBIN0000001-RAVI SHARMA-ASHA SHARMA-SBINN00000000002-GIFT", "", "", "3000"),
+    ])
+    own = own_figures(
+        load_ledger(world.conn), None, world.snapshot(),
+        owner_id=world.ids["Asha"], pan=None, assessment_year="2026-27",
+    )
+    assert own.bank == {"rent": Decimal(20000)}
+    assert (own.from_family, own.family_rent) == (Decimal(23000), Decimal(20000))
+    year = save(world, files.tis(ASHA, NAME, rent="2,40,000"))[0]
+    rent = compared(world, year, own)["rent"]
+    assert rent.bank == Decimal(20000)
+    assert rent.notes == ["The bank figure includes rent from family, which Bank shows as a family transfer."]
+
+
 def folder(tmp_path: Path) -> Path:
     place = tmp_path / "papers"
     (place / "FY 24-25").mkdir(parents=True)

@@ -60,8 +60,10 @@ class OwnFigures:
     bank: dict[str, Decimal] = field(default_factory=dict)
     foreign_dividend: Decimal | None = None
     foreign_sales: Decimal | None = None
-    # Money from the family into this person's accounts, which Bank never calls rent.
+    # Money from the family into this person's accounts, a family transfer in Bank. The part a payment
+    # calls rent is rent for tax, so it is in `bank` too.
     from_family: Decimal = ZERO
+    family_rent: Decimal = ZERO
     notes: list[str] = field(default_factory=list)
 
 
@@ -149,6 +151,9 @@ def _from_bank(own: OwnFigures, bank: BankSnapshot, fy: str, owner_id: str) -> N
             own.bank[code] = own.bank.get(code, ZERO) + txn.credit
         elif txn.category == FAMILY:
             own.from_family += txn.credit
+            if txn.family_rent and txn.credit:
+                own.family_rent += txn.credit
+                own.bank["rent"] = own.bank.get("rent", ZERO) + txn.credit
     if own.bank and not all(
         _covers([(c.start, c.end) for c in covered if c.account_id == a], start, end)
         for a in {c.account_id for c in covered}
@@ -310,10 +315,15 @@ def _explain(lines: dict[str, ComparisonLine], year: TaxYear, own: OwnFigures) -
         receipts.notes.append("The return has the gain, not what was received.")
     _explain_gains(lines)
     rent = lines["rent"]
-    if own.from_family and (rent.filed.amount or ZERO) - (rent.bank or ZERO) > SAME:
+    if own.family_rent:
         rent.notes.append(
-            "Rent from family is a family transfer in Bank, so it isn't in that figure."
+            "The bank figure includes rent from family, which Bank shows as a family transfer."
         )
+    if (
+        own.from_family > own.family_rent
+        and (rent.filed.amount or ZERO) - (rent.bank or ZERO) > SAME
+    ):
+        rent.notes.append("Money from family counts as rent only when the payment says rent.")
     business = lines["business_receipts"]
     if business.filed.state == NOT_LISTED and year.computation:
         if year.computation.doc.total("head_business") is not None:

@@ -12,7 +12,7 @@ import json
 import re
 import sqlite3
 from collections import Counter, defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from decimal import Decimal
 
 from chavanni.core.bank.display import masked
@@ -27,6 +27,7 @@ from chavanni.core.ingest.models import (
 from chavanni.core.ingest.pipeline.common import _is_depository_event
 from chavanni.core.ingest.pipeline.preview import parse_import_with_auto_unlock
 from chavanni.core.ingest.pipeline.undo import _load_commit, _StoredCommit
+from chavanni.core.ledger.cash import DEPOSIT_TDS_KEY
 from chavanni.core.source_files.model import (
     LEDGER,
     MONEY,
@@ -45,6 +46,9 @@ _EVENT_FIELDS = (
     ("Price", "price", MONEY), ("Amount", "amount", MONEY), ("Fees", "fees", MONEY),
     ("Currency", "currency", "text"),
 )
+# The tax a bank held back on a deposit's payout, which the ledger keeps in the event's detail.
+_TDS = "tds"
+_COMPARED = (*_EVENT_FIELDS, ("Tax held back", _TDS, MONEY))
 _ORIGIN_RE = re.compile(r"c(\d+):(\d+)")
 
 
@@ -156,7 +160,13 @@ def _event_name(ev: ParsedEvent, instruments: dict[str, ParsedInstrument]) -> st
     return f"{ev.event_type} of {masked(inst.name) if inst else 'unknown'} on {ev.trade_date:%d %b %Y}"
 
 
+def _held_back(detail: Mapping[str, object]) -> str:
+    return plain(Decimal(str(detail.get(DEPOSIT_TDS_KEY) or 0)))
+
+
 def _event_value(ev: ParsedEvent, column: str) -> str:
+    if column == _TDS:
+        return _held_back(ev.detail)
     value = getattr(ev, column)
     if isinstance(value, Decimal):
         return plain(value)
@@ -164,6 +174,8 @@ def _event_value(ev: ParsedEvent, column: str) -> str:
 
 
 def _saved_value(row: sqlite3.Row, column: str) -> str:
+    if column == _TDS:
+        return _held_back(json.loads(row["detail"]))
     value = row[column] or ""
     return plain(Decimal(value)) if column in ("quantity", "price", "amount", "fees") else str(value)
 
@@ -184,7 +196,7 @@ def _compare_with_ledger(ledger: _Ledger, commit: _StoredCommit, check: FileChec
             row = live[-1]
             values = [
                 Compared(label, _event_value(ev, column), _saved_value(row, column), show)
-                for label, column, show in _EVENT_FIELDS
+                for label, column, show in _COMPARED
             ]
             wanted = commit.instrument_ids.get(ev.instrument_key)
             if wanted != row["instrument_id"]:
@@ -246,7 +258,7 @@ def _find_strays(
         check.differ(
             "This row is in the ledger but not in the file: "
             f"{row['event_type']} of {name} on {row['trade_date']}.",
-            *(Compared(label, None, _saved_value(row, c), show) for label, c, show in _EVENT_FIELDS),
+            *(Compared(label, None, _saved_value(row, c), show) for label, c, show in _COMPARED),
         )
 
 
@@ -287,7 +299,7 @@ def _compare_reading(before: ParsedStatement, now: ParsedStatement, check: FileC
         def key(ev: ParsedEvent) -> tuple[object, ...]:
             inst = statement.instruments.get(ev.instrument_key)
             share = (inst.isin or inst.ticker or inst.name) if inst else ev.instrument_key
-            return (ev.account_key, share, *(_event_value(ev, c) for _, c, _ in _EVENT_FIELDS))
+            return (ev.account_key, share, *(_event_value(ev, c) for _, c, _ in _COMPARED))
 
         return key
 
@@ -318,13 +330,13 @@ def _compare_reading(before: ParsedStatement, now: ParsedStatement, check: FileC
             f"{_event_name(ev, before.instruments)}.",
             *(
                 Compared(label, _event_value(same, c) if same else None, _event_value(ev, c), show)
-                for label, c, show in _EVENT_FIELDS
+                for label, c, show in _COMPARED
             ),
         )
     for ev in new:
         check.differ(
             f"Reading the file today gives a row that wasn't imported: {_event_name(ev, now.instruments)}.",
-            *(Compared(label, _event_value(ev, c), None, show) for label, c, show in _EVENT_FIELDS),
+            *(Compared(label, _event_value(ev, c), None, show) for label, c, show in _COMPARED),
         )
 
     def balances(statement: ParsedStatement) -> Counter[tuple[object, ...]]:

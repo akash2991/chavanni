@@ -141,6 +141,37 @@ def test_a_family_transfer_without_its_other_side_says_so(world: World) -> None:
     assert "other side not seen" in t.reason
 
 
+def test_a_transfer_either_side_calls_rent_stays_a_family_transfer_and_is_marked(world: World) -> None:
+    words = "NEFT DR-SBIN0000001-RAVI SHARMA-NETBANK, MUM-HDFCN00000000000{}-{}"
+    world.bank([
+        ("2025-04-03", words.format(1, "RENT 1A"), "", "5000", ""),
+        ("2025-05-03", words.format(2, "HOME"), "", "6000", ""),
+        ("2025-06-03", words.format(3, "RENT"), "", "1", ""),
+        ("2025-07-03", "NEFT DR-SBIN0000001-ASHA SHARMA-NETBANK, MUM-HDFCN000000000004-RENT", "", "7000", ""),
+    ])
+    world.bank(
+        [("2025-04-04", "DEP TFR NEFT*HDFC0000001*HDFCN000000000001*ASHA SHARMA", "", "", "5000")],
+        who="Ravi",
+    )
+    txns = world.book().txns
+    assert {t.category for t in txns} == {"family_transfer"}
+    # Not a test payment, nor money moved to one's own account.
+    assert [(t.account.owner_label, t.amount) for t in txns if t.family_rent] == [
+        ("Asha", Decimal(5000)), ("Ravi", Decimal(5000))
+    ]
+    assert "Asha, as rent: both sides found" in next(t.reason for t in txns if t.credit)
+
+
+def test_a_small_payment_to_a_landlord_is_not_guessed_to_be_rent(world: World) -> None:
+    world.bank([
+        ("2025-04-03", upi("SOMEBODY", "500000000001", "RENT"), "", "20000", ""),
+        ("2025-05-03", upi("SOMEBODY", "500000000002", "RENT"), "", "20000", ""),
+        ("2025-06-03", upi("SOMEBODY", "500000000003"), "", "20000", ""),
+        ("2025-06-04", upi("SOMEBODY", "500000000004"), "", "250", ""),
+    ])
+    assert [t.category for t in world.book().txns] == ["rent", "rent", "rent", "miscellaneous"]
+
+
 def test_a_name_spelled_differently_can_be_taught(world: World) -> None:
     world.bank([("2025-04-03", upi("RAVINDRA KUMAR", "500000000001"), "", "5000", "")])
     assert world.book().txns[0].category == "needs_review"
