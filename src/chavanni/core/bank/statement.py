@@ -1,4 +1,4 @@
-"""Read a bank's own statement file: HDFC Bank, SBI and Axis Bank, as Excel or delimited text.
+"""Read a bank's own statement file: HDFC Bank, SBI, Axis Bank and ICICI Bank, as Excel or text.
 
 Only the bank's own columns are read, found by the bank's header row, so anything a person added
 beside or around them is ignored. Every row must prove itself: the balance before it, plus or minus
@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
@@ -28,6 +28,10 @@ class _Layout:
     # What a header cell must say, by field. Compared in lower case without spaces or dots.
     columns: dict[str, tuple[str, ...]]
     date_formats: tuple[str, ...]
+    # ICICI carries a long narration over to a row of its own where a page ends.
+    narration_wraps: bool = False
+    # ICICI doesn't always print one day's transactions in the order it balanced them.
+    order_within_day_varies: bool = False
 
 
 _LAYOUTS = (
@@ -70,6 +74,22 @@ _LAYOUTS = (
         },
         ("%d-%m-%Y", "%d/%m/%Y"),
     ),
+    _Layout(
+        "ICICI Bank",
+        {
+            "serial": ("sno",),
+            "value_date": ("valuedate",),
+            "date": ("transactiondate",),
+            "reference": ("chequenumber",),
+            "narration": ("transactionremarks",),
+            "debit": ("withdrawalamount(inr)",),
+            "credit": ("depositamount(inr)",),
+            "balance": ("balance(inr)",),
+        },
+        ("%d/%m/%Y",),
+        narration_wraps=True,
+        order_within_day_varies=True,
+    ),
 )
 
 _SUMMARY_LABELS = {
@@ -86,6 +106,8 @@ _ACCOUNT_RE = re.compile(r"Account\s*(?:No\.?|Number)\s*[:-]*\s*(\d{9,18})", re.
 _HOLDER_RE = re.compile(
     r"^\s*(?:Name\s*:-\s*|(?=(?:MR|MRS|MS|MISS|DR|M/S)\b))(.+)$", re.IGNORECASE
 )
+# ICICI prints the holder and the number together: "Transactions List - NAME - 000000000000".
+_LIST_RE = re.compile(r"^Transactions List\s*-\s*(.+?)\s*-\s*(\d{9,18})\s*$", re.IGNORECASE)
 _TITLE_RE = re.compile(r"^(?:MR|MRS|MS|MISS|DR|M/S)\b\.?\s*", re.IGNORECASE)
 _MADE_RE = re.compile(
     r"(?:Generated On|Date of Statement)\s*:?\s*(\d{2}-(?:\d{2}|[A-Z]{3})-\d{4})?", re.IGNORECASE
@@ -180,7 +202,7 @@ def parse_grid(grid: Grid) -> BankStatement:
         raise BankStatementError(
             [
                 "This isn't a statement layout Chavanni knows. It reads the Excel statements that "
-                "HDFC Bank, SBI and Axis Bank offer for download."
+                "HDFC Bank, SBI, Axis Bank and ICICI Bank offer for download."
             ]
         )
     layout, header_row, columns = header
@@ -203,13 +225,19 @@ def parse_grid(grid: Grid) -> BankStatement:
 
     words = [c.strip() for r in table[:header_row] for c in r.values() if c and c != FORMULA]
     after = [r for r in table[end:]]
+    if layout.order_within_day_varies:
+        rows = _in_balance_order(rows)
     opening = summary.get("opening", rows[0].balance - rows[0].signed if rows else ZERO)
     _check_balances(rows, opening, problems)
     _check_summary(rows, opening, summary, problems)
 
     account = next((m[1] for w in words if (m := _ACCOUNT_RE.search(w))), None)
     holder = next((m[1] for w in words if (m := _HOLDER_RE.match(w.split("\n")[0]))), None)
-    period = next((m for w in words if (m := _PERIOD_RE.search(w))), None)
+    # ICICI puts each date in a cell of its own, so a whole row is read too.
+    lines = [" ".join(c.strip() for c in r.values() if c and c != FORMULA) for r in table[:header_row]]
+    period = next((m for w in words + lines if (m := _PERIOD_RE.search(w))), None)
+    if both := next((m for w in words if (m := _LIST_RE.match(w))), None):
+        holder, account = holder or both[1], account or both[2]
     if account is None:
         problems.append("The account number is missing above the table.")
     if holder is None:
@@ -255,6 +283,8 @@ def _read_rows(
     """The transactions, and the index of the first row after them."""
     rows: list[BankRow] = []
     end: int | None = None
+    # The parts of the last row's narration, with the space the bank left at a break.
+    wrapped: list[str] = []
     header = {name: _label(c) for name, c in table[header_row].items()}
     first_column = next(iter(sorted(layout.columns, key=list(layout.columns).index)))
     for index in range(header_row + 1, len(table)):
@@ -271,7 +301,12 @@ def _read_rows(
         if when is None and set(filled) == {first_column}:
             end = index  # The bank's closing notes start here.
             continue
+        if layout.narration_wraps and rows and set(filled) == {"narration"}:
+            wrapped.append(cells.get("narration") or "")
+            rows[-1] = replace(rows[-1], narration=_tidy("".join(wrapped)))
+            continue
         row = _read_row(layout, cells, line, when, problems)
+        wrapped = [cells.get("narration") or ""]
         if row is not None:
             rows.append(row)
     return rows, len(table) if end is None else end
@@ -380,6 +415,29 @@ def _made_on(words: list[str], after: list[dict[str, str | None]]) -> date | Non
             if _MADE_RE.match(label.strip()):
                 return _any_date(value.strip()[:11])
     return None
+
+
+def _in_balance_order(rows: list[BankRow]) -> list[BankRow]:
+    """Each day's rows in the order the bank balanced them, which its own balances prove.
+
+    A day whose rows fit in no order is left as printed, for the balance check to refuse.
+    """
+    ordered = rows[:1]
+    start = 1
+    while start < len(rows):
+        end = start + 1
+        while end < len(rows) and rows[end].date == rows[start].date:
+            end += 1
+        left = rows[start:end]
+        while left:
+            before = ordered[-1].balance
+            following = next((r for r in left if before + r.signed == r.balance), None)
+            if following is None:
+                return ordered + left + rows[end:]
+            left.remove(following)
+            ordered.append(following)
+        start = end
+    return ordered
 
 
 def _check_balances(rows: list[BankRow], opening: Decimal, problems: list[str]) -> None:

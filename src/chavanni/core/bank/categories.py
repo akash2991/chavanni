@@ -95,9 +95,10 @@ def _rule(category: str, direction: str, words: str, reason: str) -> _Rule:
 # What the bank itself did. Matched against the whole narration.
 _BANK_RULES = (
     _rule("tax", OUT, r"^TAX RECOVERY|\bTCS (?:CHARGES|RECOVERY)\b", "Tax the bank deducted"),
-    _rule("tax", OUT, r"^CBDT/", "Tax payment"),
+    _rule("tax", OUT, r"^CBDT/|^GIB/\d+/[DI]?TAX\b", "Tax payment"),
     _rule("interest", IN, r"^INT(?:\.|EREST) ?AUTO", "Interest from the bank"),
-    _rule(INVESTMENT_SOLD, IN, r"^MATURED [RF]D|AUTO[_ ]REDE(?:EM|MPTION)|^[RF]D CLOSURE", "Deposit paid out"),
+    _rule(INVESTMENT_SOLD, IN, r"^MATURED [RF]D|AUTO[_ ]REDE(?:EM|MPTION)|^[RF]D CLOSURE|^\d{9,} [RF]D CLOS\b|: CLOSURE PROCEEDS|^ACCT CLOSURE", "Deposit paid out"),
+    _rule(INVESTMENT_SOLD, IN, r"^ACH/PAYMENT FOR PF ", "Paid out of the provident fund"),
     _rule("interest", IN, r"\bINTEREST\b|\bINT\. ?PD\b", "Interest from the bank"),
     _rule(INVESTMENTS, OUT, r"^[FR]D (?:THROUGH|BOOKED)|\b[RF]D INSTALL?MENT", "Fixed or recurring deposit"),
     _rule("dividend", IN, r"\bDIV\b|DIVIDEND|FIN ?DIV|^ACH C-|^CEMTEX DEP ACHCR", "Paid by a company to its shareholders"),
@@ -107,20 +108,23 @@ _BANK_RULES = (
     _rule("refund", IN, r"ITDTAX REFUND", "Income tax refund"),
     _rule(
         "bank_charges", OUT,
-        r"INSTAALERTCHG|\bAMC\b|ISSUANCE FEE|MARKUP|\b[CS]GST\b|\bCHARGES?\b|\bCHG\b|\bANNUAL FEE\b",
+        r"INSTAALERTCHG|\bAMC\b|ISSUANCE FEE|MARKUP|\b[CS]GST\b|\bCHARGES?\b|\bCHG\b|\bANNUAL FEES?\b"
+        r"|^SMSCHGS|^DCARDFEE|^ECSRTN|\bDP CHGS\b",
         "Bank charge",
     ),
-    _rule("cash", OUT, r"\bATM (?:WDL|CASH)|CASH WITHDRAWAL|^CAS PRES|^(?:NWD|ATW|EAW)-", "Cash"),
+    _rule("cash", OUT, r"\bATM (?:WDL|CASH)|CASH WITHDRAWAL|^CAS PRES|^(?:NWD|ATW|EAW)-|^(?:NFS|ATM)/.*CASH WDL", "Cash"),
     _rule(OTHER_IN, IN, r"^CASH DEPOSIT", "Cash paid in"),
-    _rule("card_payment", OUT, r"^IB BILLPAY DR|CREDIT CA(?:RD)?\b|^AUTOPAY.*CARD", "Credit card bill"),
+    _rule("card_payment", OUT, r"^IB BILLPAY DR|CREDIT CA(?:RD)?\b|^AUTOPAY.*CARD|^BIL/.*/CC BILLPAY|^BIL/PAVC/", "Credit card bill"),
+    _rule("refund", IN, r"^CMS/.*CREDIT CARD|^(?:MCD|IPS) REF\b|^IIN/RFND/|^(?:FT-)?BIL/? ?REV|^BIL/ONL/REVERSAL", "A payment sent back"),
     _rule("refund", IN, r"^EXC PYMT", "Extra card payment sent back"),
     _rule("insurance", OUT, r"\bPMSBY\b|\bPMJJBY\b", "Government insurance scheme"),
     _rule("insurance", OUT, r"\bINB LIFE INSURANCE CORPORAT", "Insurer"),
-    _rule(MISC, OUT, r"^UPI-LITE-.*ADD MONEY", "UPI Lite top-up for small payments"),
+    _rule(MISC, OUT, r"^UPI-LITE-.*ADD MONEY|^UPL/", "UPI Lite top-up for small payments"),
 )
 
 # Public merchants and plain words in a payee's name. Matched against the name and UPI address.
 _MERCHANT_RULES = (
+    _rule("card_payment", OUT, r"\bCRED[ .]?(?:CLUB|CCBP|CC)\b", "Credit card bill, paid through CRED"),
     _rule("medical", OUT, r"HOSPITAL|CLINIC|PHARMA|MEDICO|MEDICAL|MEDICA?DE|DIAGNOSTIC|PATH ?LABS?|HEALTH ?CARE|MANIPALHEALTH|NURSING|PRACTO|1MG|NETMEDS|LIFE ?LINE|\bEYE\b|DENTAL|ARTEMIS", "Hospital, chemist or test lab"),
     _rule("insurance", OUT, r"LIFE ?INS|LIC ?BILL|LICPGI|TATA ?AI[AG]|INSURANCE|\bLIC\b|POLICYBAZAAR|\bACKO\b|STAR HEALTH|HDFC ERGO|HDFC LIFE", "Insurer"),
     _rule("refund", IN, r"GENERAL INS|INSURANCE COMPANY", "Paid back by an insurer"),
