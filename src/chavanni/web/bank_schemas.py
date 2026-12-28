@@ -186,6 +186,7 @@ class BankFriendDto(BaseModel):
     lent: str
     returned: str
     open_balance: str
+    returned_pct: str | None = Field(description="`returned` as a part of `lent`, 100 at most.")
     last_day: str
     confirmed: bool
     # Why it is suggested; "" once confirmed.
@@ -226,7 +227,7 @@ class BankOverviewResponse(BaseModel):
     totals: BankFlowDto
     comparison: BankComparisonDto | None
     by_category: list[BankCategoryTotalDto]
-    friends: list[BankFriendDto]
+    loans_to_confirm: int = Field(description="Payees who may be friends with a loan, as Loans suggests.")
     family: list[BankFamilyFlowDto]
     # Payments without a category in every month, for the person chosen.
     review_count: int

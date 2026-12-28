@@ -48,7 +48,7 @@ export const LoanForm: React.FC<{
       ...form,
       lender: lenderHere ? lenderHere.label : form.lender,
       lender_id: lenderHere ? lenderHere.pan_id : null,
-      amount: typedNumber(form.amount),
+      amount: orNull(form.amount),
       rate: orNull(form.rate),
       term_months: months ? Number(months) : null,
       emi: orNull(form.emi),
@@ -108,8 +108,8 @@ export const LoanForm: React.FC<{
               <Input required maxLength={120} value={form.lender} onChange={set("lender")} />
             </Field>
           )}
-          <Field label="Amount borrowed (₹)">
-            <Input required inputMode="decimal" value={form.amount} onChange={set("amount")} />
+          <Field label="Amount borrowed (₹)" optional description="Leave empty if you don't know it yet.">
+            <Input inputMode="decimal" value={form.amount} onChange={set("amount")} />
           </Field>
           <Field label="Start date">
             <Input required type="date" max={todayIst()} value={form.start_date} onChange={set("start_date")} />

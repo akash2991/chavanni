@@ -5289,6 +5289,11 @@ export interface components {
             returned: string;
             /** Open Balance */
             open_balance: string;
+            /**
+             * Returned Pct
+             * @description `returned` as a part of `lent`, 100 at most.
+             */
+            returned_pct: string | null;
             /** Last Day */
             last_day: string;
             /** Confirmed */
@@ -5506,6 +5511,39 @@ export interface components {
             /** Linked */
             linked: boolean;
         };
+        /**
+         * BankLoanDto
+         * @description Money filed as borrowed or as a loan repayment that no saved loan has.
+         */
+        BankLoanDto: {
+            /**
+             * Name
+             * @description Empty when the bank names nobody.
+             */
+            name: string;
+            /** Owner Label */
+            owner_label: string;
+            /**
+             * Borrowed
+             * @description Null when it reached no bank account here.
+             */
+            borrowed: string | null;
+            /** Repaid */
+            repaid: string;
+            /**
+             * Settled
+             * @description All that was borrowed was paid back. Otherwise what is owed isn't known.
+             */
+            settled: boolean;
+            /** Paid Pct */
+            paid_pct: string | null;
+            /** Count */
+            count: number;
+            /** First Day */
+            first_day: string;
+            /** Last Day */
+            last_day: string;
+        };
         /** BankLoanRequest */
         BankLoanRequest: {
             /** Txn Id */
@@ -5648,8 +5686,11 @@ export interface components {
             comparison: components["schemas"]["BankComparisonDto"] | null;
             /** By Category */
             by_category: components["schemas"]["BankCategoryTotalDto"][];
-            /** Friends */
-            friends: components["schemas"]["BankFriendDto"][];
+            /**
+             * Loans To Confirm
+             * @description Payees who may be friends with a loan, as Loans suggests.
+             */
+            loans_to_confirm: number;
             /** Family */
             family: components["schemas"]["BankFamilyFlowDto"][];
             /** Review Count */
@@ -11279,8 +11320,11 @@ export interface components {
              * @enum {string}
              */
             kind: "home" | "car" | "family" | "other";
-            /** Amount */
-            amount: string;
+            /**
+             * Amount
+             * @description Null when it isn't known yet.
+             */
+            amount: string | null;
             /** Start Date */
             start_date: string;
             /** Borrowers */
@@ -11291,6 +11335,11 @@ export interface components {
             term_months: number | null;
             /** Emi */
             emi: string | null;
+            /**
+             * Ends On
+             * @description The day it closed, or by its term. Null isn't known.
+             */
+            ends_on: string | null;
             /** Property Id */
             property_id: number | null;
             /** Note */
@@ -11301,14 +11350,14 @@ export interface components {
             balances: components["schemas"]["LoanBalanceDto"][];
             /**
              * Owed
-             * @description By all borrowers together.
+             * @description By all borrowers together. Null when no statement says it: net worth leaves the loan out.
              */
-            owed: string;
+            owed: string | null;
             /**
              * Owed Here
              * @description The part this person owes, or is owed; all of it for the family.
              */
-            owed_here: string;
+            owed_here: string | null;
             /**
              * Lent Here
              * @description True when this person is the lender.
@@ -11320,12 +11369,12 @@ export interface components {
              */
             in_family: boolean;
             /** Owed As Of */
-            owed_as_of: string;
+            owed_as_of: string | null;
             /**
              * How
              * @enum {string}
              */
-            how: "statement" | "worked_out" | "repaid" | "borrowed" | "closed";
+            how: "statement" | "worked_out" | "repaid" | "borrowed" | "closed" | "unknown";
             /** Estimated */
             estimated: boolean;
             /**
@@ -11333,6 +11382,11 @@ export interface components {
              * @description Why it is an estimate. Null when it isn't.
              */
             explanation: string | null;
+            /**
+             * Paid Pct
+             * @description `paid` as a part of `paid` and `owed` together.
+             */
+            paid_pct: string | null;
             /**
              * Paid
              * @description All linked bank payments, interest included.
@@ -11453,8 +11507,11 @@ export interface components {
              * @enum {string}
              */
             kind: "home" | "car" | "family" | "other";
-            /** Amount */
-            amount: number | string;
+            /**
+             * Amount
+             * @description Null isn't known yet.
+             */
+            amount?: number | string | null;
             /**
              * Start Date
              * Format: date
@@ -11519,6 +11576,13 @@ export interface components {
             net_worth: string | null;
             /** Loans */
             loans: components["schemas"]["LoanDto"][];
+            /** From Bank */
+            from_bank: components["schemas"]["BankLoanDto"][];
+            /**
+             * Friends
+             * @description Money lent to people outside the family.
+             */
+            friends: components["schemas"]["BankFriendDto"][];
             /** Properties */
             properties: components["schemas"]["LoanPropertyDto"][];
             /** People */
@@ -14524,7 +14588,7 @@ export interface components {
             /** Txn Id */
             txn_id: number;
             /** Kind */
-            kind: ("rent" | "loan" | "insurance" | "bills" | "subscriptions" | "help" | "other") | "not_recurring" | null;
+            kind: ("rent" | "loan" | "insurance" | "bills" | "house_help" | "subscriptions" | "help" | "other") | "not_recurring" | null;
             /** Every */
             every?: ("monthly" | "two_monthly" | "quarterly" | "half_yearly" | "yearly" | "irregular") | null;
             /**
@@ -14578,7 +14642,7 @@ export interface components {
              * Group
              * @enum {string}
              */
-            group: "rent" | "loan" | "insurance" | "bills" | "subscriptions" | "help" | "other";
+            group: "rent" | "loan" | "insurance" | "bills" | "house_help" | "subscriptions" | "help" | "other";
             /** Day */
             day: string;
             /** Amount */
@@ -14596,7 +14660,7 @@ export interface components {
              * Group
              * @enum {string}
              */
-            group: "rent" | "loan" | "insurance" | "bills" | "subscriptions" | "help" | "other";
+            group: "rent" | "loan" | "insurance" | "bills" | "house_help" | "subscriptions" | "help" | "other";
             /** Committed */
             committed: boolean;
         };
@@ -14613,7 +14677,7 @@ export interface components {
              * Group
              * @enum {string}
              */
-            group: "rent" | "loan" | "insurance" | "bills" | "subscriptions" | "help" | "other";
+            group: "rent" | "loan" | "insurance" | "bills" | "house_help" | "subscriptions" | "help" | "other";
             /**
              * Kind
              * @description What a policy covers, where the payments say; else empty.

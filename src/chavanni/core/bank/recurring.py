@@ -296,7 +296,7 @@ def _judge(paid: list[Paid], group: str) -> _Series:
         long = every.months >= 6
         enough = 2 if (mandate and steady) or (group == who.INSURANCE and long) else 3
         # People and shops are paid far apart by chance.
-        chance = every.months not in (1, 3) and group in (who.HELP, who.OTHER)
+        chance = every.months not in (1, 3) and group in (*who.PEOPLE, who.OTHER)
         if chance:
             enough = 4
         if count >= enough and (steady or group in (who.RENT, who.INSURANCE)):
@@ -355,7 +355,7 @@ def _of_payee(paid: list[Paid], book: BankBook, today: date) -> list[_Series]:
         # Wages with advances and extras: all of it is what this person costs.
         if often := _often(paid, group, book, today):
             return [often]
-    crowded = group in (who.HELP, who.OTHER) and len(recent) > 2 * len(_by_month(recent))
+    crowded = group in (*who.PEOPLE, who.OTHER) and len(recent) > 2 * len(_by_month(recent))
     if crowded:
         # Paid every few days: amounts that are only nearly the same say nothing.
         low, high = _EXACT_LIMITS
@@ -367,11 +367,11 @@ def _of_payee(paid: list[Paid], book: BankBook, today: date) -> list[_Series]:
                 s.verdict = _NO
         if group == who.OTHER and _alike(recent) and (often := _often(paid, group, book, today)):
             return [often]
-    if group in (who.HELP, who.OTHER, who.SUBSCRIPTIONS):
+    if group in (*who.PEOPLE, who.OTHER, who.SUBSCRIPTIONS):
         series = _twice_a_month(series)
-    if group not in (who.BILLS, who.HELP):
+    if group not in (who.BILLS, *who.PEOPLE):
         return series
-    if group == who.HELP and any(s.verdict == _SURE and _is_current(s, today) for s in series):
+    if group in who.PEOPLE and any(s.verdict == _SURE and _is_current(s, today) for s in series):
         return series
     # What no fixed amount explains may still come every month or quarter, as a power bill does.
     rest = sorted((p for s in series if s.verdict != _SURE for p in s.paid), key=lambda p: (p.txn.posted, p.txn.id))

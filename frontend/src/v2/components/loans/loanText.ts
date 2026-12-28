@@ -19,12 +19,13 @@ export const loanTitle = (loan: Loan, privacy: boolean) =>
 
 /** What the amount owed rests on, in a few words. */
 export function basis(loan: Loan): string {
-  const day = formatDayMonth(loan.owed_as_of);
+  const day = loan.owed_as_of ? formatDayMonth(loan.owed_as_of) : "";
   return {
     statement: `Loan statement of ${day}`,
     worked_out: `Up to ${day}`,
     repaid: loan.paid_count > 0 ? "Amount borrowed less repayments" : "Amount borrowed",
     borrowed: "Amount borrowed",
     closed: `Closed on ${day}`,
+    unknown: "Not known",
   }[loan.how];
 }

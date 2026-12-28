@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { formatDayMonth } from "../../../lib/istDate";
-import { Button } from "../../../components/ui";
+import { Button, buttonClass } from "../../../components/ui";
 import { FigureCard } from "../FigureCard";
 import { monthLabel, Rupees } from "../bank/bankShared";
 import { count, digitsHidden } from "../bank/bankText";
@@ -108,6 +108,7 @@ export const ItemCard: React.FC<{
       <Dates item={item} />
       {(!seenOnly || item.estimated) && <Mark item={seenOnly ? { ...item, standing: "stopped" } : item} privacy={privacy} />}
       {children}
+      {item.group === "loan" && <a href="#loans" className={buttonClass("link", "sm")}>See on Loans →</a>}
       <Button variant="link" size="sm" aria-expanded={open} aria-label={`${open ? "Hide details" : "Details"}: ${name}`} onClick={() => setOpen(!open)}>
         {open ? "Hide details" : "Details"}
       </Button>

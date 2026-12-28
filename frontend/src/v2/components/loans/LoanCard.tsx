@@ -5,6 +5,7 @@ import { Button } from "../../../components/ui";
 import { formatDayMonth } from "../../../lib/istDate";
 import { Fact, FigureCard } from "../FigureCard";
 import { count, HIDDEN } from "../bank/bankText";
+import { PaidBar } from "./PaidBar";
 import { basis, loanTitle, type Loan } from "./loanText";
 
 export type LoanTask = "edit" | "balance" | "payments";
@@ -51,8 +52,8 @@ export const LoanCard: React.FC<{
     >
       <div className="space-y-2 text-sm">
         <p className="flex flex-wrap items-center gap-x-2 text-ink-muted">
-          {loan.lent_here ? "Lent" : "Owed"} · {basis(loan)}
-          {loan.explanation && (
+          {loan.owed === null ? "Not counted in net worth yet" : `${loan.lent_here ? "Lent" : "Owed"} · ${basis(loan)}`}
+          {loan.owed !== null && loan.explanation && (
             <InfoTip label="Estimated" ariaLabel={`${title}: why it is estimated`} explanation={loan.explanation}>
               <span className="font-label text-2xs font-semibold label-case tracking-wider text-highlight underline decoration-highlight decoration-dotted underline-offset-2">
                 Estimated
@@ -68,6 +69,18 @@ export const LoanCard: React.FC<{
         {loan.in_family && !onePerson && (
           <p className="text-ink-muted">Inside the family, so not taken off its net worth</p>
         )}
+        {loan.owed === null && (
+          <Button size="sm" disabled={privacy} title={privacy ? HIDDEN : undefined} onClick={() => onTask("edit")}>
+            Add the loan statement
+          </Button>
+        )}
+        <PaidBar
+          paidName={loan.paid_count > 0 ? `Paid, ${count(loan.paid_count, "payment")}` : "Paid, none linked"}
+          paid={loan.paid_count > 0 ? loan.paid : null}
+          left={loan.owed}
+          pct={loan.paid_pct}
+          privacy={privacy}
+        />
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
           <Fact name={`Borrowed ${formatDayMonth(loan.start_date)}`}>
             <Money value={loan.amount} privacy={privacy} />
@@ -76,9 +89,7 @@ export const LoanCard: React.FC<{
           <Fact name="EMI">
             <Money value={loan.emi} privacy={privacy} />
           </Fact>
-          <Fact name={loan.paid_count > 0 ? `Paid, ${count(loan.paid_count, "payment")}` : "Paid"}>
-            {loan.paid_count > 0 ? <Money value={loan.paid} privacy={privacy} /> : "None linked"}
-          </Fact>
+          <Fact name="Ends">{loan.ends_on ? formatDayMonth(loan.ends_on) : "—"}</Fact>
         </dl>
         <p className="text-ink-muted">
           {home && `For ${home} · `}

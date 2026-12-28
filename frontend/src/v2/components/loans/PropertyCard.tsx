@@ -41,9 +41,11 @@ const Lines: React.FC<{ title: string; total: string; privacy: boolean; lines: {
 /** A property, what is owed on it, and folded away who paid for it and what buying it cost. */
 export const PropertyCard: React.FC<{
   home: LoanProperty;
+  /** The names of the loans that paid for it. */
+  loans: string[];
   privacy: boolean;
   onTask: (task: "owners" | "value") => void;
-}> = ({ home, privacy, onTask }) => {
+}> = ({ home, loans, privacy, onTask }) => {
   const { details } = home;
   const button = (task: "owners" | "value", text: string) => (
     <Button
@@ -100,6 +102,11 @@ export const PropertyCard: React.FC<{
               </span>
             </Fact>
           </dl>
+        )}
+        {loans.length > 0 && (
+          <p className="text-ink-muted">
+            Paid for with <a href="#loans" className="underline underline-offset-2">{loans.join("; ")}</a>
+          </p>
         )}
         {details && (
           <>

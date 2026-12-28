@@ -12,7 +12,7 @@ from chavanni.core.analytics.returns import PortfolioTotals
 from chavanni.core.ledger.engine import compute_holdings, property_not_valued
 from chavanni.core.ledger.models import ZERO, Ledger, ReplayResult
 from chavanni.core.ledger.quality import LOAN_ESTIMATED, QualityReason, make_reason
-from chavanni.core.loans.owed import LoanPart
+from chavanni.core.loans.owed import UNKNOWN, LoanPart
 from chavanni.core.loans.store import KINDS
 from chavanni.core.log_redaction import redact_text
 from chavanni.core.rounding import to_paisa
@@ -43,10 +43,11 @@ def loan_reasons(parts: Iterable[LoanPart], day: date) -> list[QualityReason]:
 
 class LoanPayload(TypedDict):
     loan: str
-    owed: str
-    lent: str
+    # None, with `how` "unknown", when no statement says it. The totals leave such a loan out.
+    owed: str | None
+    lent: str | None
     lender_here: bool
-    as_of: str
+    as_of: str | None
     how: str
     estimated: bool
 
@@ -70,12 +71,14 @@ def loans_payload(totals: PortfolioTotals, parts: Iterable[LoanPart], day: date)
         "lent_to_family": _money(totals.loans.lent) if totals.loans else None,
         "loans": [
             {
-                "loan": loan_name(p), "owed": _money(owed.amount * p.owes),
-                "lent": _money(owed.amount * p.lent), "lender_here": bool(p.lent),
-                "as_of": owed.as_of.isoformat(), "how": owed.how, "estimated": owed.estimated,
+                "loan": loan_name(p), "owed": _money(owed.amount * p.owes) if owed else None,
+                "lent": _money(owed.amount * p.lent) if owed else None, "lender_here": bool(p.lent),
+                "as_of": owed.as_of.isoformat() if owed else None, "how": owed.how if owed else UNKNOWN,
+                "estimated": owed is not None and owed.estimated,
             }
             for p in parts
-            if (owed := p.loan.owed(day)) is not None
+            if day >= p.loan.terms.start
+            for owed in (p.loan.owed(day),)
         ],
     }
 

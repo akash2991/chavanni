@@ -23,11 +23,14 @@ LOAN = "loan"
 INSURANCE = "insurance"
 BILLS = "bills"
 SUBSCRIPTIONS = "subscriptions"
+HOUSE_HELP = "house_help"
 HELP = "help"
 OTHER = "other"
-GROUPS = (RENT, LOAN, INSURANCE, BILLS, SUBSCRIPTIONS, HELP, OTHER)
+GROUPS = (RENT, LOAN, INSURANCE, BILLS, HOUSE_HELP, SUBSCRIPTIONS, HELP, OTHER)
 # What has to be paid whatever happens; the rest could stop.
-COMMITTED = frozenset({RENT, LOAN, INSURANCE, BILLS})
+COMMITTED = frozenset({RENT, LOAN, INSURANCE, BILLS, HOUSE_HELP})
+# Paid to a person, who can get other money too.
+PEOPLE = (HOUSE_HELP, HELP)
 
 NEVER = frozenset({
     cat.FAMILY, cat.REVERSED, cat.INVESTMENTS, cat.PROPERTY, cat.LENT, "tax", "cash", "card_payment", "bank_charges",
@@ -234,7 +237,7 @@ def _group(payee: str, category: str, text: str, mandate: bool) -> str:
     if category == "insurance":
         return INSURANCE
     if category == cat.HOUSE_HELP:
-        return HELP
+        return HOUSE_HELP
     if category == cat.LOAN_REPAYMENT or _LOAN_RE.search(text) or _LENDER_RE.search(payee):
         return LOAN
     if _SUBSCRIPTION_RE.search(payee):

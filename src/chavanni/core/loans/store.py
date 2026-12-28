@@ -36,7 +36,8 @@ def _check(conn: sqlite3.Connection, t: LoanTerms) -> None:
         raise LoanError("Say who lent the money.")
     if t.kind not in KINDS:
         raise LoanError(f"The kind of loan is one of: {', '.join(KINDS)}.")
-    check_amount(t.amount, "The amount borrowed")
+    if t.amount is not None:
+        check_amount(t.amount, "The amount borrowed")
     if t.start > today:
         raise LoanError("The start date is in the future.")
     if t.closed_on is not None and not t.start <= t.closed_on <= today:
@@ -74,7 +75,7 @@ def save_loan(conn: sqlite3.Connection, terms: LoanTerms, loan_id: int | None = 
             _mark_property(conn, terms.property_id)
         values = {
             "lender": terms.lender.strip(), "lender_id": terms.lender_id, "kind": terms.kind,
-            "amount": f"{terms.amount:.2f}", "start_date": terms.start.isoformat(),
+            "amount": None if terms.amount is None else f"{terms.amount:.2f}", "start_date": terms.start.isoformat(),
             "rate": None if terms.rate is None else f"{terms.rate:f}", "term_months": terms.term_months,
             "emi": None if terms.emi is None else f"{terms.emi:.2f}", "property_id": terms.property_id,
             "note": terms.note.strip(),

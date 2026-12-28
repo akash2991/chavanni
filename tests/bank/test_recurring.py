@@ -353,7 +353,8 @@ def test_house_help_with_advances_is_one_item(world: World) -> None:
     set_payee_rules(world.conn, "SAMPLE COOK", {"out": "house_help"})
     item = only(found(world).items)
     spent = sum((t.debit for t in item.payments if 6 <= t.posted.month <= 11), Decimal(0))
-    assert (item.group, item.every.key, item.yearly, len(item.payments)) == ("help", "monthly", spent * 2, 24)
+    assert (item.group, item.every.key, item.yearly, len(item.payments)) == ("house_help", "monthly", spent * 2, 24)
+    assert item.committed
 
 
 def test_a_loan_repayment_is_committed_and_a_single_one_doesnt_repeat(world: World) -> None:

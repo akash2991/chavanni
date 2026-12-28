@@ -9,7 +9,9 @@ from decimal import Decimal
 import pytest
 
 from chavanni.core.clock import today_ist
+from chavanni.core.db.connect import write_tx
 from chavanni.core.loans.owed import Loan, LoanPayment, LoanTerms, explain, load_loans, loan_payee
+from chavanni.core.loans.schema import ensure_loan_schema
 from chavanni.core.loans.store import (
     LoanError,
     delete_loan,
@@ -158,3 +160,21 @@ def test_borrowers_shares_and_balances_are_checked(world: World) -> None:
     set_balance(world.conn, one, START, D(5))
     set_balance(world.conn, one, START, None)
     assert load_loans(world.conn, today_ist())[0].balances == ()
+
+
+def test_loans_saved_before_an_amount_could_be_unknown_are_kept(world: World) -> None:
+    ensure_loan_schema(world.conn)
+    with write_tx(world.conn):
+        world.conn.execute("ALTER TABLE loans DROP COLUMN amount")
+        world.conn.execute("ALTER TABLE loans ADD COLUMN amount TEXT NOT NULL DEFAULT ''")
+        world.conn.execute("UPDATE loan_meta SET version = 2")
+        world.conn.execute(
+            "INSERT INTO loans (lender, kind, amount, start_date, note) VALUES ('Sample Bank', 'home', '100000.00', '2025-04-01', '')"
+        )
+        world.conn.execute("INSERT INTO loan_borrowers VALUES (1, ?, '100')", (world.ids["Asha"],))
+    assert load_loans(world.conn, today_ist())[0].terms.amount == D(100000)
+    ensure_loan_schema(world.conn)
+    [kept] = load_loans(world.conn, today_ist())
+    assert (kept.terms.amount, kept.terms.borrowers) == (D(100000), ((world.ids["Asha"], D(100)),))
+    save_loan(world.conn, replace(kept.terms, amount=None), kept.id)
+    assert load_loans(world.conn, today_ist())[0].owed(today_ist()) is None

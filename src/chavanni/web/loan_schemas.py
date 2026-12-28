@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from chavanni.web.bank_schemas import BankFriendDto
 from chavanni.web.schemas import LoansInNetWorthDto, SqliteId
 
 Amount = Annotated[Decimal, Field(ge=0, le=Decimal("1e13"), decimal_places=2)]
@@ -30,7 +31,7 @@ class LoanRequest(BaseModel):
         default=None, description="The lender's `pan_id`, when a family member lent it."
     )
     kind: LoanKind
-    amount: Amount
+    amount: Amount | None = Field(default=None, description="Null isn't known yet.")
     start_date: date
     borrowers: Annotated[list[LoanBorrowerRequest], Field(min_length=1, max_length=20)] = Field(
         description="Their shares add up to 100."
@@ -87,27 +88,45 @@ class LoanDto(BaseModel):
     lender: str
     lender_id: str | None
     kind: LoanKind
-    amount: str
+    amount: str | None = Field(description="Null when it isn't known yet.")
     start_date: str
     borrowers: list[LoanBorrowerDto]
     rate: str | None
     term_months: int | None
     emi: str | None
+    ends_on: str | None = Field(description="The day it closed, or by its term. Null isn't known.")
     property_id: int | None
     note: str
     closed_on: str | None
     balances: list[LoanBalanceDto]
-    owed: str = Field(description="By all borrowers together.")
-    owed_here: str = Field(description="The part this person owes, or is owed; all of it for the family.")
+    owed: str | None = Field(
+        description="By all borrowers together. Null when no statement says it: net worth leaves the loan out."
+    )
+    owed_here: str | None = Field(description="The part this person owes, or is owed; all of it for the family.")
     lent_here: bool = Field(description="True when this person is the lender.")
     in_family: bool = Field(description="One member lent it to another, so the family's total leaves it out.")
-    owed_as_of: str
-    how: Literal["statement", "worked_out", "repaid", "borrowed", "closed"]
+    owed_as_of: str | None
+    how: Literal["statement", "worked_out", "repaid", "borrowed", "closed", "unknown"]
     estimated: bool
     explanation: str | None = Field(description="Why it is an estimate. Null when it isn't.")
+    paid_pct: str | None = Field(description="`paid` as a part of `paid` and `owed` together.")
     paid: str = Field(description="All linked bank payments, interest included.")
     paid_count: int
     last_paid_on: str | None
+
+
+class BankLoanDto(BaseModel):
+    """Money filed as borrowed or as a loan repayment that no saved loan has."""
+
+    name: str = Field(description="Empty when the bank names nobody.")
+    owner_label: str
+    borrowed: str | None = Field(description="Null when it reached no bank account here.")
+    repaid: str
+    settled: bool = Field(description="All that was borrowed was paid back. Otherwise what is owed isn't known.")
+    paid_pct: str | None
+    count: int
+    first_day: str
+    last_day: str
 
 
 class PropertyPartDto(BaseModel):
@@ -168,6 +187,8 @@ class LoansResponse(BaseModel):
     loans_total: LoansInNetWorthDto | None
     net_worth: str | None
     loans: list[LoanDto]
+    from_bank: list[BankLoanDto]
+    friends: list[BankFriendDto] = Field(description="Money lent to people outside the family.")
     properties: list[LoanPropertyDto]
     people: list[LoanPersonDto]
 

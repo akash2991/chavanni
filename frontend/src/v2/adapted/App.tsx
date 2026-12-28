@@ -1987,7 +1987,6 @@ const AppRoot: React.FC = () => {
                 privacy={privacy}
                 panId={selectedPan}
                 onChanged={() => void refreshData()}
-                onAddProperty={openManualForm}
               />
             </KeepsCurrency>
           )}

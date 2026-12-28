@@ -138,11 +138,11 @@ A file can have either list, or both. People are named by their label or id from
 
 **Loans**
 
-- Only `lender`, `kind` (`home`, `car`, `family` or `other`), `amount`, `start_date` and `borrowers` are needed. Shares add up to 100, and amounts go in quotes.
+- Only `lender`, `kind` (`home`, `car`, `family` or `other`), `start_date` and `borrowers` are needed. Without an `amount` or a balance, what is owed shows as not known and net worth doesn't count the loan. Shares add up to 100, and amounts go in quotes.
 - `rate` is percent a year. Use `"0"` for a loan without interest, and leave it out if you don't know it. `term_months`, `emi`, `note` and `closed_on` are optional too.
 - `property` is the name of a property in this file, or one you already added in Chavanni. Name a `family_lender` when a member of the family lent the money: the loan then cancels out in the family's net worth.
 - `payees` link every payment a borrower makes to that payee: the payee as **Bank** names it, or `EMI` and the loan's number when the bank prints only that. `payments` link single ones; add `bank`, `last4` or `balance` when more than one has that date and amount. `not_payments` leaves payments out.
-- A loan is known by its lender, kind and start date. Loading it again replaces its other fields, and adds balances, payees and payments to those saved.
+- A loan is known by its lender, kind and start date. Loading it again replaces its other fields, and adds balances, payees and payments to those saved. One saved without an `amount` is replaced even if the new `start_date` differs, so its statement never adds a second.
 
 ### Policy file
 

@@ -58,6 +58,13 @@ _STEPS = (
         entry TEXT NOT NULL
     ) STRICT;
     """,
+    # The amount borrowed can be unknown until the loan's statement is here.
+    """
+    ALTER TABLE loans ADD COLUMN borrowed TEXT;
+    UPDATE loans SET borrowed = amount;
+    ALTER TABLE loans DROP COLUMN amount;
+    ALTER TABLE loans RENAME COLUMN borrowed TO amount;
+    """,
 )
 LOAN_SCHEMA_VERSION = len(_STEPS)
 # Every table that can change what is owed; `loan_meta` only has the version.

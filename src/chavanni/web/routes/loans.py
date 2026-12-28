@@ -15,17 +15,27 @@ from chavanni.core.analytics.loan_worth import loan_name, property_equity
 from chavanni.core.analytics.returns import portfolio_totals
 from chavanni.core.bank.book import Txn
 from chavanni.core.bank.display import masked
-from chavanni.core.clock import today_ist
+from chavanni.core.clock import add_months, today_ist
 from chavanni.core.ledger.engine import compute_holdings
 from chavanni.core.ledger.models import ZERO, Ledger
 from chavanni.core.loans import store
 from chavanni.core.loans.entries import Entry
 from chavanni.core.loans.find import possible_payments
-from chavanni.core.loans.owed import Loan, LoanPart, LoanTerms, explain, loan_payee, loans_in_scope
+from chavanni.core.loans.from_bank import BankLoan, loans_in_bank
+from chavanni.core.loans.owed import (
+    UNKNOWN,
+    Loan,
+    LoanPart,
+    LoanTerms,
+    explain,
+    loan_payee,
+    loans_in_scope,
+)
 from chavanni.core.loans.properties import change_owners, saved_properties, set_property_value
 from chavanni.core.loans.schema import loan_schema_version
 from chavanni.web.auth import require_full_session
 from chavanni.web.loan_schemas import (
+    BankLoanDto,
     LoanBalanceDto,
     LoanBalanceRequest,
     LoanBorrowerDto,
@@ -45,7 +55,7 @@ from chavanni.web.loan_schemas import (
     PropertyValueRequest,
 )
 from chavanni.web.presenters import _s, _scope_pan
-from chavanni.web.routes.bank import bank_snapshot
+from chavanni.web.routes.bank import bank_snapshot, friend_dtos
 from chavanni.web.routes.common import DbDep, get_config, get_ledger_cache
 from chavanni.web.schemas import LoansInNetWorthDto, SqliteId
 
@@ -62,30 +72,45 @@ def _explained() -> Iterator[None]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def _paid_pct(paid: Decimal, left: Decimal) -> str | None:
+    return f"{paid / (paid + left) * 100:.1f}" if paid + left else None
+
+
+def _bank_loan_dto(one: BankLoan) -> BankLoanDto:
+    return BankLoanDto(
+        name=masked(one.name), owner_label=masked(one.owner_label), borrowed=_s(one.borrowed),
+        repaid=_s(one.repaid) or "0.00", settled=one.settled,
+        paid_pct=None if one.borrowed is None else _paid_pct(one.repaid, max(ZERO, one.borrowed - one.repaid)),
+        count=len(one.txns), first_day=one.first.isoformat(), last_day=one.last.isoformat(),
+    )
+
+
 def _loan_dto(part: LoanPart, ledger: Ledger, labels: dict[str, str]) -> LoanDto:
     loan, t = part.loan, part.loan.terms
-    owed = loan.owed(ledger.as_of)
-    assert owed is not None  # A loan can't be saved with a start in the future.
+    owed, paid = loan.owed(ledger.as_of), loan.paid(ledger.as_of)
+    ends = t.closed_on or (add_months(t.start, t.term_months) if t.term_months else None)
     # In the family's view what one member lent another counts for nobody, but is listed whole.
     here = (part.owes + part.lent) or 1
     return LoanDto(
         id=loan.id, name=loan_name(part), lender=masked(t.lender), lender_id=t.lender_id, kind=t.kind,
-        amount=_s(t.amount) or "0.00", start_date=t.start.isoformat(),
+        amount=_s(t.amount), start_date=t.start.isoformat(),
         borrowers=[
             LoanBorrowerDto(pan_id=owner, label=labels.get(owner, "—"), share=f"{share.normalize():f}")
             for owner, share in t.borrowers
         ],
         rate=None if t.rate is None else f"{t.rate:f}", term_months=t.term_months, emi=_s(t.emi),
+        ends_on=ends.isoformat() if ends else None,
         property_id=t.property_id, note=masked(t.note),
         closed_on=t.closed_on.isoformat() if t.closed_on else None,
         balances=[
             LoanBalanceDto(as_of=day.isoformat(), balance=_s(amount) or "0.00")
             for day, amount in reversed(loan.balances)
         ],
-        owed=_s(owed.amount) or "0.00", owed_here=_s(owed.amount * here) or "0.00",
+        owed=_s(owed and owed.amount), owed_here=_s(owed and owed.amount * here),
         lent_here=bool(part.lent), in_family=t.lender_id is not None,
-        owed_as_of=owed.as_of.isoformat(), how=owed.how, estimated=owed.estimated,
-        explanation=explain(loan, owed), paid=_s(loan.paid(ledger.as_of)) or "0.00",
+        owed_as_of=owed.as_of.isoformat() if owed else None, how=owed.how if owed else UNKNOWN,
+        estimated=owed is not None and owed.estimated, explanation=explain(loan, owed),
+        paid_pct=_paid_pct(paid, owed.amount) if owed else None, paid=_s(paid) or "0.00",
         paid_count=len(loan.payments),
         last_paid_on=loan.payments[-1].day.isoformat() if loan.payments else None,
     )
@@ -130,6 +155,8 @@ def get_loans(
     counted = loans_in_scope(ledger, pan=pan)
     listed = counted if pan else [LoanPart(loan, *loan.part(None)) for loan in ledger.loans]
     totals = portfolio_totals(ledger, compute_holdings(ledger, replay, pan=pan), pan=pan, replay=replay)
+    snapshot = bank_snapshot(cache, conn)
+    linked = {p.txn_id for loan in ledger.loans for p in loan.payments}
     return LoansResponse(
         as_of=ledger.as_of.isoformat(),
         total_assets=_s(totals.total_assets),
@@ -140,6 +167,12 @@ def get_loans(
         ),
         net_worth=_s(totals.net_worth),
         loans=[_loan_dto(p, ledger, labels) for p in listed],
+        from_bank=[
+            _bank_loan_dto(one)
+            for one in loans_in_bank(snapshot.book.txns if snapshot else (), linked)
+            if not pan_id or one.txns[0].account.owner_id == pan_id
+        ],
+        friends=friend_dtos(snapshot.book, pan_id) if snapshot else [],
         properties=[
             LoanPropertyDto(
                 instrument_id=p.instrument_id, name=masked(p.name), value=_s(p.value),
