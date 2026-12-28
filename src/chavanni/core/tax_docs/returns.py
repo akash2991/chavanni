@@ -140,7 +140,7 @@ def _settle_by_acknowledgment(
 def disagreements(filed: TaxDocument, paper: TaxDocument) -> list[str]:
     """Which totals differ between an acknowledgment and a computation."""
     found = []
-    for code, label in (("total_income_rounded", "total income"), ("tax_total", "tax")):
+    for code, label in (("total_income_rounded", "taxable income"), ("tax_total", "tax")):
         a, b = filed.total(code), paper.total(code)
         if a is None or b is None or abs(a - b) > 1:
             found.append(label)

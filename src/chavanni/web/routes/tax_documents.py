@@ -10,7 +10,9 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi import Path as PathParam
 
+from chavanni.core.bank.book import Txn
 from chavanni.core.log_redaction import redact_text
+from chavanni.core.tax_docs.at_filing import AtFiling, at_filing
 from chavanni.core.tax_docs.compare import OwnFigures, Value, compare_year, own_figures
 from chavanni.core.tax_docs.model import ACKNOWLEDGMENT, COMPUTATION, KIND_LABELS, financial_year
 from chavanni.core.tax_docs.returns import TaxYear, tax_years
@@ -20,6 +22,7 @@ from chavanni.web.presenters import _s
 from chavanni.web.routes.bank import _snapshot
 from chavanni.web.routes.common import DbDep, get_config, get_ledger_cache
 from chavanni.web.tax_document_schemas import (
+    TaxAtFilingDto,
     TaxComparisonLineDto,
     TaxDocumentDto,
     TaxFigureDto,
@@ -41,7 +44,7 @@ _NOT_SHOWN = {"business_receipts", "sales"}
 def get_tax_returns(request: Request, response: Response, conn: DbDep) -> TaxReturnsResponse:
     """Every person's years, newest first."""
     documents = _documents(request, response, conn)
-    owners = []
+    owners, payments = [], _payments(request, conn)
     for _, group in groupby(tax_years(documents), key=lambda y: y.owner.id):
         years = list(group)
         owner = years[0].owner
@@ -49,7 +52,7 @@ def get_tax_returns(request: Request, response: Response, conn: DbDep) -> TaxRet
             TaxReturnOwnerDto(
                 pan_id=owner.id if owner.known else None,
                 label=redact_text(owner.label),
-                years=[_row(year, documents) for year in years],
+                years=[_row(year, documents, at_filing(year, payments)) for year in years],
             )
         )
     return TaxReturnsResponse(owners=owners)
@@ -82,11 +85,17 @@ def get_tax_return(
     )
     lines = compare_year(year, documents, own)
     paper = year.computation.doc if year.computation else None
+    settled = at_filing(year, _payments(request, conn))
     return TaxReturnDetailResponse(
         owner_label=redact_text(year.owner.label),
-        row=_row(year, documents),
+        row=_row(year, documents, settled),
         disagreements=year.disagreements,
         notes=[*year.notes, *own.notes],
+        filing_steps=[
+            TaxReturnLineDto(code="filing", label=step.label, amount=_s(step.amount)) for step in settled.steps
+        ],
+        computation_paid=_s(settled.computation_paid),
+        paid_in_bank_on=settled.seen_on,
         lines=[
             TaxComparisonLineDto(
                 code=line.code,
@@ -118,6 +127,11 @@ def _documents(
     return load_documents(conn)
 
 
+def _payments(request: Request, conn: sqlite3.Connection) -> list[Txn]:
+    snapshot = _snapshot(request, conn)
+    return snapshot.book.txns if snapshot else []
+
+
 def _in_order(year: TaxYear) -> list[SavedDocument]:
     order = list(KIND_LABELS)
     return sorted(
@@ -125,7 +139,7 @@ def _in_order(year: TaxYear) -> list[SavedDocument]:
     )
 
 
-def _row(year: TaxYear, documents: list[SavedDocument]) -> TaxReturnRowDto:
+def _row(year: TaxYear, documents: list[SavedDocument], settled: AtFiling) -> TaxReturnRowDto:
     filed = year.acknowledgment.doc if year.acknowledgment else None
     paper = year.computation.doc if year.computation else None
 
@@ -143,10 +157,11 @@ def _row(year: TaxYear, documents: list[SavedDocument]) -> TaxReturnRowDto:
         form=filed.form if filed else None,
         regime=year.regime(),
         regime_note=year.regime_note(),
-        total_income=money("total_income_rounded"),
+        taxable_income=money("total_income_rounded"),
         tax=money("tax_total"),
-        refund=money("refund"),
-        payable=money("payable"),
+        at_filing=TaxAtFilingDto(
+            outcome=settled.outcome, amount=_s(settled.amount), reason=settled.reason
+        ),
         held=[label for kind, label in KIND_LABELS.items() if year.of_kind(kind)],
         missing=[KIND_LABELS[kind] for kind in year.missing()],
         lower_lines=sum(line.filed_lower for line in compare_year(year, documents, OwnFigures())),

@@ -120,7 +120,7 @@ export const Exports: React.FC<ExportsProps> = ({
           className="w-full sm:w-52"
           value={selectedFy}
           onValueChange={onSelectFy}
-          options={availableFys.map((fy) => ({ value: fy, label: `FY ${fy} (Apr–Mar)` }))}
+          options={availableFys.map((fy) => ({ value: fy, label: `FY ${fy}` }))}
         />
       </div>
       {error && <Callout tone="error">{error}</Callout>}

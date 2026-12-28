@@ -10,7 +10,18 @@ from pydantic import BaseModel, Field
 FiledStatus = Literal[
     "matched", "named", "differs", "no_computation", "assumed", "which_not_known", "not_known"
 ]
+Outcome = Literal["refund", "paid", "to_pay", "nothing", "not_known"]
 FigureState = Literal["listed", "not_listed", "no_paper", "not_reported"]
+
+
+class TaxAtFilingDto(BaseModel):
+    """How the tax deducted and paid in advance was settled when the return was filed."""
+
+    outcome: Outcome = Field(
+        description="`paid`: extra tax was paid. `to_pay`: it was due, and nothing here shows that it was paid."
+    )
+    amount: str | None
+    reason: str | None = Field(description="Why it isn't known.")
 
 
 class TaxReturnRowDto(BaseModel):
@@ -27,10 +38,9 @@ class TaxReturnRowDto(BaseModel):
     regime_note: str | None = Field(
         description="What to know before relying on `regime`, or why it is missing."
     )
-    total_income: str | None
+    taxable_income: str | None = Field(description="After deductions. A return calls it “Total income”.")
     tax: str | None
-    refund: str | None
-    payable: str | None
+    at_filing: TaxAtFilingDto
     held: list[str]
     missing: list[str]
     lower_lines: int = Field(
@@ -100,6 +110,15 @@ class TaxReturnDetailResponse(BaseModel):
     # What the acknowledgment and the computation shown don't agree on.
     disagreements: list[str]
     notes: list[str]
+    filing_steps: list[TaxReturnLineDto] = Field(
+        description="From the year's tax to what was settled at filing; empty when a part isn't known."
+    )
+    computation_paid: str | None = Field(
+        description="What the computation has as paid at filing, when the acknowledgment tells something else."
+    )
+    paid_in_bank_on: date | None = Field(
+        description="The day of a bank payment of exactly the extra tax, near the day of filing."
+    )
     lines: list[TaxComparisonLineDto]
     return_lines: list[TaxReturnLineDto]
     documents: list[TaxDocumentDto]

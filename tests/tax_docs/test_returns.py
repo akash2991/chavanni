@@ -98,7 +98,7 @@ def test_an_acknowledgment_with_other_figures_is_said_not_hidden(world: World) -
     year = save(
         world, files.computation(ASHA, NAME), files.acknowledgment(ASHA, NAME, income="8,77,500")
     )[0]
-    assert (year.status, year.disagreements) == ("differs", ["total income"])
+    assert (year.status, year.disagreements) == ("differs", ["taxable income"])
     assert year.filed("total_income_rounded") == 877500
 
 
@@ -320,9 +320,9 @@ def test_the_api_lists_years_and_opens_one(world: World) -> None:
             "Ravi Sharma HUF",
         )
         row = asha["years"][0]
-        assert (row["total_income"], row["refund"], row["status"]) == (
+        assert (row["taxable_income"], row["at_filing"], row["status"]) == (
             "872500.00",
-            "6000.00",
+            {"outcome": "refund", "amount": "6000.00", "reason": None},
             "matched",
         )
         assert (row["regime"], row["regime_note"]) == ("old", None)
@@ -330,6 +330,8 @@ def test_the_api_lists_years_and_opens_one(world: World) -> None:
         assert huf["years"][0]["not_adding_up"] == 1
         answer = client.get(f"/api/tax-returns/{row['id']}")
         detail = answer.json()
+        assert [s["amount"] for s in detail["filing_steps"]] == ["83200.00", "89200.00", "0.00", "6000.00"]
+        assert (detail["computation_paid"], detail["paid_in_bank_on"]) == (None, None)
         assert ASHA not in answer.text and HUF_PAN not in answer.text
         assert {d["file_id"] for d in detail["documents"]} == {"tax-1", "tax-2", "tax-3"}
         line = next(x for x in detail["lines"] if x["code"] == "dividend")

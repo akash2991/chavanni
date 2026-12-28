@@ -128,6 +128,45 @@ const Comparison: React.FC<{ lines: Line[]; privacy: boolean }> = ({ lines, priv
   </Card>
 );
 
+const Amounts: React.FC<{ title: string; lines: Detail["return_lines"]; privacy: boolean; children?: React.ReactNode }> = ({
+  title, lines, privacy, children,
+}) => (
+  <Card as="section" aria-label={title}>
+    <h3 className="border-b border-rule px-3 py-2 font-semibold">{title}</h3>
+    <dl className="divide-y divide-rule">
+      {lines.map((line, i) => (
+        <div key={`${line.code}-${i}`} className="flex justify-between gap-4 px-3 py-1.5">
+          <dt className="min-w-0 break-words">{line.label}</dt>
+          <dd className="num shrink-0 tabular-nums">
+            <Money value={line.amount} privacy={privacy} keepCurrency />
+          </dd>
+        </div>
+      ))}
+    </dl>
+    {children}
+  </Card>
+);
+
+/** How the tax deducted and paid in advance was settled when the return was filed. */
+const Settled: React.FC<{ data: Detail; privacy: boolean }> = ({ data, privacy }) => {
+  const { outcome, reason } = data.row.at_filing;
+  return (
+    <Amounts title="At filing" lines={data.filing_steps} privacy={privacy}>
+      <div className="space-y-1 px-3 py-2 text-sm text-ink-muted empty:hidden">
+        {reason && <p>Not known. {reason}</p>}
+        {data.paid_in_bank_on && <p>Seen in the bank, {formatDayMonth(data.paid_in_bank_on)}.</p>}
+        {outcome === "to_pay" && <p>Nothing here shows that it was paid.</p>}
+        {data.computation_paid !== null && (
+          <p>
+            The computation has <Money value={data.computation_paid} privacy={privacy} keepCurrency /> as paid at
+            filing. The acknowledgment is of the return that was filed, so its figures are used.
+          </p>
+        )}
+      </div>
+    </Amounts>
+  );
+};
+
 const Papers: React.FC<{ documents: TaxDocument[]; privacy: boolean }> = ({ documents, privacy }) => (
   <Card as="section">
     <h3 className="border-b border-rule px-3 py-2 font-semibold">Documents</h3>
@@ -196,6 +235,10 @@ export const TaxReturnYear: React.FC<{ id: number; privacy: boolean }> = ({ id, 
         Tax regime: <strong>{regimeName(row)}</strong>
         {row.regime_note && <span className="text-ink-muted"> · {row.regime_note}</span>}
       </p>
+      <p className="text-sm">
+        Taxable income: <Money value={row.taxable_income} privacy={privacy} keepCurrency className="font-semibold" />
+        <span className="text-ink-muted"> · after deductions. The return calls it “Total income”.</span>
+      </p>
       {row.status === "differs" && (
         <Callout tone="warning" title="No computation here is the return that was filed">
           The acknowledgment has another {data.disagreements.join(", ")}. The totals are from the
@@ -224,21 +267,10 @@ export const TaxReturnYear: React.FC<{ id: number; privacy: boolean }> = ({ id, 
           ))}
         </ul>
       )}
+      <Settled data={data} privacy={privacy} />
       <Comparison lines={data.lines} privacy={privacy} />
       {data.return_lines.length > 0 && (
-        <Card as="section">
-          <h3 className="border-b border-rule px-3 py-2 font-semibold">The computation, line by line</h3>
-          <dl className="divide-y divide-rule">
-            {data.return_lines.map((line, i) => (
-              <div key={`${line.code}-${i}`} className="flex justify-between gap-4 px-3 py-1.5">
-                <dt className="min-w-0 break-words">{line.label}</dt>
-                <dd className="num shrink-0 tabular-nums">
-                  <Money value={line.amount} privacy={privacy} keepCurrency />
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </Card>
+        <Amounts title="The computation, line by line" lines={data.return_lines} privacy={privacy} />
       )}
       <Papers documents={data.documents} privacy={privacy} />
     </div>
