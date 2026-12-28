@@ -116,6 +116,8 @@ class Explainer:
             return self._reversed(t)
         if t.category in (cat.LENT, cat.LOAN_RETURNED):
             return self._loan(t)
+        if t.category == cat.LOAN_REPAYMENT:
+            return Answer(True, self.labels[t.category], f"{t.reason}. How much of it is interest isn't known from the bank.")
         if item is not None:
             return self._unmatched(t, item)
         if t.category == cat.NEEDS_REVIEW or (t.source == "auto" and t.reason.startswith(_UNRECOGNISED)):

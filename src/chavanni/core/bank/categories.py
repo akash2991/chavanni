@@ -28,6 +28,10 @@ LENT = "lent"
 # Towards buying a home or land. Only a person can say so, as it is paid to people and builders alike.
 PROPERTY = "property"
 LOAN_RETURNED = "loan_returned"
+# Money a friend or a lender lent the family, and paying it back. An EMI has interest in it that the bank doesn't tell apart.
+BORROWED = "borrowed"
+LOAN_REPAYMENT = "loan_repayment"
+HOUSE_HELP = "house_help"
 SALARY = "salary"
 OTHER_IN = "other_in"
 # Claims, maturity money and premiums given back: `insurance.py` tells which.
@@ -53,6 +57,7 @@ CATEGORIES = (
     Category("refund", "Refund", IN),
     Category(INSURANCE_IN, "Paid by insurers", IN),
     Category(LOAN_RETURNED, "Loan returned", IN),
+    Category(BORROWED, "Borrowed", IN),
     Category(OTHER_IN, "Other money in", IN),
     Category(INVESTMENTS, "Investments", OUT),
     Category(PROPERTY, "Property", OUT),
@@ -66,6 +71,7 @@ CATEGORIES = (
     Category("medical", "Medical", OUT),
     Category("personal_care", "Personal care & fitness", OUT),
     Category("bills", "Bills & utilities", OUT),
+    Category(HOUSE_HELP, "House help", OUT),
     Category("insurance", "Insurance", OUT),
     Category("education", "Education", OUT),
     Category("gifts", "Gifts & donations", OUT),
@@ -73,6 +79,7 @@ CATEGORIES = (
     Category("bank_charges", "Bank charges", OUT),
     Category("cash", "Cash withdrawal", OUT),
     Category("card_payment", "Card payment", OUT),
+    Category(LOAN_REPAYMENT, "Loan repayment", OUT),
     Category(LENT, "Lent to a friend", OUT),
     Category(MISC, "Miscellaneous", OUT),
     Category(FAMILY, "Family transfer", BOTH),

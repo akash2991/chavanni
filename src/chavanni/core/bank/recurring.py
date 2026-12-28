@@ -351,6 +351,10 @@ def _of_payee(paid: list[Paid], book: BankBook, today: date) -> list[_Series]:
         return [_Series(paid, group, _SURE, every)]
     low, high = _LIMITS.get(group, _USUAL_LIMITS)
     recent = [p for p in paid if (paid[-1].txn.posted - p.txn.posted).days <= YEARLY.days]
+    if paid[-1].txn.category == cat.HOUSE_HELP and (len(recent) > len(_by_month(recent)) or not _steady(paid)):
+        # Wages with advances and extras: all of it is what this person costs.
+        if often := _often(paid, group, book, today):
+            return [often]
     crowded = group in (who.HELP, who.OTHER) and len(recent) > 2 * len(_by_month(recent))
     if crowded:
         # Paid every few days: amounts that are only nearly the same say nothing.

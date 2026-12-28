@@ -233,7 +233,9 @@ def _group(payee: str, category: str, text: str, mandate: bool) -> str:
         return RENT
     if category == "insurance":
         return INSURANCE
-    if _LOAN_RE.search(text) or _LENDER_RE.search(payee):
+    if category == cat.HOUSE_HELP:
+        return HELP
+    if category == cat.LOAN_REPAYMENT or _LOAN_RE.search(text) or _LENDER_RE.search(payee):
         return LOAN
     if _SUBSCRIPTION_RE.search(payee):
         return SUBSCRIPTIONS
@@ -312,7 +314,7 @@ def _retried(txns: list[Txn]) -> dict[int, Txn]:
         for t in txns:
             days = t.posted - failed.posted
             if (
-                t.debit and t.category in (cat.NEEDS_REVIEW, cat.MISC) and not rule_payee(t) and t.id not in found
+                t.debit and t.category in (cat.NEEDS_REVIEW, cat.MISC, cat.LOAN_REPAYMENT) and not rule_payee(t) and t.id not in found
                 and t.account.id == failed.account.id and timedelta(0) <= days <= timedelta(RETRY_DAYS)
                 and ZERO <= t.debit / failed.debit - 1 <= RETRY_MAX_SHARE
             ):

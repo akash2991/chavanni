@@ -15,6 +15,7 @@ from chavanni.core.bank.store import (
     RecurringAnswer,
     load_recurring,
     set_choice,
+    set_payee_rules,
     set_recurring,
 )
 from tests.bank.world import World
@@ -342,3 +343,38 @@ def test_late_premiums_and_a_relatives_payment_stay_one_yearly_policy(world: Wor
     assert {(i.every.key, i.latest, len(i.payments)) for i in items} == {
         ("yearly", Decimal(16800), 3), ("yearly", Decimal(9900), 2),
     }
+
+
+def test_house_help_with_advances_is_one_item(world: World) -> None:
+    rows = []
+    for i, m in enumerate(months(1, 12)):
+        rows += [out(f"{m}-05", upi("SAMPLE COOK", i), "5000"), out(f"{m}-{11 + i % 4}", upi("SAMPLE COOK", 40 + i), str(200 + 150 * (i % 5)))]
+    bank(world, rows)
+    set_payee_rules(world.conn, "SAMPLE COOK", {"out": "house_help"})
+    item = only(found(world).items)
+    spent = sum((t.debit for t in item.payments if 6 <= t.posted.month <= 11), Decimal(0))
+    assert (item.group, item.every.key, item.yearly, len(item.payments)) == ("help", "monthly", spent * 2, 24)
+
+
+def test_a_loan_repayment_is_committed_and_a_single_one_doesnt_repeat(world: World) -> None:
+    emis = [out(f"{m}-05", upi("SAMPLE LENDER", i), "7000") for i, m in enumerate(months(8, 12))]
+    bank(world, [*emis, out("2026-06-02", upi("SAMPLE FRIEND", 30), "100000")])
+    for payee in "SAMPLE LENDER", "SAMPLE FRIEND":
+        set_payee_rules(world.conn, payee, {"out": "loan_repayment"})
+    result = found(world)
+    item = only(result.items)
+    assert (item.group, item.committed, item.yearly) == ("loan", True, 84000)
+    assert result.maybe == []
+
+
+def test_an_emi_that_bounced_and_was_paid_by_hand_keeps_its_place(world: World) -> None:
+    emi = "ACH D- SAMPLE HOUSING FINANCE LTD-000000000009"
+    bank(world, [
+        out("2026-11-05", emi, "70100"), ("2026-11-05", emi, "", "", "70100"),
+        out("2026-11-09", "000000000008/CCASAMPLELENDER", "70500"), out("2026-12-05", emi, "70200"),
+    ])
+    for t in world.book().txns:
+        if t.debit and t.category != "reversed":
+            set_choice(world.conn, t.id, "loan_repayment")
+    item = only(found(world).items)
+    assert (item.group, item.every.key, item.yearly, len(item.payments)) == ("loan", "monthly", 842400, 2)

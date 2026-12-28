@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from chavanni.core.bank.book import friend_balances
 from chavanni.core.bank.providers import DEPOSIT_NAME, provider_in
 from chavanni.core.bank.reconcile import BY_AMOUNT, investment_payments
 from chavanni.core.bank.store import save_links
@@ -369,3 +370,21 @@ def test_money_back_from_indwealth_is_not_a_deposits(world: World) -> None:
     world.deposit("2025-05-06", "80000", NUMBERS[0], event_type="WITHDRAWAL")
     world.bank([received("2025-05-06", "80000", "NEFT CR-SAMP0000001-IND WEALTH-ASHA SHARMA-REF1")])
     assert world.statuses("deposits") == ["no_payment"]
+
+
+def test_what_is_borrowed_and_paid_back_is_neither_income_nor_spending(world: World) -> None:
+    world.bank([
+        received("2025-05-05", "50000", "NEFT CR-SAMP0000001-SAMPLE FRIEND-ASHA SHARMA-SAMPN00000000001"),
+        paid("2025-05-20", "50000", "NEFT DR-SAMP0000001-SAMPLE FRIEND-NETBANK, MUM-SAMPN00000000002-PAY"),
+        paid("2025-05-21", "700", "UPI-SWIGGY-SAMPLE@UPI-000000000002-PAY"),
+    ])
+    first, second, _ = world.book().txns
+    choose(world, first.id, "borrowed")
+    choose(world, second.id, "loan_repayment")
+    summary = summarize(world.book().txns)
+    flow = summary.total
+    assert (flow.borrowed, flow.repaid, flow.income, flow.spending) == (50000, 50000, 0, 700)
+    assert flow.balance_change == -700
+    assert {x.group for x in category_lines(summary, None) if x.total.category != "food"} == {"moved"}
+    # It isn't money lent, so nobody is asked whether it is.
+    assert friend_balances(world.book()) == []

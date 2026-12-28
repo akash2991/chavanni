@@ -22,6 +22,8 @@ _NOTE_WORDS = (
     ("travel", cat.OUT, r"TRIP|HOTEL|FLIGHT"),
     ("education", cat.OUT, r"SCHOOL|TUITION|COURSE"),
     ("gifts", cat.OUT, r"GIFT|BIRTHDAY|SHAGUN"),
+    (cat.LOAN_REPAYMENT, cat.OUT, r"EMI"),
+    (cat.HOUSE_HELP, cat.OUT, r"MAID|COOK|HOUSE ?HELP"),
     (cat.LENT, cat.OUT, r"LOAN|LENT|BORROW(?:ED)?"),
     (cat.LOAN_RETURNED, cat.IN, r"LOAN|RETURN(?:ED)?|REPAY(?:MENT)?"),
 )
