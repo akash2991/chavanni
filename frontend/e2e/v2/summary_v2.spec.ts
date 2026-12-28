@@ -47,6 +47,8 @@ test("our Summary works on a phone and a desktop, and gives way to the original"
   await expect(split).toBeVisible();
   for (const width of [360, 1280]) {
     await page.setViewportSize({ width, height: 800 });
+    // The charts follow the window a moment later.
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await addOverflowFailures(page, `Split at ${width}`, failures);
     await addAxeFailures(page, `Split at ${width}`, failures);
   }
