@@ -15,7 +15,7 @@ from chavanni.core.log_redaction import redact_text
 from chavanni.core.tax_docs.at_filing import AtFiling, at_filing
 from chavanni.core.tax_docs.compare import OwnFigures, Value, compare_year, own_figures
 from chavanni.core.tax_docs.model import ACKNOWLEDGMENT, COMPUTATION, KIND_LABELS, financial_year
-from chavanni.core.tax_docs.returns import TaxYear, tax_years
+from chavanni.core.tax_docs.returns import Step, TaxYear, tax_years
 from chavanni.core.tax_docs.store import SavedDocument, load_documents
 from chavanni.web.auth import require_full_session
 from chavanni.web.presenters import _s
@@ -91,9 +91,9 @@ def get_tax_return(
         row=_row(year, documents, settled),
         disagreements=year.disagreements,
         notes=[*year.notes, *own.notes],
-        filing_steps=[
-            TaxReturnLineDto(code="filing", label=step.label, amount=_s(step.amount)) for step in settled.steps
-        ],
+        income_steps=_steps("income", year.income_steps()),
+        exempt_income=_s(paper.total("exempt_income") if paper else None),
+        filing_steps=_steps("filing", settled.steps),
         computation_paid=_s(settled.computation_paid),
         paid_in_bank_on=settled.seen_on,
         lines=[
@@ -132,6 +132,10 @@ def _payments(request: Request, conn: sqlite3.Connection) -> list[Txn]:
     return snapshot.book.txns if snapshot else []
 
 
+def _steps(code: str, steps: list[Step]) -> list[TaxReturnLineDto]:
+    return [TaxReturnLineDto(code=code, label=s.label, amount=_s(s.amount)) for s in steps]
+
+
 def _in_order(year: TaxYear) -> list[SavedDocument]:
     order = list(KIND_LABELS)
     return sorted(
@@ -157,6 +161,8 @@ def _row(year: TaxYear, documents: list[SavedDocument], settled: AtFiling) -> Ta
         form=filed.form if filed else None,
         regime=year.regime(),
         regime_note=year.regime_note(),
+        total_income=_s(year.gross_income()),
+        total_income_note=year.gross_income_note(),
         taxable_income=money("total_income_rounded"),
         tax=money("tax_total"),
         at_filing=TaxAtFilingDto(

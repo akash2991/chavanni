@@ -6,6 +6,7 @@ import { Badge, Button, Callout, Card } from "../../components/ui";
 import type { Tone } from "../../components/ui/Badge";
 import { useLoaded } from "../hooks/useLoaded";
 import { formatDayMonth } from "../../lib/istDate";
+import { ArrowDownLeft, ArrowUpRight } from "./icons";
 import { maskPanText } from "../../lib/pan";
 
 type Detail = components["schemas"]["TaxReturnDetailResponse"];
@@ -26,6 +27,18 @@ const STATUS: Record<Row["status"], { label: string; tone: Tone }> = {
 
 export const regimeName = (row: Row): string =>
   row.regime === null ? "—" : row.regime === "new" ? "New" : "Old";
+
+/** A refund is money coming in, and tax paid or to pay is money going out. The words tell those two apart. */
+export const Outcome: React.FC<{ of: Row["at_filing"]["outcome"]; children: React.ReactNode }> = ({ of, children }) => {
+  if (of === "nothing" || of === "not_known") return <>{children}</>;
+  const Icon = of === "refund" ? ArrowDownLeft : ArrowUpRight;
+  return (
+    <span className={`inline-flex items-center gap-1 ${of === "refund" ? "text-gain" : "text-loss"}`}>
+      <Icon aria-hidden className="size-4 shrink-0" />
+      {children}
+    </span>
+  );
+};
 
 export const FiledBadge: React.FC<{ row: Row }> = ({ row }) => (
   <Badge tone={STATUS[row.status].tone}>{STATUS[row.status].label}</Badge>
@@ -128,9 +141,14 @@ const Comparison: React.FC<{ lines: Line[]; privacy: boolean }> = ({ lines, priv
   </Card>
 );
 
-const Amounts: React.FC<{ title: string; lines: Detail["return_lines"]; privacy: boolean; children?: React.ReactNode }> = ({
-  title, lines, privacy, children,
-}) => (
+const Amounts: React.FC<{
+  title: string;
+  lines: Detail["return_lines"];
+  privacy: boolean;
+  /** What the last line is, when it is what filing settled. */
+  outcome?: Row["at_filing"]["outcome"];
+  children?: React.ReactNode;
+}> = ({ title, lines, privacy, outcome = "nothing", children }) => (
   <Card as="section" aria-label={title}>
     <h3 className="border-b border-rule px-3 py-2 font-semibold">{title}</h3>
     <dl className="divide-y divide-rule">
@@ -138,7 +156,9 @@ const Amounts: React.FC<{ title: string; lines: Detail["return_lines"]; privacy:
         <div key={`${line.code}-${i}`} className="flex justify-between gap-4 px-3 py-1.5">
           <dt className="min-w-0 break-words">{line.label}</dt>
           <dd className="num shrink-0 tabular-nums">
-            <Money value={line.amount} privacy={privacy} keepCurrency />
+            <Outcome of={i === lines.length - 1 ? outcome : "nothing"}>
+              <Money value={line.amount} privacy={privacy} keepCurrency />
+            </Outcome>
           </dd>
         </div>
       ))}
@@ -147,11 +167,33 @@ const Amounts: React.FC<{ title: string; lines: Detail["return_lines"]; privacy:
   </Card>
 );
 
+/** How the total income becomes the taxable income. */
+const Income: React.FC<{ data: Detail; privacy: boolean }> = ({ data, privacy }) => {
+  const { row, income_steps, exempt_income } = data;
+  const lines = income_steps.length > 0 ? income_steps : [
+    { code: "income", label: "Total income", amount: row.total_income },
+    { code: "income", label: "Taxable income", amount: row.taxable_income },
+  ];
+  return (
+    <Amounts title="Income" lines={lines} privacy={privacy}>
+      <div className="space-y-1 px-3 py-2 text-sm text-ink-muted">
+        <p>The return itself calls the taxable income “Total income”.</p>
+        {row.total_income_note && <p>{row.total_income_note}</p>}
+        {exempt_income !== null && (
+          <p>
+            Exempt income, not included: <Money value={exempt_income} privacy={privacy} keepCurrency />
+          </p>
+        )}
+      </div>
+    </Amounts>
+  );
+};
+
 /** How the tax deducted and paid in advance was settled when the return was filed. */
 const Settled: React.FC<{ data: Detail; privacy: boolean }> = ({ data, privacy }) => {
   const { outcome, reason } = data.row.at_filing;
   return (
-    <Amounts title="At filing" lines={data.filing_steps} privacy={privacy}>
+    <Amounts title="At filing" lines={data.filing_steps} privacy={privacy} outcome={outcome}>
       <div className="space-y-1 px-3 py-2 text-sm text-ink-muted empty:hidden">
         {reason && <p>Not known. {reason}</p>}
         {data.paid_in_bank_on && <p>Seen in the bank, {formatDayMonth(data.paid_in_bank_on)}.</p>}
@@ -235,10 +277,6 @@ export const TaxReturnYear: React.FC<{ id: number; privacy: boolean }> = ({ id, 
         Tax regime: <strong>{regimeName(row)}</strong>
         {row.regime_note && <span className="text-ink-muted"> · {row.regime_note}</span>}
       </p>
-      <p className="text-sm">
-        Taxable income: <Money value={row.taxable_income} privacy={privacy} keepCurrency className="font-semibold" />
-        <span className="text-ink-muted"> · after deductions. The return calls it “Total income”.</span>
-      </p>
       {row.status === "differs" && (
         <Callout tone="warning" title="No computation here is the return that was filed">
           The acknowledgment has another {data.disagreements.join(", ")}. The totals are from the
@@ -267,7 +305,10 @@ export const TaxReturnYear: React.FC<{ id: number; privacy: boolean }> = ({ id, 
           ))}
         </ul>
       )}
-      <Settled data={data} privacy={privacy} />
+      <div className="grid items-start gap-3 lg:grid-cols-2">
+        <Income data={data} privacy={privacy} />
+        <Settled data={data} privacy={privacy} />
+      </div>
       <Comparison lines={data.lines} privacy={privacy} />
       {data.return_lines.length > 0 && (
         <Amounts title="The computation, line by line" lines={data.return_lines} privacy={privacy} />
