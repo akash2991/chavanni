@@ -6,7 +6,7 @@ import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, localcontext
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 
 from chavanni.core.analytics.lookthrough import (
     LookThroughReport,
@@ -20,6 +20,7 @@ from chavanni.core.ledger.quality import FX_RATE_MISSING
 from chavanni.core.ledger.settlement import find_possible_double_counts
 from chavanni.core.log_redaction import redact_text
 from chavanni.core.number_format import format_inr
+from chavanni.core.rounding import without_noise
 from chavanni.core.settings import source_staleness_limit
 from chavanni.core.tax.gains import has_approaching_ltcg_lot, realized_gains
 from chavanni.core.tax.rules import section_label
@@ -51,16 +52,31 @@ def _band(value: Decimal, width: Decimal) -> int:
     return int(value // width)
 
 
+_CRORE = Decimal("10000000")
+_LAKH = Decimal("100000")
+_TWO_DP = Decimal("0.01")
+
+
 def _fmt_inr_compact(val: Decimal) -> str:
     with localcontext() as ctx:
         ctx.prec = 120
         ctx.Emax = 999_999_999
         ctx.Emin = -999_999_999
-        if val >= Decimal("10000000"):
-            return f"₹{(val / Decimal('10000000')):.2f} Cr"
-        if val >= Decimal("100000"):
-            return f"₹{(val / Decimal('100000')):.2f} L"
-        return f"₹{val:,.0f}"
+        sign = "−" if val < ZERO else ""
+        abs_v = abs(val)
+        if abs_v >= _CRORE:
+            crores = (abs_v / _CRORE).quantize(_TWO_DP, rounding=ROUND_HALF_UP)
+            return f"{sign}₹{crores:.2f} Cr"
+        if abs_v >= _LAKH:
+            lakhs = (abs_v / _LAKH).quantize(_TWO_DP, rounding=ROUND_HALF_UP)
+            if lakhs >= HUNDRED:
+                crores = (abs_v / _CRORE).quantize(_TWO_DP, rounding=ROUND_HALF_UP)
+                return f"{sign}₹{crores:.2f} Cr"
+            return f"{sign}₹{lakhs:.2f} L"
+        # Below ₹1 L: match format_inr's half-up whole-rupee rounding and promote if it hits ₹1 L.
+        if without_noise(abs_v).quantize(Decimal("1"), rounding=ROUND_HALF_UP) >= _LAKH:
+            return f"{sign}₹1.00 L"
+        return format_inr(val, 0)
 
 
 def _unvalued_codes(uncovered_rows: list) -> set[str | None]:
@@ -171,9 +187,9 @@ def compute_risk_notes(
         if total_val is not None and display_pct is not None:
             n_unc = len(uncovered_rows)
             body = (
-                f"{format_inr(uncovered_val, 2)} outside shares in {n_unc} uncovered "
+                f"{_fmt_inr_compact(uncovered_val)} outside shares in {n_unc} uncovered "
                 f"holding{'s' if n_unc != 1 else ''} ({', '.join(reason_parts)}). "
-                f"{format_inr(covered_val, 2)} of {format_inr(total_val, 2)} covered "
+                f"{_fmt_inr_compact(covered_val)} of {_fmt_inr_compact(total_val)} covered "
                 f"({display_pct:.1f}%)."
             )
             unvalued = _unvalued_codes(uncovered_rows)
@@ -481,7 +497,7 @@ def compute_risk_notes(
         ]
         if covered_val is not None and total_val is not None:
             base_note = (
-                f"Base: {format_inr(covered_val, 2)} of {format_inr(total_val, 2)}."
+                f"Base: {_fmt_inr_compact(covered_val)} of {_fmt_inr_compact(total_val)}."
             )
         else:
             base_note = ""

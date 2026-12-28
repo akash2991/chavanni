@@ -4,6 +4,7 @@ import { InfoTip } from "../../../components/common/InfoTip";
 import { PanText } from "../../../components/common/PanText";
 import { QualityBadge } from "../../../components/common/QualityBadge";
 import { Money, formatIndianNumber } from "../../../components/money/Money";
+import { AnnouncedDividends } from "../../../components/tax/AnnouncedDividends";
 import { ForeignAssetsTab } from "../../../components/tax/ForeignAssetsTab";
 import { ForeignTaxPanel } from "../../../components/tax/ForeignTax";
 import { SaleExpandContext } from "../../../components/tax/RuleDetails";
@@ -68,10 +69,11 @@ export interface TaxPageProps {
   onEditEvent: (eventId: number, payload: EventEditPayload) => Promise<void>;
   /** Saves whether a person was resident and ordinarily resident in a year; null clears it. */
   onSaveResidency: (panId: string, fy: string, answer: boolean | null) => Promise<void>;
-  /** Loads the page's figures again after missing prices are fetched. */
+  /** Loads the page's figures again after missing prices are fetched or dividends are added. */
   onPricesSaved: () => Promise<void>;
   /** Opens the holding panel (with the tax-class chooser) for a fund on a sale row. */
   onOpenTaxClass: (instrumentId: number) => void;
+  sampleMode?: boolean;
   /** Shows an error in the app's normal banner; falls back to an inline alert. */
 }
 
@@ -92,6 +94,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
   onSaveResidency,
   onPricesSaved,
   onOpenTaxClass,
+  sampleMode = false,
 }) => {
   // Labels still loading for a newly picked year must not show the previous year's rates.
   const taxLabels = loadedTaxLabels?.fy === selectedFy ? loadedTaxLabels : null;
@@ -461,6 +464,17 @@ export const TaxPage: React.FC<TaxPageProps> = ({
           themeKey={themeKey}
           expandedIncomeKey={expandedIncomeKey}
           setExpandedIncomeKey={setExpandedIncomeKey}
+          announced={
+            // A new person or data set starts afresh, so nothing typed is saved for the wrong one.
+            <AnnouncedDividends
+              key={`announced-${selectedPan}-${sampleMode}`}
+              pans={pans}
+              panId={selectedPan}
+              privacy={privacy}
+              refreshKey={income}
+              onSaved={onPricesSaved}
+            />
+          }
         />
       )}
 

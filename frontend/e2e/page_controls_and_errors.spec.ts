@@ -331,3 +331,33 @@ test("an Indian stock and fund with no price take one typed by hand", async ({ p
     await expect(panel).toContainText("₹1,500.00");
   }
 });
+
+test("Asset Mix donut center total accepts hover for its exact tooltip and hides it in privacy mode", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await open(page, "/overview");
+  await waitForPageReady(page, "/overview");
+
+  const assetMix = page
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: "Asset Mix", exact: true }) });
+  const centerTotal = assetMix
+    .getByText("Total", { exact: true })
+    .locator("xpath=following-sibling::span[1]//span[@title]");
+
+  await expect(centerTotal).toBeVisible();
+  await expect(centerTotal).toHaveText(/^₹\d+\.\d{2} (?:L|Cr)$/);
+  await expect(centerTotal).toHaveAttribute("title", /^₹[\d,]+$/);
+
+  await centerTotal.hover();
+  const isHitTestable = await centerTotal.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return hit !== null && (hit === el || el.contains(hit));
+  });
+  expect(isHitTestable).toBe(true);
+
+  await page.keyboard.press("p");
+  await expect(assetMix.locator('[title*="₹"]')).toHaveCount(0);
+});

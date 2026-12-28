@@ -52,6 +52,7 @@ from chavanni.web.routes import (
     bank,
     contributions,
     data_age,
+    dividends,
     exports,
     ext,
     extensions,
@@ -543,6 +544,7 @@ def create_app(
     app.include_router(jobs.router)
     app.include_router(portfolio.notes_router)
     app.include_router(tax.income_router)
+    app.include_router(dividends.router)
     app.include_router(portfolio.search_router)
     app.include_router(settings.router)
     app.include_router(fx.router)

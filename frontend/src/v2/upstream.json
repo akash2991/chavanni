@@ -1,5 +1,5 @@
 {
-  "pulled": "234109c726f3351baecedf52d1038b65fda66037",
+  "pulled": "0498fa26007075822e26ec8402502c71510d80b6",
   "reviewed": "9720c6057b894e17012f4ad0c60ab037cef554ba",
   "stands_for": {
     "v2/pages/HoldingsV2.tsx": [
@@ -38,6 +38,22 @@
     "d1709c45e7b5eb1dabfc935ecf9c28d3eb34baa3": {
       "decision": "carried",
       "reason": "Our Look-through is upstream's page with our currency switch, so it has Top pairs and ETFs in the overlap too."
+    },
+    "8c518f9cc0d0e077af0dd9d08f78af18ca1653c9": {
+      "decision": "carried",
+      "reason": "Our Tax page shows upstream's list of announced dividends under Dividends & Interest."
+    },
+    "e174e5112f6be0fd61cf5d715669d8a860c1e81d": {
+      "decision": "waiting",
+      "reason": "Visual: short amounts (L and Cr) with the exact one on hover, on Summary's cards and lists."
+    },
+    "129853636d4482f2fc67c83bb9ca25e695404ea2": {
+      "decision": "carried",
+      "reason": "Our Look-through and Quality are upstream's pages, so they show its short amounts too."
+    },
+    "5c14945f86231dd021a4809cc77788b8dec3ee29": {
+      "decision": "waiting",
+      "reason": "Visual: goes with the short amounts on Summary. Our Summary has no Asset Mix ring."
     }
   },
   "changed": {

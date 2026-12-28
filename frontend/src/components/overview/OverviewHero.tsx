@@ -124,7 +124,7 @@ export const OverviewHero: React.FC<{
             Invested Capital
           </div>
           <div className="text-lg min-[1560px]:text-xl font-semibold text-ink mt-1 tabular-nums">
-            <Money value={data.total_invested} privacy={privacy} />
+            <Money value={data.total_invested} privacy={privacy} compact />
           </div>
           <div className="text-sm text-ink-muted mt-1">
             {fdSnapshotValue
@@ -141,6 +141,7 @@ export const OverviewHero: React.FC<{
             <Money
               value={data.total_gain}
               privacy={privacy}
+              compact
               signed
               showArrow
               pct={data.total_gain_pct}
