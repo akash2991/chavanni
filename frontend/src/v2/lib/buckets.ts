@@ -12,6 +12,7 @@ export const ASSET_BUCKETS: readonly AssetBucket[] = [
   { id: "us_stocks", label: "US stocks", short: "US" },
   { id: "rsus", label: "RSUs" },
   { id: "esops", label: "ESOPs" },
+  { id: "pms", label: "PMS" },
   { id: "nps", label: "NPS" },
   { id: "epf", label: "EPF" },
   { id: "ppf", label: "PPF" },

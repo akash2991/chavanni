@@ -2,6 +2,14 @@ import { useEffect, useState } from "react";
 import { answerKeeper, keptAnswer } from "../lib/answers";
 import { apiJson } from "../../lib/api";
 
+/** What a panel that loads apart from the page's own data gets. */
+export interface ScopedReport<T> {
+  /** Null while loading, after a failure, and for a moment after the scope changes. */
+  data: T | null;
+  failed: string | null;
+  retry: () => void;
+}
+
 /**
  * Load `url`; a new URL or token drops what the old one answered. With an object as token, such as
  * the page's own data, a page opened again starts from its last answer and still asks again. A null

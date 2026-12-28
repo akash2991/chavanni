@@ -216,15 +216,17 @@ def _event_move(ev: LedgerEvent, inst: Instrument) -> _Move | None:
     )
 
 
-def _totals(moves: Iterable[_Move]) -> WalletTotals:
+def wallet_totals(entries: Iterable[WalletEntry]) -> WalletTotals:
+    """What these movements add up to, for all of a wallet or some of its days."""
     sums: dict[str, Decimal] = defaultdict(lambda: ZERO)
     fees = tax = ZERO
-    for move in moves:
-        if move.gross is None:
+    for entry in entries:
+        if entry.amount is None:
             continue
-        sums[move.kind] += move.gross
-        fees += move.fees
-        tax += move.tax_withheld
+        # Before fees and withheld tax, whichever way the money went.
+        sums[entry.kind] += abs(entry.amount + entry.fees + entry.tax_withheld)
+        fees += entry.fees
+        tax += entry.tax_withheld
     return WalletTotals(
         deposited=sums[DEPOSIT],
         sold=sums[SELL],
@@ -336,7 +338,7 @@ def build_us_wallets(
                 broker=names[key],
                 instrument_id=_FIRST_ID + zlib.crc32(broker_key.encode()),
                 account_ids=tuple(sorted(at_broker.get(key, ()))),
-                totals=_totals(rows),
+                totals=wallet_totals(entries),
                 entries=tuple(entries),
                 problems=problems,
                 # Until the wallet can be relied on, the figure the person typed is the better one.

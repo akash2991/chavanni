@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
-import { useScopedReport } from "../hooks/useScopedReport";
+import { useRangedReport } from "../hooks/useRangedReport";
+import { NO_DATA, YEAR } from "../testRange";
 import { Contributions } from "./Contributions";
 
 const split = (sip: string | null, lump: string | null, total: string | null, more: object = {}) => ({
@@ -41,7 +42,7 @@ const DEPOSITS = {
   gst_unknown_count: 1,
 };
 const NO_TOTAL = { split: null, sip_pct: null, lump_sum_pct: null, us_purchases_without_deposits: [] };
-const NONE = { total: NO_TOTAL, mutual_funds: null, us_deposits: null, us_deposits_errors: [] as string[] };
+const NONE = { range: YEAR, total: NO_TOTAL, mutual_funds: null, us_deposits: null, us_deposits_errors: [] as string[] };
 
 const response = (body: object) => new Response(JSON.stringify({ ...NONE, ...body }));
 
@@ -52,9 +53,9 @@ function answer(body: object) {
 }
 
 function Loaded({ panId = "", privacy = false }: { panId?: string; privacy?: boolean }) {
-  const report = useScopedReport<components["schemas"]["ContributionsResponse"]>({
-    path: "/api/contributions", panId, bucket: "all", refreshToken: 1, wanted: true,
-  });
+  const report = useRangedReport<components["schemas"]["ContributionsResponse"]>(
+    "test", `/api/contributions?pan_id=${panId}`, 1
+  );
   return <Contributions report={report} privacy={privacy} />;
 }
 const card = (props: { panId?: string; privacy?: boolean } = {}) => <Loaded {...props} />;
@@ -100,11 +101,18 @@ describe("Contributions", () => {
   });
 
   it("shows nothing when there is nothing to show", async () => {
-    const mock = answer({});
+    const mock = answer({ range: NO_DATA });
     const { container } = render(card());
     await waitFor(() => expect(mock).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(container.textContent).toBe("");
+    await waitFor(() => expect(container.textContent).toBe(""));
+  });
+
+  it("keeps its range control when nothing went in during that range", async () => {
+    answer({});
+    render(card());
+    expect(await screen.findByText("Nothing was put in during this period.")).toBeTruthy();
+    expect(screen.getByText("28 Dec 2025 to 28 Dec 2026")).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Date range: SIP and lump sum" })).toBeTruthy();
   });
 
   it("asks for the chosen person and never shows the last one's figures meanwhile", async () => {
@@ -113,7 +121,8 @@ describe("Contributions", () => {
     await screen.findByRole("table", { name: "Mutual funds" });
     mock.mockReturnValueOnce(new Promise(() => {}));
     rerender(card({ panId: "p2" }));
-    expect(container.textContent).toBe("");
+    expect(container.textContent).toContain("Loading…");
+    expect(container.textContent).not.toMatch(/₹/);
     expect(String(mock.mock.calls[1][0])).toContain("pan_id=p2");
   });
 

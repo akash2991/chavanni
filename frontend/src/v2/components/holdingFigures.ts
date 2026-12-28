@@ -17,6 +17,8 @@ export interface Row {
   deposit: Deposit | null;
   people: Person[];
   gaps: Record<string, string>;
+  /** Who runs a PMS account. */
+  manager?: string | null;
 }
 
 /** The amounts a holding and one person's part of it both have. */

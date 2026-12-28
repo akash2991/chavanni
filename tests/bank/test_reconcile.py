@@ -411,3 +411,52 @@ def test_a_near_miss_and_another_members_payment_are_each_one_group(world: World
     # What two people share counts once for the family.
     standing = standings(world.items(), groups)
     assert [standing[o].to_look_at for o in ("", world.ids["Asha"], world.ids["Ravi"])] == [2, 2, 1]
+
+
+def pms(world: World, *, marked: bool = True) -> int:
+    with write_tx(world.conn):
+        return world.conn.execute(
+            "INSERT INTO instruments (kind, name, metadata) VALUES ('custom', 'Sample PMS', ?)",
+            ('{"asset_type": "pms"}' if marked else "{}",),
+        ).lastrowid
+
+
+def test_payments_to_a_portfolio_manager_match_what_was_put_in(world: World) -> None:
+    account = pms(world)
+    for day, amount in (("2025-06-10", "3000000"), ("2025-09-10", "2000000")):
+        world.event(day, amount, instrument=account)
+    world.event("2025-12-31", "5500000", event_type="VALUATION", instrument=account)
+    world.event("2026-01-10", "400000", event_type="SELL", instrument=account)
+    world.bank([
+        paid("2025-06-06", "3000000", "RTGS DR-CAPITALMIND SAMPLE-0001"),
+        # In two parts, a day apart.
+        paid("2025-09-08", "1500000", "NEFT DR-SAMPLE PMS POOL-0002"),
+        paid("2025-09-09", "500000", "NEFT DR-SAMPLE PMS POOL-0003"),
+        received("2026-01-14", "400000", "NEFT CR-CAPITALMIND SAMPLE-0004"),
+    ])
+    items = {i.day.isoformat(): i for i in world.items("other")}
+    assert {day: (i.status, i.provider, len(i.payments), i.difference) for day, i in items.items()} == {
+        "2025-06-10": ("matched", "Portfolio management", 1, 0),
+        "2025-09-10": ("matched", "Portfolio management", 2, 0),
+        "2026-01-10": ("matched", "Portfolio management", 1, 0),
+    }
+    assert {t.category for t in world.book().txns} == {"investments", "investment_sold"}
+
+
+def test_a_pms_takes_only_its_owners_payment_to_a_manager(world: World) -> None:
+    account = pms(world)
+    world.event("2025-06-10", "3000000", who="Ravi", instrument=account)
+    world.event("2025-08-10", "50000", instrument=account)
+    world.bank([received("2025-06-30", "9", "INTEREST CREDIT")], who="Ravi")
+    world.bank([
+        paid("2025-06-10", "3000000", "RTGS DR-CAPITALMIND SAMPLE-0001"),
+        # NPS is also listed under other investments.
+        paid("2025-08-10", "50000", "ACH D- NPS TRUST-0002"),
+    ])
+    assert world.statuses("other") == ["no_investment", "no_investment", "no_payment", "no_payment"]
+
+
+def test_a_custom_asset_that_is_no_pms_has_no_bank_side(world: World) -> None:
+    world.event("2025-06-10", "3000000", instrument=pms(world, marked=False))
+    world.bank([paid("2025-06-10", "3000000", "RTGS DR-CAPITALMIND SAMPLE-0001")])
+    assert world.statuses("other") == ["no_investment"]

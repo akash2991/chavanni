@@ -35,7 +35,7 @@ function groupRows(holdings: Holding[], groups: Group[]): Array<{ group: Group; 
       const holding = left.get(r.instrument_id);
       left.delete(r.instrument_id);
       return holding
-        ? [{ holding, hasUnits: r.has_units, deposit: r.deposit, people: r.people, gaps: r.gaps }]
+        ? [{ holding, hasUnits: r.has_units, deposit: r.deposit, people: r.people, gaps: r.gaps, manager: r.manager }]
         : [];
     }),
   }));

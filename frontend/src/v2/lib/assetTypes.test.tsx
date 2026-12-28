@@ -10,6 +10,7 @@ const pans = [
 it.each([
   ["property", "Plot in Pune"],
   ["esop", "Sample Ltd options"],
+  ["pms", "Sample PMS"],
 ])("saves a %s as a custom asset of that type", async (choice, name) => {
   const onAdd = vi.fn(async (_payload: ManualPayload) => ({ account_label: "Manual · HOME-1" }));
   render(<ManualEventPanel open pans={pans} accounts={[]} onClose={vi.fn()} onAddManualEvent={onAdd} />);

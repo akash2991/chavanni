@@ -47,6 +47,7 @@ DEPOSIT_NAME = "Deposits and savings schemes"
 DIVIDEND_NAME = "Dividends"
 PROVIDENT_NAME = "EPF"
 OTHER_NAME = "Other investments"
+PMS_NAME = "Portfolio management"
 
 PROVIDERS = (
     _provider(
@@ -84,7 +85,7 @@ PROVIDERS = (
     _provider("Groww", (BROKER, MUTUAL_FUNDS), r"GROWW"),
     _provider("Upstox", (BROKER,), r"UPSTOX"),
     _provider("Angel One", (BROKER,), r"ANGEL ?ONE"),
-    _provider("Portfolio management", (OTHER_INVESTMENT,), r"CAPITAL ?MIND|\bPMS\b"),
+    _provider(PMS_NAME, (OTHER_INVESTMENT,), r"CAPITAL ?MIND|\bPMS\b"),
     _provider(PROVIDENT_NAME, (PROVIDENT,), PF_PAYMENT + r"|\bEPFO\b"),
     _provider("NPS", (OTHER_INVESTMENT,), r"\bNPS TRUST\b"),
     _provider(DIVIDEND_NAME, (DIVIDENDS,), r"^ACH C-|^CEMTEX DEP ACHCR|\bDIV\b|DIVIDEND|FIN ?DIV"),

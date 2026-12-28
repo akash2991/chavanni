@@ -1,10 +1,11 @@
 import React from "react";
 import type { components } from "../../api/schema";
-import type { ScopedReport } from "../hooks/useScopedReport";
+import type { RangedReport } from "../hooks/useRangedReport";
 import { DualMoney } from "./money/DualMoney";
 import { Money } from "../../components/money/Money";
 import { Button, Callout, Card } from "../../components/ui";
 import { CONTRIBUTIONS_CARD_ID } from "./cards";
+import { PanelRange, rangeText } from "./PanelRange";
 import { SplitParts } from "./SplitParts";
 
 type ContributionsResponse = components["schemas"]["ContributionsResponse"];
@@ -79,18 +80,30 @@ const rowKey = (row: { pan_id: string | null; label: string }) => row.pan_id ?? 
 
 /** How much new money went in as SIPs and as lump sums: into funds, and to a US broker. */
 export const Contributions: React.FC<{
-  report: ScopedReport<ContributionsResponse>;
+  report: RangedReport<ContributionsResponse>;
   privacy: boolean;
 }> = ({ report, privacy }) => {
   const { data, failed, retry } = report;
   const funds = data?.mutual_funds;
   const deposits = data?.us_deposits;
   const listErrors = data?.us_deposits_errors ?? [];
-  if (!failed && !funds && !deposits && listErrors.length === 0) return null;
+  if (data && data.range.data_from === null && listErrors.length === 0) return null;
 
   return (
     <section id={CONTRIBUTIONS_CARD_ID} tabIndex={-1} className="space-y-2 outline-none">
-      <h2 className="text-lg font-semibold tracking-tight">SIP and lump sum</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold tracking-tight">SIP and lump sum</h2>
+        <PanelRange of="SIP and lump sum" range={report} />
+      </div>
+      {data && <p className="text-sm text-ink-muted">{rangeText(data.range)}</p>}
+      {!data && !failed && (
+        <p role="status" className="text-sm text-ink-muted">
+          Loading…
+        </p>
+      )}
+      {data && !funds && !deposits && listErrors.length === 0 && (
+        <p className="text-sm text-ink-muted">Nothing was put in during this period.</p>
+      )}
       {failed && (
         <Callout
           tone="error"

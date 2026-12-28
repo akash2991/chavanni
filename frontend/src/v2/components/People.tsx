@@ -5,9 +5,12 @@ import { Money, ReturnBadge } from "../../components/money/Money";
 import { Button, Card } from "../../components/ui";
 import { TrendLine } from "./drawings";
 import { CardsOrTable, Fact, FigureCard } from "./FigureCard";
+import type { RangedReport } from "../hooks/useRangedReport";
+import { PanelRange, rangeText } from "./PanelRange";
 import { UpdatedOn } from "./UpdatedOn";
 
 type Person = components["schemas"]["SummaryPersonDto"];
+type Trends = components["schemas"]["PeopleTrendsResponse"];
 type Holder = components["schemas"]["BankHolderDto"];
 
 const Gain: React.FC<{ person: Person; privacy: boolean }> = ({ person, privacy }) => (
@@ -33,8 +36,14 @@ const Xirr: React.FC<{ person: Person; inColumn?: boolean }> = ({ person, inColu
 
 const share = (person: { share_pct: string | null }) => (person.share_pct === null ? "—" : `${person.share_pct}%`);
 
-const PersonCard: React.FC<{ person: Person; privacy: boolean; onOpen: () => void }> = ({
+const PersonCard: React.FC<{
+  person: Person;
+  lines: RangedReport<Trends>;
+  privacy: boolean;
+  onOpen: () => void;
+}> = ({
   person,
+  lines,
   privacy,
   onOpen,
 }) => (
@@ -47,7 +56,17 @@ const PersonCard: React.FC<{ person: Person; privacy: boolean; onOpen: () => voi
         <Money value={person.net_worth} privacy={privacy} />
       </div>
     }
-    drawing={<TrendLine label={`${person.label}'s net worth over the past year`} points={person.trend} />}
+    drawing={
+      lines.data ? (
+        <TrendLine
+          label={`${person.label}'s net worth, ${rangeText(lines.data.range)}`}
+          points={lines.data.trends[person.pan_id] ?? []}
+          none="No values in this period"
+        />
+      ) : (
+        <p className="h-9 text-xs text-brand-ink-muted">{lines.failed ? "Line couldn't be loaded" : "Loading…"}</p>
+      )
+    }
     footer={
       <Button variant="link" size="sm" aria-label={`${person.label}: open Holdings`} onClick={onOpen}>
         Holdings →
@@ -82,23 +101,29 @@ interface PeopleProps {
   /** HUFs and others with only bank accounts here. */
   holders: Holder[];
   noOwner: string | null;
+  /** Each person's net worth over the range chosen here. */
+  lines: RangedReport<Trends>;
   privacy: boolean;
   onOpen: (panId: string) => void;
 }
 
 /** One card per family member, or one row in the table. Choosing one opens their holdings. */
 export const People: React.FC<PeopleProps> = (props) => {
-  const { people, holders, noOwner, privacy, onOpen } = props;
+  const { people, holders, noOwner, lines, privacy, onOpen } = props;
   return (
     <CardsOrTable
       title="By person"
       table={<PeopleTable {...props} />}
-      note="Gain is on what is held now. Each line is the past year of net worth on its own scale."
+      control={people.length > 0 && <PanelRange of="By person" range={lines} />}
+      cardsNote={
+        people.length > 0 && lines.data && `Lines: net worth, ${rangeText(lines.data.range)}, each on its own scale.`
+      }
+      note="Gain is on what is held now."
     >
       <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         {people.map((p) => (
           <li key={p.pan_id} className="min-w-0">
-            <PersonCard person={p} privacy={privacy} onOpen={() => onOpen(p.pan_id)} />
+            <PersonCard person={p} lines={lines} privacy={privacy} onOpen={() => onOpen(p.pan_id)} />
           </li>
         ))}
         {holders.map((h) => (

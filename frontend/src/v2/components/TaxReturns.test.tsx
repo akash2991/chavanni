@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
+import { pickOption } from "../../test/select";
 import { TaxReturns } from "./TaxReturns";
 
 type Row = components["schemas"]["TaxReturnRowDto"];
@@ -118,14 +119,26 @@ describe("TaxReturns", () => {
   });
 
   it.each([
-    ["assumed", "Acknowledgment missing"],
-    ["named", "Acknowledgment missing"],
-    ["which_not_known", "Acknowledgment missing, version not known"],
-  ] as const)("says that the acknowledgment is missing (%s)", async (status, label) => {
-    answer({ owners: [{ ...LIST.owners[0], years: [{ ...ROW, status }] }] });
+    ["assumed", "20 Jul 2025 · ITR-2"],
+    ["named", "20 Jul 2025 · ITR-2"],
+    ["which_not_known", "Version not known20 Jul 2025 · ITR-2"],
+  ] as const)("says once that the acknowledgment is missing (%s)", async (status, filed) => {
+    answer({ owners: [{ ...LIST.owners[0], years: [{ ...ROW, status, held: ["Tax computation"], missing: ["ITR acknowledgment"] }] }] });
     render(<TaxReturns panId="" privacy={false} />);
     const table = await screen.findByRole("table", { name: "Tax returns of Asha" });
-    expect(within(table).getByText(label)).toBeTruthy();
+    expect(cells(table, /2024-25/)[1]).toBe(filed);
+    expect(within(table).getAllByText(/acknowledgment/i)).toHaveLength(1);
+  });
+
+  it("lists one year when it is chosen, and leaves out people without it", async () => {
+    const earlier = { ...ROW, id: 5, financial_year: "2023-24" };
+    answer({ owners: [{ ...LIST.owners[0], years: [ROW, earlier] }, LIST.owners[1]] });
+    render(<TaxReturns panId="" privacy={false} />);
+    const table = await screen.findByRole("table", { name: "Tax returns of Asha" });
+    expect(within(table).getAllByRole("row")).toHaveLength(3);
+    await pickOption(screen.getByRole("combobox", { name: "Financial Year" }), "FY 2023-24 (Apr–Mar)");
+    expect(within(screen.getByRole("table", { name: "Tax returns of Asha" })).getAllByRole("row")).toHaveLength(2);
+    expect(screen.queryByText("Ravi HUF")).toBeNull();
   });
 
   it("shows only the chosen person", async () => {

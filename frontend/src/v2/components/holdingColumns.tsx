@@ -30,6 +30,7 @@ const TRADED: ColumnId[] = ["weight", "units", "avg_cost", "price", "invested", 
 const COLUMNS: Record<string, ColumnId[]> = {
   epf: ["weight", "invested", "value", "gain", "xirr"],
   ppf: ["weight", "invested", "value", "gain", "xirr"],
+  pms: ["weight", "invested", "as_of", "value", "gain", "xirr"],
   property: ["weight", "invested", "value", "gain", "xirr"],
   fixed_deposits: ["weight", "principal", "rate", "maturity", "interest", "value"],
   cash: ["weight", "as_of", "value"],
@@ -78,6 +79,7 @@ export function columnHeading(id: ColumnId, groupId: string): React.ReactNode {
       </span>
     );
   }
+  if (id === "as_of" && groupId === "pms") return "Value entered for";
   return COLUMN_NAMES[id];
 }
 

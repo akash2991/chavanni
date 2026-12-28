@@ -6,10 +6,12 @@ import contextlib
 import hashlib
 import sqlite3
 from collections.abc import Iterable, Iterator, Sequence
+from datetime import date
 from typing import Annotated, Any
 
-from fastapi import Depends, Request
+from fastapi import Depends, Query, Request
 
+from chavanni.core.analytics.date_range import PERIOD_PATTERN, DateRange
 from chavanni.core.config import Config
 from chavanni.core.data_mode import (
     DATA_MODE_HEADER,
@@ -21,6 +23,21 @@ from chavanni.core.data_mode import (
 from chavanni.core.db.connect import connect_rw
 from chavanni.core.feeds import immediate as import_prices
 from chavanni.core.ledger.cache import LedgerCache
+from chavanni.web.schemas import RangeDto
+
+PeriodQuery = Annotated[
+    str, Query(pattern=PERIOD_PATTERN, description="1M, 6M, 1Y, 5Y, FY, CY or ALL, up to today.")
+]
+
+
+def range_dto(days: DateRange, data_from: date | None) -> RangeDto:
+    return RangeDto(
+        period=days.period,
+        start=days.start and days.start.isoformat(),
+        end=days.end.isoformat(),
+        data_from=data_from and data_from.isoformat(),
+    )
+
 
 # Tables (or focused views) read directly by report builders, outside the cached ledger snapshot.
 _STAMP_SQL: dict[str, str] = {

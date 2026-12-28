@@ -6,6 +6,7 @@ import { eventFormValues, type EventEditPayload, type EventFormValues } from "..
 import { KeepsCurrency } from "../../../components/money/CurrencySwitch";
 import type { QualityLike } from "../../../../lib/quality";
 import { QualityUiContext } from "../../../../components/common/QualityBadge";
+import { AssetTypePanel } from "../../../components/AssetTypePanel";
 import { UsWallet } from "../../../components/UsWallet";
 import { RightPanel } from "../../../../components/shell/RightPanel";
 import { CorporateActions } from "../../../../components/holdings/CorporateActions";
@@ -371,6 +372,15 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
             onQuickAddTransaction={onQuickAddTransaction}
             ownerByAccount={ownerByAccount}
           />
+
+          {detail.holding.kind === "custom" && (
+            <AssetTypePanel
+              key={detail.holding.instrument_id}
+              instrumentId={detail.holding.instrument_id}
+              onEnterValue={() => onEnterValue(detail.holding, onlyAccount(detail))}
+              onChanged={onTaxClassChanged}
+            />
+          )}
 
           {detail.fixed_deposits?.map((deposit) => (
             <FixedDepositDetails

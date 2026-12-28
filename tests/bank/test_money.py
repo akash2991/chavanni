@@ -227,3 +227,17 @@ def test_a_linked_huf_is_a_person_of_its_own(family: World) -> None:
     got = client(family).get("/api/summary-v2").json()
     assert got["bank_holders"] == []
     assert D("10700.00") in {D(p["net_worth"]) for p in got["people"]}
+
+
+def test_someone_with_only_a_bank_account_has_a_net_worth_line(world: World) -> None:
+    world.bank([("2025-06-01", "Salary", "", "", "500")], who="Ravi", start="2025-05-01", end=RECENT)
+    data = overview(world, RAVI)
+    first, last = data.twr_series[0], data.twr_series[-1]
+    assert (first.as_of, last.as_of) == ("2025-05-01", TODAY.isoformat())
+    assert last.portfolio_value == last.bank_value == data.net_worth
+    assert D(last.portfolio_value) - D(first.portfolio_value) == 500
+    # Nothing was invested, so there is no growth to show.
+    assert {(p.invested, p.twr_pct) for p in data.twr_series} == {("0.00", None)}
+    assert len(data.twr_series) <= 400
+    # Bank money is no asset type.
+    assert overview(world, RAVI, bucket="epf").twr_series == []

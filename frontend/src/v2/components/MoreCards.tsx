@@ -3,7 +3,7 @@ import type { components } from "../../api/schema";
 import { OverviewFreshness } from "../../components/overview/OverviewFreshness";
 import { OverviewPluginCards, type PluginsRefresh } from "../../components/overview/OverviewPluginCards";
 import { OverviewRecentActivity } from "../../components/overview/OverviewRecentActivity";
-import type { ScopedReport } from "../hooks/useScopedReport";
+import { useRangedReport } from "../hooks/useRangedReport";
 import type { OverviewNavigate } from "../lib/navigate";
 import { Contributions } from "./Contributions";
 import { EquityMix } from "./EquityMix";
@@ -12,8 +12,8 @@ import { Realized } from "./Realized";
 
 export interface MoreCardsProps {
   data: components["schemas"]["OverviewResponse"];
-  contributions: ScopedReport<components["schemas"]["ContributionsResponse"]>;
-  realized: ScopedReport<components["schemas"]["RealizedProfitResponse"]>;
+  /** The person and asset filter, as a query. */
+  scope: string;
   privacy: boolean;
   pluginsRefresh?: PluginsRefresh;
   onNavigate: OverviewNavigate;
@@ -24,13 +24,22 @@ export interface MoreCardsProps {
 /** The rest of Summary. It loads, and asks for its own data, only once More is opened. */
 const MoreCards: React.FC<MoreCardsProps> = ({
   data,
-  contributions,
-  realized,
+  scope,
   privacy,
   pluginsRefresh = null,
   onNavigate,
   goTo,
 }) => {
+  const contributions = useRangedReport<components["schemas"]["ContributionsResponse"]>(
+    "put_in_details",
+    `/api/contributions?${scope}`,
+    data
+  );
+  const realized = useRangedReport<components["schemas"]["RealizedProfitResponse"]>(
+    "sold_details",
+    `/api/realized-profit?${scope}`,
+    data
+  );
   useEffect(() => {
     const card = goTo && document.getElementById(goTo.cardId);
     if (!card) return;

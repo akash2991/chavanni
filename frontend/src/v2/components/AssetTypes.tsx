@@ -7,7 +7,7 @@ import { DualMoney } from "./money/DualMoney";
 import { Money } from "../../components/money/Money";
 import { Button, Card } from "../../components/ui";
 import { useCurrency } from "../lib/currency";
-import type { ScopedReport } from "../hooks/useScopedReport";
+import type { ScopedReport } from "../hooks/useLoaded";
 import { chartSwatches } from "../../lib/overview";
 import type { OverviewNavigate } from "../lib/navigate";
 import { fmtCompactInr } from "../lib/compact";

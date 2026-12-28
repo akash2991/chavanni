@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from chavanni.web.schemas import SqliteId
+from chavanni.web.schemas import RangeDto, SqliteId
 
 Direction = Literal["in", "out"]
 ItemStatus = Literal[
@@ -97,8 +97,6 @@ class BankAccountDto(BaseModel):
     owner_id: str
     owner_label: str
     loops: list[BankAccountLoopDto]
-    # Balances over the last year of the newest run, never across a missing statement.
-    trend: list[BankBalancePointDto]
     gaps: list[BankGapDto]
     # Newest first.
     statements: list[BankStatementDto]
@@ -223,12 +221,23 @@ class BankOverviewResponse(BaseModel):
     period: BankPeriodDto
     totals: BankFlowDto
     comparison: BankComparisonDto | None
-    months: list[BankMonthDto]
     by_category: list[BankCategoryTotalDto]
     friends: list[BankFriendDto]
     family: list[BankFamilyFlowDto]
     # Payments without a category in every month, for the person chosen.
     review_count: int
+
+
+class BankMonthsResponse(BaseModel):
+    range: RangeDto
+    months: list[BankMonthDto]
+
+
+class BankBalanceTrendsResponse(BaseModel):
+    range: RangeDto
+    trends: dict[str, list[BankBalancePointDto]] = Field(
+        description="By account id: up to 60 days. Empty when no statement covers the period."
+    )
 
 
 class BankTransactionDto(BaseModel):

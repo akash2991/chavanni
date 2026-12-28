@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
-import type { ScopedReport } from "../hooks/useScopedReport";
+import type { RangedReport } from "../hooks/useRangedReport";
+import { NO_DATA, YEAR } from "../testRange";
 import { REALIZED_CARD_ID } from "./cards";
 import { NetWorthCard, Returns } from "./Headline";
 
@@ -13,12 +14,14 @@ const split = {
   sip_count: 3, sip_by_pattern_count: 1, lump_sum_count: 1, unknown_count: 0,
 };
 const MONEY: Contributions = {
+  range: YEAR,
   total: { split, sip_pct: "75.0", lump_sum_pct: "25.0", us_purchases_without_deposits: ["Ravi"] },
   mutual_funds: { rows: [], total: split },
   us_deposits: null,
   us_deposits_errors: [],
 };
 const NO_MONEY: Contributions = {
+  range: NO_DATA,
   total: { split: null, sip_pct: null, lump_sum_pct: null, us_purchases_without_deposits: [] },
   mutual_funds: null,
   us_deposits: null,
@@ -34,6 +37,8 @@ const row = {
   by_fy: { "2026-27": period("-300.00") } as Record<string, ReturnType<typeof period>>,
 };
 const SOLD: Realized = {
+  range: YEAR,
+  partial_fy: null,
   fys: ["2026-27"],
   current_fy: "2026-27",
   classes: [],
@@ -42,8 +47,8 @@ const SOLD: Realized = {
   stt_inr: null,
 };
 
-const report = <T,>(data: T | null, failed: string | null = null): ScopedReport<T> => ({
-  data, failed, retry: vi.fn(),
+const report = <T,>(data: T | null, failed: string | null = null): RangedReport<T> => ({
+  data, failed, retry: vi.fn(), loading: false, period: "1Y", setPeriod: vi.fn(),
 });
 const EXACT = { state: "exact", label: "Exact", note: null, link_path: null, reasons: [] };
 const DATA = {
@@ -70,8 +75,8 @@ const DATA = {
 
 const onDetails = vi.fn();
 const headline = (
-  contributions: ScopedReport<Contributions>,
-  realized: ScopedReport<Realized>,
+  contributions: RangedReport<Contributions>,
+  realized: RangedReport<Realized>,
   privacy = false,
   data: object = {}
 ) => (
@@ -94,6 +99,59 @@ const tile = (name: string) => screen.getByRole("group", { name }).textContent;
 
 afterEach(cleanup);
 
+const doubt = (...reasons: [string, string][]) => ({
+  state: "estimated", label: "Estimated", note: null, link_path: null,
+  reasons: reasons.map(([label, note]) => ({
+    code: label, label, note, count: 1, value: null, value_unknown: true, link_path: null,
+  })),
+});
+const card = (data: object, privacy = false) =>
+  render(
+    <NetWorthCard
+      data={{ ...DATA, bank: { value: "30000.00", old_value: null, accounts: [], starts: [], gaps: [] }, ...data }}
+      panId=""
+      privacy={privacy}
+    />
+  );
+
+describe("The headline's one mark", () => {
+  it("says once why net worth and its change are uncertain, and what each counts", () => {
+    const { container } = card({
+      net_worth_quality: doubt(["Old price", "1 item affected."], ["Old bank balance", "Ravi's bank."]),
+      day_change_quality: doubt(["Old price", "1 item affected."]),
+    });
+    expect(container.textContent!.match(/Estimated/g)).toHaveLength(1);
+    expect(container.textContent).toContain("▼ −₹1,200 (−0.5%)in a day");
+    expect(container.textContent).not.toMatch(/covers|Includes/);
+    fireEvent.click(screen.getByRole("button", { name: "Explain net worth and its change in a day: Estimated" }));
+    const said = document.body.textContent!;
+    expect(said.match(/Old price/g)).toHaveLength(1);
+    expect(said).toContain("Old bank balance (only net worth): Ravi's bank.");
+    expect(said).toContain("It covers 3 of 4 holdings, at prices of 24 Dec");
+    expect(said).toContain("₹30,000 is in them. Gain and returns leave it out.");
+    expect(said).toContain("Cash at US brokers: ₹9,000.");
+  });
+
+  it("calls it today's only when every price is today's", () => {
+    expect(card({ day_change_dates: ["2026-12-28"] }).container.textContent).toContain("today");
+    cleanup();
+    const { container } = card({ day_change_dates: ["2026-12-24", "2026-12-28"] });
+    expect(container.textContent).toContain("in a day");
+    expect(container.textContent).not.toContain("today");
+  });
+
+  it("explains without a doubt too, says why no change is known, and hides amounts", () => {
+    const none = { day_change: null, day_change_pct: null, day_change_dates: [], day_change_holdings_count: 0 };
+    const { container } = card(none, true);
+    expect(container.textContent).toContain("—Change in a day isn't known");
+    expect(container.textContent).not.toContain("Estimated");
+    fireEvent.click(screen.getByRole("button", { name: "Explain net worth and its change in a day" }));
+    expect(document.body.textContent).toContain("no holding has prices for two days to compare");
+    expect(document.body.textContent).toContain("Bank accounts:");
+    expect(document.body.textContent).not.toMatch(/₹\s?\d/);
+  });
+});
+
 describe("Net worth and returns", () => {
   it("tells gain on what is held apart from profit on what was sold", () => {
     render(headline(report(MONEY), report(SOLD)));
@@ -101,7 +159,8 @@ describe("Net worth and returns", () => {
     expect(tile("Gain on what you hold")).toContain("▲ +₹50,000 (+25.0%)");
     expect(tile("Gain on what you hold")).toContain("₹2,00,000 paid");
     expect(tile("Profit on what you sold")).toContain("▲ +₹12,500");
-    expect(tile("Profit on what you sold")).toContain("This year (FY 2026-27): ▼ −₹300");
+    expect(tile("Profit on what you sold")).toContain("28 Dec 2025 to 28 Dec 2026");
+    expect(screen.getByRole("group", { name: "Date range: Profit on what you sold" })).toBeTruthy();
     expect(tile("Profit on what you sold")).toContain("2 sales are left out");
     expect(tile("Return on your money (XIRR)")).toContain("+11.2% p.a.");
     expect(tile("Money put in")).toContain("₹20,000");
@@ -127,7 +186,7 @@ describe("Net worth and returns", () => {
     const { container } = render(
       headline(
         report({ ...NO_MONEY, us_deposits_errors: ["Deposit 3: date is in the future."] }),
-        report({ ...SOLD, total: null }),
+        report({ ...SOLD, range: NO_DATA, total: null }),
         false,
         {
           net_worth: null, day_change: null, day_change_pct: null, total_gain: null,

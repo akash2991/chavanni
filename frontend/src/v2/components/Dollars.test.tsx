@@ -4,8 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
 import { CurrencyContext, type CurrencyView } from "../lib/currency";
 import { AssetTypes } from "./AssetTypes";
-import { CashflowChart } from "./Charts";
+import { CashflowChart } from "./FlowCharts";
 import { HoldingList } from "./HoldingList";
+import { YEAR } from "../testRange";
 
 vi.mock("../../charts/LedgerChart", () => ({ LedgerChart: () => null }));
 
@@ -94,7 +95,10 @@ describe("US holdings on the new Summary", () => {
     const errors = basis === "unknown" ? ["Deposit 3: date is in the future."] : [];
     const { container } = render(
       <CashflowChart
-        data={{ ...data, us_cashflow_basis: basis, us_cashflow_errors: errors } as typeof data}
+        report={{
+          data: { range: YEAR, months: [], net: null, us_cashflow_basis: basis, us_cashflow_errors: errors },
+          failed: null, retry: vi.fn(), loading: false, period: "1Y", setPeriod: vi.fn(),
+        }}
         privacy={false}
         themeKey="t"
       />

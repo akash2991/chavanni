@@ -1,8 +1,8 @@
 """Does every investment have its bank payment, and every investment payment its record?
 
-Investment movements come from the ledger (mutual funds, deposits, EPF withdrawals, dividends), the saved
-deposits to a US broker, and the saved transfers to a share broker. They are matched with bank
-payments by exact amount only, then by reference, owner and nearest date inside a window. One
+Investment movements come from the ledger (mutual funds, deposits, EPF withdrawals, dividends, PMS
+accounts), the saved deposits to a US broker, and the saved transfers to a share broker. They are
+matched with bank payments by exact amount only, then by reference, owner and nearest date inside a window. One
 payment may cover several purchases and several payments one purchase, when the sum is exact. Equal
 candidates are never chosen between: they are Ambiguous until a person links them. Last, a payment
 the bank gives no reason for is matched by its amount and date alone, when that amount is unusual.
@@ -32,6 +32,7 @@ from chavanni.core.bank.providers import (
     DIVIDEND_NAME,
     MUTUAL_FUND_NAME,
     OTHER_NAME,
+    PMS_NAME,
     PROVIDENT_NAME,
     house_of,
     house_paid,
@@ -39,6 +40,7 @@ from chavanni.core.bank.providers import (
 from chavanni.core.bank.store import covers
 from chavanni.core.broker_deposits import BrokerDepositsError, load_broker_deposits
 from chavanni.core.clock import indian_fy
+from chavanni.core.ledger.asset_types import PMS
 from chavanni.core.ledger.cash import DEPOSIT_TDS_KEY, FIXED_DEPOSIT_KIND
 from chavanni.core.ledger.engine import event_facts
 from chavanni.core.ledger.fixed_deposits import deposit_terms
@@ -60,6 +62,9 @@ WINDOWS: dict[tuple[str, str], tuple[int, int]] = {
     (cat.DIVIDENDS, cat.IN): (5, 100),
     # The passbook has the day a claim was settled; the bank gets the money within days.
     (cat.PROVIDENT, cat.IN): (3, 10),
+    # A portfolio manager counts money from the day it can invest it, and sells before it pays out.
+    (cat.OTHER_INVESTMENT, cat.OUT): (7, 7),
+    (cat.OTHER_INVESTMENT, cat.IN): (3, 15),
 }
 # Without a reference, a payment by another member is taken as theirs only when the owner's own
 # statements show they didn't pay, or when nobody else has this amount this near.
@@ -251,6 +256,7 @@ _LEDGER_PROVIDERS = {
     cat.DEPOSITS: DEPOSIT_NAME,
     cat.DIVIDENDS: DIVIDEND_NAME,
     cat.PROVIDENT: PROVIDENT_NAME,
+    cat.OTHER_INVESTMENT: PMS_NAME,
 }
 
 
@@ -288,6 +294,12 @@ def _event_movement(ledger: Ledger, ev: LedgerEvent) -> Movement | None:
     elif ev.event_type == "WITHDRAWAL" and kind == "epf":
         # An employer pays contributions out of the salary, so they never cross the bank.
         channel, direction, amount = cat.PROVIDENT, cat.IN, ev.amount
+    elif ev.event_type in ("BUY", "SELL") and inst.asset_type == PMS:
+        buying = ev.event_type == "BUY"
+        if buying and not event_facts(ledger, ev).cost_known:
+            return None
+        channel, direction = cat.OTHER_INVESTMENT, cat.OUT if buying else cat.IN
+        amount = ev.amount + ev.fees if buying else ev.amount - ev.fees
     elif ev.event_type == "DIVIDEND":
         channel, direction, amount = cat.DIVIDENDS, cat.IN, ev.amount
     else:
@@ -458,6 +470,11 @@ class _Matcher:
             return False
         # A payment to one share broker is never a deposit with another.
         if m.channel == cat.BROKER and m.provider.casefold() != p.provider.casefold():
+            return False
+        # Money for a portfolio manager is the holder's own, and never pays NPS, which is also "other".
+        if m.channel == cat.OTHER_INVESTMENT and (
+            p.first.account.owner_id != m.owner_id or p.provider not in (m.provider, OTHER_NAME)
+        ):
             return False
         if (p.first.id, m.key) in self.rejected:
             return False

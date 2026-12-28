@@ -3,8 +3,12 @@ import type { components } from "../../../../api/schema";
 import { dateAxis } from "../../../../charts/dateAxis";
 import { LedgerChart } from "../../../../charts/LedgerChart";
 import { currencySymbol } from "../../../../lib/manualEntry";
+import { LoadError } from "../../../components/LoadError";
+import { PanelRange, rangeText } from "../../../components/PanelRange";
+import { useRangedReport } from "../../../hooks/useRangedReport";
 import { fromRupees, pastAmountsNote, rupeeSymbol, tableRupees, useCurrency } from "../../../lib/currency";
 
+type PriceHistoryResponse = components["schemas"]["PriceHistoryResponse"];
 type HoldingDetailResponse = components["schemas"]["HoldingDetailResponse"];
 
 export const HoldingDetailPriceChart: React.FC<{
@@ -13,15 +17,21 @@ export const HoldingDetailPriceChart: React.FC<{
   themeKey: string;
 }> = ({ detail, privacy, themeKey }) => {
   const view = useCurrency();
+  const report = useRangedReport<PriceHistoryResponse>(
+    "price",
+    detail.price_history.length > 1 ? `/api/price-history/${detail.holding.instrument_id}` : null,
+    detail
+  );
+  const history = useMemo(() => report.data?.prices ?? [], [report.data]);
   const currency = (detail.holding.currency || "INR").toUpperCase();
   // A foreign holding's own prices, unless everything is switched to rupees.
   const ownPrices =
     currency !== "INR" &&
     view.choice !== "INR" &&
-    detail.price_history.every((p) => p.native_price != null);
+    history.every((p) => p.native_price != null);
   const symbol = ownPrices ? currencySymbol(currency) : rupeeSymbol(view);
   const detailPriceOption = useMemo(() => {
-    const hist = detail?.price_history || [];
+    const hist = history;
     return (tokens: ReturnType<typeof import("../../../../charts/theme").readChartTokens>) => {
       const areaGrad = {
         type: "linear" as const,
@@ -58,7 +68,8 @@ export const HoldingDetailPriceChart: React.FC<{
           {
             name: "Price / NAV",
             type: "line" as const,
-            showSymbol: false,
+            // One price alone has no line to show.
+            showSymbol: hist.length === 1,
             lineStyle: { color: tokens.main, width: 2 },
             areaStyle: { color: areaGrad },
             data: hist.map((p) => [
@@ -71,24 +82,28 @@ export const HoldingDetailPriceChart: React.FC<{
         ],
       };
     };
-  }, [detail, privacy, ownPrices, symbol, view]);
+  }, [history, privacy, ownPrices, symbol, view]);
 
   if (detail.price_history.length <= 1) return null;
-  const firstDay = detail.price_history[0].as_of;
+  if (report.failed) {
+    return <LoadError title="Prices couldn't be loaded" message={report.failed} onRetry={report.retry} />;
+  }
+  const firstDay = history[0]?.as_of ?? "";
   const adjusted = detail.corporate_actions.some(
-    (ca) => ["SPLIT", "BONUS"].includes(ca.action_kind) && ca.ex_date > firstDay,
+    (ca) => ["SPLIT", "BONUS"].includes(ca.action_kind) && firstDay && ca.ex_date > firstDay,
   );
   return (
             <LedgerChart
               title="Price / NAV history"
-              subtitle={`In ${symbol}${ownPrices ? "" : pastAmountsNote(view)}${adjusted ? " · Adjusted for splits and bonuses" : ""}`}
+              subtitle={`${report.data ? `${rangeText(report.data.range)} · ` : ""}In ${symbol}${ownPrices ? "" : pastAmountsNote(view)}${adjusted ? " · Adjusted for splits and bonuses" : ""}`}
               ariaSummary="Historical price chart"
               height={170}
               themeKey={`${themeKey}-${privacy}`}
+              headerExtra={<PanelRange of="Price / NAV history" range={report} />}
+              emptyMessage={report.data ? "No price in this period." : "Loading…"}
               buildOption={detailPriceOption}
               tableHeaders={["Date", `Price (${symbol})`, "Source"]}
-              tableRows={detail.price_history
-                .slice(-20)
+              tableRows={[...history]
                 .reverse()
                 .map((p) => [
                   p.as_of,

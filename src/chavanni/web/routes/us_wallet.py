@@ -4,21 +4,29 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from chavanni.core.analytics.date_range import date_range
 from chavanni.core.clock import today_ist
 from chavanni.core.ledger.engine import compute_holdings
 from chavanni.core.ledger.models import ZERO, Ledger
-from chavanni.core.ledger.us_wallet import UsWallet, WalletEntry, wallets_in_scope
+from chavanni.core.ledger.us_wallet import (
+    UsWallet,
+    WalletEntry,
+    WalletTotals,
+    wallet_totals,
+    wallets_in_scope,
+)
 from chavanni.core.log_redaction import redact_text
 from chavanni.core.rounding import to_paisa
 from chavanni.web.auth import require_full_session
 from chavanni.web.presenters import _scope_pan
-from chavanni.web.routes.common import DbDep, get_config, get_ledger_cache
+from chavanni.web.routes.common import DbDep, PeriodQuery, get_config, get_ledger_cache, range_dto
 from chavanni.web.routes.contributions import _in_family_order, _owner_fields
 from chavanni.web.schemas import (
     SqliteId,
     UsWalletCashDto,
     UsWalletDto,
     UsWalletEntryDto,
+    UsWalletPartsDto,
     UsWalletsResponse,
     UsWalletStatementResponse,
 )
@@ -28,7 +36,6 @@ router = APIRouter()
 
 def _wallet_dto(ledger: Ledger, w: UsWallet) -> UsWalletDto:
     fx = ledger.fx_store.lookup("USD", ledger.as_of) if ledger.fx_store is not None else None
-    t = w.totals
     return UsWalletDto(
         **_owner_fields(ledger, w.owner_pan),
         broker=redact_text(w.broker),
@@ -42,15 +49,13 @@ def _wallet_dto(ledger: Ledger, w: UsWallet) -> UsWalletDto:
             UsWalletCashDto(instrument_id=c.instrument_id, name=redact_text(c.name))
             for c in w.replaced
         ],
-        **{
-            name: f"{to_paisa(getattr(t, name)):.2f}"
-            for name in (
-                "deposited", "sold", "dividends", "tax_withheld", "interest", "bought", "fees",
-                "withdrawn",
-            )
-        },
+        **_parts(w.totals),
         entry_count=len(w.entries),
     )
+
+
+def _parts(t: WalletTotals) -> dict[str, str]:
+    return {n: f"{to_paisa(getattr(t, n)):.2f}" for n in UsWalletPartsDto.model_fields}
 
 
 def _entry_dto(e: WalletEntry) -> UsWalletEntryDto:
@@ -120,8 +125,9 @@ def get_us_wallet_statement(
     instrument_id: SqliteId,
     limit: int = Query(default=25, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
+    period: PeriodQuery = "ALL",
 ) -> UsWalletStatementResponse:
-    """What moved one wallet's dollars, latest first, with the balance after each entry."""
+    """What moved one wallet's dollars in a period, latest first, with the balance after each entry."""
     require_full_session(request, conn, get_config(request))
     pan = _scope_pan(conn, pan_id)
     ledger = get_ledger_cache(request).get(today_ist())
@@ -131,8 +137,13 @@ def get_us_wallet_statement(
     )
     if wallet is None:
         raise HTTPException(status_code=404, detail="No US wallet for this person and broker.")
-    latest_first = wallet.entries[::-1]
+    days = date_range(period, today_ist())
+    latest_first = [e for e in wallet.entries[::-1] if days.has(e.day)]
+    before = [e for e in wallet.entries if days.start is not None and e.day < days.start]
     return UsWalletStatementResponse(
         entries=[_entry_dto(e) for e in latest_first[offset : offset + limit]],
         total_count=len(latest_first),
+        range=range_dto(days, wallet.entries[0].day),
+        opening=f"{to_paisa(before[-1].balance):.2f}" if before else None,
+        parts=UsWalletPartsDto(**_parts(wallet_totals(latest_first))),
     )

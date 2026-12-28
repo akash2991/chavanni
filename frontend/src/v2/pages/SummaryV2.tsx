@@ -1,17 +1,16 @@
 import React, { Suspense, useState } from "react";
 import type { components } from "../../api/schema";
 import { LoadError } from "../components/LoadError";
-import { OverviewPluginCards } from "../../components/overview/OverviewPluginCards";
 import { UpdateNotice } from "../../components/overview/UpdateNotice";
 import { Button } from "../../components/ui";
 import { ChevronDown, ChevronRight } from "../../components/ui/icons";
 import { useLoaded } from "../hooks/useLoaded";
-import { useScopedReport } from "../hooks/useScopedReport";
+import { useRangedReport, type RangeChoice } from "../hooks/useRangedReport";
 import { ASSET_BUCKETS, METAL_BUCKETS } from "../lib/buckets";
 import type { OverviewPageProps as OriginalProps } from "../../pages/OverviewPage";
 import type { OverviewNavigate } from "../lib/navigate";
 import { AssetTypes } from "../components/AssetTypes";
-import { CashflowChart, NetWorthChart, RealizedChart } from "../components/Charts";
+import { NetWorthChart } from "../components/Charts";
 import { NetWorthCard, Returns } from "../components/Headline";
 import { HoldingList } from "../components/HoldingList";
 import { Liquids } from "../components/Liquids";
@@ -19,20 +18,33 @@ import { People } from "../components/People";
 import { DataAgeProvider } from "../components/UpdatedOn";
 
 // Only an empty portfolio needs these.
+const OverviewPluginCards = React.lazy(() =>
+  import("../../components/overview/OverviewPluginCards").then((m) => ({ default: m.OverviewPluginCards }))
+);
 const OverviewOnboarding = React.lazy(() =>
   import("../adapted/components/overview/OverviewOnboarding").then((m) => ({ default: m.OverviewOnboarding }))
 );
 const OverviewSectionEmpty = React.lazy(() =>
   import("../adapted/components/overview/OverviewSectionEmpty").then((m) => ({ default: m.OverviewSectionEmpty }))
 );
+// Below the first screen, so they load after it.
+const CashflowChart = React.lazy(() => import("../components/FlowCharts").then((m) => ({ default: m.CashflowChart })));
+const RealizedChart = React.lazy(() => import("../components/FlowCharts").then((m) => ({ default: m.RealizedChart })));
 const MoreCards = React.lazy(() => import("../components/MoreCards"));
 
+type CashflowsResponse = components["schemas"]["CashflowsResponse"];
 type ContributionsResponse = components["schemas"]["ContributionsResponse"];
 type RealizedProfitResponse = components["schemas"]["RealizedProfitResponse"];
 type LiquidsResponse = components["schemas"]["LiquidsResponse"];
+type PeopleTrendsResponse = components["schemas"]["PeopleTrendsResponse"];
 type SummaryV2Response = components["schemas"]["SummaryV2Response"];
 
-export interface SummaryV2Props extends Omit<OriginalProps, "onOpenManual" | "onSyncAll" | "syncing" | "onNavigate"> {
+export interface SummaryV2Props extends Omit<
+  OriginalProps,
+  "onOpenManual" | "onSyncAll" | "syncing" | "onNavigate" | "selectedPeriod" | "onSelectPeriod"
+> {
+  /** Of the net worth chart, whose figures come with the page's own data. */
+  range: RangeChoice;
   onNavigate: OverviewNavigate;
   panId: string;
   bucket: string;
@@ -95,17 +107,25 @@ const Filled: React.FC<SummaryV2Props> = ({
   bucket,
   privacy,
   themeKey,
-  selectedPeriod,
-  onSelectPeriod,
+  range,
   onNavigate,
   pluginsRefresh,
   onSelectBucket,
 }) => {
   const [more, setMore] = useState(savedMore);
   const [goTo, setGoTo] = useState<{ cardId: string } | null>(null);
-  const scope = { panId, bucket, refreshToken: data, wanted: true };
-  const contributions = useScopedReport<ContributionsResponse>({ path: "/api/contributions", ...scope });
-  const realized = useScopedReport<RealizedProfitResponse>({ path: "/api/realized-profit", ...scope });
+  const scope = new URLSearchParams({ bucket });
+  if (panId) scope.set("pan_id", panId);
+  // Each panel asks for its own dates. The server works the same ones out only once.
+  const contributions = useRangedReport<ContributionsResponse>("put_in", `/api/contributions?${scope}`, data);
+  const realized = useRangedReport<RealizedProfitResponse>("sold", `/api/realized-profit?${scope}`, data);
+  const soldByYear = useRangedReport<RealizedProfitResponse>("sold_by_year", `/api/realized-profit?${scope}`, data);
+  const cashflows = useRangedReport<CashflowsResponse>("cash_flows", `/api/cashflows?${scope}`, data);
+  const lines = useRangedReport<PeopleTrendsResponse>(
+    "people",
+    panId ? null : `/api/people-trends?bucket=${encodeURIComponent(bucket)}`,
+    data
+  );
   const qs = new URLSearchParams({ bucket, filters: FILTERS });
   if (panId) qs.set("pan_id", panId);
   const breakdown = useLoaded<SummaryV2Response>(`/api/summary-v2?${qs}`, data);
@@ -133,8 +153,7 @@ const Filled: React.FC<SummaryV2Props> = ({
         <NetWorthCard data={data} panId={panId} privacy={privacy} />
         <NetWorthChart
           data={data}
-          selectedPeriod={selectedPeriod}
-          onSelectPeriod={onSelectPeriod}
+          range={range}
           themeKey={themeKey}
           privacy={privacy}
           onNavigate={onNavigate}
@@ -168,6 +187,7 @@ const Filled: React.FC<SummaryV2Props> = ({
           people={people}
           holders={holders}
           noOwner={breakdown.data?.no_owner_net_worth ?? null}
+          lines={lines}
           privacy={privacy}
           onOpen={(id) => onNavigate("holdings", { panId: id })}
         />
@@ -180,8 +200,10 @@ const Filled: React.FC<SummaryV2Props> = ({
         onSelectBucket={onSelectBucket}
       />
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
-        <CashflowChart data={data} themeKey={themeKey} privacy={privacy} />
-        <RealizedChart report={realized} themeKey={themeKey} privacy={privacy} />
+        <Suspense fallback={<div className="h-64" />}>
+          <CashflowChart report={cashflows} themeKey={themeKey} privacy={privacy} />
+          <RealizedChart report={soldByYear} themeKey={themeKey} privacy={privacy} />
+        </Suspense>
       </div>
       <HoldingList
         title="Largest holdings"
@@ -215,8 +237,7 @@ const Filled: React.FC<SummaryV2Props> = ({
           >
             <MoreCards
               data={data}
-              contributions={contributions}
-              realized={realized}
+              scope={scope.toString()}
               privacy={privacy}
               pluginsRefresh={pluginsRefresh}
               onNavigate={onNavigate}

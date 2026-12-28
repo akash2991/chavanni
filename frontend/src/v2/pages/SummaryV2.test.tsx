@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
+import { NO_DATA, YEAR } from "../testRange";
 import { SummaryV2, type SummaryV2Props } from "./SummaryV2";
 
 vi.mock("../../charts/LedgerChart", () => ({
@@ -33,9 +34,9 @@ const person = (label: string, net_worth: string | null, share_pct: string | nul
   net_worth_quality: net_worth ? EXACT : { ...EXACT, state: "unknown", label: "No price", note: "Sync prices.", reasons: [{ code: "x", label: "No price", note: "n", count: 1, value: null, value_unknown: true, link_path: null }] },
   total_gain: null, total_gain_pct: null, gain_quality: EXACT,
   xirr_pct: null, xirr_annualised: true, xirr_quality: EXACT,
-  trend: [{ as_of: "2026-01-01", value: "10.00" }, { as_of: "2026-12-28", value: "20.00" }],
 });
 
+const LINE = [{ as_of: "2026-01-01", value: "10.00" }, { as_of: "2026-12-28", value: "20.00" }];
 const part = (over: object) => ({
   pan_id: null, instrument_id: null, market_value: null, share_pct: null,
   unrealized_gain: null, unrealized_gain_pct: null, ...over,
@@ -73,11 +74,14 @@ beforeEach(() => {
   localStorage.clear();
   fetched.length = 0;
   answers = {
+    "/api/people-trends": { range: YEAR, trends: { "id-Asha": LINE, "id-Ravi": LINE } },
+    "/api/cashflows": { range: NO_DATA, months: [], net: null, us_cashflow_basis: null, us_cashflow_errors: [] },
     "/api/contributions": {
+      range: NO_DATA,
       total: { split: null, sip_pct: null, lump_sum_pct: null, us_purchases_without_deposits: [] },
       mutual_funds: null, us_deposits: null, us_deposits_errors: [],
     },
-    "/api/realized-profit": { fys: [], current_fy: "2026-27", classes: [], total: null, holdings: [], stt_inr: null },
+    "/api/realized-profit": { range: NO_DATA, partial_fy: null, fys: [], current_fy: "2026-27", classes: [], total: null, holdings: [], stt_inr: null },
     "/api/summary-v2": {
       people: [person("Asha", "400000.00", "100.0"), person("Ravi", null, null)],
       bank_holders: [{ label: "Ravi HUF", net_worth: "5000.00", share_pct: "1.2" }],
@@ -102,11 +106,11 @@ afterEach(() => {
 });
 
 const actions = {
-  onSelectBucket: vi.fn(), onNavigate: vi.fn(), onSelectPeriod: vi.fn(),
+  onSelectBucket: vi.fn(), onNavigate: vi.fn(),
   onEnterSample: vi.fn(), onDismissNote: vi.fn(),
 };
 const props = (over: Partial<SummaryV2Props> = {}): SummaryV2Props => ({
-  data: DATA, panId: "", bucket: "all", privacy: false, themeKey: "t", selectedPeriod: "1Y",
+  data: DATA, panId: "", bucket: "all", privacy: false, themeKey: "t", range: { period: "1Y", setPeriod: vi.fn() },
   ...actions, ...over,
 });
 const more = () => screen.getByRole("button", { name: "More" });
@@ -118,7 +122,7 @@ describe("SummaryV2", () => {
     expect(card.textContent).toContain("—");
     expect(card.textContent).toContain("No price");
     expect(card.textContent).not.toContain("₹0");
-    expect(within(card).getByRole("img", { name: "Ravi's net worth over the past year" })).toBeTruthy();
+    expect(await within(card).findByRole("img", { name: "Ravi's net worth, 28 Dec 2025 to 28 Dec 2026" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show as table: By person" }));
     const people = screen.getByRole("table", { name: "By person" });
     const ravi = within(people).getByRole("button", { name: "Ravi: open Holdings" }).closest("tr");
@@ -138,11 +142,10 @@ describe("SummaryV2", () => {
   });
 
   it("says when a person has no past values, instead of drawing a line", async () => {
-    const asha = { ...person("Asha", "400000.00", "100.0"), trend: [] };
-    answers["/api/summary-v2"] = { people: [asha, person("Ravi", null, null)], no_owner_net_worth: null, asset_type_filters: {}, asset_type_splits: {} };
+    answers["/api/people-trends"] = { range: YEAR, trends: { "id-Asha": [], "id-Ravi": LINE } };
     render(<SummaryV2 {...props()} />);
     const card = await screen.findByRole("group", { name: "Asha" });
-    expect(within(card).getByText("No past values yet")).toBeTruthy();
+    expect(await within(card).findByText("No values in this period")).toBeTruthy();
     expect(within(card).queryByRole("img")).toBeNull();
   });
 
@@ -155,6 +158,7 @@ describe("SummaryV2", () => {
       by_fy: { "2026-27": period("1200.00", 1), "2024-25": period("-300.00") },
     };
     const sold = {
+      range: YEAR, partial_fy: null,
       fys: ["2026-27", "2024-25"], current_fy: "2026-27", classes: [], holdings: [], stt_inr: null,
       total: { key: "total", label: "Total", row, members: [] },
     };
@@ -221,8 +225,10 @@ describe("SummaryV2", () => {
     const { rerender } = render(<SummaryV2 {...props()} />);
     const total = await screen.findByRole("group", { name: "Total liquids" });
     expect(total.textContent).toContain("₹70,000");
-    expect(total.textContent).toContain("Includes 1 old bank balance, the oldest from 31 Mar");
-    expect(total.textContent).toContain("Sample Bank ••2222 has no statement");
+    expect(total.textContent).toContain("Incomplete · 1 old balance");
+    fireEvent.click(within(total).getByRole("button", { name: "Explain total liquids" }));
+    expect(document.body.textContent).toContain("It includes 1, the oldest from 31 Mar");
+    expect(document.body.textContent).toContain("Sample Bank ••2222 has no statement");
     const bank = screen.getByRole("group", { name: "Bank" });
     expect(bank.textContent).toContain("Made Up HUF₹50,000");
     expect(bank.textContent).toContain("Sample Bank ••2222—No statement");
@@ -234,7 +240,7 @@ describe("SummaryV2", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show as table: Liquids" }));
     const row = within(screen.getByRole("table", { name: "Liquids" })).getByText("Made Up HUF").closest("tr");
     expect(row?.textContent).toContain("None");
-    expect(screen.getByText(/Includes 1 old bank balance/)).toBeTruthy();
+    expect(screen.getByText(/Incomplete · 1 old balance/)).toBeTruthy();
     // Bank money has no asset type.
     rerender(<SummaryV2 {...props({ bucket: "nps" })} />);
     expect(screen.queryByRole("heading", { name: "Liquids" })).toBeNull();
