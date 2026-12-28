@@ -7,14 +7,18 @@ import type { RangeChoice } from "../../hooks/useRangedReport";
 import { LoadError } from "../LoadError";
 import { PanelRange, rangeText } from "../PanelRange";
 import { Rupees } from "../bank/bankShared";
-import { type BankOverview, digitsHidden, payeeText } from "../bank/bankText";
+import { type BankOverview, digitsHidden, HIDDEN, payeeText } from "../bank/bankText";
 import { type Explained, PaymentDetail, type PaymentActions } from "../bank/PaymentDetail";
-import { type Insurance, type InsuranceRow, type InsuranceType, type Kind, KINDS, typeLabel, TYPES, whatText } from "./insuranceText";
+import { ClaimForm } from "./ClaimForm";
+import { type Claim, type Insurance, type InsuranceRow, type InsuranceType, type Kind, KINDS, typeLabel, TYPES, whatText } from "./insuranceText";
 
-type Common = PaymentActions & { privacy: boolean; token: unknown };
+type Common = PaymentActions & { privacy: boolean; token: unknown; claims: Claim[]; people: Insurance["people"] };
 
 /** The bank payment behind a row, as Bank shows it, with what it is for insurance. */
-const Opened: React.FC<{ row: InsuranceRow } & Common> = ({ row, privacy, token, ...actions }) => {
+const Opened: React.FC<{ row: InsuranceRow } & Common> = ({ row, privacy, token, claims, people, ...actions }) => {
+  const [recording, setRecording] = useState(false);
+  const claim = claims.find((c) => c.id === row.claim_id);
+  const person = people.find((p) => p.label === row.owner_label) ?? people[0];
   const payment = useLoaded<Explained>(`/api/bank/transactions/${row.txn_id}`, token);
   // Its categories and names; the period changes only its totals.
   const overview = useLoaded<BankOverview>("/api/bank/overview?period=latest", token);
@@ -24,7 +28,7 @@ const Opened: React.FC<{ row: InsuranceRow } & Common> = ({ row, privacy, token,
   return (
     <div className="space-y-3 border-t border-rule bg-surface-sunken px-4 py-3 text-sm sm:pl-8">
       <div className="grid grid-cols-1 gap-2 sm:max-w-lg sm:grid-cols-2">
-        {row.direction === "in" && (
+        {row.direction === "in" && row.claim_id === null && (
           <Field label="What it is">
             <Select<Kind>
               label={`What it is: ${about}`}
@@ -59,6 +63,21 @@ const Opened: React.FC<{ row: InsuranceRow } & Common> = ({ row, privacy, token,
           </Button>
         </div>
       )}
+      {row.claim_id !== null && <p>Linked to a claim{claim && <>: {privacy ? HIDDEN : claim.about}, claimed <Rupees value={claim.amount} privacy={privacy} /></>}.</p>}
+      {row.what === "claim" && row.claim_id === null && person && (recording ? (
+        <ClaimForm
+          start={{
+            pan_id: person.pan_id, type: row.type, insurer: row.insurer, about: "", day: row.day, amount: null,
+            status: "paid", payments: [row.txn_id!],
+          }}
+          people={people} decisions={decisions} onClose={() => setRecording(false)}
+        />
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-ink-muted">Claimed —. No claim is recorded for it.</p>
+          <Button size="sm" onClick={() => setRecording(true)}>Record its claim</Button>
+        </div>
+      ))}
       {failed && <LoadError title="The bank payment couldn't be loaded" message={failed} onRetry={() => { payment.retry(); overview.retry(); }} />}
       {!failed && !(payment.data && overview.data) && <p role="status" className="text-ink-muted">Loading the bank payment…</p>}
       {payment.data && overview.data && <PaymentDetail payment={payment.data} data={overview.data} privacy={privacy} {...actions} />}

@@ -1475,6 +1475,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bank/insurance/claims": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save Claim
+         * @description Record a claim, or change it. Its payments must be money from an insurer.
+         */
+        post: operations["save_claim_api_bank_insurance_claims_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bank/insurance/claims/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove Claim
+         * @description Forget a claim. Its bank payments stay.
+         */
+        post: operations["remove_claim_api_bank_insurance_claims_remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bank/family-rent": {
         parameters: {
             query?: never;
@@ -6157,6 +6197,47 @@ export interface components {
             /** Slab Gain After */
             slab_gain_after: string;
         };
+        /** ClaimIdRequest */
+        ClaimIdRequest: {
+            /** Id */
+            id: number;
+        };
+        /**
+         * ClaimRequest
+         * @description A claim as a whole: with an `id` it replaces that one, its payments too.
+         */
+        ClaimRequest: {
+            /** Id */
+            id?: number | null;
+            /** Pan Id */
+            pan_id: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "health" | "car" | "term" | "lic" | "other";
+            /** Insurer */
+            insurer: string;
+            /** About */
+            about: string;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Amount */
+            amount?: number | string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "sent" | "part_paid" | "paid" | "refused";
+            /**
+             * Payments
+             * @description The bank payments that answered it.
+             */
+            payments?: number[];
+        };
         /**
          * ClassPreviewResponse
          * @description Which sales change if a choice is saved, and by how much. Nothing is saved by asking.
@@ -10498,6 +10579,58 @@ export interface components {
              */
             clear: boolean;
         };
+        /** InsuranceClaimDto */
+        InsuranceClaimDto: {
+            /** Id */
+            id: number;
+            /** Owner Id */
+            owner_id: string;
+            /** Owner Label */
+            owner_label: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "health" | "car" | "term" | "lic" | "other";
+            /** Insurer */
+            insurer: string;
+            /** About */
+            about: string;
+            /** Day */
+            day: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "sent" | "part_paid" | "paid" | "refused";
+            /**
+             * Amount
+             * @description Null when the amount claimed isn't known.
+             */
+            amount: string | null;
+            /**
+             * Received
+             * @description Null while no bank payment is linked.
+             */
+            received: string | null;
+            /**
+             * Waiting
+             * @description What may still come; null when the amount claimed isn't known.
+             */
+            waiting: string | null;
+            /**
+             * Less
+             * @description How much less than claimed a settled claim brought.
+             */
+            less: string | null;
+            /** Payments */
+            payments: components["schemas"]["InsurancePaymentDto"][];
+            /**
+             * Suggested
+             * @description Payments that may belong to it. None of them is counted.
+             */
+            suggested: components["schemas"]["InsurancePaymentDto"][];
+        };
         /** InsuranceCostDto */
         InsuranceCostDto: {
             /** Monthly */
@@ -10663,6 +10796,11 @@ export interface components {
             /** By Hand */
             by_hand: components["schemas"]["HandPremiumDto"][];
             /**
+             * Claims
+             * @description All of them, newest first.
+             */
+            claims: components["schemas"]["InsuranceClaimDto"][];
+            /**
              * People
              * @description Whom a premium can be entered for.
              */
@@ -10712,6 +10850,11 @@ export interface components {
             chosen: boolean;
             /** Insurer */
             insurer: string;
+            /**
+             * Claim Id
+             * @description The claim it answers, as a person linked it.
+             */
+            claim_id: number | null;
         };
         /**
          * InsuranceSumDto
@@ -19598,6 +19741,72 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["HandPremiumIdRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankDoneResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_claim_api_bank_insurance_claims_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClaimRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankDoneResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_claim_api_bank_insurance_claims_remove_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClaimIdRequest"];
             };
         };
         responses: {

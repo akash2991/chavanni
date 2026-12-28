@@ -10,6 +10,7 @@ import { ByHand } from "../components/insurance/ByHand";
 import {
   fitsWhat, type Insurance, type InsuranceType, typeLabel, TYPES, type What, WHATS,
 } from "../components/insurance/insuranceText";
+import { Claims } from "../components/insurance/Claims";
 import { NeedsType } from "../components/insurance/NeedsType";
 import { Payments } from "../components/insurance/Payments";
 import { Policies } from "../components/insurance/Policies";
@@ -114,7 +115,15 @@ export const InsurancePage: React.FC<{
               <Policies name="Type not known" policies={unknown} privacy={privacy} decisions={decisions} />
             </section>
           )}
+          {(what === "all" || what === "claim") && (
+            <Claims
+              claims={data.claims.filter((c) => chosen === "all" || c.type === chosen)}
+              people={data.people} owner={owner} privacy={privacy} decisions={decisions}
+            />
+          )}
           <Payments
+            claims={data.claims}
+            people={data.people}
             rows={data.rows.filter((r) => (chosen === "all" || r.type === chosen) && fitsWhat(r, what))}
             sums={data.sums.find((s) => s.type === chosen)}
             days={data.range}

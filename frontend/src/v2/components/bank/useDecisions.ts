@@ -10,6 +10,7 @@ export type RentRuleKey = components["schemas"]["FamilyRentRuleKey"];
 type InsuranceFields = components["schemas"]["InsuranceAnswerRequest"];
 export type InsuranceAnswer = Pick<InsuranceFields, "txn_id"> & Partial<InsuranceFields>;
 type HandPremium = components["schemas"]["HandPremiumRequest"];
+type ClaimFields = components["schemas"]["ClaimRequest"];
 type RecurringFields = components["schemas"]["RecurringAnswerRequest"];
 export type RecurringAnswer = Pick<RecurringFields, "txn_id" | "kind"> & Partial<RecurringFields>;
 
@@ -53,6 +54,8 @@ export function useDecisions(onChanged: () => void) {
     separatePolicies: (txnIds: number[], clear: boolean, said: string) => send("/api/bank/insurance/separate", { txn_ids: txnIds, clear }, () => said),
     addPremium: (premium: HandPremium) => send("/api/bank/insurance/premiums", premium, () => "Premium added."),
     removePremium: (id: number) => send("/api/bank/insurance/premiums/remove", { id }, () => "Premium removed."),
+    saveClaim: (claim: ClaimFields, said: string) => send("/api/bank/insurance/claims", claim, () => said),
+    removeClaim: (id: number) => send("/api/bank/insurance/claims/remove", { id }, () => "Claim removed. Its bank payments stay."),
     answerRent: (txnId: number, isRent: boolean) =>
       send("/api/bank/family-rent", { txn_id: txnId, is_rent: isRent }, () => (isRent ? "Rent for tax." : "Not rent.")),
     saveRentRule: (rule: RentRule) =>

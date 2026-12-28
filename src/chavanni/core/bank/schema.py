@@ -203,6 +203,24 @@ _STEPS = (
         part TEXT NOT NULL
     ) STRICT;
     """,
+    # Claims made on insurance, and the bank payments a person linked to each (`insurance_claims.py`).
+    """
+    CREATE TABLE bank_claims (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        owner_id TEXT NOT NULL,
+        type TEXT NOT NULL,
+        insurer TEXT NOT NULL,
+        about TEXT NOT NULL,
+        made_on TEXT NOT NULL,
+        amount TEXT,
+        status TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE bank_claim_payments (
+        txn_id INTEGER PRIMARY KEY REFERENCES bank_transactions(id),
+        claim_id INTEGER NOT NULL REFERENCES bank_claims(id)
+    ) STRICT;
+    """,
 )
 BANK_SCHEMA_VERSION = len(_STEPS)
 # Reading works from here on without an upgrade: later steps only add tables and columns that may be missing.

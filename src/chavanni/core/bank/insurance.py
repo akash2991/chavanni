@@ -15,6 +15,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from chavanni.core.bank import categories as cat
+from chavanni.core.bank import insurance_claims as claims
 from chavanni.core.bank import insurance_store as ins
 from chavanni.core.bank import recurring_payees as who
 from chavanni.core.bank.book import BankBook, Txn
@@ -57,10 +58,17 @@ class Said:
     premiums: list[ins.HandPremium]
     # Premiums told apart, each with the policy it is of.
     parts: dict[int, str] = field(default_factory=dict)
+    claims: list[claims.Claim] = field(default_factory=list)
+
+    def claim_of(self, t: Txn) -> claims.Claim | None:
+        return next((c for c in self.claims if t.id in c.payments), None)
 
 
 def load_said(conn: sqlite3.Connection) -> Said:
-    return Said(ins.load_insurance(conn), ins.load_insurers(conn), ins.load_premiums(conn), ins.load_policy_parts(conn))
+    return Said(
+        ins.load_insurance(conn), ins.load_insurers(conn), ins.load_premiums(conn), ins.load_policy_parts(conn),
+        claims.load_claims(conn),
+    )
 
 
 # --- What was paid ---------------------------------------------------------------------------
@@ -125,7 +133,7 @@ def _insurance_items(found: Found) -> list[Item]:
 # --- What it insures -------------------------------------------------------------------------
 
 
-def _type_of(txns: Iterable[Txn], payee: str, words: str, said: Said) -> tuple[str, bool]:
+def _type_of(txns: Sequence[Txn], payee: str, words: str, said: Said) -> tuple[str, bool]:
     """The type, and whether a person said so; "" when nothing says it."""
     chosen = [a for t in txns if (a := said.payments.get(t.id)) and a.type]
     by_hand = [p for t in txns if t.id < 0 for p in said.premiums if p.id == -t.id]
@@ -133,6 +141,8 @@ def _type_of(txns: Iterable[Txn], payee: str, words: str, said: Said) -> tuple[s
         return max(chosen, key=lambda a: a.chosen_at).type, True
     if by_hand:
         return by_hand[-1].type, True
+    if claim := next((c for t in txns if (c := said.claim_of(t))), None):
+        return claim.type, True
     if rule := said.insurers.get(payee):
         return rule, True
     return who.insurance_type(payee, words), False
@@ -142,8 +152,11 @@ def _type_of_item(item: Item, said: Said) -> tuple[str, bool]:
     return _type_of(item.payments, item.payee, " ".join(t.narration for t in item.payments), said)
 
 
-def _kind_received(t: Txn, answer: ins.InsuranceAnswer | None) -> tuple[str, bool]:
+def _kind_received(t: Txn, said: Said) -> tuple[str, bool]:
     """What money from an insurer is, and whether that is sure: said by a person, or by the payment."""
+    if said.claim_of(t):
+        return ins.CLAIM, True
+    answer = said.payments.get(t.id)
     if answer and answer.kind:
         return answer.kind, True
     words = t.narration.upper()
@@ -220,6 +233,8 @@ class Insurance:
     # Premiums entered by hand whose bank payment turned up, by their id.
     seen_in_bank: dict[int, int]
     premiums: list[ins.HandPremium]
+    # Newest first.
+    claims: list[claims.Outcome] = field(default_factory=list)
 
     def yearly(self) -> dict[str, Cost]:
         """What the current policies cost a year, by type; "" for those without one."""
@@ -269,12 +284,13 @@ def work_out(book: BankBook, found: Found, said: Said) -> Insurance:
     ]
     for t in book.txns:
         if t.credit and t.category == cat.INSURANCE_IN:
-            payee, answer = who.insurer_of(t), said.payments.get(t.id)
+            payee = who.insurer_of(t)
             kind, chosen = _type_of([t], payee, t.narration, said)
-            what, sure = _kind_received(t, answer)
+            what, sure = _kind_received(t, said)
             rows.append(Row(t, what, sure, kind, chosen, payee, who.shown_name(t, payee)))
     rows.sort(key=lambda r: (r.txn.posted, r.txn.id), reverse=True)
-    return Insurance(policies, rows, seen, said.premiums)
+    received = [(r.txn, r.what) for r in rows if r.txn.credit]
+    return Insurance(policies, rows, seen, said.premiums, claims.outcomes(said.claims, received))
 
 
 def of_owner(insurance: Insurance, owner: str | None) -> Insurance:
@@ -284,6 +300,7 @@ def of_owner(insurance: Insurance, owner: str | None) -> Insurance:
         [p for p in insurance.policies if p.owner_id == owner],
         [r for r in insurance.rows if r.txn.account.owner_id == owner],
         insurance.seen_in_bank, [p for p in insurance.premiums if p.owner_id == owner],
+        [c for c in insurance.claims if c.claim.owner_id == owner],
     )
 
 

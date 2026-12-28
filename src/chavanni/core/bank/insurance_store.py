@@ -35,7 +35,7 @@ RECEIVED = (CLAIM, MATURITY, PREMIUM_REFUND)
 ONCE = "once"
 PREMIUM_EVERY = ("monthly", "quarterly", "half_yearly", "yearly", ONCE)
 # More digits than this in a row may be a policy number.
-_LONG_NUMBER_RE = re.compile(r"\d(?:[ -]?\d){4,}")
+LONG_NUMBER_RE = re.compile(r"\d(?:[ -]?\d){4,}")
 
 
 class InsuranceError(ValueError):
@@ -76,7 +76,7 @@ def checked_premium(premium: HandPremium, today: date) -> HandPremium:
         raise InsuranceError("Say what it insures.")
     if not insurer or len(insurer) > 80:
         raise InsuranceError("Give the insurer's name.")
-    if _LONG_NUMBER_RE.search(insurer):
+    if LONG_NUMBER_RE.search(insurer):
         raise InsuranceError("Leave the policy number out of the name. Its last 4 characters can go in their own field.")
     if not re.fullmatch(r"[A-Za-z0-9]{0,4}", premium.last4):
         raise InsuranceError("Give at most the last 4 characters of the policy number.")

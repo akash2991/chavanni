@@ -71,6 +71,31 @@ test("a premium entered by hand counts here and in Recurring, until it is remove
   await expect.poll(() => total.innerText()).toBe(before);
 });
 
+test("a claim recorded from its payment shows what was claimed and received", async ({ page }) => {
+  await page.goto(`${server.url}/insurance`);
+  await choiceIn(page.getByLabel("What to show"), "Claims").click();
+  await page.getByRole("button", { name: /Reimbursement received/ }).last().click();
+  await page.getByRole("button", { name: "Record its claim" }).click();
+  const form = page.getByRole("form", { name: "Record a claim" });
+  await expect(form.getByRole("button", { name: "Save" })).toBeDisabled();
+  await form.getByRole("combobox", { name: "Insurance" }).click();
+  await page.getByRole("option", { name: "Health" }).click();
+  await form.getByLabel("What it was for").fill("Sample stay");
+  await form.getByLabel(/^Amount claimed/).fill("4,000");
+  await form.getByRole("button", { name: "Save" }).click();
+  const claims = page.getByRole("region", { name: "Claims" });
+  await expect(claims).toContainText("Sample stay");
+  await expect(claims).toContainText("Less than claimed");
+  const failures: string[] = [];
+  await addAxeFailures(page, "Claims", failures);
+  expect(failures).toEqual([]);
+  await claims.getByRole("button", { name: /^Unlink/ }).click();
+  await expect(claims.getByRole("button", { name: /^Link/ })).toHaveCount(0);
+  await claims.getByRole("button", { name: /^Remove/ }).click();
+  await claims.getByRole("button", { name: /^Yes, remove/ }).click();
+  await expect(claims).toContainText("No claim recorded here");
+});
+
 test("premiums of two policies are told apart, here and in Recurring", async ({ page }) => {
   await page.goto(`${server.url}/insurance`);
   const health = page.getByRole("region", { name: "Health" });

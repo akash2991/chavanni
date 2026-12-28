@@ -4,6 +4,9 @@ import { payeeText } from "../bank/bankText";
 export type Insurance = components["schemas"]["InsuranceResponse"];
 export type Policy = components["schemas"]["InsurancePolicyDto"];
 export type InsuranceRow = components["schemas"]["InsuranceRowDto"];
+export type Claim = components["schemas"]["InsuranceClaimDto"];
+export type ClaimFields = components["schemas"]["ClaimRequest"];
+export type ClaimStatus = Claim["status"];
 export type InsuranceType = NonNullable<Policy["type"]>;
 export type Kind = Exclude<InsuranceRow["what"], "premium">;
 
@@ -15,6 +18,13 @@ export const TYPES: { value: InsuranceType; label: string }[] = [
   { value: "other", label: "Other" },
 ];
 export const typeLabel = (type: InsuranceType | null) => TYPES.find((t) => t.value === type)?.label ?? "Needs a type";
+
+export const STATUSES: { value: ClaimStatus; label: string }[] = [
+  { value: "sent", label: "Sent" },
+  { value: "part_paid", label: "Part paid" },
+  { value: "paid", label: "Paid" },
+  { value: "refused", label: "Refused" },
+];
 
 /** What a payment is, as a filter. Premiums given back are with the premiums. */
 export type What = "all" | "premium" | "claim" | "maturity";

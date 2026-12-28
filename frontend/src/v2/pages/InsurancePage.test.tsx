@@ -10,7 +10,7 @@ const policy = (over: Partial<Policy>): Policy => ({
 });
 const row = (over: Partial<InsuranceRow>): InsuranceRow => ({
   txn_id: 5, premium_id: null, day: "2026-02-01", amount: "4000.00", account: "Sample Bank ••1111", owner_label: "Asha", direction: "in",
-  what: "claim", sure: false, type: "health", chosen: false, insurer: "Sample Health", ...over,
+  what: "claim", sure: false, type: "health", chosen: false, insurer: "Sample Health", claim_id: null, ...over,
 });
 const DATA: Insurance = {
   has_statements: true, range: { period: "1Y", start: "2025-12-28", end: "2026-12-28", data_from: null },
@@ -25,6 +25,11 @@ const DATA: Insurance = {
     { type: "health", premium: "0.00", claim: "4000.00", maturity: "0.00", premium_refund: "0.00", received: "4000.00", count: 1 },
   ],
   needs_type: [row({ txn_id: 6, what: "maturity", type: null, insurer: "Life Insurance", amount: "90000.00" })],
+  claims: [{
+    id: 9, owner_id: "a", owner_label: "Asha", type: "health", insurer: "Sample Health", about: "Sample stay", day: "2026-01-20",
+    status: "sent", amount: "6000.00", received: null, waiting: "6000.00", less: null, payments: [],
+    suggested: [{ txn_id: 5, premium_id: null, day: "2026-02-01", amount: "4000.00", account: "Sample Bank ••1111", owner_label: "Asha" }],
+  }],
   by_hand: [], people: [{ pan_id: "a", label: "Asha" }],
 };
 
@@ -94,7 +99,9 @@ it("filters by type and by what a payment is, and doesn't call an unproven payou
   expect(screen.queryByRole("region", { name: "LIC" })).toBeNull();
   expect(screen.getByText(/Reimbursement received · Health/)).toBeTruthy();
   expect(screen.queryByText(/From a life insurer · Needs/)).toBeNull();
+  expect(screen.getByRole("region", { name: "Claims" }).textContent).toContain("Sample stay");
   press("Type of insurance", "LIC");
+  expect(screen.getByText(/No claim recorded here/)).toBeTruthy();
   expect(screen.getByText("No payment fits these filters and dates.")).toBeTruthy();
 });
 
@@ -108,7 +115,19 @@ it("saves a premium without the marks typed in its amount", async () => {
   expect(posted[0]).toMatchObject({ pan_id: "a", insurer: "Sample Motor", amount: "11250", every: "yearly", last4: "" });
 });
 
+it("links a suggested payment only when asked, and keeps the rest of the claim", async () => {
+  await show();
+  const claims = screen.getByRole("region", { name: "Claims" });
+  // Nothing linked isn't nothing received.
+  expect(claims.textContent).toMatch(/Received—Still waiting/);
+  fireEvent.click(within(claims).getByRole("button", { name: /^Link: Asha/ }));
+  await waitFor(() => expect(posted).toHaveLength(1));
+  expect(posted[0]).toEqual({
+    id: 9, pan_id: "a", type: "health", insurer: "Sample Health", about: "Sample stay", day: "2026-01-20", amount: "6000.00", status: "sent", payments: [5],
+  });
+});
+
 it("hides amounts, insurers and account digits in privacy mode", async () => {
   await show(true);
-  expect(document.body.textContent).not.toMatch(/₹\s?\d|1111|Sample Health/);
+  expect(document.body.textContent).not.toMatch(/₹\s?\d|1111|Sample Health|Sample stay/);
 });

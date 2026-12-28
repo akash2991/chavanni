@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from chavanni.core.analytics.date_range import date_range
 from chavanni.core.bank import insurance as work
+from chavanni.core.bank import insurance_claims as claims
 from chavanni.core.bank import insurance_store as ins
 from chavanni.core.bank import store
 from chavanni.core.bank.book import BankBook, Txn
@@ -37,6 +38,7 @@ router = APIRouter(tags=["bank"])
 
 InsuranceType = Literal["health", "car", "term", "lic", "other"]
 What = Literal["premium", "claim", "maturity", "premium_refund"]
+ClaimStatus = Literal["sent", "part_paid", "paid", "refused"]
 PremiumEvery = Literal["monthly", "quarterly", "half_yearly", "yearly", "once"]
 
 
@@ -82,6 +84,24 @@ class InsuranceRowDto(InsurancePaymentDto):
     type: InsuranceType | None
     chosen: bool
     insurer: str
+    claim_id: int | None = Field(description="The claim it answers, as a person linked it.")
+
+
+class InsuranceClaimDto(BaseModel):
+    id: int
+    owner_id: str
+    owner_label: str
+    type: InsuranceType
+    insurer: str
+    about: str
+    day: str
+    status: ClaimStatus
+    amount: str | None = Field(description="Null when the amount claimed isn't known.")
+    received: str | None = Field(description="Null while no bank payment is linked.")
+    waiting: str | None = Field(description="What may still come; null when the amount claimed isn't known.")
+    less: str | None = Field(description="How much less than claimed a settled claim brought.")
+    payments: list[InsurancePaymentDto]
+    suggested: list[InsurancePaymentDto] = Field(description="Payments that may belong to it. None of them is counted.")
 
 
 class InsuranceCostDto(RecurringCostDto):
@@ -134,6 +154,7 @@ class InsuranceResponse(BaseModel):
         description="The newest payment of each policy, and each payment from an insurer, that nothing says the type of."
     )
     by_hand: list[HandPremiumDto]
+    claims: list[InsuranceClaimDto] = Field(description="All of them, newest first.")
     people: list[InsurancePersonDto] = Field(description="Whom a premium can be entered for.")
 
 
@@ -170,10 +191,32 @@ class HandPremiumRequest(BaseModel):
     last4: str = Field(default="", max_length=4, description="At most the last 4 characters of the policy number.")
 
 
+class ClaimRequest(BaseModel):
+    """A claim as a whole: with an `id` it replaces that one, its payments too."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: SqliteId | None = None
+    pan_id: Annotated[str, Field(min_length=1, max_length=64)]
+    type: InsuranceType
+    insurer: Annotated[str, Field(min_length=1, max_length=80)]
+    about: Annotated[str, Field(min_length=1, max_length=200)]
+    day: date
+    amount: Decimal | None = Field(default=None, gt=0, max_digits=14, decimal_places=2)
+    status: ClaimStatus
+    payments: Annotated[list[SqliteId], Field(max_length=50)] = Field(
+        default_factory=list, description="The bank payments that answered it."
+    )
+
+
 class HandPremiumIdRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: SqliteId
+
+
+class ClaimIdRequest(HandPremiumIdRequest):
+    pass
 
 
 def _load(request: Request, conn: DbDep, book: BankBook) -> work.Insurance:
@@ -204,6 +247,7 @@ def get_insurance(
     people = {str(r[0]): masked(str(r[1])) for r in conn.execute("SELECT pan_id, label FROM pans ORDER BY rowid")}
     labels = {a.owner_id: masked(a.owner_label) for a in book.accounts} | people
     last4 = {p.id: p.last4 for p in page.premiums}
+    in_claim = {i: c.id for c in claims.load_claims(conn) for i in c.payments}
     parts = ins.load_policy_parts(conn)
 
     def payment(t: Txn) -> dict[str, object]:
@@ -233,7 +277,20 @@ def get_insurance(
     def row(r: work.Row) -> InsuranceRowDto:
         return InsuranceRowDto(
             **payment(r.txn), direction=r.txn.direction, what=r.what, sure=r.sure, type=r.type or None,
-            chosen=r.chosen, insurer=masked(r.name),
+            chosen=r.chosen, insurer=masked(r.name), claim_id=in_claim.get(r.txn.id),
+        )
+
+    def claim(o: claims.Outcome) -> InsuranceClaimDto:
+        def money(value: Decimal | None) -> str | None:
+            return None if value is None else _text(value)
+
+        c = o.claim
+        return InsuranceClaimDto(
+            id=c.id, owner_id=c.owner_id, owner_label=labels.get(c.owner_id, ""), type=c.type, insurer=masked(c.insurer),
+            about=masked(c.about), day=c.made_on.isoformat(), status=c.status, amount=money(c.amount),
+            received=money(o.received), waiting=money(o.waiting), less=money(o.less),
+            payments=[InsurancePaymentDto(**payment(t)) for t in o.payments],
+            suggested=[InsurancePaymentDto(**payment(t)) for t in o.suggested],
         )
 
     def costs(by: dict[str, Cost]) -> list[tuple[str, dict[str, object]]]:
@@ -259,6 +316,7 @@ def get_insurance(
             )
             for p in reversed(page.premiums)
         ],
+        claims=[claim(o) for o in page.claims],
         people=[InsurancePersonDto(pan_id=i, label=n) for i, n in people.items()],
     )
 
@@ -275,7 +333,10 @@ def answer_insurance(body: InsuranceAnswerRequest, request: Request, conn: DbDep
     if not body.clear and not (given.type or given.kind):
         raise HTTPException(status_code=400, detail="Say what it is.")
     page = _load(request, conn, snapshot.book)
-    said = work.load_said(conn).payments
+    everything = work.load_said(conn)
+    said = everything.payments
+    if given.kind not in ("", ins.CLAIM) and everything.claim_of(t):
+        raise HTTPException(status_code=400, detail="This payment belongs to a claim. Take it off the claim first.")
     payee = next(r.payee for r in page.rows if r.txn.id == t.id)
     if body.all_of_payee:
         if body.clear or not (given.type and payee):
@@ -318,14 +379,16 @@ def separate_policies(body: SeparatePoliciesRequest, request: Request, conn: DbD
             if not any((a := said.payments.get(i)) and a.type for i in part):
                 new.insurance[max(part)] = ins.InsuranceAnswer(policy.type)
     return _decide(request, conn, new, len(chosen))
+def _need_person(conn: DbDep, pan_id: str) -> None:
+    if not conn.execute("SELECT 1 FROM pans WHERE pan_id = ?", (pan_id,)).fetchone():
+        raise HTTPException(status_code=404, detail="This person isn't here.")
 
 
 @router.post("/api/bank/insurance/premiums", response_model=BankDoneResponse)
 def add_hand_premium(body: HandPremiumRequest, request: Request, conn: DbDep) -> BankDoneResponse:
     """Add a premium that no statement here shows. It is never a bank payment."""
     require_full_session(request, conn, get_config(request))
-    if not conn.execute("SELECT 1 FROM pans WHERE pan_id = ?", (body.pan_id,)).fetchone():
-        raise HTTPException(status_code=404, detail="This person isn't here.")
+    _need_person(conn, body.pan_id)
     try:
         premium = ins.checked_premium(
             ins.HandPremium(body.pan_id, body.type, body.insurer, body.amount, body.day, body.every, body.last4),
@@ -342,4 +405,37 @@ def remove_hand_premium(body: HandPremiumIdRequest, request: Request, conn: DbDe
     require_full_session(request, conn, get_config(request))
     if not ins.remove_premium(conn, body.id):
         raise HTTPException(status_code=404, detail="This premium isn't here any more.")
+    return BankDoneResponse(changed=1)
+
+
+@router.post("/api/bank/insurance/claims", response_model=BankDoneResponse)
+def save_claim(body: ClaimRequest, request: Request, conn: DbDep) -> BankDoneResponse:
+    """Record a claim, or change it. Its payments must be money from an insurer."""
+    require_full_session(request, conn, get_config(request))
+    _need_person(conn, body.pan_id)
+    before = {i for c in claims.load_claims(conn) if c.id == body.id for i in c.payments}
+    if new := set(body.payments) - before:
+        snapshot = _need_snapshot(request, conn)
+        for txn_id in new:
+            if fault := work.answer_fault(_txn_or_404(snapshot, txn_id), ins.InsuranceAnswer(kind=ins.CLAIM)):
+                raise HTTPException(status_code=400, detail=fault)
+    try:
+        claims.save_claim(conn, claims.checked_claim(
+            claims.Claim(
+                body.pan_id, body.type, body.insurer, body.about, body.day, body.amount, body.status,
+                tuple(body.payments), body.id or 0,
+            ),
+            today_ist(),
+        ))
+    except ins.InsuranceError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return BankDoneResponse(changed=1)
+
+
+@router.post("/api/bank/insurance/claims/remove", response_model=BankDoneResponse)
+def remove_claim(body: ClaimIdRequest, request: Request, conn: DbDep) -> BankDoneResponse:
+    """Forget a claim. Its bank payments stay."""
+    require_full_session(request, conn, get_config(request))
+    if not claims.remove_claim(conn, body.id):
+        raise HTTPException(status_code=404, detail="This claim isn't here any more.")
     return BankDoneResponse(changed=1)
