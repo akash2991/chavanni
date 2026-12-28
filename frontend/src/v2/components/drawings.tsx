@@ -5,16 +5,24 @@ const RING = [
   "text-chart-6", "text-chart-7", "text-chart-8", "text-chart-9", "text-chart-10",
 ] as const;
 
-/** A ring of shares, in the order and colours of the cards beside it, which name them. */
+/**
+ * A ring of shares, in the order and colours of the cards beside it, which name them. With `onPick`
+ * its parts can be pointed at and pressed; the cards must do the same for the keyboard, as a sliver
+ * is too small to be a button.
+ */
 export const ShareRing: React.FC<{
   label: string;
   parts: { label: string; pct: number }[];
+  /** The part to bring out; the others fade. */
+  active?: string | null;
+  onPoint?: (label: string | null) => void;
+  onPick?: (label: string) => void;
   children: React.ReactNode;
-}> = ({ label, parts, children }) => {
+}> = ({ label, parts, active = null, onPoint, onPick, children }) => {
   let start = 0;
   return (
     <div className="relative mx-auto aspect-square w-full max-w-56">
-      <svg viewBox="0 0 100 100" className="size-full -rotate-90" role="img" aria-label={label}>
+      <svg viewBox="0 0 100 100" className="size-full -rotate-90" role="img" aria-label={label} onPointerLeave={() => onPoint?.(null)}>
         {parts.map((part, i) => {
           const from = start;
           start += part.pct;
@@ -32,9 +40,13 @@ export const ShareRing: React.FC<{
               pathLength="100"
               strokeDasharray={`${drawn} ${100 - drawn}`}
               strokeDashoffset={-from}
-              className={RING[i % RING.length]}
+              className={`${RING[i % RING.length]} ${onPick ? "cursor-pointer motion-safe:transition-opacity" : ""}`}
+              opacity={active === null || active === part.label ? 1 : 0.35}
+              // A tap also enters, and stays pointed at.
+              onPointerEnter={() => onPoint?.(part.label)}
+              onClick={() => onPick?.(part.label)}
             >
-              <title>{`${part.label}: ${part.pct}%`}</title>
+              {!onPick && <title>{`${part.label}: ${part.pct}%`}</title>}
             </circle>
           );
         })}

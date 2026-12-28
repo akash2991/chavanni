@@ -10,10 +10,10 @@ import { useScopedReport } from "../../hooks/useScopedReport";
 import { ASSET_BUCKETS, METAL_BUCKETS } from "../../lib/buckets";
 import type { OverviewPageProps } from "../../pages/OverviewPage";
 import { AssetTypes } from "../components/AssetTypes";
-import { Attention } from "../components/Attention";
 import { CashflowChart, NetWorthChart, RealizedChart } from "../components/Charts";
 import { NetWorthCard, Returns } from "../components/Headline";
 import { HoldingList } from "../components/HoldingList";
+import { Liquids } from "../components/Liquids";
 import { People } from "../components/People";
 import { DataAgeProvider } from "../components/UpdatedOn";
 
@@ -28,6 +28,7 @@ const MoreCards = React.lazy(() => import("../components/MoreCards"));
 
 type ContributionsResponse = components["schemas"]["ContributionsResponse"];
 type RealizedProfitResponse = components["schemas"]["RealizedProfitResponse"];
+type LiquidsResponse = components["schemas"]["LiquidsResponse"];
 type SummaryV2Response = components["schemas"]["SummaryV2Response"];
 
 export interface SummaryV2Props extends OverviewPageProps {
@@ -95,7 +96,6 @@ const Filled: React.FC<SummaryV2Props> = ({
   onSelectPeriod,
   onNavigate,
   pluginsRefresh,
-  onDismissNote,
   onSelectBucket,
 }) => {
   const [more, setMore] = useState(savedMore);
@@ -106,6 +106,11 @@ const Filled: React.FC<SummaryV2Props> = ({
   const qs = new URLSearchParams({ bucket, filters: FILTERS });
   if (panId) qs.set("pan_id", panId);
   const breakdown = useLoaded<SummaryV2Response>(`/api/summary-v2?${qs}`, data);
+  // Bank balances have no asset type, so under a filter the section wouldn't add up.
+  const liquids = useLoaded<LiquidsResponse>(
+    bucket === "all" ? `/api/liquids${panId ? `?pan_id=${encodeURIComponent(panId)}` : ""}` : null,
+    data
+  );
   const people = breakdown.data?.people ?? [];
 
   const openMore = (open: boolean) => {
@@ -141,7 +146,7 @@ const Filled: React.FC<SummaryV2Props> = ({
           setGoTo({ cardId });
         }}
       />
-      <Attention data={data} panId={panId} bucket={bucket} privacy={privacy} />
+      {bucket === "all" && <Liquids report={liquids} privacy={privacy} />}
       {!panId && breakdown.failed && (
         <LoadError
           title="Figures by person couldn't be loaded"
@@ -164,12 +169,10 @@ const Filled: React.FC<SummaryV2Props> = ({
       )}
       <AssetTypes
         data={data}
-        filters={breakdown.data?.asset_type_filters ?? {}}
+        breakdown={breakdown}
         privacy={privacy}
-        onOpen={(filter) => {
-          onSelectBucket(filter);
-          onNavigate("holdings");
-        }}
+        onNavigate={onNavigate}
+        onSelectBucket={onSelectBucket}
       />
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
         <CashflowChart data={data} themeKey={themeKey} privacy={privacy} />
@@ -193,8 +196,8 @@ const Filled: React.FC<SummaryV2Props> = ({
             More
           </Button>
           <span className="text-sm text-ink-muted">
-            Each sale, SIP and lump sum, US wallet, company size and sectors, biggest gains and losses, notes
-            and recent activity
+            Each sale, SIP and lump sum, company size and sectors, biggest gains and losses, and recent
+            activity
           </span>
         </div>
         {more && (
@@ -209,12 +212,9 @@ const Filled: React.FC<SummaryV2Props> = ({
               data={data}
               contributions={contributions}
               realized={realized}
-              panId={panId}
-              bucket={bucket}
               privacy={privacy}
               pluginsRefresh={pluginsRefresh}
               onNavigate={onNavigate}
-              onDismissNote={onDismissNote}
               goTo={goTo}
             />
           </Suspense>

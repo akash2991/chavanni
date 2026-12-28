@@ -3,6 +3,7 @@ import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import {
   Activity,
   ArrowLeftRight,
+  CircleAlert,
   Eye,
   FileSpreadsheet,
   Inbox,
@@ -180,6 +181,7 @@ const SHORTCUTS_LIST: Array<{ keys: string[]; label: string }> = [
   { keys: ["g", "d"], label: "Go to Quality" },
   { keys: ["g", "t"], label: "Go to Tax" },
   { keys: ["g", "i"], label: "Go to Inbox" },
+  { keys: ["g", "a"], label: "Go to Attention" },
   { keys: ["g", "e"], label: "Go to Import & export" },
   { keys: ["g", "r"], label: "Go to Reconcile" },
   { keys: ["g", "b"], label: "Go to Bank" },
@@ -301,6 +303,15 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         shortcut: "g i",
         icon: Inbox,
         onSelect: () => onNavigate("/inbox"),
+      },
+      {
+        id: "nav-attention",
+        section: "Navigate",
+        label: "Attention",
+        sub: "What needs you to act, and what is worth knowing",
+        shortcut: "g a",
+        icon: CircleAlert,
+        onSelect: () => onNavigate("/attention"),
       },
       {
         id: "nav-files",
