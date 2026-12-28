@@ -760,8 +760,8 @@ export const DataHealthPage: React.FC<DataHealthPageProps> = ({
             </p>
             {data.summary.priced_value !== null && data.summary.complete_value !== null && (
               <p className="text-base text-ink-muted">
-                Complete value <Money value={data.summary.complete_value} privacy={privacy} /> of{" "}
-                <Money value={data.summary.priced_value} privacy={privacy} /> across{" "}
+                Complete value <Money value={data.summary.complete_value} privacy={privacy} compact /> of{" "}
+                <Money value={data.summary.priced_value} privacy={privacy} compact /> across{" "}
                 {data.summary.priced_holdings_count} priced holding
                 {sWord(data.summary.priced_holdings_count)}.{" "}
                 {completeHoldingsLabel(

@@ -1,4 +1,5 @@
 import type { NavTab } from "../components/shell/AppShell";
+import { formatIndianNumber } from "./indianFormat.ts";
 import type { SettingsSubTab } from "./settingsTabs";
 
 export const PERIODS = ["1M", "6M", "1Y", "5Y", "FY", "CY", "ALL"];
@@ -16,12 +17,10 @@ export type OverviewNavigate = (
 
 export function fmtCompactInr(val: number, privacy: boolean): string {
   if (privacy) return "₹••••";
-  const abs = Math.abs(val);
+  const formatted = formatIndianNumber(val, { compact: true });
+  if (formatted === "0") return "₹0";
   const sign = val < 0 ? "−" : "";
-  if (abs >= 1e7) return `${sign}₹${(abs / 1e7).toFixed(2)} Cr`;
-  if (abs >= 1e5) return `${sign}₹${(abs / 1e5).toFixed(2)} L`;
-  if (abs >= 1e3) return `${sign}₹${(abs / 1e3).toFixed(1)}K`;
-  return `${sign}₹${abs.toFixed(0)}`;
+  return `${sign}₹${formatted}`;
 }
 
 export function truncLabel(s: string, max = 26): string {

@@ -313,6 +313,45 @@ describe("OverviewAllocation Equity Market Cap Mix states", () => {
     const syncingBtn = card.getByRole("button", { name: "Syncing…" }) as HTMLButtonElement;
     expect(syncingBtn.disabled).toBe(true);
   });
+
+  it("renders donut total and Asset Mix / Market Cap legends with compact Money and exact tables", async () => {
+    const user = userEvent.setup();
+    const data = makeOverview({
+      net_worth: "45490260",
+      asset_mix: [{ label: "Equity Mutual Funds", value: "25000000", pct: "55.0" }],
+      market_cap_mix: [{ label: "Large Cap", value: "18500000", pct: "74.0" }],
+      market_cap_eligible_count: 1,
+      market_cap_unpriced_count: 0,
+    });
+
+    const { container, rerender } = render(
+      <OverviewAllocation data={data} privacy={false} themeKey="light" onSyncAll={vi.fn()} />
+    );
+
+    expect(screen.getByText("₹4.55 Cr").getAttribute("title")).toBe("₹4,54,90,260");
+    expect(screen.getByText("₹2.50 Cr").getAttribute("title")).toBe("₹2,50,00,000");
+    expect(screen.getByText("₹1.85 Cr").getAttribute("title")).toBe("₹1,85,00,000");
+
+    // Privacy hides all displayed amounts and removes exact tooltip titles.
+    rerender(
+      <OverviewAllocation data={data} privacy={true} themeKey="light" onSyncAll={vi.fn()} />
+    );
+    expect(screen.getAllByLabelText("amount hidden").length).toBe(3);
+    expect(container.querySelectorAll('[title*="₹"]').length).toBe(0);
+
+    // Table views stay exact (not compact Cr/L).
+    rerender(
+      <OverviewAllocation data={data} privacy={false} themeKey="light" onSyncAll={vi.fn()} />
+    );
+    const assetCard = within(
+      screen.getByRole("heading", { name: "Asset Mix" }).closest("section")!
+    );
+    await user.click(assetCard.getByRole("button", { name: "Show as table" }));
+    expect(assetCard.getByText("₹2,50,00,000")).toBeTruthy();
+
+    await toggleCapTable(user);
+    expect(within(getCapCard()).getByText("₹1,85,00,000")).toBeTruthy();
+  });
 });
 
 describe("OverviewAllocation with only exchange rates missing", () => {

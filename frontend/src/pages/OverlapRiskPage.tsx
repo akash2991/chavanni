@@ -181,8 +181,8 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
               {coverageKnown ? (
                 <>
                   <span>
-                    Covers <Money value={data.covered_value} privacy={privacy} decimals={2} /> of{" "}
-                    <Money value={data.total_value} privacy={privacy} decimals={2} /> (
+                    Covers <Money value={data.covered_value} privacy={privacy} compact /> of{" "}
+                    <Money value={data.total_value} privacy={privacy} compact /> (
                     {data.coverage_pct}%)
                   </span>
                   <QualityBadge
@@ -210,7 +210,7 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
                 <Money
                   value={coverageKnown ? data.covered_value : null}
                   privacy={privacy}
-                  decimals={2}
+                  compact
                 />
               </span>
             </div>
@@ -220,7 +220,7 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
                 <Money
                   value={coverageKnown ? data.not_in_shares_value : null}
                   privacy={privacy}
-                  decimals={2}
+                  compact
                 />
               </span>
             </div>
@@ -230,7 +230,7 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
                 <Money
                   value={coverageKnown ? data.uncovered_value : null}
                   privacy={privacy}
-                  decimals={2}
+                  compact
                 />
               </span>
               {unpricedUncovered > 0 && (
@@ -263,7 +263,7 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
             <Money
               value={coverageKnown ? data.covered_value : null}
               privacy={privacy}
-              decimals={2}
+              compact
             />
           </div>
           <div className="text-xs text-ink-muted">
@@ -323,7 +323,7 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
           ) : data.estimated_annual_commission_drag !== null ? (
             <>
               <div className="text-xl font-semibold">
-                <Money value={data.estimated_annual_commission_drag} privacy={privacy} />
+                <Money value={data.estimated_annual_commission_drag} privacy={privacy} compact />
               </div>
               <div className="text-xs text-ink-muted">
                 {data.plan_audit_notes[0] ?? "Over Direct, at published expense ratios"}

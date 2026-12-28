@@ -91,6 +91,7 @@ STOCK_PCT_BASE = (
 )
 
 _BASE_KINDS = frozenset({"equity", "etf", "mutual_fund"})
+_FUND_TOP_HOLDINGS_LIMIT = 15
 _REIT_RE = re.compile(r"\b(?:reits?|real\s+estate\s+investment\s+trust)\b", re.IGNORECASE)
 _INVIT_RE = re.compile(r"\b(?:invits?|infrastructure\s+investment\s+trust)\b", re.IGNORECASE)
 _BOND_RE = re.compile(r"\b(?:bonds?|debentures?|ncds?)\b", re.IGNORECASE)
@@ -175,6 +176,15 @@ class UncoveredHolding:
 
 
 @dataclass(frozen=True, slots=True)
+class FundTopHolding:
+    isin: str | None
+    name: str
+    sector: str
+    weight_pct: Decimal
+    value: Decimal
+
+
+@dataclass(frozen=True, slots=True)
 class FundLookThrough:
     instrument_id: int
     name: str
@@ -198,6 +208,8 @@ class FundLookThrough:
     trust_units_weight_pct: Decimal | None = None
     trust_units_value: Decimal | None = None
     stocks_count: int = 0
+    top_holdings: tuple[FundTopHolding, ...] = ()
+    sector_breakdown: tuple[BreakdownSlice, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1690,6 +1702,56 @@ def _compute_look_through(
                 )
             )
 
+    # Derive each fund/ETF's top holdings and sector mix from the same merged contribution data
+    # as UnderlyingExposure.sources so single-PAN and Family merges (including no_isin rows) agree.
+    fund_holdings: dict[int, list[tuple[_ExposureAcc, Decimal]]] = defaultdict(list)
+    for acc in base.exposures.values():
+        by_fund: dict[int, Decimal] = {}
+        for (skind, inst_id, _sname), sval in acc.source_values.items():
+            if skind == "fund" and inst_id is not None and sval != ZERO:
+                by_fund[inst_id] = by_fund.get(inst_id, ZERO) + sval
+        for inst_id, sval in by_fund.items():
+            if sval != ZERO:
+                fund_holdings[inst_id].append((acc, sval))
+
+    funds_with_details: list[FundLookThrough] = []
+    for f in base.funds:
+        if f.market_value is None or f.market_value <= ZERO:
+            funds_with_details.append(f)
+            continue
+        entries = fund_holdings.get(f.instrument_id, [])
+        if not entries:
+            funds_with_details.append(f)
+            continue
+        entries.sort(key=lambda item: (-item[1], item[0].isin or "", item[0].name))
+        top_holdings = tuple(
+            FundTopHolding(
+                isin=acc.isin,
+                name=acc.name,
+                sector=acc.sector or "Unclassified",
+                weight_pct=_pct(sval / f.market_value * HUNDRED),
+                value=sval,
+            )
+            for acc, sval in entries[:_FUND_TOP_HOLDINGS_LIMIT]
+        )
+        fund_sector_totals: dict[str, Decimal] = defaultdict(Decimal)
+        for acc, sval in entries:
+            fund_sector_totals[acc.sector or "Unclassified"] += sval
+        sector_breakdown = tuple(
+            BreakdownSlice(
+                label=label,
+                value=_money(val),
+                pct=_pct(val / f.market_value * HUNDRED),
+            )
+            for label, val in sorted(
+                ((k, v) for k, v in fund_sector_totals.items() if v != ZERO),
+                key=lambda x: (-x[1], x[0]),
+            )
+        )
+        funds_with_details.append(
+            replace(f, top_holdings=top_holdings, sector_breakdown=sector_breakdown)
+        )
+
     return LookThroughReport(
         total_value=total_value,
         covered_value=covered_value,
@@ -1703,7 +1765,7 @@ def _compute_look_through(
         effective_stocks=eff_stocks,
         top_10_concentration_pct=top_10,
         underlying_stocks=underlying,
-        funds=base.funds,
+        funds=funds_with_details,
         uncovered_holdings=base.uncovered,
         overlap_matrix=overlap_matrix,
         asset_allocation=asset_allocation,
@@ -1744,7 +1806,9 @@ def _ter_text(value: Decimal | None) -> str | None:
     return format(value, "f") if value is not None else None
 
 
-def lookthrough_payload(lt: LookThroughReport) -> dict[str, object]:
+def lookthrough_payload(
+    lt: LookThroughReport, *, include_fund_details: bool = True
+) -> dict[str, object]:
     """One JSON-ready shape shared by the Web API and MCP so their numbers match exactly."""
     return {
         "base_description": lt.base_description,
@@ -1810,6 +1874,30 @@ def lookthrough_payload(lt: LookThroughReport) -> dict[str, object]:
                 "trust_units_weight_pct": _pct_text(f.trust_units_weight_pct),
                 "trust_units_value": _money_text(f.trust_units_value),
                 "stocks_count": f.stocks_count,
+                **(
+                    {
+                        "top_holdings": [
+                            {
+                                "isin": h.isin,
+                                "name": h.name,
+                                "sector": h.sector,
+                                "weight_pct": _pct_text(h.weight_pct),
+                                "value": f"{to_paisa(h.value):.2f}",
+                            }
+                            for h in f.top_holdings
+                        ],
+                        "sector_breakdown": [
+                            {
+                                "label": s.label,
+                                "value": f"{to_paisa(s.value):.2f}",
+                                "pct": _pct_text(s.pct),
+                            }
+                            for s in f.sector_breakdown
+                        ],
+                    }
+                    if include_fund_details
+                    else {}
+                ),
             }
             for f in lt.funds
         ],

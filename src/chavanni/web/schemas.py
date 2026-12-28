@@ -2789,6 +2789,22 @@ class UnderlyingStockDto(BaseModel):
     )
 
 
+class BreakdownSliceDto(BaseModel):
+    label: str
+    value: str
+    pct: str
+
+
+class FundTopHoldingDto(BaseModel):
+    isin: str | None
+    name: str
+    sector: str
+    weight_pct: str = Field(description="Share of the fund's market value (1 decimal).")
+    value: str = Field(
+        description="Rupee stake in this company held through the fund (2 decimals)."
+    )
+
+
 class FundLookThroughDto(BaseModel):
     instrument_id: int
     name: str
@@ -2816,6 +2832,14 @@ class FundLookThroughDto(BaseModel):
     trust_units_weight_pct: str | None = Field(description="Listed InvIT (23) / REIT (25) trust units weight; part of not in shares.")
     trust_units_value: str | None
     stocks_count: int
+    top_holdings: list[FundTopHoldingDto] = Field(
+        default_factory=list,
+        description="Top disclosed company holdings (up to 15) inside this fund or ETF.",
+    )
+    sector_breakdown: list[BreakdownSliceDto] = Field(
+        default_factory=list,
+        description="Disclosed share-sector mix inside this fund or ETF (% of fund value).",
+    )
 
 
 class UncoveredHoldingDto(BaseModel):
@@ -2840,12 +2864,6 @@ class OverlapCellDto(BaseModel):
     scheme_b_name: str
     overlap_pct: str
     common_stocks: int
-
-
-class BreakdownSliceDto(BaseModel):
-    label: str
-    value: str
-    pct: str
 
 
 class PlanAuditRowDto(BaseModel):
@@ -5544,3 +5562,84 @@ class RealizedProfitResponse(BaseModel):
     stt_inr: str | None = Field(
         description="Securities transaction tax recorded on the counted sales. Not taken off."
     )
+
+
+class DividendCoverageGapDto(BaseModel):
+    after: str = Field(description="Date of the last NSE file read before the gap.")
+    before: str = Field(description="Date of the first NSE file read after the gap.")
+
+
+class DividendCoverageDto(BaseModel):
+    starts_on: str | None = Field(
+        description="Date of the earliest NSE file read for dividends; null when none was read."
+    )
+    last_file_on: str | None
+    gaps: list[DividendCoverageGapDto]
+
+
+class MatchedDividendDto(BaseModel):
+    event_id: int
+    received_on: str
+    amount: str
+    account_id: int
+
+
+class AnnouncedDividendDto(BaseModel):
+    announcement_id: int
+    account_id: int
+    account_label: str
+    pan_id: str | None
+    instrument_id: int
+    instrument_name: str
+    symbol: str
+    ex_date: str | None = Field(description="Null when NSE gave only a record date.")
+    record_date: str | None
+    raw_purpose: str = Field(description="NSE's own words.")
+    units: str | None = Field(description="Units held the day before the ex-date; null if unknown.")
+    amount_per_share: str | None
+    gross_amount: str | None
+    unknown_reason: str | None = Field(
+        description="Why the units, amount per share or gross amount is null."
+    )
+    may_need_approval: bool = Field(
+        description="True when shareholders may still have to approve the dividend."
+    )
+    status: Literal["recorded", "possibly_recorded", "not_recorded"]
+    dismissed: bool
+    matches: list[MatchedDividendDto]
+
+
+class AnnouncedDividendsResponse(BaseModel):
+    coverage: DividendCoverageDto
+    rows: list[AnnouncedDividendDto]
+
+
+class AnnouncedDividendRef(BaseModel):
+    announcement_id: SqliteId
+    account_id: SqliteId
+
+
+class RecordAnnouncedDividendRow(AnnouncedDividendRef):
+    instrument_id: SqliteId = Field(
+        description="The row's instrument_id as listed. If it has changed since, nothing is added."
+    )
+    received_on: str = Field(description="Date the money arrived, YYYY-MM-DD.")
+    gross_amount: str = Field(description="Amount before tax in rupees, plain decimal > 0.")
+    confirmed_event_ids: list[SqliteId] = Field(
+        default_factory=list,
+        description=(
+            "The row's possible matches that the user checked and says are other payments. A row "
+            "that may be recorded already is added only when every one of its matches is here."
+        ),
+    )
+
+
+class RecordAnnouncedDividendsRequest(BaseModel):
+    save_key: str = Field(
+        description="Random key for one attempt; repeating the same key and content returns the same answer and adds nothing."
+    )
+    rows: list[RecordAnnouncedDividendRow]
+
+
+class RecordAnnouncedDividendsResponse(BaseModel):
+    event_ids: list[int] = Field(description="The new dividends, in the order of the rows sent.")
