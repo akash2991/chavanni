@@ -284,15 +284,15 @@
   vertical-align: top;
 }
 
-/* --cv-top-bar is the height of the sticky top bar; AppShell sets it. */
+/* --cv-top-bar is the height of what sticks at the top: the phone's bar, and any strip. AppShell sets it. */
 .cv-below-top-bar {
   position: sticky;
-  top: calc(var(--cv-top-bar, 53px) + 8px);
+  top: calc(var(--cv-top-bar, 0px) + 8px);
   z-index: 20;
 }
 
 .cv-scroll-below-top-bar {
-  scroll-margin-top: calc(var(--cv-top-bar, 53px) + 8px);
+  scroll-margin-top: calc(var(--cv-top-bar, 0px) + 8px);
 }
 
 .cv-expanded-cell {

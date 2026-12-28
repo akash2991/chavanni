@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import type { Locator, Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 export interface OverflowResult {
   scrollWidth: number;
@@ -146,4 +146,21 @@ export async function choose(dropdown: Locator, option: string | RegExp | number
     : options.filter({ hasText: option }).first()
   ).click();
   await options.first().waitFor({ state: "hidden" });
+}
+
+/** The theme picker: in the sidebar, or in the More menu on a phone. */
+export async function openThemePicker(page: Page): Promise<void> {
+  if ((page.viewportSize()?.width ?? 1280) < 768) {
+    await page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("button", { name: "More", exact: true }).click();
+  }
+  await page.getByRole("button", { name: /^Theme:/ }).click();
+}
+
+export async function closeThemePicker(page: Page): Promise<void> {
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Theme" })).toHaveCount(0);
+  if ((page.viewportSize()?.width ?? 1280) < 768) {
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu", { name: "More screens" })).toHaveCount(0);
+  }
 }

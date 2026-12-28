@@ -2,7 +2,7 @@ import { Palette } from "../ui/icons";
 import { ThemePicker } from "../common/ThemePicker";
 import { Card } from "../ui";
 
-/** The same picker as the top bar's Theme button, with room for bigger rows. */
+/** The same picker as the sidebar's Theme button, with room for bigger rows. */
 export function SettingsThemeCard() {
   return (
     <Card className="p-5 space-y-3">

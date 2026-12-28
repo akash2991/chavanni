@@ -29,14 +29,17 @@ const symbolLabel = (symbol: string, name: string) => (
   </>
 );
 
-/** Original · ₹ · $, for the top bar. A button that opens the same choice where there's no room. */
-export const CurrencySwitch: React.FC<CurrencySwitchState> = ({ view, noRateReason, choose }) => {
+/** Original · ₹ · $ in a full-width row, or a button that opens the same choice where there's no room. */
+export const CurrencySwitch: React.FC<
+  CurrencySwitchState & { layout: "row" | "button"; side?: "bottom" | "right" }
+> = ({ view, noRateReason, choose, layout, side }) => {
   const rate = view.usdRate ? usdRateText(view.usdRate) : noRateReason ?? "";
-  const control = (fill: boolean) => (
+  const control = (
     <SegmentedControl
       label="Show amounts in"
       size="sm"
-      fill={fill}
+      // The full width, with more of it for the longer word than for the two signs.
+      className="w-full *:grow"
       value={view.choice}
       onValueChange={choose}
       items={[
@@ -46,34 +49,35 @@ export const CurrencySwitch: React.FC<CurrencySwitchState> = ({ view, noRateReas
       ]}
     />
   );
-  return (
-    <>
-      <div className="hidden min-[1440px]:block shrink-0" title={`${ABOUT[view.choice]} ${rate}`}>
-        {control(false)}
+  if (layout === "row") {
+    return (
+      <div title={`${ABOUT[view.choice]} ${rate}`}>
+        {control}
         <span className="sr-only">{rate}</span>
       </div>
-      <div className="min-[1440px]:hidden shrink-0">
-        <Popover
-          title="Show amounts in"
-          align="end"
-          trigger={
-            <Button
-              size="sm"
-              title={`Change the currency amounts are shown in. ${rate}`}
-              aria-label={`Currency: ${NAMES[view.choice]}`}
-            >
-              {SHORT[view.choice]}
-            </Button>
-          }
+    );
+  }
+  return (
+    <Popover
+      title="Show amounts in"
+      side={side}
+      align="end"
+      trigger={
+        <Button
+          size="sm"
+          title={`Change the currency amounts are shown in. ${rate}`}
+          aria-label={`Currency: ${NAMES[view.choice]}`}
         >
-          <div className="space-y-2">
-            {control(true)}
-            <p>{ABOUT[view.choice]}</p>
-            <p className={view.usdRate ? undefined : "text-warning"}>{rate}</p>
-          </div>
-        </Popover>
+          {SHORT[view.choice]}
+        </Button>
+      }
+    >
+      <div className="space-y-2">
+        {control}
+        <p>{ABOUT[view.choice]}</p>
+        <p className={view.usdRate ? undefined : "text-warning"}>{rate}</p>
       </div>
-    </>
+    </Popover>
   );
 };
 

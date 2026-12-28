@@ -107,13 +107,18 @@ describe("the switch", () => {
     const { result } = renderHook(() => useCurrencyChoice(true, 0));
     await waitFor(() => expect(result.current.noRateReason).toMatch(/No exchange rate/));
     expect(result.current.view.choice).toBe("original");
-    render(<CurrencySwitch {...result.current} />);
+    render(<CurrencySwitch {...result.current} layout="row" />);
     expect(screen.getAllByRole("button", { name: "US dollars" })[0].hasAttribute("disabled")).toBe(true);
   });
 
   it("names each choice in words and gives the rate and its date", () => {
     const choose = vi.fn();
-    const { container } = render(<CurrencySwitch view={usd} noRateReason={null} choose={choose} />);
+    const { container } = render(
+      <>
+        <CurrencySwitch view={usd} noRateReason={null} choose={choose} layout="row" />
+        <CurrencySwitch view={usd} noRateReason={null} choose={choose} layout="button" />
+      </>
+    );
     expect(container.textContent).toContain("$1 = ₹80.00 · SBI · 23 Dec 2020");
     fireEvent.click(screen.getByRole("button", { name: "Rupees" }));
     expect(choose).toHaveBeenCalledWith("INR");

@@ -7,7 +7,14 @@ import {
   test,
   type AppServer,
 } from "./fixtures";
-import { addAxeFailures, addOverflowFailures, choose, optionNames } from "./uiChecks";
+import {
+  addAxeFailures,
+  addOverflowFailures,
+  choose,
+  closeThemePicker,
+  openThemePicker,
+  optionNames,
+} from "./uiChecks";
 
 let defaultServer: AppServer;
 let emptyServer: AppServer;
@@ -76,6 +83,8 @@ async function waitLoaded(page: Page, path: string): Promise<void> {
   } else if (path === "/settings") {
     await expect(page.getByRole("heading", { name: "Theme" })).toBeVisible();
   }
+  // Until the chosen person's figures arrive, the last ones are shown faded.
+  await expect(page.getByRole("status").filter({ hasText: "Showing" })).toHaveCount(0);
 }
 
 async function prepareTax(page: Page, preferPerson?: string): Promise<void> {
@@ -239,10 +248,10 @@ async function navigateTo(page: Page, tab: NavTabId): Promise<void> {
 async function ensureTheme(page: Page, theme: "light" | "dark"): Promise<void> {
   const resolved = () => page.evaluate(() => document.documentElement.getAttribute("data-theme"));
   if ((await resolved()) === theme) return;
-  await page.getByRole("button", { name: /^Theme:/ }).click();
+  await openThemePicker(page);
   await page.getByRole("dialog").getByRole("button", { name: theme === "light" ? "Light" : "Dark", exact: true }).click();
   await expect.poll(resolved).toBe(theme);
-  await page.keyboard.press("Escape");
+  await closeThemePicker(page);
 }
 
 test("no page or tab scrolls sideways at 360, 390, 768 or 1280 px", async ({ page }) => {
@@ -313,7 +322,7 @@ test("every data state fits: empty, one person, two people, long names and big l
   expect(failures, failures.join("\n")).toEqual([]);
 });
 
-test("header controls never cover each other, and the title and menu name the page", async ({ page }) => {
+test("header and sidebar controls never cover each other, and the title and menu name the page", async ({ page }) => {
   await signInWithCreateSession(defaultServer, page.context());
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`${defaultServer.url}/holdings`);
@@ -324,7 +333,7 @@ test("header controls never cover each other, and the title and menu name the pa
   for (const width of [320, 360, 640, 700, 800, 1023, 1024, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     const covered = await page.evaluate(() => {
-      const boxes = [...document.querySelectorAll("header button")]
+      const boxes = [...document.querySelectorAll("header button, aside button")]
         .map((el) => ({ name: el.getAttribute("aria-label") || el.textContent, box: el.getBoundingClientRect() }))
         .filter(({ box }) => box.width > 0);
       return boxes.flatMap((a, i) =>

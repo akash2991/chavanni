@@ -20,11 +20,12 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **Realized profit and loss:** **Summary** now shows what your sales made or lost before tax, by asset class, person and financial year, down to each sale. US stocks and ETFs show in dollars. The lifetime and this year's totals are at the top.
 - **Asset filter:** **Stocks** is now **India stocks** and **US stocks**. Each includes its ETFs, so **ETFs** is no longer a filter. **Fixed/Gold** is now **EPF**, **PPF**, **Fixed** and **Metals**, and **RSUs**, **ESOPs** and **Property** are new; you can add a property or an ESOP by hand. Metals has every gold and silver bond, ETF, fund and asset you entered, and splits into **Gold** and **Silver**, as the asset allocation does. API clients can still ask for `stocks`, `etfs` and `fixed_gold`.
 - **Indian ETF names:** **Summary** and **Holdings** now show the exchange symbol your broker uses, such as GOLDBEES, with the full name underneath.
-- **Rupees or dollars:** a switch in the top bar shows each amount in one currency: its own, all in rupees, or all in dollars at the latest exchange rate. It changes only what you see; Tax and Inbox amounts stay as they are.
+- **Rupees or dollars:** a switch in the sidebar shows each amount in one currency: its own, all in rupees, or all in dollars at the latest exchange rate. It changes only what you see; Tax and Inbox amounts stay as they are.
 - **Monthly Cashflows:** for anyone with saved deposits to a US broker, the chart now counts those deposits, and withdrawals back to the bank, instead of their US trades, so a US sale no longer looks like a withdrawal.
 - **US wallet:** **Summary** now shows the dollar cash at your US broker, worked out from your saved deposits and withdrawals, trades and dividends, with a dated statement. It counts toward net worth and replaces cash you entered by hand at that broker.
 
 ### Changed
+- **Sidebar:** the person picker, search, currency, privacy, theme and sign out are now in the sidebar instead of a bar across the top, so pages have more room. On a phone, the person, search and privacy stay at the top, and the rest is under **More**.
 - **Inbox → To review** shows every request in the same order, without boxes inside boxes. Its buttons stay in one place, holdings and transactions in it are links, and on a phone it opens over the list. By [Vijay Singh](https://github.com/vijayksingh) (#498).
 
 ### Fixed

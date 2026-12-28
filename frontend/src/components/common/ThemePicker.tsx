@@ -54,7 +54,7 @@ function ThemePreview({ theme, mode }: { theme: ThemeId; mode: ResolvedMode }) {
 
 // A theme with its own components rebuilds the popover around this picker, which would drop the
 // keyboard focus. It outlives the rebuild here, keyed by picker placement so a second picker on
-// the page (Settings → General) doesn't steal focus from the top-bar menu.
+// the page (Settings → General) doesn't steal focus from the Theme menu.
 let refocusScope: string | null = null;
 
 /** Light or dark, then the theme. Every choice takes effect at once and is saved on this device. */
@@ -141,8 +141,19 @@ export function ThemePicker({ columns = "two" }: { columns?: "two" | "wide" }) {
   );
 }
 
-/** The button that opens the picker, for the top bar and the sign-in screen. */
-export function ThemeMenu({ variant = "ghost", className }: { variant?: ButtonVariant; className?: string }) {
+/** The button that opens the picker, for the sidebar, the phone's More menu and the sign-in screen. */
+export function ThemeMenu({
+  variant = "ghost",
+  side,
+  showName,
+  className,
+}: {
+  variant?: ButtonVariant;
+  side?: "top" | "bottom" | "right";
+  /** Whether the button says "Theme". Left out, it does where the window has room. */
+  showName?: boolean;
+  className?: string;
+}) {
   const { theme, mode, failed } = useTheme();
   useEffect(() => {
     if (!refocusScope) return;
@@ -156,6 +167,7 @@ export function ThemeMenu({ variant = "ghost", className }: { variant?: ButtonVa
   return (
     <Popover
       title="Theme"
+      side={side}
       align="end"
       // Scrolls on a short screen; otherwise a message inside makes it too tall and it jumps aside.
       className="w-88! max-h-[calc(100dvh-var(--spacing-header)-1rem)] overflow-y-auto"
@@ -168,7 +180,7 @@ export function ThemeMenu({ variant = "ghost", className }: { variant?: ButtonVa
           aria-label={`Theme: ${themeName(theme)}, ${mode}${problem ? `. ${problem}` : ""}`}
           className={className}
         >
-          <span className="hidden sm:inline">Theme</span>
+          {showName !== false && <span className={showName ? undefined : "hidden sm:inline"}>Theme</span>}
         </Button>
       }
     >
