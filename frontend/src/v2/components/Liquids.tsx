@@ -1,12 +1,15 @@
-import React from "react";
+import React, { useId, useState } from "react";
 import type { components } from "../../api/schema";
 import { LoadError } from "./LoadError";
 import { DualMoney } from "./money/DualMoney";
 import { Money } from "../../components/money/Money";
-import { Badge, Card } from "../../components/ui";
+import { Badge, Button, Card } from "../../components/ui";
+import { ChevronDown, ChevronRight } from "../../components/ui/icons";
+import { chartSwatches } from "../../lib/overview";
+import { showsNative, useCurrency } from "../lib/currency";
 import type { ScopedReport } from "../hooks/useLoaded";
 import { formatDayMonth } from "../../lib/istDate";
-import { CardsOrTable, FigureCard } from "./FigureCard";
+import { CardsOrTable } from "./FigureCard";
 import { digitsHidden } from "./bank/bankText";
 import { OneMark } from "./OneMark";
 import { UpdatedOn } from "./UpdatedOn";
@@ -16,10 +19,17 @@ type Amount = components["schemas"]["LiquidAmountDto"];
 type Owner = components["schemas"]["LiquidOwnerDto"];
 type Part = "bank" | "us_wallet" | "liquid_funds";
 
-const PARTS: { id: Part; label: string; none: string }[] = [
-  { id: "bank", label: "Bank", none: "No bank statement imported yet." },
-  { id: "us_wallet", label: "US wallet", none: "No dollar cash at a US broker." },
-  { id: "liquid_funds", label: "Liquid mutual funds", none: "No liquid, overnight or money market fund." },
+interface PartInfo {
+  id: Part;
+  label: string;
+  none: string;
+  colour: string;
+}
+
+const PARTS: PartInfo[] = [
+  { id: "bank", label: "Bank", none: "No bank statement imported yet.", colour: chartSwatches[0] },
+  { id: "us_wallet", label: "US wallet", none: "No dollar cash at a US broker.", colour: chartSwatches[1] },
+  { id: "liquid_funds", label: "Liquid mutual funds", none: "No liquid, overnight or money market fund.", colour: chartSwatches[2] },
 ];
 
 const Value: React.FC<{ amount: Amount; privacy: boolean }> = ({ amount, privacy }) => (
@@ -59,47 +69,126 @@ const Accounts: React.FC<{ data: Response; owner: Owner; privacy: boolean }> = (
   </ul>
 );
 
-const PartCard: React.FC<{ data: Response; part: (typeof PARTS)[number]; privacy: boolean }> = ({
+/** Who has one part of the money, and in which bank account. */
+const PartOwners: React.FC<{ data: Response; part: PartInfo; id: string; privacy: boolean }> = ({
   data,
   part,
+  id,
   privacy,
-}) => {
-  const amount = data[part.id];
-  const owners = data.owners.filter((o) => o[part.id] !== null);
+}) => (
+  <div id={id} role="region" aria-label={`${part.label}, by person`} className="border-t border-rule p-3 text-sm sm:p-4">
+    <ul className="grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2 xl:grid-cols-3">
+      {data.owners
+        .filter((o) => o[part.id] !== null)
+        .map((o) => (
+          <li key={o.id ?? "none"} className="min-w-0 space-y-1">
+            <div className="flex flex-wrap justify-between gap-x-3 font-semibold">
+              <span>{ownerName(o)}</span>
+              <span className="text-right">
+                <Value amount={o[part.id]!} privacy={privacy} />
+              </span>
+            </div>
+            {part.id === "bank" && <Accounts data={data} owner={o} privacy={privacy} />}
+          </li>
+        ))}
+    </ul>
+  </div>
+);
+
+const PartFigure: React.FC<{
+  part: PartInfo;
+  amount: Amount | null;
+  open: boolean;
+  controls: string;
+  onToggle: () => void;
+  privacy: boolean;
+}> = ({ part, amount, open, controls, onToggle, privacy }) => {
+  const view = useCurrency();
+  const name = (
+    <>
+      <span aria-hidden className={`size-2 shrink-0 rounded-full ${part.colour}`} />
+      {part.label}
+    </>
+  );
   return (
-    <FigureCard
-      label={part.label}
-      figure={
-        amount && (
-          <div className="text-lg font-semibold">
-            <Value amount={amount} privacy={privacy} />
-          </div>
-        )
-      }
-    >
+    <div role="group" aria-label={part.label} className="min-w-0 space-y-0.5">
       {amount ? (
-        <details className="text-sm">
-          <summary className="min-h-6 cursor-pointer py-1 text-ink-muted">
-            By person<span className="sr-only">, {part.label}</span>
-          </summary>
-          <ul className="space-y-2 pt-1">
-            {owners.map((o) => (
-              <li key={o.id ?? "none"} className="space-y-1">
-                <div className="flex flex-wrap justify-between gap-x-3 font-semibold">
-                  <span>{ownerName(o)}</span>
-                  <span className="text-right">
-                    <Value amount={o[part.id]!} privacy={privacy} />
-                  </span>
-                </div>
-                {part.id === "bank" && <Accounts data={data} owner={o} privacy={privacy} />}
-              </li>
-            ))}
-          </ul>
-        </details>
+        <Button
+          variant="link"
+          size="sm"
+          aria-expanded={open}
+          aria-controls={open ? controls : undefined}
+          aria-label={`${part.label}: ${open ? "hide" : "show"} each person's`}
+          onClick={onToggle}
+        >
+          {name}
+          {open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
+        </Button>
+      ) : (
+        <p className="flex min-h-7 items-center gap-2 text-sm text-ink-muted">{name}</p>
+      )}
+      {amount ? (
+        <>
+          <div className="flex flex-wrap items-baseline gap-x-2 text-lg font-semibold">
+            <Value amount={amount} privacy={privacy} />
+            {amount.share_pct && (
+              <span className="text-sm font-normal tabular-nums text-ink-muted">{amount.share_pct}%</span>
+            )}
+          </div>
+          {/* The total is in rupees, so dollars alone can't be compared with it. */}
+          {amount.native_value !== null && amount.value !== null && showsNative("USD", view) && (
+            <p className="text-sm text-ink-muted">
+              <Money value={amount.value} privacy={privacy} keepCurrency />
+            </p>
+          )}
+        </>
       ) : (
         <p className="text-sm text-ink-muted">{part.none}</p>
       )}
-    </FigureCard>
+    </div>
+  );
+};
+
+const LiquidsCard: React.FC<{ data: Response; privacy: boolean }> = ({ data, privacy }) => {
+  const [open, setOpen] = useState<Part | null>(null);
+  const id = useId();
+  const opened = PARTS.find((p) => p.id === open && data[p.id] !== null);
+  const shares = PARTS.map((p) => ({ ...p, pct: Number(data[p.id]?.share_pct ?? 0) })).filter((p) => p.pct > 0);
+  return (
+    <Card className="overflow-hidden">
+      <div className="grid grid-cols-1 gap-x-8 gap-y-4 p-3 sm:p-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]">
+        <div role="group" aria-label="Total liquids" className="space-y-0.5">
+          <p className="flex min-h-7 items-center text-sm text-ink-muted">Total</p>
+          <div className="text-xl font-semibold">
+            <Money value={data.total.value} privacy={privacy} />
+          </div>
+          <Notes data={data} privacy={privacy} />
+        </div>
+        <div className="min-w-0 space-y-3">
+          {shares.length > 1 && (
+            <div aria-hidden className="flex h-2 gap-0.5 overflow-hidden rounded-full">
+              {shares.map((p) => (
+                <div key={p.id} className={`min-w-1 ${p.colour}`} style={{ flexGrow: p.pct, flexBasis: 0 }} />
+              ))}
+            </div>
+          )}
+          <div className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-3">
+            {PARTS.map((p) => (
+              <PartFigure
+                key={p.id}
+                part={p}
+                amount={data[p.id]}
+                open={opened?.id === p.id}
+                controls={id}
+                onToggle={() => setOpen(opened?.id === p.id ? null : p.id)}
+                privacy={privacy}
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+      {opened && <PartOwners data={data} part={opened} id={id} privacy={privacy} />}
+    </Card>
   );
 };
 
@@ -217,26 +306,7 @@ export const Liquids: React.FC<{ report: ScopedReport<Response>; privacy: boolea
         </>
       }
     >
-      <ul className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <li className="min-w-0">
-          <FigureCard
-            strong
-            label="Total liquids"
-            figure={
-              <div className="text-xl font-semibold">
-                <Money value={data.total.value} privacy={privacy} />
-              </div>
-            }
-          >
-            <Notes data={data} privacy={privacy} />
-          </FigureCard>
-        </li>
-        {PARTS.map((p) => (
-          <li key={p.id} className="min-w-0">
-            <PartCard data={data} part={p} privacy={privacy} />
-          </li>
-        ))}
-      </ul>
+      <LiquidsCard data={data} privacy={privacy} />
     </CardsOrTable>
   );
 };

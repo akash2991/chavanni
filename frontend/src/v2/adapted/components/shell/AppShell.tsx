@@ -582,7 +582,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             />
           </section>
         )}
-        {showScopeBar && selectedTop === "metals" && (
+        {showScopeBar && !extraOwners && selectedTop === "metals" && (
           <section
             aria-label="Metal filter"
             className="px-3 sm:px-6 py-1.5 border-b border-rule bg-surface flex flex-wrap items-center gap-x-3 gap-y-1"

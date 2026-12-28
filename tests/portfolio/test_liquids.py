@@ -70,7 +70,11 @@ def test_the_parts_add_up_by_person_with_a_huf_on_its_own(world: UsWorld) -> Non
     assert a["liquid_funds"] is None and b["bank"] is None
     assert b["liquid_funds"]["value"] == "500.00"
     assert huf["total"]["value"] == "10005.00"
-    assert got["total"] == {"value": "29510.00", "complete": True, "native_value": None}
+    assert got["total"] == {
+        "value": "29510.00", "complete": True, "native_value": None, "share_pct": None,
+    }
+    parts = ("bank", "us_wallet", "liquid_funds")
+    assert [got[p]["share_pct"] for p in parts] == ["67.8", "30.5", "1.7"]
     assert sum(Decimal(o["total"]["value"]) for o in got["owners"]) == Decimal("29510.00")
     assert [(x["label"], x["as_of"], x["old"]) for x in got["bank_accounts"]] == [
         ("HDFC Bank ••1111", yesterday, False),
@@ -106,7 +110,8 @@ def test_what_isnt_known_is_named_and_never_zero(world: UsWorld) -> None:
     save_broker_deposits(world.conn, [transfer("2026-06-01", None)])
     got = world.client().get("/api/liquids").json()
     assert got["total"]["value"] is None and got["total"]["complete"] is False
-    assert got["bank"] == {"value": None, "complete": False, "native_value": None}
+    assert got["bank"] == {"value": None, "complete": False, "native_value": None, "share_pct": None}
+    assert got["liquid_funds"]["share_pct"] is None
     assert got["us_wallet"]["value"] is None
     missing = " | ".join(got["missing"])
     assert "HDFC Bank ••1111 has no statement" in missing

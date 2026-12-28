@@ -287,6 +287,9 @@ class LiquidAmountDto(BaseModel):
     value: str | None = Field(description="What is known of it, in rupees. None when none of it is.")
     complete: bool = Field(description="False when a part of it isn't known.")
     native_value: str | None = Field(description="In dollars, for money held only in dollars.")
+    share_pct: str | None = Field(
+        default=None, description="Of the total, to one decimal. None until all of the total is known."
+    )
 
 
 class LiquidOwnerDto(BaseModel):
@@ -350,11 +353,18 @@ def get_liquids(
     def part(a: Amount | None) -> LiquidAmountDto | None:
         return None if a is None else _amount_dto(a)
 
+    def whole_part(a: Amount | None) -> LiquidAmountDto | None:
+        dto = part(a)
+        share = share_pct(a.value, found.total.value) if a and found.total.complete else None
+        if dto is not None and share is not None:
+            dto.share_pct = f"{share:.1f}"
+        return dto
+
     return LiquidsResponse(
         total=_amount_dto(found.total),
-        bank=part(found.bank),
-        us_wallet=part(found.us_wallet),
-        liquid_funds=part(found.liquid_funds),
+        bank=whole_part(found.bank),
+        us_wallet=whole_part(found.us_wallet),
+        liquid_funds=whole_part(found.liquid_funds),
         owners=[
             LiquidOwnerDto(
                 id=o.owner_id,

@@ -28,21 +28,21 @@ export const CashflowChart: React.FC<{
   const unclear = months.filter((m) => m.unclear);
   if (report.failed) {
     return (
-      <LoadError title="Money in and out couldn't be loaded" message={report.failed} onRetry={report.retry} />
+      <LoadError title="Money invested and taken out couldn't be loaded" message={report.failed} onRetry={report.retry} />
     );
   }
   const net = data?.net == null ? "" : ` · Net: ${fmtCompactInr(Number(data.net), privacy, view)}`;
   return (
     <div className="min-w-0" aria-busy={report.loading}>
       <LedgerChart
-        title="Money in and out, by month"
+        title="Invested and taken out, by month"
         subtitle={data ? `${rangeText(data.range)}${net}${pastAmountsNote(view)}` : undefined}
         ariaSummary="Bar chart of money invested and taken out in each month."
         height={236}
         headingLevel={2}
         themeKey={`${themeKey}-cf-${privacy}`}
         buildOption={option}
-        headerExtra={<PanelRange of="Money in and out, by month" range={report} />}
+        headerExtra={<PanelRange of="Invested and taken out, by month" range={report} />}
         emptyMessage={data ? "No money has gone in or out under this filter." : "Loading…"}
         tableHeaders={["Month", `In (${symbol})`, `Out (${symbol})`, `Net (${symbol})`]}
         tableRows={months.map((m) => [
@@ -52,6 +52,9 @@ export const CashflowChart: React.FC<{
           tableRupees(m.net, privacy, view),
         ])}
       />
+      <p role="note" className="mt-1.5 text-sm text-ink-muted">
+        From your investment records. Bank has the money in and out of your accounts.
+      </p>
       {data?.us_cashflow_basis === "deposits" && (
         <p role="note" className="mt-1.5 text-sm text-ink-muted">
           US figures are what was sent to the broker and back to the bank, not the trades made there.

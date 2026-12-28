@@ -2,7 +2,6 @@ import React, { useEffect } from "react";
 import type { components } from "../../api/schema";
 import { OverviewFreshness } from "../../components/overview/OverviewFreshness";
 import { OverviewPluginCards, type PluginsRefresh } from "../../components/overview/OverviewPluginCards";
-import { OverviewRecentActivity } from "../../components/overview/OverviewRecentActivity";
 import { useRangedReport } from "../hooks/useRangedReport";
 import type { OverviewNavigate } from "../lib/navigate";
 import { Contributions } from "./Contributions";
@@ -72,7 +71,6 @@ const MoreCards: React.FC<MoreCardsProps> = ({
         privacy={privacy}
         onNavigate={onNavigate}
       />
-      <OverviewRecentActivity data={data} privacy={privacy} onNavigate={onNavigate} />
       <OverviewFreshness data={data} onNavigate={onNavigate} />
     </div>
   );

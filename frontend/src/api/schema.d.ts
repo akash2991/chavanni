@@ -9926,6 +9926,11 @@ export interface components {
              * @description In dollars, for money held only in dollars.
              */
             native_value: string | null;
+            /**
+             * Share Pct
+             * @description Of the total, to one decimal. None until all of the total is known.
+             */
+            share_pct?: string | null;
         };
         /** LiquidBankDto */
         LiquidBankDto: {

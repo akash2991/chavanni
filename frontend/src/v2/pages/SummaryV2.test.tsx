@@ -213,11 +213,18 @@ describe("SummaryV2", () => {
     fireEvent.click(within(total).getByRole("button", { name: "Explain total liquids" }));
     expect(document.body.textContent).toContain("It includes 1, the oldest from 31 Mar");
     expect(document.body.textContent).toContain("Sample Bank ••2222 has no statement");
-    const bank = screen.getByRole("group", { name: "Bank" });
+    fireEvent.click(screen.getByRole("button", { name: "Bank: show each person's" }));
+    const bank = screen.getByRole("region", { name: "Bank, by person" });
     expect(bank.textContent).toContain("Made Up HUF₹50,000");
     expect(bank.textContent).toContain("Sample Bank ••2222—No statement");
     expect(bank.textContent).toMatch(/Updated 31 Mar.*Old/);
-    expect(screen.getByRole("group", { name: "US wallet" }).textContent).toContain("$100.00");
+    // Dollars, with the rupees that the total counts.
+    const wallet = screen.getByRole("group", { name: "US wallet" }).textContent;
+    expect(wallet).toContain("$100.00");
+    expect(wallet).toContain("₹9,000");
+    fireEvent.click(screen.getByRole("button", { name: "US wallet: show each person's" }));
+    expect(screen.queryByRole("region", { name: "Bank, by person" })).toBeNull();
+    expect(screen.getByRole("region", { name: "US wallet, by person" }).textContent).toBe("Asha$100.00");
     const none = screen.getByRole("group", { name: "Liquid mutual funds" }).textContent;
     expect(none).toContain("No liquid, overnight or money market fund.");
     expect(none).not.toContain("₹0");
@@ -228,6 +235,25 @@ describe("SummaryV2", () => {
     // Bank money has no asset type.
     rerender(<SummaryV2 {...props({ bucket: "nps" })} />);
     expect(screen.queryByRole("heading", { name: "Liquids" })).toBeNull();
+  });
+
+  it("opens recent activity from its own tab, by day", async () => {
+    const event = (id: number, trade_date: string, over: object = {}) => ({
+      id, trade_date, event_type: "BUY", instrument_id: 40 + id, instrument_name: `Made-up Fund ${id}`, instrument_kind: "mutual_fund",
+      account_label: "Folio 1", quantity: "10", amount: "1000.00", currency: "INR", statement_note: null, cost_known: true, ...over,
+    });
+    const data = {
+      ...DATA,
+      recent_events: [event(1, "2026-12-20"), event(2, "2026-12-20"), event(3, "2026-12-18", { event_type: "DIVIDEND", quantity: "0" })],
+    } as unknown as SummaryV2Props["data"];
+    render(<SummaryV2 {...props({ data })} />);
+    fireEvent.click(screen.getByRole("button", { name: "Recent activity" }));
+    const panel = await screen.findByRole("dialog", { name: "Recent activity" });
+    expect(within(panel).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["20 Dec", "18 Dec"]);
+    expect(within(panel).getByRole("button", { name: /Made-up Fund 1/ }).textContent).toContain("₹1,000");
+    fireEvent.click(within(panel).getByRole("button", { name: /Made-up Fund 3/ }));
+    expect(actions.onNavigate).toHaveBeenLastCalledWith("holdings", { instrumentId: 43 });
+    expect(screen.queryByRole("dialog", { name: "Recent activity" })).toBeNull();
   });
 
   it("says when a section couldn't be loaded", async () => {

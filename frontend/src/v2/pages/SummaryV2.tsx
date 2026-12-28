@@ -14,6 +14,7 @@ import { NetWorthChart } from "../components/Charts";
 import { NetWorthCard, Returns } from "../components/Headline";
 import { HoldingList } from "../components/HoldingList";
 import { Liquids } from "../components/Liquids";
+import { RecentActivity } from "../components/RecentActivity";
 import { DataAgeProvider } from "../components/UpdatedOn";
 
 // Only an empty portfolio needs these.
@@ -185,7 +186,6 @@ const Filled: React.FC<SummaryV2Props> = ({
         title="Largest holdings"
         empty="No holdings with a price yet."
         holdings={data.top_holdings ?? []}
-        bars
         privacy={privacy}
         onNavigate={onNavigate}
       />
@@ -199,8 +199,7 @@ const Filled: React.FC<SummaryV2Props> = ({
             More
           </Button>
           <span className="text-sm text-ink-muted">
-            Each sale, SIP and lump sum, company size and sectors, biggest gains and losses, and recent
-            activity
+            Each sale, SIP and lump sum, company size and sectors, and biggest gains and losses
           </span>
         </div>
         {more && (
@@ -222,6 +221,7 @@ const Filled: React.FC<SummaryV2Props> = ({
           </Suspense>
         )}
       </section>
+      <RecentActivity events={data.recent_events} privacy={privacy} onNavigate={onNavigate} />
     </div>
   );
 };

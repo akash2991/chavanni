@@ -20,9 +20,15 @@ test("our Summary works on a phone and a desktop, and gives way to the original"
     await expect(page.getByText("Adding up liquid money…")).toHaveCount(0);
     const more = page.getByRole("region", { name: "More" }).getByRole("button", { name: "More" });
     if ((await more.getAttribute("aria-expanded")) === "false") await more.click();
-    await expect(page.getByRole("heading", { name: "Recent activity" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Down the most" })).toBeVisible();
     await addOverflowFailures(page, `Summary at ${width}`, failures);
     await addAxeFailures(page, `Summary at ${width}`, failures);
+    await page.getByRole("button", { name: "Recent activity" }).click();
+    await expect(page.getByRole("dialog", { name: "Recent activity" })).toBeVisible();
+    await addOverflowFailures(page, `Recent activity at ${width}`, failures);
+    await addAxeFailures(page, `Recent activity at ${width}`, failures);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Recent activity" })).toHaveCount(0);
   }
   expect(failures).toEqual([]);
   await page.getByRole("button", { name: "Show as table: By asset type" }).click();
@@ -64,6 +70,21 @@ test("our Summary works on a phone and a desktop, and gives way to the original"
   await expect(page.getByText("Invested Capital")).toBeVisible();
   await page.getByRole("button", { name: "Show new screens" }).click();
   await expect(page.getByRole("heading", { name: "By asset type" })).toBeVisible();
+});
+
+test("Tax counts every asset type, whatever another page is filtered by", async ({ appServer, context, page }) => {
+  await signInWithCreateSession(appServer, context);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`${appServer.url}/#holdings`);
+  const filter = page.getByRole("region", { name: "Asset type filter" });
+  await filter.getByRole("button", { name: "Metals", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Metal filter" })).toBeVisible();
+  const income = page.waitForRequest((r) => r.url().includes("/api/income?"));
+  await page.getByRole("button", { name: "Tax", exact: true }).first().click();
+  expect((await income).url()).not.toContain("bucket=");
+  await expect(page.getByRole("heading", { name: "Tax & Schedule 112A" })).toBeVisible();
+  await expect(filter).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Metal filter" })).toHaveCount(0);
 });
 
 test("Attention has the problems and the notes, on a phone too", async ({ appServer, context, page }) => {

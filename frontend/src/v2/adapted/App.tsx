@@ -149,6 +149,8 @@ const TAB_LOADING_LABELS: Record<NavTab, string> = {
   settings: "Loading settings & access configuration…",
 };
 
+const NO_BUCKETS: typeof ASSET_BUCKETS = [];
+
 function scopeLabel(
   panId: string,
   bucket: string,
@@ -479,6 +481,8 @@ const AppRoot: React.FC = () => {
   const dataTab =
     tab === "files" || loadsItself ? "inbox" : tab === "attention" ? "overview" : tab;
   const { syncFailed, setLedgerError, runSync } = useSyncOutcome(setBannerError);
+  // A tax year covers every asset type, and Tax has no filter to undo one chosen on another page.
+  const scopeBucket = tab === "tax" ? "all" : selectedBucket;
   const {
     meta,
     overview,
@@ -525,12 +529,12 @@ const AppRoot: React.FC = () => {
     auth,
     tab: dataTab,
     selectedPan,
-    selectedBucket,
+    selectedBucket: scopeBucket,
     selectedPeriod,
     selectedFy,
     setSelectedFy,
     setBannerError: setLedgerError,
-    buckets: ASSET_BUCKETS,
+    buckets: tab === "tax" ? NO_BUCKETS : ASSET_BUCKETS,
   });
   const handleSyncAll = useCallback(() => runSync(syncAll), [runSync, syncAll]);
   const tabReady = loadsItself || loadedTabs[dataTab];
@@ -1502,7 +1506,7 @@ const AppRoot: React.FC = () => {
   const staleScopeName = tabDataStaleForChoice
     ? scopeLabel(loadedScopePan, loadedScopeBucket, pans)
     : "";
-  const currentScopeName = scopeLabel(selectedPan, selectedBucket, pans);
+  const currentScopeName = scopeLabel(selectedPan, scopeBucket, pans);
   const ownerLabel =
     panById(pans, selectedPan)?.label ??
     bankScope.extraOwners?.find((o) => o.value === bankScope.owner)?.label;
@@ -1537,7 +1541,7 @@ const AppRoot: React.FC = () => {
   };
 
   const pagePan = tabDataStaleForChoice ? loadedScopePan : selectedPan;
-  const pageBucket = tabDataStaleForChoice ? loadedScopeBucket : selectedBucket;
+  const pageBucket = tabDataStaleForChoice ? loadedScopeBucket : scopeBucket;
 
   // The import of investment files is part of the Inbox's code, so a file waiting there can move to it.
   const inboxShown = Boolean(loadedTabs.inbox) && (tab === "inbox" || (tab === "files" && filesTab === "import"));
@@ -1604,8 +1608,8 @@ const AppRoot: React.FC = () => {
           }
         })
       }
-      // On Import & export and Loans a person is chosen, but no asset type.
-      extraOwners={bankScope.extraOwners ?? (tab === "files" || tab === "loans" ? [] : undefined)}
+      // On these a person is chosen, but no asset type.
+      extraOwners={bankScope.extraOwners ?? (["files", "loans", "tax"].includes(tab) ? [] : undefined)}
       pans={pans}
       selectedPan={bankScope.owner}
       onSelectPan={(pan) => leavePanel(() => bankScope.selectOwner(pan))}
