@@ -303,6 +303,8 @@ test("keyboard focus is visible and not hidden under fixed bars; popup notes are
   await openApp(page, "/overview");
   await expect(page.getByRole("region", { name: "Returns" })).toBeVisible();
 
+  await expect(page.getByRole("button", { name: /^Explain / }).first()).toBeVisible();
+
   // Tab to a ? button below the fold: scroll-padding keeps it above the bottom navigation,
   // focus has a visible ring, and the popup stays open.
   const targetLabel = await page.evaluate(() => {
@@ -364,6 +366,8 @@ test("keyboard focus is visible and not hidden under fixed bars; popup notes are
   // Hovering another ? closes the first popup: only one popup at a time.
   await page.keyboard.press("Escape");
   await expect(page.locator('[role="tooltip"]')).toHaveCount(0);
+  // Our Summary has two in view only on a taller phone.
+  await page.setViewportSize({ width: 390, height: 844 });
   const tips = page.locator('button[aria-label^="Explain "]');
   // It may be the one that already has the focus, which wouldn't open it again.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -776,7 +780,7 @@ test("at 1440px the holding panel is non-modal; below 1440 it still traps focus"
   await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
   const positionsTable = page
     .locator("table.cv-ledger-table")
-    .filter({ has: page.getByRole("columnheader", { name: "Gain" }) })
+    .filter({ has: page.getByRole("row", { name: new RegExp(HOLDING.name) }) })
     .first();
   const tableRows = positionsTable.locator("tbody tr");
   expect(await tableRows.count()).toBeGreaterThan(1);

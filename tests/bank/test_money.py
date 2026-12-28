@@ -1,4 +1,4 @@
-"""Bank balances in net worth: which one counts on each day, for whom, and what may count twice."""
+"""Bank balances in net worth: which one counts on each day, for whom, and which is in doubt."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from chavanni.core.bank.money import (
     bank_in_scope,
     bank_total,
     load_bank_money,
+    unsure_balances,
     untold_transfers,
 )
 from chavanni.core.clock import today_ist
@@ -190,10 +191,33 @@ def test_family_money_that_only_one_side_knows_about(world: World) -> None:
         ("Ravi", "2026-04-10", D(5000)), ("Ravi", "2026-04-12", D(-2000)),
     ]
     got = client(world).get("/api/net-worth-notes").json()
-    assert (got["counted_twice"], got["counted_nowhere"]) == ("5000.00", "2000.00")
-    assert [t["counted_twice"] for t in got["untold_transfers"]] == [True, False]
+    (unsure,) = got["unsure_balances"]
+    assert (unsure["owner"], unsure["as_of"], unsure["balance"]) == ("Ravi", "2026-03-31", "10500.00")
+    assert (unsure["left"], unsure["reached"]) == ("5000.00", "2000.00")
+    assert [t["left"] for t in unsure["transfers"]] == [True, False]
     asha = client(world).get(f"/api/net-worth-notes?pan_id={world.ids['Asha']}").json()
-    assert asha["untold_transfers"] == [] and asha["us_account"] is None
+    assert asha["unsure_balances"] == [] and asha["us_account"] is None
+
+
+def test_an_old_balance_is_never_wrong_by_more_than_itself(world: World) -> None:
+    """Far more left the account than it held, as other money reached it that nobody here can see."""
+    said = "NEFT CR-SBIN0000001-RAVI SHARMA-NETBANK, MUM-HDFCN5202604{}"
+    world.bank(
+        [("2026-04-10", said.format("2100002"), "", "", "90000"), ("2026-05-10", said.format("2100003"), "", "", "80000")],
+        start="2026-03-01", end=RECENT,
+    )
+    world.bank([("2025-06-01", "Salary", "", "", "500")], who="Ravi")
+    (found,) = unsure_balances(untold_transfers(world.book(), load_ledger(world.conn).bank_money))
+    assert (found.left, found.reached) == (170000, 0)
+    assert found.balance == found.too_high_by_at_most == 10500
+
+
+def test_an_overdrawn_old_balance_has_no_such_limit(world: World) -> None:
+    said = "NEFT CR-SBIN0000001-RAVI SHARMA-NETBANK, MUM-HDFCN52026042100002"
+    world.bank([("2026-04-10", said, "", "", "90000")], start="2026-03-01", end=RECENT)
+    world.bank([("2025-06-01", "Rent", "", "15000", "")], who="Ravi")
+    (found,) = unsure_balances(untold_transfers(world.book(), load_ledger(world.conn).bank_money))
+    assert (found.balance, found.too_high_by_at_most) == (D(-5000), None)
 
 
 def test_a_linked_huf_is_a_person_of_its_own(family: World) -> None:

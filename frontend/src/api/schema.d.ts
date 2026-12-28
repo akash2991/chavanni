@@ -10490,18 +10490,8 @@ export interface components {
         };
         /** NetWorthNotesResponse */
         NetWorthNotesResponse: {
-            /** Untold Transfers */
-            untold_transfers: components["schemas"]["UntoldTransferDto"][];
-            /**
-             * Counted Twice
-             * @description What such transfers may add to net worth.
-             */
-            counted_twice: string | null;
-            /**
-             * Counted Nowhere
-             * @description What they may leave out of it.
-             */
-            counted_nowhere: string | null;
+            /** Unsure Balances */
+            unsure_balances: components["schemas"]["UnsureBalanceDto"][];
             /** @description Null without a counted US wallet, or when a part of the account isn't known. */
             us_account: components["schemas"]["UsAccountDto"] | null;
         };
@@ -14504,6 +14494,45 @@ export interface components {
             still_held: boolean;
         };
         /**
+         * UnsureBalanceDto
+         * @description A person's old bank balance with family transfers since, so what it is now isn't known.
+         *
+         *     Other money may have moved too, so the transfers don't say how wrong net worth is.
+         */
+        UnsureBalanceDto: {
+            /** Owner */
+            owner: string;
+            /**
+             * Accounts
+             * @description More than one when it isn't printed which of them a transfer was with.
+             */
+            accounts: string[];
+            /**
+             * As Of
+             * @description The day of the balance, or of the oldest of them.
+             */
+            as_of: string;
+            /** Balance */
+            balance: string | null;
+            /**
+             * Left
+             * @description Sent to family accounts since. Null when nothing was.
+             */
+            left: string | null;
+            /**
+             * Reached
+             * @description Received from family accounts since. Null when nothing was.
+             */
+            reached: string | null;
+            /**
+             * Too High By At Most
+             * @description The most net worth can count too much, unless the account was overdrawn. Null when the old balance isn't more than 0.
+             */
+            too_high_by_at_most: string | null;
+            /** Transfers */
+            transfers: components["schemas"]["UntoldTransferDto"][];
+        };
+        /**
          * UntiedAmountDto
          * @description Dividends or proceeds of a share that belong to none of its lots. In the totals.
          */
@@ -14523,33 +14552,21 @@ export interface components {
             /** Reason */
             reason: string;
         };
-        /**
-         * UntoldTransferDto
-         * @description A family transfer dated after an old balance, which only the other account's statement has.
-         */
+        /** UntoldTransferDto */
         UntoldTransferDto: {
-            /** Old Owner */
-            old_owner: string;
-            /**
-             * Old Accounts
-             * @description More than one when it isn't printed which it was.
-             */
-            old_accounts: string[];
-            /** Balance As Of */
-            balance_as_of: string;
+            /** Day */
+            day: string;
             /** Other Owner */
             other_owner: string;
             /** Other Account */
             other_account: string;
-            /** Day */
-            day: string;
             /** Amount */
             amount: string;
             /**
-             * Counted Twice
-             * @description True when the money is in both balances, false when it is in neither.
+             * Left
+             * @description True when it left the old account, false when it reached it.
              */
-            counted_twice: boolean;
+            left: boolean;
         };
         /** UpdateDto */
         UpdateDto: {

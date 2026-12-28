@@ -1,15 +1,13 @@
-"""What to know about net worth: money that may count twice, and the US account as a whole."""
+"""What to know about net worth: old balances that money has moved from since, and the US account."""
 
 from __future__ import annotations
-
-from decimal import Decimal
 
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
 from chavanni.core.analytics.us_account_returns import UsAccountReturns, us_account_returns
 from chavanni.core.bank.display import masked
-from chavanni.core.bank.money import UntoldTransfer, bank_in_scope, untold_transfers
+from chavanni.core.bank.money import UnsureBalance, bank_in_scope, unsure_balances, untold_transfers
 from chavanni.core.clock import today_ist
 from chavanni.web.auth import require_full_session
 from chavanni.web.presenters import _s, _scope_pan
@@ -20,18 +18,32 @@ router = APIRouter()
 
 
 class UntoldTransferDto(BaseModel):
-    """A family transfer dated after an old balance, which only the other account's statement has."""
-
-    old_owner: str
-    old_accounts: list[str] = Field(description="More than one when it isn't printed which it was.")
-    balance_as_of: str
+    day: str
     other_owner: str
     other_account: str
-    day: str
     amount: str
-    counted_twice: bool = Field(
-        description="True when the money is in both balances, false when it is in neither."
+    left: bool = Field(description="True when it left the old account, false when it reached it.")
+
+
+class UnsureBalanceDto(BaseModel):
+    """A person's old bank balance with family transfers since, so what it is now isn't known.
+
+    Other money may have moved too, so the transfers don't say how wrong net worth is.
+    """
+
+    owner: str
+    accounts: list[str] = Field(
+        description="More than one when it isn't printed which of them a transfer was with."
     )
+    as_of: str = Field(description="The day of the balance, or of the oldest of them.")
+    balance: str | None
+    left: str | None = Field(description="Sent to family accounts since. Null when nothing was.")
+    reached: str | None = Field(description="Received from family accounts since. Null when nothing was.")
+    too_high_by_at_most: str | None = Field(
+        description="The most net worth can count too much, unless the account was overdrawn. "
+        "Null when the old balance isn't more than 0."
+    )
+    transfers: list[UntoldTransferDto]
 
 
 class UsAccountDto(BaseModel):
@@ -51,24 +63,31 @@ class UsAccountDto(BaseModel):
 
 
 class NetWorthNotesResponse(BaseModel):
-    untold_transfers: list[UntoldTransferDto]
-    counted_twice: str | None = Field(description="What such transfers may add to net worth.")
-    counted_nowhere: str | None = Field(description="What they may leave out of it.")
+    unsure_balances: list[UnsureBalanceDto]
     us_account: UsAccountDto | None = Field(
         description="Null without a counted US wallet, or when a part of the account isn't known."
     )
 
 
-def _transfer_dto(t: UntoldTransfer) -> UntoldTransferDto:
-    return UntoldTransferDto(
-        old_owner=masked(t.owner_label),
-        old_accounts=list(t.old_accounts),
-        balance_as_of=t.balance_as_of.isoformat(),
-        other_owner=masked(t.other_owner),
-        other_account=t.other_account,
-        day=t.day.isoformat(),
-        amount=_s(abs(t.amount)) or "0.00",
-        counted_twice=t.amount > 0,
+def _unsure_dto(u: UnsureBalance) -> UnsureBalanceDto:
+    return UnsureBalanceDto(
+        owner=masked(u.owner_label),
+        accounts=[b.account.label for b in u.accounts],
+        as_of=u.as_of.isoformat(),
+        balance=_s(u.balance),
+        left=_s(u.left) if u.left else None,
+        reached=_s(u.reached) if u.reached else None,
+        too_high_by_at_most=_s(u.too_high_by_at_most),
+        transfers=[
+            UntoldTransferDto(
+                day=t.day.isoformat(),
+                other_owner=masked(t.other_owner),
+                other_account=t.other_account,
+                amount=_s(abs(t.amount)) or "0.00",
+                left=t.amount > 0,
+            )
+            for t in u.transfers
+        ],
     )
 
 
@@ -98,16 +117,12 @@ def get_net_worth_notes(
     found = untold_transfers(snapshot.book, ledger.bank_money) if snapshot is not None else []
     # For one person, only what makes that person's own balance wrong.
     found = [t for t in found if t.owner_id in owners]
-    twice = sum((t.amount for t in found if t.amount > 0), Decimal(0))
-    nowhere = -sum((t.amount for t in found if t.amount < 0), Decimal(0))
     account = cache.derived(
         ledger,
         ("us-account", pan),
         lambda: (us_account_returns(ledger, cache.replay(ledger), pan=pan),),
     )[0]
     return NetWorthNotesResponse(
-        untold_transfers=[_transfer_dto(t) for t in found],
-        counted_twice=_s(twice) if twice else None,
-        counted_nowhere=_s(nowhere) if nowhere else None,
+        unsure_balances=[_unsure_dto(u) for u in unsure_balances(found)],
         us_account=_account_dto(account) if account is not None else None,
     )

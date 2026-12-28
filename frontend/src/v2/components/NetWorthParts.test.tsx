@@ -30,13 +30,14 @@ const DATA = {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("what net worth is made of", () => {
-  it("says how much is bank money, how much of it is old, and what may count twice", async () => {
+  it("says how much is bank money, how much of it is old, and which balance is in doubt", async () => {
     const notes = {
-      counted_twice: "5000.00", counted_nowhere: null, us_account: null,
-      untold_transfers: [
+      us_account: null,
+      unsure_balances: [
         {
-          old_owner: "Ravi HUF", old_accounts: ["Axis Bank ••2222"], balance_as_of: "2026-03-31",
-          other_owner: "Asha", other_account: "SBI ••1111", day: "2026-07-18", amount: "5000.00", counted_twice: true,
+          owner: "Ravi HUF", accounts: ["Axis Bank ••2222"], as_of: "2026-03-31", balance: "20000.00",
+          left: "50000.00", reached: null, too_high_by_at_most: "20000.00",
+          transfers: [{ day: "2026-07-18", other_owner: "Asha", other_account: "SBI ••1111", amount: "50000.00", left: true }],
         },
       ],
     };
@@ -49,8 +50,11 @@ describe("what net worth is made of", () => {
     expect(container.textContent).toContain("Includes ₹20,000 from old bank statements");
     expect(asked).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Show the parts" }));
-    await screen.findByText(/may count twice/);
-    expect(container.textContent).toContain("₹5,000 from Ravi HUF to Asha");
+    await screen.findByText(/real balance isn't known/);
+    expect(container.textContent).toContain("Since then ₹50,000 left it for family accounts, so");
+    // Never more than the old balance, however much was sent since.
+    expect(container.textContent).toContain("too high by at most ₹20,000, unless the account was overdrawn");
+    expect(container.textContent).toContain("₹50,000 from Ravi HUF to Asha");
     // A balance nobody knows isn't zero.
     expect(container.textContent).toContain("SBI ••3333: —, no statement yet");
   });

@@ -223,7 +223,7 @@ for (const width of [390, 1280]) test(`Transactions fit at ${width}px for every 
   expect(holdings.length).toBeGreaterThanOrEqual(5);
   for (const h of holdings) {
     if (width < 1024) {
-      await openDetails(page, h.name);
+      await openDetails(page, h.display_name || h.name);
     } else {
       const row = page
         .locator("table.cv-ledger-table tbody tr[tabindex]")
@@ -264,7 +264,7 @@ test("resizing across 1440px keeps focus, even in a form field, and Esc returns 
   await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
   const table = page
     .locator("table.cv-ledger-table")
-    .filter({ has: page.getByRole("columnheader", { name: "Gain" }) })
+    .filter({ has: page.getByRole("row", { name: new RegExp(HOLDING.name) }) })
     .first();
   const row = table.locator("tbody tr").first();
   await row.focus();
@@ -296,7 +296,7 @@ test("opening a second row with the keyboard and pressing Esc returns focus to t
   await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
   const table = page
     .locator("table.cv-ledger-table")
-    .filter({ has: page.getByRole("columnheader", { name: "Gain" }) })
+    .filter({ has: page.getByRole("row", { name: new RegExp(HOLDING.name) }) })
     .first();
   const rows = table.locator("tbody tr");
   expect(await rows.count()).toBeGreaterThan(1);
@@ -407,9 +407,7 @@ test("imports an FD snapshot from the shared template and opens it in Fixed", as
 
   await page.goto(`${server.url}/#holdings`);
   await page.getByRole("region", { name: "Asset type filter" }).getByRole("button", { name: "Fixed", exact: true }).click();
-  await expect(page.getByText(/Current Value includes fixed-deposit snapshot balances/)).toContainText(
-    "Invested and Unrealized P&L exclude them"
-  );
+  await expect(page.getByText(/leave out fixed deposits with only a bank balance/)).toBeVisible();
   await page.getByRole("row", { name: /Example Statement FD/ }).click();
   const fd = page.getByRole("region", { name: /Fixed deposit details.*Example Snapshot Bank/ });
   await expect(fd).toContainText("Bank snapshot as of 2026-04-10");

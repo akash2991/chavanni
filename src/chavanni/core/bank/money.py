@@ -168,15 +168,14 @@ def joined_on(accounts: Iterable[BankMoney], start: date, end: date) -> list[tup
 class UntoldTransfer:
     """A family transfer that only the other account's statement has, dated after an old balance.
 
-    `amount` more than 0 left the old account and is already in the other one, so net worth has it
-    twice. Less than 0 went into the old account, so net worth misses it.
+    `amount` more than 0 left the old account, and less than 0 reached it. It doesn't say how wrong
+    the old balance is: see `UnsureBalance`.
     """
 
     owner_id: str
     owner_label: str
     # Of the owner whose balance is old. More than one: which of them it was isn't printed.
-    old_accounts: tuple[str, ...]
-    balance_as_of: date
+    old: tuple[BankMoney, ...]
     other_owner: str
     other_account: str
     day: date
@@ -202,8 +201,7 @@ def untold_transfers(book: BankBook, accounts: Sequence[BankMoney]) -> list[Unto
         UntoldTransfer(
             old[0].account.owner_id,
             old[0].account.owner_label,
-            tuple(b.account.label for b in old),
-            max(b.as_of for b in old if b.as_of is not None),
+            tuple(old),
             t.account.owner_label,
             t.account.label,
             t.posted,
@@ -215,4 +213,53 @@ def untold_transfers(book: BankBook, accounts: Sequence[BankMoney]) -> list[Unto
         and t.account.id in counted
         and t.amount > TEST_PAYMENT_MAX
         and (old := told(t))
+    ]
+
+
+@dataclass(frozen=True, slots=True)
+class UnsureBalance:
+    """One person's old balance that family transfers have changed since.
+
+    What it is now isn't known: other money came in and went out that no statement here shows. So the
+    transfers never add up to an error in net worth.
+    """
+
+    owner_label: str
+    accounts: tuple[BankMoney, ...]
+    transfers: tuple[UntoldTransfer, ...]
+
+    @property
+    def as_of(self) -> date:
+        return min(b.as_of for b in self.accounts if b.as_of is not None)
+
+    @property
+    def balance(self) -> Decimal | None:
+        return bank_total(self.accounts)
+
+    @property
+    def left(self) -> Decimal:
+        return sum((t.amount for t in self.transfers if t.amount > 0), ZERO)
+
+    @property
+    def reached(self) -> Decimal:
+        return -sum((t.amount for t in self.transfers if t.amount < 0), ZERO)
+
+    @property
+    def too_high_by_at_most(self) -> Decimal | None:
+        """An account that isn't overdrawn holds 0 or more, so net worth can't count more than this too much."""
+        held = [b.balance for b in self.accounts if b.balance is not None and b.balance > 0]
+        return sum(held, ZERO) if held else None
+
+
+def unsure_balances(transfers: Iterable[UntoldTransfer]) -> list[UnsureBalance]:
+    by_owner: dict[str, list[UntoldTransfer]] = defaultdict(list)
+    for t in transfers:
+        by_owner[t.owner_id].append(t)
+    return [
+        UnsureBalance(
+            found[0].owner_label,
+            tuple({b.account.id: b for t in found for b in t.old}.values()),
+            tuple(found),
+        )
+        for found in by_owner.values()
     ]

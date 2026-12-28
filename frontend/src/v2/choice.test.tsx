@@ -41,6 +41,23 @@ describe("which screens open", () => {
     expect(reload).toHaveBeenCalledTimes(2);
   });
 
+  it("gives the app an address that changed just before it was there", async () => {
+    const { App } = await import("./ui");
+    await import("./adapted/App");
+    await Promise.resolve();
+    window.history.replaceState(null, "", "/#holdings");
+    window.dispatchEvent(new HashChangeEvent("hashchange", { newURL: window.location.href }));
+    // The app writes its own page there as it starts.
+    window.history.replaceState(null, "", "/#overview");
+    const followed = vi.fn(() => window.location.hash);
+    window.addEventListener("hashchange", followed);
+    render(<App />);
+    expect(await screen.findByText("Our app")).toBeTruthy();
+    expect(followed).toHaveBeenCalledTimes(1);
+    expect(followed).toHaveReturnedWith("#holdings");
+    window.removeEventListener("hashchange", followed);
+  });
+
   it("doesn't reload when the browser can't keep the choice", async () => {
     const { showOriginalScreens } = await import("./choice");
     vi.stubGlobal("localStorage", {
