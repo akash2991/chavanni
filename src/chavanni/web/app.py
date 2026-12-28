@@ -49,6 +49,7 @@ from chavanni.web.routes import (
     auth,
     bank,
     contributions,
+    data_age,
     exports,
     ext,
     extensions,
@@ -507,6 +508,7 @@ def create_app(
     app.include_router(realized.router)
     app.include_router(us_wallet.router)
     app.include_router(summary_v2.router)
+    app.include_router(data_age.router)
     app.include_router(nps.router)
     app.include_router(tax.instrument_router)
     app.include_router(reconcile.router)

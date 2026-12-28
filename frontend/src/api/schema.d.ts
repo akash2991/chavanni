@@ -614,6 +614,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/data-age": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Data Age
+         * @description The day each file runs up to, and the oldest one behind each holding, type and person.
+         */
+        get: operations["get_data_age_api_data_age_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/nps/summary": {
         parameters: {
             query?: never;
@@ -6247,6 +6267,73 @@ export interface components {
             /** New Name */
             new_name?: string | null;
         };
+        /**
+         * DataAgeDto
+         * @description As old as the oldest source it rests on.
+         */
+        DataAgeDto: {
+            /** Up To */
+            up_to: string | null;
+            /** Days */
+            days: number | null;
+            /** Old */
+            old: boolean;
+            /**
+             * Not Known
+             * @description How many of its sources have no known day.
+             */
+            not_known: number;
+            /**
+             * Sources
+             * @description Their places in the list of sources, oldest first.
+             */
+            sources: number[];
+        };
+        /** DataAgeResponse */
+        DataAgeResponse: {
+            /** As Of */
+            as_of: string;
+            /**
+             * Sources
+             * @description Those without a day first, then oldest first.
+             */
+            sources: components["schemas"]["DataSourceDto"][];
+            /**
+             * Holdings
+             * @description By instrument ID.
+             */
+            holdings: {
+                [key: string]: components["schemas"]["DataAgeDto"];
+            };
+            /**
+             * Groups
+             * @description By `group_id` on Holdings.
+             */
+            groups: {
+                [key: string]: components["schemas"]["DataAgeDto"];
+            };
+            /**
+             * Asset Types
+             * @description By label in `allocation_rows`.
+             */
+            asset_types: {
+                [key: string]: components["schemas"]["DataAgeDto"];
+            };
+            /**
+             * People
+             * @description By `pan_id`. Holdings only, as net worth is.
+             */
+            people: {
+                [key: string]: components["schemas"]["DataAgeDto"];
+            };
+            /**
+             * Bank Accounts
+             * @description By bank account ID.
+             */
+            bank_accounts: {
+                [key: string]: components["schemas"]["DataAgeDto"];
+            };
+        };
         /** DataHealthBackupDto */
         DataHealthBackupDto: {
             /** Last Good Date */
@@ -6601,6 +6688,52 @@ export interface components {
              * @default
              */
             plugins_version: string;
+        };
+        /** DataSourceDto */
+        DataSourceDto: {
+            /**
+             * Owner Id
+             * @description `pan_id`, a HUF's own key, or null without an owner.
+             */
+            owner_id: string | null;
+            /** Owner */
+            owner: string;
+            /** Name */
+            name: string;
+            /**
+             * Up To
+             * @description Last day the file covers. Null when it isn't known.
+             */
+            up_to: string | null;
+            /**
+             * Basis
+             * @description Where `up_to` comes from: `stated` in the file, `file_name`, `checked` against the broker's funds statement, `given` by you, or `typed`: when an entry was made by hand.
+             */
+            basis: string | null;
+            /**
+             * Days
+             * @description Days since `up_to`.
+             */
+            days: number | null;
+            /**
+             * Limit Days
+             * @description Older than this is old: the limit in Settings.
+             */
+            limit_days: number;
+            /** Old */
+            old: boolean;
+            /**
+             * Added On
+             * @description Day it was imported. It says nothing about its age.
+             */
+            added_on: string | null;
+            /**
+             * File Id
+             * @description What `/api/source-files` opens the original by.
+             */
+            file_id: string | null;
+            /** File Name */
+            file_name: string | null;
         };
         /** DeleteEventRequest */
         DeleteEventRequest: {
@@ -15476,6 +15609,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SummaryV2Response"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_data_age_api_data_age_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+                bucket?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataAgeResponse"];
                 };
             };
             /** @description Validation Error */

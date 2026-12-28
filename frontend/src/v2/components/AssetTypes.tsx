@@ -8,6 +8,7 @@ import { useCurrency } from "../../lib/currency";
 import { chartSwatches, fmtCompactInr } from "../../lib/overview";
 import { ShareRing } from "./drawings";
 import { CardsOrTable, FigureCard } from "./FigureCard";
+import { UpdatedOn } from "./UpdatedOn";
 
 type OverviewResponse = components["schemas"]["OverviewResponse"];
 type Row = components["schemas"]["AllocationRowDto"];
@@ -105,6 +106,7 @@ export const AssetTypes: React.FC<AssetTypesProps> = (props) => {
                 <div className="text-sm">
                   <Gain row={row} privacy={privacy} />
                 </div>
+                <UpdatedOn of="asset_types" id={row.label} subject={row.label} />
                 <QualityBadge quality={row.quality} subject={row.label} compact />
               </FigureCard>
             </li>
@@ -139,6 +141,7 @@ const AssetTypeTable: React.FC<AssetTypesProps> = ({ data, filters, privacy, onO
                   </span>
                   <QualityBadge quality={row.quality} subject={row.label} compact />
                 </span>
+                <UpdatedOn of="asset_types" id={row.label} subject={row.label} />
               </td>
               <td className="num font-semibold">
                 <DualMoney

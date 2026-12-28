@@ -230,6 +230,23 @@ def _extract_client_id_from_filename(filename: str | None) -> str | None:
     return None
 
 
+# First and last day of the statement, which can be before the first trade and after the last.
+_Period = tuple[date, date]
+_PERIOD_RE = re.compile(r"\bfrom (\d{4}-\d\d-\d\d) to (\d{4}-\d\d-\d\d)\b", re.IGNORECASE)
+
+
+def _stated_period(cells: list[Any]) -> _Period | None:
+    """Console writes "Tradebook for Equity from 2025-04-01 to 2026-03-31" above the table."""
+    m = _PERIOD_RE.search(" ".join(str(c) for c in cells if c is not None))
+    if m is None:
+        return None
+    try:
+        start, end = date.fromisoformat(m[1]), date.fromisoformat(m[2])
+    except ValueError:
+        return None
+    return (start, end) if start <= end else None
+
+
 def _rows_from_csv(
     data: bytes,
 ) -> tuple[
@@ -237,6 +254,7 @@ def _rows_from_csv(
     str | None,
     bool,
     list[str],
+    _Period | None,
 ]:
     text = decode_statement_text(data, "Zerodha tradebook")
     records = read_csv_strict(text, ",", "Zerodha tradebook")
@@ -246,12 +264,14 @@ def _rows_from_csv(
     raw_headers: list[str] | None = None
     raw_headers_line: int | None = None
     raw_headers_quotes: tuple[int, ...] = ()
+    period: _Period | None = None
     data_records: list[Any] = []
     for record in records:
         cells = list(record.cells)
         if raw_headers is None:
             if detected_client_id is None:
                 detected_client_id = _detect_client_id_in_cells(cells)
+            period = period or _stated_period(cells)
             if record.unquoted_quotes and not _is_tradebook_header(_canonical_headers(cells)):
                 # The client ID above the table names the account, and a damaged one can't be told
                 # from other text.
@@ -287,7 +307,7 @@ def _rows_from_csv(
             strict_columns=strict_columns,
         )
         sections.append((raw_headers, data_records))
-    return sections, detected_client_id, found, sample_rows
+    return sections, detected_client_id, found, sample_rows, period
 
 
 def _scan_workbook(
@@ -302,12 +322,14 @@ def _scan_workbook(
     bool,
     list[str],
     set[str],
+    _Period | None,
 ]:
     sections: list[tuple[list[str], list[tuple[int, list[Any]]]]] = []
     detected_client_id: str | None = None
     found_header = False
     sample_rows: list[str] = []
     seen_norm_tokens: set[str] = set()
+    period: _Period | None = None
 
     for ws in wb.worksheets:
         if read_only and hasattr(ws, "reset_dimensions"):
@@ -331,6 +353,7 @@ def _scan_workbook(
             if raw_headers is None:
                 if detected_client_id is None:
                     detected_client_id = _detect_client_id_in_cells(cells)
+                period = period or _stated_period(cells)
                 non_empty = [str(c).strip() for c in cells if c is not None and str(c).strip()]
                 if non_empty:
                     for c in non_empty:
@@ -348,7 +371,7 @@ def _scan_workbook(
         if raw_headers is not None:
             sections.append((raw_headers, data_records))
 
-    return sections, detected_client_id, found_header, sample_rows, seen_norm_tokens
+    return sections, detected_client_id, found_header, sample_rows, seen_norm_tokens, period
 
 
 def _rows_from_xlsx_local(
@@ -358,6 +381,7 @@ def _rows_from_xlsx_local(
     str | None,
     bool,
     list[str],
+    _Period | None,
 ]:
     sheet_names: list[str] = []
     checked = open_xlsx_checked(data, all_sheets=True, read_only=True)
@@ -368,7 +392,7 @@ def _rows_from_xlsx_local(
 
     try:
         sheet_names = list(wb.sheetnames)
-        sections, detected_client_id, found_header, sample_rows, seen_tokens = _scan_workbook(
+        sections, detected_client_id, found_header, sample_rows, seen_tokens, period = _scan_workbook(
             wb, read_only=True, used_columns=used_columns, used_rows=used_rows
         )
     except IngestionError:
@@ -396,11 +420,11 @@ def _rows_from_xlsx_local(
         if wb_full is not None:
             try:
                 sheet_names = sheet_names or list(wb_full.sheetnames)
-                sections2, cid2, found2, samples2, tokens2 = _scan_workbook(
+                sections2, cid2, found2, samples2, tokens2, period2 = _scan_workbook(
                     wb_full, read_only=False, used_columns=full_used, used_rows=full_rows
                 )
                 if found2:
-                    return sections2, cid2 or detected_client_id, True, samples2
+                    return sections2, cid2 or detected_client_id, True, samples2, period2 or period
                 sample_rows = samples2 or sample_rows
                 seen_tokens |= tokens2
             except IngestionError:
@@ -430,9 +454,9 @@ def _rows_from_xlsx_local(
             diag_parts.append(f"sheets={sheet_names}")
         if sample_rows:
             diag_parts.append("found rows: " + " | ".join(sample_rows[:3]))
-        return sections, detected_client_id, False, diag_parts
+        return sections, detected_client_id, False, diag_parts, period
 
-    return sections, detected_client_id, found_header, sample_rows
+    return sections, detected_client_id, found_header, sample_rows, period
 
 
 def _rows_from_xlsx(
@@ -442,6 +466,7 @@ def _rows_from_xlsx(
     str | None,
     bool,
     list[str],
+    _Period | None,
 ]:
     """Scan an Excel workbook in the limited child process (both tries use the checked opener)."""
     from chavanni.core.ingest.child_jobs import decode_scalar
@@ -453,7 +478,7 @@ def _rows_from_xlsx(
         refusal_message=XLSX_REFUSAL,
     )
     value = decode_scalar(raw)
-    if not isinstance(value, tuple) or len(value) != 4:
+    if not isinstance(value, tuple) or len(value) != 5:
         raise IngestionError(XLSX_REFUSAL)
     return value  # type: ignore[return-value]
 
@@ -512,9 +537,9 @@ def parse_zerodha_tradebook(
         raise IngestionError("Zerodha tradebook file is empty.")
 
     if is_xlsx:
-        sections, detected_client_id, found_header, diag = _rows_from_xlsx(data)
+        sections, detected_client_id, found_header, diag, period = _rows_from_xlsx(data)
     else:
-        sections, detected_client_id, found_header, diag = _rows_from_csv(data)
+        sections, detected_client_id, found_header, diag, period = _rows_from_csv(data)
 
     if not found_header:
         extra = f" ({'; '.join(diag)})" if diag else ""
@@ -901,6 +926,8 @@ def parse_zerodha_tradebook(
             "the same."
         )
 
+    if period is not None:
+        min_d, max_d = min(period[0], min_d or period[0]), max(period[1], max_d or period[1])
     accounts = [
         ParsedAccount(
             account_key=acc_key,

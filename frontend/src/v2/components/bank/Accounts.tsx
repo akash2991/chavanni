@@ -8,6 +8,7 @@ import { TrendLine } from "../drawings";
 import { FigureCard } from "../FigureCard";
 import { ImportStatements } from "./ImportStatements";
 import { SourceFile } from "./SourceFile";
+import { UpdatedOn } from "../UpdatedOn";
 
 type Loop = BankAccount["loops"][number];
 
@@ -59,6 +60,20 @@ const Balance: React.FC<{ account: BankAccount; privacy: boolean }> = ({ account
   </div>
 );
 
+/** The day the newest statement ends, which is the day of the balance. */
+const BalanceDay: React.FC<{ account: BankAccount; privacy: boolean }> = ({ account: a, privacy }) => (
+  <UpdatedOn
+    of="bank_accounts"
+    id={a.id}
+    subject={accountText(a, privacy)}
+    fallback={
+      <p className="text-sm text-ink-muted">
+        {a.loops.length > 0 ? `Balance on ${formatDayMonth(a.loops.at(-1)!.end)}` : "No balance yet"}
+      </p>
+    }
+  />
+);
+
 const Trend: React.FC<{ account: BankAccount; privacy: boolean }> = ({ account: a, privacy }) => (
   <TrendLine label={`${accountText(a, privacy)}: balance over its newest statements, up to a year`} points={a.trend} />
 );
@@ -101,9 +116,7 @@ export const AccountBalances: React.FC<{
                 </Button>
               }
             >
-              <p className="text-sm text-ink-muted">
-                {a.loops.length > 0 ? `Balance on ${formatDayMonth(a.loops.at(-1)!.end)}` : "No balance yet"}
-              </p>
+              <BalanceDay account={a} privacy={privacy} />
               {a.gaps.length > 0 && <p className="text-sm text-warning">Statements missing</p>}
             </FigureCard>
           </li>
@@ -130,9 +143,7 @@ const AccountCard: React.FC<{ account: BankAccount; from: string; to: string; pr
       >
         <div className="space-y-3 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <span className="text-ink-muted">
-              {a.loops.length > 0 ? `Balance on ${formatDayMonth(a.loops.at(-1)!.end)}` : "No balance yet"}
-            </span>
+            <BalanceDay account={a} privacy={privacy} />
             <Badge tone={closes ? "gain" : "loss"}>{closes ? "Balances add up" : "Balances don't add up"}</Badge>
           </div>
           <Timeline account={a} from={from} to={to} />

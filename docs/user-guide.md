@@ -131,6 +131,7 @@ If an entry, edit, or delete would leave a sale larger than the recorded holding
 ## Quality and Reconcile
 
 - **Quality** collects everything that makes a figure estimated, unknown, or incomplete: missing or stale prices, unknown cost or purchase date, statement mismatches, unverified demat/folio links, damaged or stale statements, feed problems, and backup issues. Each item states how many items and how much value are affected and links to the fix.
+- **How old is my data**, in **Quality**, lists each statement or export with the last day it covers, oldest first. The same day is on the cards and holdings as **Updated 27 Dec**; open it to see the files behind it. It isn't the price date or the day you imported the file. A figure made of several files has the day of its oldest one, and says how many have no known day. **Old** follows the limits in **Settings**. If a file doesn't state its period, a day in its name is used and marked; otherwise it shows `—` until you [set the day](cli-and-mcp.md).
 - Figures share four quality states: `exact`, `estimated`, `unknown`, and `incomplete`. Unavailable values show `—`, never `₹0`. A statement value or date is never presented as a known cost or purchase date.
 - **Reconcile** has three views. **Bank and investments**, the first, checks your providers' records against your [bank statements](#bank). **Units** checks the units on fund and demat statements against your ledger. **Source files** checks your data against the files it came from.
 

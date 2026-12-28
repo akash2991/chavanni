@@ -5,6 +5,7 @@ import { Money, ReturnBadge } from "../../components/money/Money";
 import { Button, Card } from "../../components/ui";
 import { TrendLine } from "./drawings";
 import { CardsOrTable, Fact, FigureCard } from "./FigureCard";
+import { UpdatedOn } from "./UpdatedOn";
 
 type Person = components["schemas"]["SummaryPersonDto"];
 
@@ -70,6 +71,7 @@ const PersonCard: React.FC<{ person: Person; privacy: boolean; onOpen: () => voi
         <span className="font-semibold">{share(person)}</span>
       </Fact>
     </dl>
+    <UpdatedOn of="people" id={person.pan_id} subject={person.label} />
     <QualityBadge quality={person.net_worth_quality} subject={`${person.label}'s net worth`} compact />
   </FigureCard>
 );
@@ -132,6 +134,7 @@ const PeopleTable: React.FC<PeopleProps> = ({ people, noOwner, privacy, onOpen }
               >
                 {p.label}
               </Button>
+              <UpdatedOn of="people" id={p.pan_id} subject={p.label} />
               <div className="sm:hidden">
                 <Xirr person={p} />
               </div>

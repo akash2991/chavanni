@@ -9,6 +9,7 @@ import { chartSwatches } from "../../lib/overview";
 import { ShareBar } from "./drawings";
 import { CardsOrTable, Fact, FigureCard } from "./FigureCard";
 import { groupTitleId, rowTotals, type Group, type Row, type Xirr } from "./holdingFigures";
+import { UpdatedOn } from "./UpdatedOn";
 
 type Totals = ReturnType<typeof rowTotals>;
 type HoldingsSummary = components["schemas"]["HoldingsSummaryResponse"];
@@ -176,6 +177,7 @@ export const GroupCards: React.FC<{ groups: GroupRows[]; totalValue: number | nu
                 <tr key={group.id}>
                   <td>
                     <GroupName group={group} at={i} />
+                    <UpdatedOn of="groups" id={group.id} subject={group.label} />
                   </td>
                   <td className="num font-semibold">
                     <Money value={totals.netWorth} {...moneyIn(totals, privacy)} />
@@ -217,6 +219,7 @@ export const GroupCards: React.FC<{ groups: GroupRows[]; totalValue: number | nu
                 {count} {count === 1 ? "holding" : "holdings"}
                 {group.xirr && group.xirr.left_out_count > 0 && `, ${group.xirr.left_out_count} not in XIRR`}
               </p>
+              <UpdatedOn of="groups" id={group.id} subject={group.label} />
               {group.xirr?.multi_root_warning && (
                 <p className="text-xs text-warning">More than one XIRR fits, so don&apos;t rely on it</p>
               )}

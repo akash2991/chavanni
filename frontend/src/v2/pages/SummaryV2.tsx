@@ -17,6 +17,7 @@ import { CashflowChart, NetWorthChart, RealizedChart } from "../components/Chart
 import { NetWorthCard, Returns } from "../components/Headline";
 import { HoldingList } from "../components/HoldingList";
 import { People } from "../components/People";
+import { DataAgeProvider } from "../components/UpdatedOn";
 
 const MoreCards = React.lazy(() => import("../components/MoreCards"));
 
@@ -79,7 +80,11 @@ export const SummaryV2: React.FC<SummaryV2Props> = (props) => {
       </div>
     );
   }
-  return <Filled {...props} />;
+  return (
+    <DataAgeProvider panId={props.panId} bucket={props.bucket} token={data} privacy={privacy}>
+      <Filled {...props} />
+    </DataAgeProvider>
+  );
 };
 
 const Filled: React.FC<SummaryV2Props> = ({
