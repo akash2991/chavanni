@@ -56,7 +56,7 @@ export function buildHeroChartOption(
         },
         series: [
           {
-            name: "Portfolio Value",
+            name: "Net worth",
             type: "line" as const,
             smooth: false,
             showSymbol: false,

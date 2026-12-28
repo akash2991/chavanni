@@ -1456,6 +1456,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/loans/properties/{instrument_id}/owners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change Property Owners
+         * @description Split a property loaded from a file among other owners, from its first purchase on.
+         */
+        put: operations["change_property_owners_api_loans_properties__instrument_id__owners_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/loans/properties/{instrument_id}/value": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Value Property
+         * @description What the whole property is worth on a day. It counts for every owner by share.
+         */
+        post: operations["value_property_api_loans_properties__instrument_id__value_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/loans/{loan_id}": {
         parameters: {
             query?: never;
@@ -10396,6 +10436,8 @@ export interface components {
              * @description `value` less `owed`.
              */
             equity: string | null;
+            /** @description Null when it wasn't loaded from a file. */
+            details: components["schemas"]["PropertyDetailsDto"] | null;
         };
         /** LoanRequest */
         LoanRequest: {
@@ -12472,6 +12514,78 @@ export interface components {
              * @default false
              */
             sgb_price_estimated: boolean;
+        };
+        /** PropertyCostDto */
+        PropertyCostDto: {
+            /** Day */
+            day: string | null;
+            /** Amount */
+            amount: string;
+            /** Paid By */
+            paid_by: string | null;
+            /**
+             * In Family
+             * @description False when `paid_by` is someone outside the family.
+             */
+            in_family: boolean;
+            /** Kind */
+            kind: string;
+        };
+        /**
+         * PropertyDetailsDto
+         * @description What the loans file said about the whole property.
+         */
+        PropertyDetailsDto: {
+            /** Price */
+            price: string;
+            /** Owners */
+            owners: components["schemas"]["LoanBorrowerDto"][];
+            /** Parts */
+            parts: components["schemas"]["PropertyPartDto"][];
+            /**
+             * Paid
+             * @description All parts together; less than `price` when it isn't all paid.
+             */
+            paid: string;
+            /** Costs */
+            costs: components["schemas"]["PropertyCostDto"][];
+            /** Costs Total */
+            costs_total: string;
+        };
+        /** PropertyOwnersRequest */
+        PropertyOwnersRequest: {
+            /**
+             * Owners
+             * @description Their shares add up to 100.
+             */
+            owners: components["schemas"]["LoanBorrowerRequest"][];
+        };
+        /** PropertyPartDto */
+        PropertyPartDto: {
+            /** Day */
+            day: string | null;
+            /** Amount */
+            amount: string;
+            /** Paid By */
+            paid_by: string | null;
+            /**
+             * In Family
+             * @description False when `paid_by` is someone outside the family.
+             */
+            in_family: boolean;
+        };
+        /** PropertyValueRequest */
+        PropertyValueRequest: {
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /**
+             * Value
+             * @description Of the whole property, for all its owners.
+             */
+            value: number | string;
         };
         /**
          * QualityDto
@@ -18869,6 +18983,76 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["LoanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanSavedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_property_owners_api_loans_properties__instrument_id__owners_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                instrument_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PropertyOwnersRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanSavedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    value_property_api_loans_properties__instrument_id__value_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                instrument_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PropertyValueRequest"];
             };
         };
         responses: {

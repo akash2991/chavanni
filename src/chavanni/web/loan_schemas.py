@@ -110,6 +110,43 @@ class LoanDto(BaseModel):
     last_paid_on: str | None
 
 
+class PropertyPartDto(BaseModel):
+    day: str | None
+    amount: str
+    paid_by: str | None
+    in_family: bool = Field(description="False when `paid_by` is someone outside the family.")
+
+
+class PropertyCostDto(PropertyPartDto):
+    kind: str
+
+
+class PropertyDetailsDto(BaseModel):
+    """What the loans file said about the whole property."""
+
+    price: str
+    owners: list[LoanBorrowerDto]
+    parts: list[PropertyPartDto]
+    paid: str = Field(description="All parts together; less than `price` when it isn't all paid.")
+    costs: list[PropertyCostDto]
+    costs_total: str
+
+
+class PropertyOwnersRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    owners: Annotated[list[LoanBorrowerRequest], Field(min_length=1, max_length=20)] = Field(
+        description="Their shares add up to 100."
+    )
+
+
+class PropertyValueRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    as_of: date
+    value: Amount = Field(description="Of the whole property, for all its owners.")
+
+
 class LoanPropertyDto(BaseModel):
     """A property with what this scope owes on the loans linked to it."""
 
@@ -120,6 +157,7 @@ class LoanPropertyDto(BaseModel):
     at_purchase_price: bool = Field(description="The value is what was paid, not one entered later.")
     owed: str | None = Field(description="Null when no loan is linked.")
     equity: str | None = Field(description="`value` less `owed`.")
+    details: PropertyDetailsDto | None = Field(description="Null when it wasn't loaded from a file.")
 
 
 class LoansResponse(BaseModel):

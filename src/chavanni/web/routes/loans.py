@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
-from typing import Annotated
+from dataclasses import replace
+from decimal import Decimal
+from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
@@ -15,10 +17,13 @@ from chavanni.core.bank.book import Txn
 from chavanni.core.bank.display import masked
 from chavanni.core.clock import today_ist
 from chavanni.core.ledger.engine import compute_holdings
-from chavanni.core.ledger.models import Ledger
+from chavanni.core.ledger.models import ZERO, Ledger
 from chavanni.core.loans import store
+from chavanni.core.loans.entries import Entry
 from chavanni.core.loans.find import possible_payments
 from chavanni.core.loans.owed import Loan, LoanPart, LoanTerms, explain, loan_payee, loans_in_scope
+from chavanni.core.loans.properties import change_owners, saved_properties, set_property_value
+from chavanni.core.loans.schema import loan_schema_version
 from chavanni.web.auth import require_full_session
 from chavanni.web.loan_schemas import (
     LoanBalanceDto,
@@ -33,6 +38,11 @@ from chavanni.web.loan_schemas import (
     LoanRequest,
     LoanSavedResponse,
     LoansResponse,
+    PropertyCostDto,
+    PropertyDetailsDto,
+    PropertyOwnersRequest,
+    PropertyPartDto,
+    PropertyValueRequest,
 )
 from chavanni.web.presenters import _s, _scope_pan
 from chavanni.web.routes.bank import bank_snapshot
@@ -81,6 +91,30 @@ def _loan_dto(part: LoanPart, ledger: Ledger, labels: dict[str, str]) -> LoanDto
     )
 
 
+def _details_dto(entry: Entry, labels: dict[str, str]) -> PropertyDetailsDto:
+    def paid(of: Entry) -> dict[str, Any]:
+        by = of["paid_by"]
+        family = isinstance(by, dict)
+        return {
+            "day": of["date"], "amount": of["amount"], "in_family": family,
+            "paid_by": labels.get(by["id"], "—") if family else by and masked(by),
+        }
+
+    def total(name: str) -> str:
+        return _s(sum((Decimal(x["amount"]) for x in entry[name]), ZERO)) or "0.00"
+
+    return PropertyDetailsDto(
+        price=entry["price"],
+        owners=[
+            LoanBorrowerDto(pan_id=o["person"]["id"], label=labels.get(o["person"]["id"], "—"), share=o["share"])
+            for o in sorted(entry["owners"], key=lambda o: Decimal(o["share"]), reverse=True)
+        ],
+        parts=[PropertyPartDto(**paid(p)) for p in entry["parts"]], paid=total("parts"),
+        costs=[PropertyCostDto(kind=masked(c["kind"]), **paid(c)) for c in entry["costs"]],
+        costs_total=total("costs"),
+    )
+
+
 @router.get("/api/loans", response_model=LoansResponse)
 def get_loans(
     request: Request, conn: DbDep, pan_id: str | None = Query(default=None)
@@ -91,6 +125,7 @@ def get_loans(
     cache = get_ledger_cache(request)
     ledger = cache.get(today_ist())
     replay = cache.replay(ledger)
+    given = saved_properties(conn)
     labels = {info.pan_id: masked(info.label) for info in ledger.pans.values()}
     counted = loans_in_scope(ledger, pan=pan)
     listed = counted if pan else [LoanPart(loan, *loan.part(None)) for loan in ledger.loans]
@@ -110,11 +145,34 @@ def get_loans(
                 instrument_id=p.instrument_id, name=masked(p.name), value=_s(p.value),
                 value_date=p.value_date.isoformat() if p.value_date else None,
                 at_purchase_price=p.at_purchase_price, owed=_s(p.owed), equity=_s(p.equity),
+                details=_details_dto(given[p.instrument_id], labels) if p.instrument_id in given else None,
             )
             for p in property_equity(ledger, replay, counted, pan=pan)
         ],
         people=[LoanPersonDto(pan_id=i, label=n) for i, n in labels.items()],
     )
+
+
+@router.put("/api/loans/properties/{instrument_id}/owners", response_model=LoanSavedResponse)
+def change_property_owners(
+    instrument_id: SqliteId, body: PropertyOwnersRequest, request: Request, conn: DbDep
+) -> LoanSavedResponse:
+    """Split a property loaded from a file among other owners, from its first purchase on."""
+    require_full_session(request, conn, get_config(request))
+    with _explained():
+        change_owners(conn, instrument_id, [(o.pan_id, o.share) for o in body.owners])
+    return LoanSavedResponse(id=instrument_id)
+
+
+@router.post("/api/loans/properties/{instrument_id}/value", response_model=LoanSavedResponse)
+def value_property(
+    instrument_id: SqliteId, body: PropertyValueRequest, request: Request, conn: DbDep
+) -> LoanSavedResponse:
+    """What the whole property is worth on a day. It counts for every owner by share."""
+    require_full_session(request, conn, get_config(request))
+    with _explained():
+        set_property_value(conn, instrument_id, body.as_of, body.value)
+    return LoanSavedResponse(id=instrument_id)
 
 
 def _terms(body: LoanRequest) -> LoanTerms:
@@ -139,8 +197,16 @@ def change_loan(
 ) -> LoanSavedResponse:
     """Replace everything said about a loan. Its balances and payments stay."""
     require_full_session(request, conn, get_config(request))
+    saved = conn.execute("SELECT lender, note FROM loans WHERE id = ?", (loan_id,)).fetchone() if (
+        loan_schema_version(conn)
+    ) else None
+    terms = _terms(body)
+    if saved:
+        # The page got them with long numbers masked, which mustn't replace the numbers.
+        kept = {n: saved[n] for n in ("lender", "note") if getattr(terms, n) == masked(saved[n])}
+        terms = replace(terms, **kept)
     with _explained():
-        return LoanSavedResponse(id=store.save_loan(conn, _terms(body), loan_id))
+        return LoanSavedResponse(id=store.save_loan(conn, terms, loan_id))
 
 
 @router.delete("/api/loans/{loan_id}", response_model=LoanSavedResponse)

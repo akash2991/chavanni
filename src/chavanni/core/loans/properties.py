@@ -35,20 +35,19 @@ FindPerson = Callable[[object], str | None]
 FROM_FILE = "property_from_file"
 _PAISA = Decimal("0.01")
 _UNITS = Decimal("0.00000001")
+# A row `le` that isn't reversed.
+_STANDS = (
+    "le.event_type != 'REVERSAL' AND NOT EXISTS (SELECT 1 FROM ledger_events rev "
+    "WHERE rev.event_type = 'REVERSAL' AND rev.related_event_id = le.id)"
+)
 
 
 def export_properties(conn: sqlite3.Connection, people: Mapping[str, Entry]) -> list[Entry]:
-    if loan_schema_version(conn) < 2:
-        return []
-
     def named(payer: object) -> object:
         return people.get(payer["id"], payer) if isinstance(payer, dict) else payer
 
     out = []
-    for instrument_id, raw in conn.execute("SELECT instrument_id, entry FROM property_entries ORDER BY instrument_id"):
-        if not _from_file(conn, instrument_id):
-            continue
-        entry = json.loads(raw)
+    for entry in saved_properties(conn).values():
         for owner in entry["owners"]:
             owner["person"] = named(owner["person"])
         for paid in (*entry["parts"], *entry["costs"]):
@@ -57,19 +56,81 @@ def export_properties(conn: sqlite3.Connection, people: Mapping[str, Entry]) -> 
     return out
 
 
+def saved_properties(conn: sqlite3.Connection) -> dict[int, Entry]:
+    """What a file said about each property whose purchases are still there, by instrument."""
+    if loan_schema_version(conn) < 2:
+        return {}
+    return {
+        int(r[0]): json.loads(r[1])
+        for r in conn.execute("SELECT instrument_id, entry FROM property_entries ORDER BY instrument_id").fetchall()
+        if _from_file(conn, r[0])
+    }
+
+
 def load_property(conn: sqlite3.Connection, e: Entry, find_person: FindPerson) -> tuple[Entry | None, Entry]:
     """Save one entry. Returns what was saved of it before and after."""
     with write_tx(conn):
         ensure_loan_schema(conn)
         entry = _checked(e, find_person)
-        instrument_id = _instrument(conn, entry["name"])
+        # By the file's name first: the property may have another name in the app by now.
+        known = (i for i, s in saved_properties(conn).items() if s["name"].casefold() == entry["name"].casefold())
+        instrument_id = next(known, None) or _instrument(conn, entry["name"])
+        return _save(conn, instrument_id, entry), entry
+
+
+def change_owners(conn: sqlite3.Connection, instrument_id: int, owners: list[tuple[str, Decimal]]) -> None:
+    """Split a property loaded from a file among other owners, from its first purchase on."""
+    entry = saved_properties(conn).get(instrument_id)
+    if entry is None:
+        raise LoanError("This property wasn't loaded from a file. Change its purchases in Holdings.")
+
+    def person(who: object) -> str | None:
+        return str(who["id"]) if isinstance(who, dict) and pan_for_id(conn, str(who["id"])) else None
+
+    changed = {**entry, "owners": [{"person": {"id": o}, "share": f"{s:f}"} for o, s in owners]}
+    with write_tx(conn):
+        _save(conn, instrument_id, _checked(changed, person))
+
+
+def set_property_value(conn: sqlite3.Connection, instrument_id: int, day: date, value: Decimal) -> None:
+    """What the whole property is worth on a day, for all its owners. It replaces a value of that day."""
+    check_amount(value, "The value")
+    with write_tx(conn):
+        rows = conn.execute(
+            "SELECT le.id, le.event_type, le.account_id, le.trade_date, le.quantity FROM ledger_events le "
+            "JOIN instruments i ON i.id = le.instrument_id AND i.kind = 'custom' "
+            f"WHERE le.instrument_id = ? AND {_STANDS} ORDER BY le.trade_date, le.id",
+            (instrument_id,),
+        ).fetchall()
+        bought = [r for r in rows if r["event_type"] in ("BUY", "OPENING_LOT")]
+        if not bought:
+            raise LoanError("This property isn't here any more.")
+        if sum((Decimal(r["quantity"]) for r in bought), ZERO) > 1:
+            raise LoanError("Its purchases aren't shares of one property, so enter each value in Holdings.")
+        if not bought[0]["trade_date"] <= day.isoformat() <= today_ist().isoformat():
+            raise LoanError("The date must be between the first purchase and today.")
+        delete_events_detailed(
+            conn,
+            [int(r["id"]) for r in rows if r["event_type"] == "VALUATION" and r["trade_date"] == day.isoformat()],
+            reason="Replaced by another value of the same day",
+        )
+        insert_manual_event(
+            conn, account_id=int(bought[0]["account_id"]), instrument_id=instrument_id, event_type="VALUATION",
+            trade_date=day, quantity=Decimal(1), price=custom_valuation_price(value, Decimal(1)), amount=value,
+            fees=ZERO, now=datetime.now(UTC).isoformat(),
+        )
+
+
+def _save(conn: sqlite3.Connection, instrument_id: int, entry: Entry) -> Entry | None:
+    """Make the ledger say what a checked entry does. Returns what was saved before."""
+    with write_tx(conn):
         old = _from_file(conn, instrument_id)
         saved = conn.execute(
             "SELECT entry FROM property_entries WHERE instrument_id = ?", (instrument_id,)
         ).fetchone()
         before = json.loads(saved[0]) if saved and old else None
         if before == entry:
-            return before, entry
+            return before
         if _by_hand(conn, instrument_id):
             raise LoanError(
                 "this property has purchases or sales that were added in another way. Delete those first, "
@@ -89,7 +150,7 @@ def load_property(conn: sqlite3.Connection, e: Entry, find_person: FindPerson) -
             "ON CONFLICT (instrument_id) DO UPDATE SET entry = excluded.entry",
             (instrument_id, json.dumps(entry, ensure_ascii=False)),
         )
-        return before, entry
+        return before
 
 
 def parts_come_to_less(entry: Entry) -> bool:
@@ -187,9 +248,7 @@ def _active(conn: sqlite3.Connection, instrument_id: int) -> list[tuple[int, str
     return [
         (int(r[0]), str(r[1]), json.loads(r[2] or "{}"))
         for r in conn.execute(
-            "SELECT id, event_type, detail FROM ledger_events le WHERE instrument_id = ? "
-            "AND event_type != 'REVERSAL' AND NOT EXISTS (SELECT 1 FROM ledger_events rev "
-            "WHERE rev.event_type = 'REVERSAL' AND rev.related_event_id = le.id)",
+            f"SELECT id, event_type, detail FROM ledger_events le WHERE instrument_id = ? AND {_STANDS}",
             (instrument_id,),
         )
     ]

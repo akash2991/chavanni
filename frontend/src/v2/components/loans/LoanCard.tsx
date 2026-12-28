@@ -1,39 +1,36 @@
 import React from "react";
 import { InfoTip } from "../../../components/common/InfoTip";
 import { Money } from "../../../components/money/Money";
+import { Button } from "../../../components/ui";
 import { formatDayMonth } from "../../../lib/istDate";
 import { Fact, FigureCard } from "../FigureCard";
 import { count, HIDDEN } from "../bank/bankText";
-import { basis, loanTitle, type Loan, type LoanProperty } from "./loanText";
+import { basis, loanTitle, type Loan } from "./loanText";
 
-const Home: React.FC<{ home: LoanProperty; privacy: boolean }> = ({ home, privacy }) => (
-  <div className="border-t border-rule pt-2">
-    <dl className="grid grid-cols-2 gap-x-4">
-      <Fact name={home.name}>
-        <Money value={home.value} privacy={privacy} />
-      </Fact>
-      <Fact name="Home equity">
-        <span className="font-semibold">
-          <Money value={home.equity} privacy={privacy} />
-        </span>
-      </Fact>
-    </dl>
-    <p className="text-xs text-ink-muted">
-      {home.value_date
-        ? `${home.at_purchase_price ? "Purchase price" : "Value entered"}, ${formatDayMonth(home.value_date)}`
-        : "Add the property's value in Holdings"}
-    </p>
-  </div>
-);
+export type LoanTask = "edit" | "balance" | "payments";
 
 export const LoanCard: React.FC<{
   loan: Loan;
-  home?: LoanProperty;
+  /** The name of the property it paid for. */
+  home?: string;
   privacy: boolean;
   /** One person's part is shown, not the whole loan. */
   onePerson: boolean;
-}> = ({ loan, home, privacy, onePerson }) => {
+  onTask: (task: LoanTask) => void;
+}> = ({ loan, home, privacy, onePerson, onTask }) => {
   const title = loanTitle(loan, privacy);
+  const button = (task: LoanTask, text: string, hidden = false) => (
+    <Button
+      size="sm"
+      variant="link"
+      aria-label={`${text}: ${title}`}
+      disabled={hidden}
+      title={hidden ? HIDDEN : undefined}
+      onClick={() => onTask(task)}
+    >
+      {text}
+    </Button>
+  );
   return (
     <FigureCard
       strong
@@ -42,6 +39,13 @@ export const LoanCard: React.FC<{
       figure={
         <div className="text-2xl font-semibold tabular-nums">
           <Money value={loan.owed_here} privacy={privacy} />
+        </div>
+      }
+      footer={
+        <div className="flex flex-wrap justify-center gap-x-5">
+          {button("payments", "Payments")}
+          {button("balance", "Balance", privacy)}
+          {button("edit", "Edit", privacy)}
         </div>
       }
     >
@@ -77,10 +81,10 @@ export const LoanCard: React.FC<{
           </Fact>
         </dl>
         <p className="text-ink-muted">
+          {home && `For ${home} · `}
           {loan.borrowers.map((b) => (loan.borrowers.length > 1 ? `${b.label} ${b.share}%` : b.label)).join(", ")}
         </p>
         {loan.note && <p className="break-words">{privacy ? HIDDEN : loan.note}</p>}
-        {home && <Home home={home} privacy={privacy} />}
       </div>
     </FigureCard>
   );
