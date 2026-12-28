@@ -11,6 +11,7 @@ from pathlib import Path
 from chavanni.core.bank.choices_file import (
     LABELS,
     ChoicesFileError,
+    Restored,
     count_entries,
     export_choices,
     read_choices,
@@ -58,11 +59,15 @@ def _restore(path: Path, conn: sqlite3.Connection, *, apply: bool) -> int:
     except ChoicesFileError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
-    done = restore_choices(conn, data, apply=apply)
+    return report(restore_choices(conn, data, apply=apply), tuple(LABELS), apply=apply)
+
+
+def report(done: Restored, kinds: tuple[str, ...], *, apply: bool) -> int:
+    """Say what was saved and what wasn't. Returns the command's exit code."""
     verb = "saved" if apply else "would save"
-    for kind, label in LABELS.items():
+    for kind in kinds:
         replaced = f" (replacing {done.replaced[kind]} different)" if done.replaced[kind] else ""
-        print(f"{label}: {verb} {done.saved[kind]}{replaced}, {done.already[kind]} already here")
+        print(f"{LABELS[kind]}: {verb} {done.saved[kind]}{replaced}, {done.already[kind]} already here")
     for u in done.unmatched:
         about = f" ({u.about})" if u.about else ""
         print(f"NOT RESTORED: {LABELS[u.kind]}, entry {u.number}{about}: {u.why}.")

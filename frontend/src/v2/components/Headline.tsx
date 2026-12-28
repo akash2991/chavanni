@@ -9,7 +9,7 @@ import { screenText } from "../../lib/privacy";
 import { rupeeText, useCurrency } from "../lib/currency";
 import { CONTRIBUTIONS_CARD_ID, REALIZED_CARD_ID } from "./cards";
 import { FigureCard } from "./FigureCard";
-import { besidesHoldings, NetWorthParts } from "./NetWorthParts";
+import { AfterLoans, besidesHoldings, NetWorthParts } from "./NetWorthParts";
 import { OneMark } from "./OneMark";
 import { PanelRange, rangeText } from "./PanelRange";
 import { RealizedMoney } from "./RealizedMoney";
@@ -177,6 +177,7 @@ export const NetWorthCard: React.FC<{
         </h1>
       }
     >
+      <AfterLoans data={data} privacy={privacy} />
       <div className="flex flex-wrap items-center gap-x-2 text-lg font-semibold">
         <Money
           value={data.day_change}

@@ -16,6 +16,7 @@ from chavanni.core.analytics.bank_worth import (
     shares_with_bank,
 )
 from chavanni.core.analytics.cashflows import MonthlyCashflowData, monthly_cashflows
+from chavanni.core.analytics.loan_worth import loan_reasons
 from chavanni.core.analytics.lookthrough import (
     compute_look_through,
     equity_market_cap_eligibility,
@@ -68,6 +69,7 @@ from chavanni.core.ledger.quality import (
     split_date_left_out_note,
 )
 from chavanni.core.ledger.us_wallet import us_wallet_reasons
+from chavanni.core.loans.owed import LoanPart, LoanTotals, loan_totals, loans_in_scope
 from chavanni.core.log_redaction import redact_text
 from chavanni.core.pans import pan_ids
 from chavanni.core.rounding import to_paisa
@@ -119,13 +121,15 @@ class BreakdownSliceData:
 @dataclass(slots=True)
 class TwrPointData:
     as_of: str
-    # Holdings, dollar cash and bank money, as in net worth.
+    # Holdings, dollar cash and bank money less loans, as in net worth.
     portfolio_value: str
     invested: str
     twr_pct: str | None
     benchmark_pct: str | None
     # The bank's part of `portfolio_value`. None on a day no statement covers yet.
     bank_value: str | None = None
+    # What the loans took off `portfolio_value`. None before the first one began.
+    loans_value: str | None = None
 
 
 @dataclass(slots=True)
@@ -212,6 +216,10 @@ class OverviewData:
     us_cashflow_errors: list[str]
     look_through_dates: list[str]
     bank: BankInNetWorth
+    # What `net_worth` is before `loans` are taken off.
+    total_assets: str | None
+    # None without a loan in the scope.
+    loans: LoanTotals | None
 
 
 def _s(v: Decimal | None, places: int = 2) -> str | None:
@@ -260,7 +268,9 @@ def period_start(period: str, today: date) -> date:
     return date(2000, 1, 1)
 
 
-def _bank_only_series(accounts: Sequence[BankMoney], start: date, today: date) -> list[TwrPointData]:
+def _bank_only_series(
+    ledger: Ledger, accounts: Sequence[BankMoney], loans: Sequence[LoanPart], start: date, today: date
+) -> list[TwrPointData]:
     """Net worth over time of someone with money in a bank and no holding ever. Nothing is invested."""
     known = [b.days[0] for b in accounts if b.days and b.days[0] <= today]
     if not known:
@@ -269,11 +279,13 @@ def _bank_only_series(accounts: Sequence[BankMoney], start: date, today: date) -
     days = thinned([first + timedelta(days=n) for n in range((today - first).days + 1)], _MAX_CHART_POINTS)
     return [
         TwrPointData(
-            as_of=day.isoformat(), portfolio_value=value, invested="0.00", twr_pct=None, benchmark_pct=None,
-            bank_value=value,
+            as_of=day.isoformat(), portfolio_value=_s(value - (off.net if off is not None else ZERO)),
+            invested="0.00", twr_pct=None, benchmark_pct=None, bank_value=_s(value),
+            loans_value=_s(off.net if off is not None else None),
         )
         for day in days
-        if (value := _s(bank_total_on(accounts, day)))
+        if (value := bank_total_on(accounts, day)) is not None
+        for off in (loan_totals(ledger, loans, day),)
     ]
 
 
@@ -537,8 +549,10 @@ def compute_overview(
     bank = bank_in_net_worth(
         ledger, today=today, staleness=staleness, pan=pan or None, bucket=bucket
     )
+    loan_parts = loans_in_scope(ledger, pan=pan or None, bucket=bucket)
     is_empty_ov = (
         not holdings_list and not has_events_ov and not scope_mismatches and not bank.accounts
+        and totals.loans is None
     )
     total_parts = (
         reasons_except(hq_by_inst.values(), {UNITS_MISMATCH})
@@ -547,7 +561,7 @@ def compute_overview(
     )
     net_quality = figure_quality(
         "net_worth",
-        total_parts + bank_reasons(bank),
+        total_parts + bank_reasons(bank) + loan_reasons(loan_parts, ledger.as_of),
         figure_known=net_worth_opt is not None,
         empty=is_empty_ov,
     )
@@ -633,7 +647,7 @@ def compute_overview(
             cost_txt = f"{gain_word} {abs(total_gain_pct):.1f}% on cost"
         elif total_gain is not None:
             cost_txt = f"gain is {format_inr_lead(total_gain)}"
-        elif not holdings_list and bank.accounts:
+        elif not holdings_list and bank.accounts and totals.loans is None:
             cost_txt = "all of it in bank accounts"
         elif holdings_list and all(h.balance_only for h in holdings_list):
             cost_txt = (
@@ -804,6 +818,12 @@ def compute_overview(
         lead += " Bank balances count toward net worth. Invested, gain, XIRR and TWR omit them."
     if bank.old_value is not None:
         lead += f" {format_inr_lead(bank.old_value)} of net worth is from old bank statements."
+
+    if totals.loans is not None and totals.loans.owed:
+        lead += (
+            f" It is after {format_inr_lead(totals.loans.owed)} of loans, which invested, gain, XIRR and "
+            "TWR leave out."
+        )
 
     chips = freshness_chips(ledger, conn, today=today, staleness=staleness)
 
@@ -1055,16 +1075,19 @@ def compute_overview(
                 as_of=p.as_of.isoformat(),
                 portfolio_value=_s(
                     p.portfolio_value + (bank_total_on(bank.accounts, p.as_of) or ZERO)
+                    - (off.net if off is not None else ZERO)
                 )
                 or "0.00",
                 invested=_s(p.invested) or "0.00",
                 twr_pct=_s(p.twr_pct, 1),
                 benchmark_pct=_s(p.benchmark_pct, 1),
                 bank_value=_s(bank_total_on(bank.accounts, p.as_of)),
+                loans_value=_s(off.net if off is not None else None),
             )
             for p in twr_res.points
+            for off in (loan_totals(ledger, loan_parts, p.as_of),)
         ]
-        or _bank_only_series(bank.accounts, start_d, today),
+        or _bank_only_series(ledger, bank.accounts, loan_parts, start_d, today),
         recent_events=recent,
         risk_notes=list(notes),
         holdings_count=len(holdings_list),
@@ -1116,4 +1139,6 @@ def compute_overview(
         import_dates=dict(provenance["import_dates"]),
         look_through_dates=list(provenance["look_through_dates"]),
         bank=bank,
+        total_assets=_s(totals.total_assets),
+        loans=totals.loans,
     )

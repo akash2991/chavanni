@@ -1,0 +1,232 @@
+"""Loans the family owes, and the bank payments that repaid them."""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Collection, Iterator
+from contextlib import contextmanager
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query, Request
+
+from chavanni.core.analytics.loan_worth import loan_name, property_equity
+from chavanni.core.analytics.returns import portfolio_totals
+from chavanni.core.bank.book import Txn
+from chavanni.core.bank.display import masked
+from chavanni.core.clock import today_ist
+from chavanni.core.ledger.engine import compute_holdings
+from chavanni.core.ledger.models import Ledger
+from chavanni.core.loans import store
+from chavanni.core.loans.find import possible_payments
+from chavanni.core.loans.owed import Loan, LoanPart, LoanTerms, explain, loan_payee, loans_in_scope
+from chavanni.web.auth import require_full_session
+from chavanni.web.loan_schemas import (
+    LoanBalanceDto,
+    LoanBalanceRequest,
+    LoanBorrowerDto,
+    LoanDto,
+    LoanPaymentDto,
+    LoanPaymentsRequest,
+    LoanPaymentsResponse,
+    LoanPersonDto,
+    LoanPropertyDto,
+    LoanRequest,
+    LoanSavedResponse,
+    LoansResponse,
+)
+from chavanni.web.presenters import _s, _scope_pan
+from chavanni.web.routes.bank import bank_snapshot
+from chavanni.web.routes.common import DbDep, get_config, get_ledger_cache
+from chavanni.web.schemas import LoansInNetWorthDto, SqliteId
+
+router = APIRouter(tags=["loans"])
+
+_MOST_FOUND = 100
+
+
+@contextmanager
+def _explained() -> Iterator[None]:
+    try:
+        yield
+    except store.LoanError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _loan_dto(part: LoanPart, ledger: Ledger, labels: dict[str, str]) -> LoanDto:
+    loan, t = part.loan, part.loan.terms
+    owed = loan.owed(ledger.as_of)
+    assert owed is not None  # A loan can't be saved with a start in the future.
+    # In the family's view what one member lent another counts for nobody, but is listed whole.
+    here = (part.owes + part.lent) or 1
+    return LoanDto(
+        id=loan.id, name=loan_name(part), lender=masked(t.lender), lender_id=t.lender_id, kind=t.kind,
+        amount=_s(t.amount) or "0.00", start_date=t.start.isoformat(),
+        borrowers=[
+            LoanBorrowerDto(pan_id=owner, label=labels.get(owner, "—"), share=f"{share.normalize():f}")
+            for owner, share in t.borrowers
+        ],
+        rate=None if t.rate is None else f"{t.rate:f}", term_months=t.term_months, emi=_s(t.emi),
+        property_id=t.property_id, note=masked(t.note),
+        closed_on=t.closed_on.isoformat() if t.closed_on else None,
+        balances=[
+            LoanBalanceDto(as_of=day.isoformat(), balance=_s(amount) or "0.00")
+            for day, amount in reversed(loan.balances)
+        ],
+        owed=_s(owed.amount) or "0.00", owed_here=_s(owed.amount * here) or "0.00",
+        lent_here=bool(part.lent), in_family=t.lender_id is not None,
+        owed_as_of=owed.as_of.isoformat(), how=owed.how, estimated=owed.estimated,
+        explanation=explain(loan, owed), paid=_s(loan.paid(ledger.as_of)) or "0.00",
+        paid_count=len(loan.payments),
+        last_paid_on=loan.payments[-1].day.isoformat() if loan.payments else None,
+    )
+
+
+@router.get("/api/loans", response_model=LoansResponse)
+def get_loans(
+    request: Request, conn: DbDep, pan_id: str | None = Query(default=None)
+) -> LoansResponse:
+    """Each loan of a person or the family, what is still owed, and each property's equity."""
+    require_full_session(request, conn, get_config(request))
+    pan = _scope_pan(conn, pan_id)
+    cache = get_ledger_cache(request)
+    ledger = cache.get(today_ist())
+    replay = cache.replay(ledger)
+    labels = {info.pan_id: masked(info.label) for info in ledger.pans.values()}
+    counted = loans_in_scope(ledger, pan=pan)
+    listed = counted if pan else [LoanPart(loan, *loan.part(None)) for loan in ledger.loans]
+    totals = portfolio_totals(ledger, compute_holdings(ledger, replay, pan=pan), pan=pan, replay=replay)
+    return LoansResponse(
+        as_of=ledger.as_of.isoformat(),
+        total_assets=_s(totals.total_assets),
+        loans_total=(
+            LoansInNetWorthDto(owed=_s(totals.loans.owed) or "0.00", lent=_s(totals.loans.lent) or "0.00")
+            if totals.loans
+            else None
+        ),
+        net_worth=_s(totals.net_worth),
+        loans=[_loan_dto(p, ledger, labels) for p in listed],
+        properties=[
+            LoanPropertyDto(
+                instrument_id=p.instrument_id, name=masked(p.name), value=_s(p.value),
+                value_date=p.value_date.isoformat() if p.value_date else None,
+                at_purchase_price=p.at_purchase_price, owed=_s(p.owed), equity=_s(p.equity),
+            )
+            for p in property_equity(ledger, replay, counted, pan=pan)
+        ],
+        people=[LoanPersonDto(pan_id=i, label=n) for i, n in labels.items()],
+    )
+
+
+def _terms(body: LoanRequest) -> LoanTerms:
+    return LoanTerms(
+        lender=body.lender, lender_id=body.lender_id, kind=body.kind, amount=body.amount,
+        start=body.start_date, borrowers=tuple((b.pan_id, b.share) for b in body.borrowers),
+        rate=body.rate, term_months=body.term_months, emi=body.emi, property_id=body.property_id,
+        note=body.note, closed_on=body.closed_on,
+    )
+
+
+@router.post("/api/loans", response_model=LoanSavedResponse)
+def add_loan(body: LoanRequest, request: Request, conn: DbDep) -> LoanSavedResponse:
+    require_full_session(request, conn, get_config(request))
+    with _explained():
+        return LoanSavedResponse(id=store.save_loan(conn, _terms(body)))
+
+
+@router.put("/api/loans/{loan_id}", response_model=LoanSavedResponse)
+def change_loan(
+    loan_id: SqliteId, body: LoanRequest, request: Request, conn: DbDep
+) -> LoanSavedResponse:
+    """Replace everything said about a loan. Its balances and payments stay."""
+    require_full_session(request, conn, get_config(request))
+    with _explained():
+        return LoanSavedResponse(id=store.save_loan(conn, _terms(body), loan_id))
+
+
+@router.delete("/api/loans/{loan_id}", response_model=LoanSavedResponse)
+def delete_loan(loan_id: SqliteId, request: Request, conn: DbDep) -> LoanSavedResponse:
+    require_full_session(request, conn, get_config(request))
+    with _explained():
+        store.delete_loan(conn, loan_id)
+    return LoanSavedResponse(id=loan_id)
+
+
+@router.post("/api/loans/{loan_id}/balances", response_model=LoanSavedResponse)
+def set_loan_balance(
+    loan_id: SqliteId, body: LoanBalanceRequest, request: Request, conn: DbDep
+) -> LoanSavedResponse:
+    """What the lender's statement says is owed at the end of a day."""
+    require_full_session(request, conn, get_config(request))
+    with _explained():
+        store.set_balance(conn, loan_id, body.as_of, body.balance)
+    return LoanSavedResponse(id=loan_id)
+
+
+def _need_loan(ledger: Ledger, loan_id: int) -> Loan:
+    found = next((loan for loan in ledger.loans if loan.id == loan_id), None)
+    if found is None:
+        raise HTTPException(status_code=404, detail="This loan isn't here any more.")
+    return found
+
+
+def _payment_dtos(txns: list[Txn], singles: Collection[int] = ()) -> list[LoanPaymentDto]:
+    payees = Counter(loan_payee(t.narration) for t in txns)
+    return [
+        LoanPaymentDto(
+            txn_id=t.id, day=t.posted.isoformat(), account=t.account.label,
+            owner_label=masked(t.account.owner_label),
+            payee=masked(t.party.name or t.party.upi_id or t.narration), amount=_s(t.amount) or "0.00",
+            can_always=bool(payee), payee_count=payees[payee], by_payee=t.id not in singles,
+        )
+        for t in txns
+        for payee in (loan_payee(t.narration),)
+    ]
+
+
+@router.get("/api/loans/{loan_id}/payments", response_model=LoanPaymentsResponse)
+def get_loan_payments(
+    loan_id: SqliteId, request: Request, conn: DbDep,
+    find: Annotated[str, Query(max_length=100)] = "",
+) -> LoanPaymentsResponse:
+    """The payments that repaid a loan, and others that may have."""
+    require_full_session(request, conn, get_config(request))
+    cache = get_ledger_cache(request)
+    ledger = cache.get(today_ist())
+    loan = _need_loan(ledger, loan_id)
+    snapshot = bank_snapshot(cache, conn)
+    if snapshot is None:
+        return LoanPaymentsResponse(has_bank=False, linked=[], found=[], found_count=0)
+    by_id = snapshot.book.by_id()
+    taken = {p.txn_id for other in ledger.loans for p in other.payments}
+    singles = {
+        int(r[0])
+        for r in conn.execute("SELECT txn_id FROM loan_payments WHERE loan_id = ? AND linked", (loan_id,))
+    }
+    found = possible_payments(snapshot.book, loan.terms, taken, find)
+    return LoanPaymentsResponse(
+        has_bank=True,
+        linked=_payment_dtos([by_id[p.txn_id] for p in reversed(loan.payments) if p.txn_id in by_id], singles),
+        found=_payment_dtos(found)[:_MOST_FOUND],
+        found_count=len(found),
+    )
+
+
+@router.post("/api/loans/{loan_id}/payments", response_model=LoanSavedResponse)
+def link_loan_payments(
+    loan_id: SqliteId, body: LoanPaymentsRequest, request: Request, conn: DbDep
+) -> LoanSavedResponse:
+    """Say which bank payments repaid the loan, or that they didn't."""
+    require_full_session(request, conn, get_config(request))
+    snapshot = bank_snapshot(get_ledger_cache(request), conn)
+    by_id = snapshot.book.by_id() if snapshot is not None else {}
+    if not all(i in by_id for i in body.txn_ids):
+        raise HTTPException(status_code=404, detail="This payment isn't here any more.")
+    with _explained():
+        if body.always:
+            payees = {loan_payee(by_id[i].narration) for i in body.txn_ids}
+            if len(payees) != 1:
+                raise store.LoanError("These payments aren't all with one payee.")
+            store.set_payee(conn, loan_id, payees.pop(), body.linked)
+        else:
+            store.set_payments(conn, loan_id, body.txn_ids, body.linked)
+    return LoanSavedResponse(id=loan_id)

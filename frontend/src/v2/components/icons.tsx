@@ -1,2 +1,2 @@
 /** Icons only our screens use. Lucide draws them in every theme. */
-export { Landmark, Repeat } from "lucide-react";
+export { HandCoins, Landmark, Repeat } from "lucide-react";

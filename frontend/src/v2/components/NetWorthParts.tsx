@@ -6,6 +6,7 @@ import { useLoaded } from "../hooks/useLoaded";
 import { formatDayMonth } from "../../lib/istDate";
 import { rupeeText, type CurrencyView } from "../lib/currency";
 import { digitsHidden } from "./bank/bankText";
+import { Fact } from "./FigureCard";
 import { OneMark, type Note } from "./OneMark";
 
 type Overview = components["schemas"]["OverviewResponse"];
@@ -82,6 +83,26 @@ const Details: React.FC<{ data: Overview; panId: string; privacy: boolean }> = (
     </div>
   );
 };
+
+/** Assets and loans, which net worth is the difference of. Nothing without a loan. */
+export const AfterLoans: React.FC<{ data: Overview; privacy: boolean }> = ({ data, privacy }) =>
+  data.loans ? (
+    <dl className="flex flex-wrap gap-x-6 gap-y-1 text-base font-semibold">
+      <Fact name="Assets">
+        <Money value={data.total_assets} privacy={privacy} />
+      </Fact>
+      {Number(data.loans.owed) > 0 && (
+        <Fact name="Loans">
+          −<Money value={data.loans.owed} privacy={privacy} />
+        </Fact>
+      )}
+      {Number(data.loans.lent) > 0 && (
+        <Fact name="Lent to family">
+          +<Money value={data.loans.lent} privacy={privacy} />
+        </Fact>
+      )}
+    </dl>
+  ) : null;
 
 /** What net worth has besides holdings, for the headline's mark. Its quality names old balances. */
 export function besidesHoldings(data: Overview, privacy: boolean, view: CurrencyView): Note[] {

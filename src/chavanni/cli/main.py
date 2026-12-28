@@ -22,7 +22,7 @@ import httpx
 import uvicorn
 
 from chavanni import __version__
-from chavanni.cli import bank_choices, bank_statements, export, source_files, tax_documents
+from chavanni.cli import bank_choices, bank_statements, export, loans, source_files, tax_documents
 from chavanni.core.clock import now_utc, to_ist_date
 from chavanni.core.config import Config, ConfigError
 from chavanni.core.data_mode import DataModeError
@@ -432,6 +432,7 @@ def _main(argv: list[str] | None = None) -> None:
     tax_documents.add_parser(sub)
     bank_statements.add_parser(sub)
     export.add_parser(sub)
+    loans.add_parser(sub)
 
     p_ext = sub.add_parser("ext", help="Test local WASM plugins offline in the sandbox")
     ext_sub = p_ext.add_subparsers(dest="ext_command", required=True)
@@ -1425,6 +1426,25 @@ def _run_command(
             else:
                 code = source_files.run(args, cfg, conn)
         except (OSError, sqlite3.Error, IngestionError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            raise SystemExit(1) from exc
+        finally:
+            conn.close()
+        if code:
+            raise SystemExit(code)
+        return
+
+    if args.command == "loans":
+        # Listing only reads, so it can't create or upgrade anything.
+        listing = args.loans_cmd == "list"
+        if listing:
+            _require_existing_database(cfg)
+        else:
+            _prepare_nonservice_database(cfg, state=db_state)
+        conn = connect_ro(cfg.db_path) if listing else connect_rw(cfg.db_path)
+        try:
+            code = loans.run(args, conn)
+        except (OSError, sqlite3.Error) as exc:
             print(f"Error: {exc}", file=sys.stderr)
             raise SystemExit(1) from exc
         finally:

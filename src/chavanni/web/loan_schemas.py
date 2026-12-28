@@ -1,0 +1,153 @@
+"""Requests and responses of the Loans page. Amounts are decimal text."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from chavanni.web.schemas import LoansInNetWorthDto, SqliteId
+
+Amount = Annotated[Decimal, Field(ge=0, le=Decimal("1e13"), decimal_places=2)]
+Percent = Annotated[Decimal, Field(ge=0, le=100, decimal_places=4)]
+LoanKind = Literal["home", "car", "family", "other"]
+
+
+class LoanBorrowerRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    pan_id: Annotated[str, Field(max_length=200)]
+    share: Percent
+
+
+class LoanRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    lender: Annotated[str, Field(min_length=1, max_length=120)]
+    lender_id: Annotated[str, Field(max_length=200)] | None = Field(
+        default=None, description="The lender's `pan_id`, when a family member lent it."
+    )
+    kind: LoanKind
+    amount: Amount
+    start_date: date
+    borrowers: Annotated[list[LoanBorrowerRequest], Field(min_length=1, max_length=20)] = Field(
+        description="Their shares add up to 100."
+    )
+    rate: Percent | None = Field(
+        default=None, description="Percent a year. 0 is a loan without interest; null isn't known."
+    )
+    term_months: int | None = None
+    emi: Amount | None = None
+    property_id: SqliteId | None = Field(default=None, description="The property's `instrument_id`.")
+    note: Annotated[str, Field(max_length=1000)] = ""
+    closed_on: date | None = None
+
+
+class LoanBalanceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    as_of: date
+    balance: Amount | None = Field(description="Null removes the balance of that day.")
+
+
+class LoanPaymentsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    txn_ids: Annotated[list[SqliteId], Field(min_length=1, max_length=1000)]
+    linked: bool
+    always: bool = Field(
+        default=False,
+        description="Everything the borrowers pay this payee, past and future, not only these payments.",
+    )
+
+
+class LoanSavedResponse(BaseModel):
+    id: int
+
+
+class LoanPersonDto(BaseModel):
+    pan_id: str
+    label: str
+
+
+class LoanBorrowerDto(LoanPersonDto):
+    share: str = Field(description="Percent of the loan.")
+
+
+class LoanBalanceDto(BaseModel):
+    as_of: str
+    balance: str
+
+
+class LoanDto(BaseModel):
+    id: int
+    name: str
+    lender: str
+    lender_id: str | None
+    kind: LoanKind
+    amount: str
+    start_date: str
+    borrowers: list[LoanBorrowerDto]
+    rate: str | None
+    term_months: int | None
+    emi: str | None
+    property_id: int | None
+    note: str
+    closed_on: str | None
+    balances: list[LoanBalanceDto]
+    owed: str = Field(description="By all borrowers together.")
+    owed_here: str = Field(description="The part this person owes, or is owed; all of it for the family.")
+    lent_here: bool = Field(description="True when this person is the lender.")
+    in_family: bool = Field(description="One member lent it to another, so the family's total leaves it out.")
+    owed_as_of: str
+    how: Literal["statement", "worked_out", "repaid", "borrowed", "closed"]
+    estimated: bool
+    explanation: str | None = Field(description="Why it is an estimate. Null when it isn't.")
+    paid: str = Field(description="All linked bank payments, interest included.")
+    paid_count: int
+    last_paid_on: str | None
+
+
+class LoanPropertyDto(BaseModel):
+    """A property with what this scope owes on the loans linked to it."""
+
+    instrument_id: int
+    name: str
+    value: str | None
+    value_date: str | None
+    at_purchase_price: bool = Field(description="The value is what was paid, not one entered later.")
+    owed: str | None = Field(description="Null when no loan is linked.")
+    equity: str | None = Field(description="`value` less `owed`.")
+
+
+class LoansResponse(BaseModel):
+    """`net_worth` is `total_assets` less `loans`, as `/api/overview` gives them."""
+
+    as_of: str
+    total_assets: str | None
+    loans_total: LoansInNetWorthDto | None
+    net_worth: str | None
+    loans: list[LoanDto]
+    properties: list[LoanPropertyDto]
+    people: list[LoanPersonDto]
+
+
+class LoanPaymentDto(BaseModel):
+    txn_id: int
+    day: str
+    account: str
+    owner_label: str
+    payee: str
+    amount: str
+    can_always: bool = Field(description="The bank says who was paid, so all to this payee can be linked.")
+    payee_count: int = Field(description="Payments in this list to the same payee.")
+    by_payee: bool = Field(default=False, description="Linked because every payment to this payee is.")
+
+
+class LoanPaymentsResponse(BaseModel):
+    has_bank: bool
+    linked: list[LoanPaymentDto]
+    found: list[LoanPaymentDto] = Field(description="Not linked yet. At most 100, newest first.")
+    found_count: int

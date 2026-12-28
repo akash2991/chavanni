@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from chavanni.core.bank.money import BankMoney
     from chavanni.core.ledger.reported_sales import BenefitHistory
     from chavanni.core.ledger.us_wallet import UsWallet
+    from chavanni.core.loans.owed import Loan
 
 ZERO = Decimal("0")
 ONE = Decimal("1")
@@ -1249,6 +1250,8 @@ class Ledger:
     us_wallet_errors: tuple[str, ...] = ()
     # Each bank account's balance by day, in rupees on every basis. Only net worth uses it.
     bank_money: tuple[BankMoney, ...] = ()
+    # What the family borrowed, in rupees on every basis. Only net worth uses it.
+    loans: tuple[Loan, ...] = ()
 
     @property
     def listed_events(self) -> list[LedgerEvent]:

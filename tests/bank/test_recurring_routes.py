@@ -11,7 +11,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from chavanni.cli.main import main
-from chavanni.core.bank.choices_file import RECURRING, export_choices, read_choices, restore_choices
+from chavanni.core.bank.choices_file import (
+    LOANS,
+    RECURRING,
+    export_choices,
+    read_choices,
+    restore_choices,
+)
 from chavanni.core.bank.store import NOT_RECURRING, RecurringAnswer, load_recurring, set_recurring
 from tests.bank.test_recurring import bank, rent
 from tests.bank.world import World
@@ -82,8 +88,11 @@ def test_answers_survive_a_rebuild_and_an_older_file_still_reads(tmp_path: Path)
     done = restore_choices(new.conn, saved, apply=True)
     assert done.unmatched == []
     assert load_recurring(new.conn) == load_recurring(old.conn)
-    del saved[RECURRING]
-    assert read_choices(json.dumps(saved).encode())[RECURRING] == []
+    # Files from before these lists, or with only one of them, still load.
+    for gone in (RECURRING, LOANS):
+        del saved[gone]
+        older = read_choices(json.dumps(saved).encode())
+        assert older[RECURRING] == older[LOANS] == []
 
 
 def test_the_export_lists_each_item(world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

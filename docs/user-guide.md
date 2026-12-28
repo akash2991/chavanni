@@ -130,6 +130,17 @@ If an entry, edit, or delete would leave a sale larger than the recorded holding
 
 **Corporate actions** are recorded on a holding: bonus, split/consolidation, demerger, merger (shares only), and ISIN change. **NPS** has a dedicated panel on Holdings; see [NPS](nps.md).
 
+## Loans
+
+**Loans** shows what you owe. Net worth is after loans, for each person by their share, from the day a loan began until it closed. Invested, gain, XIRR, TWR and the asset mix leave loans out. Add loans from a file with [`chavanni loans load`](cli-and-mcp.md#loans-file).
+
+- **What is owed** starts from the newest balance on a loan statement, or from the amount borrowed.
+  - **With an interest rate** it is carried forward by the interest and the linked payments, as far as your bank statements go.
+  - **With a rate of 0** payments are taken straight off.
+  - **Without a rate** it stays as it was and says **Estimated**, because how much of an EMI was interest isn't known. Chavanni never guesses a rate.
+- **A house:** add it in **Import & export → Add** as a custom asset of the type Property. Each owner adds a purchase with their part as the quantity, such as 0.6, the whole house's price as the price, and their part of stamp duty, registration and other costs as the fees. If it was paid in parts, add each part on its day. Until you add a valuation, it is shown at its purchase price with that date.
+- **A loan inside the family** cancels out in the family's net worth: one member owes it, the other is owed it.
+
 ## Quality and Reconcile
 
 - **Quality** collects everything that makes a figure estimated, unknown, or incomplete: missing or stale prices, unknown cost or purchase date, statement mismatches, unverified demat/folio links, damaged or stale statements, feed problems, and backup issues. Each item states how many items and how much value are affected and links to the fix.
@@ -207,7 +218,7 @@ Bank data is in the same database, so its backups include it; the ledger CSV exp
 ## Summary and look-through
 
 - **Summary** starts with net worth and its chart, then the gain on what you hold, the profit on what you sold, your yearly return (XIRR) and the money put in. **Liquids** comes next (see below), then a card for each person, with the shape of their past year and a link to their holdings, and a ring and a card for each asset type (point at a part of the ring for its name, value and share; press it, or a card's name, to see each person's part, or one person's holdings of that type, with links to **Holdings**). **Show as table** gives the same figures in rows. Then come charts of money in and out by month and profit on sales by year, and your largest holdings. **More**, at the bottom, opens the other cards, such as company sizes and sectors, and your browser remembers whether it's open.
-- **Net worth** is your holdings, dollar cash at US brokers and the money in your bank accounts.
+- **Net worth** is your holdings, dollar cash at US brokers and the money in your bank accounts, less your [loans](#loans).
   - **Bank balances** are the last ones your statements print. **Show the parts**, under the figure, lists each with its date. A balance more than 35 days old still counts, and is marked old. An account without a statement shows — and isn't counted.
   - **Transfers after an old balance:** if family transfers left or reached an account after its newest statement, **Show the parts** names it, with what left, what reached it and each transfer. Other money may have moved too, so the real balance isn't known and net worth isn't changed. It can be too high by at most the old balance, unless the account was overdrawn. Import a newer statement to settle it.
   - **A HUF's** money is in the family's net worth, on a line of its own, and in no person's until you add its PAN.

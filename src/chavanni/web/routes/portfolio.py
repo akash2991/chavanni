@@ -705,7 +705,7 @@ def get_holdings_summary(
                 figure_quality(
                     "net_worth",
                     parts,
-                    figure_known=tot.net_worth is not None,
+                    figure_known=tot.total_assets is not None,
                     empty=is_empty,
                 ),
             ),

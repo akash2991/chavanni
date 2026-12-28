@@ -1374,6 +1374,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/loans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Loans
+         * @description Each loan of a person or the family, what is still owed, and each property's equity.
+         */
+        get: operations["get_loans_api_loans_get"];
+        put?: never;
+        /** Add Loan */
+        post: operations["add_loan_api_loans_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/loans/{loan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change Loan
+         * @description Replace everything said about a loan. Its balances and payments stay.
+         */
+        put: operations["change_loan_api_loans__loan_id__put"];
+        post?: never;
+        /** Delete Loan */
+        delete: operations["delete_loan_api_loans__loan_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/loans/{loan_id}/balances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Loan Balance
+         * @description What the lender's statement says is owed at the end of a day.
+         */
+        post: operations["set_loan_balance_api_loans__loan_id__balances_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/loans/{loan_id}/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Loan Payments
+         * @description The payments that repaid a loan, and others that may have.
+         */
+        get: operations["get_loan_payments_api_loans__loan_id__payments_get"];
+        put?: never;
+        /**
+         * Link Loan Payments
+         * @description Say which bank payments repaid the loan, or that they didn't.
+         */
+        post: operations["link_loan_payments_api_loans__loan_id__payments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/source-files": {
         parameters: {
             query?: never;
@@ -9925,6 +10011,303 @@ export interface components {
              */
             missing: string[];
         };
+        /** LoanBalanceDto */
+        LoanBalanceDto: {
+            /** As Of */
+            as_of: string;
+            /** Balance */
+            balance: string;
+        };
+        /** LoanBalanceRequest */
+        LoanBalanceRequest: {
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /**
+             * Balance
+             * @description Null removes the balance of that day.
+             */
+            balance: number | string | null;
+        };
+        /** LoanBorrowerDto */
+        LoanBorrowerDto: {
+            /** Pan Id */
+            pan_id: string;
+            /** Label */
+            label: string;
+            /**
+             * Share
+             * @description Percent of the loan.
+             */
+            share: string;
+        };
+        /** LoanBorrowerRequest */
+        LoanBorrowerRequest: {
+            /** Pan Id */
+            pan_id: string;
+            /** Share */
+            share: number | string;
+        };
+        /** LoanDto */
+        LoanDto: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Lender */
+            lender: string;
+            /** Lender Id */
+            lender_id: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "home" | "car" | "family" | "other";
+            /** Amount */
+            amount: string;
+            /** Start Date */
+            start_date: string;
+            /** Borrowers */
+            borrowers: components["schemas"]["LoanBorrowerDto"][];
+            /** Rate */
+            rate: string | null;
+            /** Term Months */
+            term_months: number | null;
+            /** Emi */
+            emi: string | null;
+            /** Property Id */
+            property_id: number | null;
+            /** Note */
+            note: string;
+            /** Closed On */
+            closed_on: string | null;
+            /** Balances */
+            balances: components["schemas"]["LoanBalanceDto"][];
+            /**
+             * Owed
+             * @description By all borrowers together.
+             */
+            owed: string;
+            /**
+             * Owed Here
+             * @description The part this person owes, or is owed; all of it for the family.
+             */
+            owed_here: string;
+            /**
+             * Lent Here
+             * @description True when this person is the lender.
+             */
+            lent_here: boolean;
+            /**
+             * In Family
+             * @description One member lent it to another, so the family's total leaves it out.
+             */
+            in_family: boolean;
+            /** Owed As Of */
+            owed_as_of: string;
+            /**
+             * How
+             * @enum {string}
+             */
+            how: "statement" | "worked_out" | "repaid" | "borrowed" | "closed";
+            /** Estimated */
+            estimated: boolean;
+            /**
+             * Explanation
+             * @description Why it is an estimate. Null when it isn't.
+             */
+            explanation: string | null;
+            /**
+             * Paid
+             * @description All linked bank payments, interest included.
+             */
+            paid: string;
+            /** Paid Count */
+            paid_count: number;
+            /** Last Paid On */
+            last_paid_on: string | null;
+        };
+        /** LoanPaymentDto */
+        LoanPaymentDto: {
+            /** Txn Id */
+            txn_id: number;
+            /** Day */
+            day: string;
+            /** Account */
+            account: string;
+            /** Owner Label */
+            owner_label: string;
+            /** Payee */
+            payee: string;
+            /** Amount */
+            amount: string;
+            /**
+             * Can Always
+             * @description The bank says who was paid, so all to this payee can be linked.
+             */
+            can_always: boolean;
+            /**
+             * Payee Count
+             * @description Payments in this list to the same payee.
+             */
+            payee_count: number;
+            /**
+             * By Payee
+             * @description Linked because every payment to this payee is.
+             * @default false
+             */
+            by_payee: boolean;
+        };
+        /** LoanPaymentsRequest */
+        LoanPaymentsRequest: {
+            /** Txn Ids */
+            txn_ids: number[];
+            /** Linked */
+            linked: boolean;
+            /**
+             * Always
+             * @description Everything the borrowers pay this payee, past and future, not only these payments.
+             * @default false
+             */
+            always: boolean;
+        };
+        /** LoanPaymentsResponse */
+        LoanPaymentsResponse: {
+            /** Has Bank */
+            has_bank: boolean;
+            /** Linked */
+            linked: components["schemas"]["LoanPaymentDto"][];
+            /**
+             * Found
+             * @description Not linked yet. At most 100, newest first.
+             */
+            found: components["schemas"]["LoanPaymentDto"][];
+            /** Found Count */
+            found_count: number;
+        };
+        /** LoanPersonDto */
+        LoanPersonDto: {
+            /** Pan Id */
+            pan_id: string;
+            /** Label */
+            label: string;
+        };
+        /**
+         * LoanPropertyDto
+         * @description A property with what this scope owes on the loans linked to it.
+         */
+        LoanPropertyDto: {
+            /** Instrument Id */
+            instrument_id: number;
+            /** Name */
+            name: string;
+            /** Value */
+            value: string | null;
+            /** Value Date */
+            value_date: string | null;
+            /**
+             * At Purchase Price
+             * @description The value is what was paid, not one entered later.
+             */
+            at_purchase_price: boolean;
+            /**
+             * Owed
+             * @description Null when no loan is linked.
+             */
+            owed: string | null;
+            /**
+             * Equity
+             * @description `value` less `owed`.
+             */
+            equity: string | null;
+        };
+        /** LoanRequest */
+        LoanRequest: {
+            /** Lender */
+            lender: string;
+            /**
+             * Lender Id
+             * @description The lender's `pan_id`, when a family member lent it.
+             */
+            lender_id?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "home" | "car" | "family" | "other";
+            /** Amount */
+            amount: number | string;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * Borrowers
+             * @description Their shares add up to 100.
+             */
+            borrowers: components["schemas"]["LoanBorrowerRequest"][];
+            /**
+             * Rate
+             * @description Percent a year. 0 is a loan without interest; null isn't known.
+             */
+            rate?: number | string | null;
+            /** Term Months */
+            term_months?: number | null;
+            /** Emi */
+            emi?: number | string | null;
+            /**
+             * Property Id
+             * @description The property's `instrument_id`.
+             */
+            property_id?: number | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Closed On */
+            closed_on?: string | null;
+        };
+        /** LoanSavedResponse */
+        LoanSavedResponse: {
+            /** Id */
+            id: number;
+        };
+        /**
+         * LoansInNetWorthDto
+         * @description The scope's part of every loan, as `/api/loans` gives them.
+         */
+        LoansInNetWorthDto: {
+            /** Owed */
+            owed: string;
+            /**
+             * Lent
+             * @description What this person lent a family member, which adds to net worth. 0 for the family.
+             */
+            lent: string;
+        };
+        /**
+         * LoansResponse
+         * @description `net_worth` is `total_assets` less `loans`, as `/api/overview` gives them.
+         */
+        LoansResponse: {
+            /** As Of */
+            as_of: string;
+            /** Total Assets */
+            total_assets: string | null;
+            loans_total: components["schemas"]["LoansInNetWorthDto"] | null;
+            /** Net Worth */
+            net_worth: string | null;
+            /** Loans */
+            loans: components["schemas"]["LoanDto"][];
+            /** Properties */
+            properties: components["schemas"]["LoanPropertyDto"][];
+            /** People */
+            people: components["schemas"]["LoanPersonDto"][];
+        };
         /** LoginVerifyRequest */
         LoginVerifyRequest: {
             /** Challenge Id */
@@ -11170,8 +11553,18 @@ export interface components {
             as_of: string;
             /** Scope Label */
             scope_label: string;
-            /** Net Worth */
+            /**
+             * Net Worth
+             * @description `total_assets` less `loans`.
+             */
             net_worth: string | null;
+            /**
+             * Total Assets
+             * @description Holdings, dollar cash at US brokers and bank money.
+             */
+            total_assets?: string | null;
+            /** @description Loans: in net worth, but not in invested, gain, XIRR, TWR or the asset allocation. None without any in the scope, and with an asset filter. */
+            loans?: components["schemas"]["LoansInNetWorthDto"] | null;
             /**
              * Total Invested
              * @description Cost of priced holdings whose cost is known. Holdings with no price are counted in unpriced_count and priced holdings with an unknown cost in cost_unknown_count; both are left out. None when no priced holding has a known cost.
@@ -14234,9 +14627,11 @@ export interface components {
             /** Net Worth */
             net_worth: string | null;
             net_worth_quality: components["schemas"]["QualityDto"];
+            /** @description What `net_worth` is after. */
+            loans?: components["schemas"]["LoansInNetWorthDto"] | null;
             /**
              * Share Pct
-             * @description Share of the family's net worth, to one decimal.
+             * @description Share of what the family has, before loans, to one decimal.
              */
             share_pct: string | null;
             /** Total Gain */
@@ -14707,7 +15102,7 @@ export interface components {
             as_of: string;
             /**
              * Portfolio Value
-             * @description Holdings, dollar cash and bank money that day, as in `net_worth`.
+             * @description Holdings, dollar cash and bank money that day less loans, as in `net_worth`.
              */
             portfolio_value: string;
             /** Invested */
@@ -14724,6 +15119,11 @@ export interface components {
              * @description The bank's part of `portfolio_value`. None before any statement begins.
              */
             bank_value?: string | null;
+            /**
+             * Loans Value
+             * @description What loans took off `portfolio_value`. None before the first one began.
+             */
+            loans_value?: string | null;
         };
         /** UnconfirmedAccountDto */
         UnconfirmedAccountDto: {
@@ -18124,6 +18524,239 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BankDoneResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_loans_api_loans_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoansResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_loan_api_loans_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanSavedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_loan_api_loans__loan_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanSavedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_loan_api_loans__loan_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanSavedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_loan_balance_api_loans__loan_id__balances_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoanBalanceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanSavedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_loan_payments_api_loans__loan_id__payments_get: {
+        parameters: {
+            query?: {
+                find?: string;
+            };
+            header?: never;
+            path: {
+                loan_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanPaymentsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    link_loan_payments_api_loans__loan_id__payments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoanPaymentsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanSavedResponse"];
                 };
             };
             /** @description Validation Error */

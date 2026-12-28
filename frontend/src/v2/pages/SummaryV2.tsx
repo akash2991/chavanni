@@ -65,8 +65,8 @@ function savedMore(): boolean {
 /** Our Summary: net worth, returns, people and asset types as cards and charts; the rest under More. */
 export const SummaryV2: React.FC<SummaryV2Props> = (props) => {
   const { data, privacy, onNavigate, pluginsRefresh = null } = props;
-  // Someone with only a bank account has a net worth to show.
-  const empty = data.holdings_count === 0 && data.recent_events.length === 0 && !data.bank;
+  // Someone with only a bank account or a loan has a net worth to show.
+  const empty = data.holdings_count === 0 && data.recent_events.length === 0 && !data.bank && !data.loans;
   if (empty) {
     const onlyThisView =
       props.bucket !== "all" || props.sampleMode || (Boolean(props.panId) && props.hasAccounts);

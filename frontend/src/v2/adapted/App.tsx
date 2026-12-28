@@ -82,6 +82,7 @@ const BankPage = lazyPage(() => import("../pages/BankPage").then((m) => ({ defau
 const RecurringPage = lazyPage(() =>
   import("../pages/RecurringPage").then((m) => ({ default: m.RecurringPage }))
 );
+const LoansPage = lazyPage(() => import("../pages/LoansPage").then((m) => ({ default: m.LoansPage })));
 const AttentionPage = lazyPage(() =>
   import("../pages/AttentionPage").then((m) => ({ default: m.AttentionPage }))
 );
@@ -116,6 +117,7 @@ function loadPageFile(tab: NavTab) {
     reconcile: ReconcileV2,
     bank: BankPage,
     recurring: RecurringPage,
+    loans: LoansPage,
     overlap: OverlapRiskPage,
     settings: SettingsPage,
   };
@@ -142,6 +144,7 @@ const TAB_LOADING_LABELS: Record<NavTab, string> = {
   reconcile: "Comparing ledger balances against statements…",
   bank: "Loading bank transactions…",
   recurring: "Finding payments that repeat…",
+  loans: "Loading loans…",
   overlap: "Computing fund overlap & look-through exposure…",
   settings: "Loading settings & access configuration…",
 };
@@ -236,6 +239,7 @@ const NAV_TABS: readonly NavTab[] = [
   "reconcile",
   "bank",
   "recurring",
+  "loans",
   "overlap",
   "settings",
 ];
@@ -470,8 +474,8 @@ const AppRoot: React.FC = () => {
   }, [dataMode]);
 
   // Import & export works with the Inbox's data, the files imported so far; Attention with Summary's.
-  // Bank and Recurring load their own.
-  const loadsItself = tab === "bank" || tab === "recurring";
+  // Bank, Recurring and Loans load their own.
+  const loadsItself = tab === "bank" || tab === "recurring" || tab === "loans";
   const dataTab =
     tab === "files" || loadsItself ? "inbox" : tab === "attention" ? "overview" : tab;
   const { syncFailed, setLedgerError, runSync } = useSyncOutcome(setBannerError);
@@ -937,6 +941,7 @@ const AppRoot: React.FC = () => {
           r: "reconcile",
           b: "bank",
           c: "recurring",
+          n: "loans",
           l: "overlap",
           e: "files",
           s: "settings",
@@ -1047,6 +1052,7 @@ const AppRoot: React.FC = () => {
       reconcile: "reconcile",
       bank: "bank",
       recurring: "recurring",
+      loans: "loans",
       overlap: "overlap",
       settings: "settings",
     };
@@ -1598,8 +1604,8 @@ const AppRoot: React.FC = () => {
           }
         })
       }
-      // On Import & export a person is chosen, but no asset type.
-      extraOwners={bankScope.extraOwners ?? (tab === "files" ? [] : undefined)}
+      // On Import & export and Loans a person is chosen, but no asset type.
+      extraOwners={bankScope.extraOwners ?? (tab === "files" || tab === "loans" ? [] : undefined)}
       pans={pans}
       selectedPan={bankScope.owner}
       onSelectPan={(pan) => leavePanel(() => bankScope.selectOwner(pan))}
@@ -1932,6 +1938,12 @@ const AppRoot: React.FC = () => {
                   setTab("reconcile");
                 }}
               />
+            </KeepsCurrency>
+          )}
+
+          {tab === "loans" && (
+            <KeepsCurrency note="Loans are always in rupees.">
+              <LoansPage privacy={privacy} panId={selectedPan} />
             </KeepsCurrency>
           )}
 

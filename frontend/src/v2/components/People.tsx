@@ -90,6 +90,11 @@ const PersonCard: React.FC<{
       <Fact name="Share">
         <span className="font-semibold">{share(person)}</span>
       </Fact>
+      {Number(person.loans?.owed ?? 0) > 0 && (
+        <Fact name="Loans">
+          <Money value={person.loans!.owed} privacy={privacy} />
+        </Fact>
+      )}
     </dl>
     <UpdatedOn of="people" id={person.pan_id} subject={person.label} />
     <QualityBadge quality={person.net_worth_quality} subject={`${person.label}'s net worth`} compact />
@@ -118,7 +123,7 @@ export const People: React.FC<PeopleProps> = (props) => {
       cardsNote={
         people.length > 0 && lines.data && `Lines: net worth, ${rangeText(lines.data.range)}, each on its own scale.`
       }
-      note="Gain is on what is held now."
+      note={`Gain is on what is held now.${people.some((p) => p.loans) ? " Share is of assets, before loans." : ""}`}
     >
       <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         {people.map((p) => (

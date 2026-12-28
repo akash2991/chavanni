@@ -12,7 +12,8 @@ import json
 import secrets
 import sqlite3
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -38,6 +39,9 @@ from chavanni.core.bank.store import (
 )
 from chavanni.core.db.connect import write_tx
 from chavanni.core.ledger.engine import load_ledger
+from chavanni.core.loans.file import export_loans, load_loan
+from chavanni.core.loans.store import LoanError
+from chavanni.core.pans import find_person
 
 FORMAT = "chavanni-bank-choices"
 VERSION = 1
@@ -51,12 +55,14 @@ HUF_PANS = "huf_pans"
 LIMIT = "small_amount_limit"
 # Added later: a file without it is read as having none.
 RECURRING = "recurring"
+LOANS = "loans"
 
 LABELS = {
     CATEGORIES: "Categories you chose", RULES: "Payee rules (loans included)",
     LINKS: "Investment links and rejected matches", NOT_LOANS: "Payees that aren't loans",
     FAMILY_NAMES: "Family names", HUF_PANS: "HUF PAN links", LIMIT: "Small-amount limit",
     RECURRING: "Payments that repeat, or don't",
+    LOANS: "Loans you owe",
 }
 
 Entry = dict[str, Any]
@@ -98,6 +104,20 @@ class Restored:
 
 class _DryRun(Exception):  # noqa: N818 -- not an error: it leaves the transaction so nothing is kept
     pass
+
+
+@contextmanager
+def _kept_only_if(keep: bool, conn: sqlite3.Connection) -> Iterator[None]:
+    """One transaction with the bank tables there. Without `keep` all of it is taken back, the making
+    or upgrading of those tables too."""
+    try:
+        with write_tx(conn):
+            ensure_bank_schema(conn)
+            yield
+            if not keep:
+                raise _DryRun
+    except _DryRun:
+        pass  # On purpose; the caller has what it asked for.
 
 
 # --- What names a thing ----------------------------------------------------------------------
@@ -176,8 +196,13 @@ def _records(conn: sqlite3.Connection) -> list[tuple[Movement, Entry]]:
 
 
 def export_choices(conn: sqlite3.Connection) -> Entry:
-    """The whole file, as JSON takes it."""
-    ensure_bank_schema(conn)
+    """The whole file, as JSON takes it. Changes nothing, not even the version of the tables."""
+    with _kept_only_if(False, conn):
+        found = _choices(conn)
+    return found
+
+
+def _choices(conn: sqlite3.Connection) -> Entry:
     payments, people = dict(_payments(conn)), _people(conn)
     links = conn.execute(
         "SELECT txn_id, movement, link_group, state FROM bank_links ORDER BY link_group, txn_id, movement"
@@ -222,6 +247,7 @@ def export_choices(conn: sqlite3.Connection) -> Entry:
             # The newest answer about a series counts, so the order is kept.
             for txn_id, a in sorted(load_recurring(conn).items(), key=lambda r: (r[1].chosen_at, r[0]))
         ],
+        LOANS: export_loans(conn, payments, people),
     }
 
 
@@ -239,7 +265,8 @@ def read_choices(raw: bytes) -> Entry:
     if data.get("version") != VERSION:
         raise ChoicesFileError("Another version of Chavanni wrote this file, in a form this one can't read.")
     data.setdefault(RECURRING, [])
-    for name in (CATEGORIES, RULES, LINKS, NOT_LOANS, FAMILY_NAMES, HUF_PANS, RECURRING):
+    data.setdefault(LOANS, [])
+    for name in (CATEGORIES, RULES, LINKS, NOT_LOANS, FAMILY_NAMES, HUF_PANS, RECURRING, LOANS):
         entries = data.get(name)
         if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
             raise ChoicesFileError(f"The list “{name}” is missing from the file or damaged.")
@@ -286,27 +313,51 @@ def restore_choices(conn: sqlite3.Connection, data: Entry, *, apply: bool) -> Re
     The file's answer replaces a different one; answers it doesn't mention stay. Without `apply` the
     same is done and then taken back, so the report is what would really happen.
     """
-    ensure_bank_schema(conn)
     done = Restored()
-    try:
-        with write_tx(conn):
-            # HUFs early: a link changes whose accounts, names and records the rest is about.
-            _names(conn, data, done, before_huf_link=True)
-            _huf_pans(conn, data, done)
-            _names(conn, data, done, before_huf_link=False)
-            _rules(conn, data, done)
-            _not_loans(conn, data, done)
-            _limit(conn, data, done)
-            payments = _Finder(_payments(conn), _PAYMENT)
-            _categories(conn, data, done, payments)
-            _recurring(conn, data, done, payments)
-            if data[LINKS]:
-                _links(conn, data, done, payments)
-            if not apply:
-                raise _DryRun
-    except _DryRun:
-        pass  # Rolled back on purpose; the report is what was asked for.
+    with _kept_only_if(apply, conn):
+        # HUFs early: a link changes whose accounts, names and records the rest is about.
+        _names(conn, data, done, before_huf_link=True)
+        _huf_pans(conn, data, done)
+        _names(conn, data, done, before_huf_link=False)
+        _rules(conn, data, done)
+        _not_loans(conn, data, done)
+        _limit(conn, data, done)
+        payments = _Finder(_payments(conn), _PAYMENT)
+        _categories(conn, data, done, payments)
+        _recurring(conn, data, done, payments)
+        if data[LINKS]:
+            _links(conn, data, done, payments)
+        _loans(conn, data[LOANS], done)
     return done
+
+
+def restore_loans(conn: sqlite3.Connection, entries: list[Entry], *, apply: bool) -> Restored:
+    """Only loans, such as those of a file written by hand."""
+    done = Restored()
+    with _kept_only_if(apply, conn):
+        _loans(conn, entries, done)
+    return done
+
+
+def _loans(conn: sqlite3.Connection, entries: list[Entry], done: Restored) -> None:
+    def person(named: object) -> str | None:
+        if not isinstance(named, str):
+            return _find_owner(conn, named)
+        try:
+            return find_person(conn, named)[1]
+        except ValueError:
+            return None
+
+    payments = _payments(conn) if entries else []
+    for n, e in enumerate(entries, 1):
+        try:
+            before, now, missed = load_loan(conn, e, payments, person)
+        except LoanError as exc:
+            missed = [str(exc)]
+        else:
+            done.note(LOANS, before, now)
+        for why in missed:
+            done.miss(LOANS, n, why.removesuffix("."))
 
 
 def _names(conn: sqlite3.Connection, data: Entry, done: Restored, *, before_huf_link: bool) -> None:

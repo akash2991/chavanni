@@ -1,0 +1,192 @@
+"""Save loans, their balances and which bank payments repaid them."""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Collection
+from datetime import date
+from decimal import Decimal
+
+from chavanni.core.clock import today_ist
+from chavanni.core.db.connect import write_tx
+from chavanni.core.ledger.asset_types import PROPERTY, save_asset_type
+from chavanni.core.ledger.models import HUNDRED, ZERO
+from chavanni.core.loans.owed import LoanTerms
+from chavanni.core.loans.schema import LOAN_TABLES, ensure_loan_schema
+
+KINDS = {"home": "Home loan", "car": "Car loan", "family": "Family loan", "other": "Loan"}
+_MAX_AMOUNT = Decimal("1e13")
+_MAX_TERM_MONTHS = 600
+
+
+class LoanError(ValueError):
+    """Why a loan can't be saved, in words for the person."""
+
+
+def _amount(value: Decimal, what: str, *, zero: bool = False) -> None:
+    if not value.is_finite() or value < 0 or (value == 0 and not zero) or value > _MAX_AMOUNT:
+        raise LoanError(f"{what} isn't a possible amount.")
+    if value != value.quantize(Decimal("0.01")):
+        raise LoanError(f"{what} can't have more than two decimals.")
+
+
+def _check(conn: sqlite3.Connection, t: LoanTerms) -> None:
+    today = today_ist()
+    if not t.lender.strip():
+        raise LoanError("Say who lent the money.")
+    if t.kind not in KINDS:
+        raise LoanError(f"The kind of loan is one of: {', '.join(KINDS)}.")
+    _amount(t.amount, "The amount borrowed")
+    if t.start > today:
+        raise LoanError("The start date is in the future.")
+    if t.closed_on is not None and not t.start <= t.closed_on <= today:
+        raise LoanError("The closing date must be between the start date and today.")
+    if t.rate is not None and not (t.rate.is_finite() and ZERO <= t.rate <= HUNDRED):
+        raise LoanError("The interest rate must be from 0 to 100 percent a year.")
+    if t.term_months is not None and not 1 <= t.term_months <= _MAX_TERM_MONTHS:
+        raise LoanError(f"The term must be from 1 to {_MAX_TERM_MONTHS} months.")
+    if t.emi is not None:
+        _amount(t.emi, "The EMI")
+    owners = [owner for owner, _ in t.borrowers]
+    known = {str(r[0]) for r in conn.execute("SELECT pan_id FROM pans")}
+    if not owners or len(set(owners)) != len(owners) or not set(owners) <= known:
+        raise LoanError("Choose who borrowed the money, each person once.")
+    if any(not share.is_finite() or share <= 0 for _, share in t.borrowers):
+        raise LoanError("Each borrower's share must be more than 0.")
+    if sum((share for _, share in t.borrowers), ZERO) != HUNDRED:
+        raise LoanError("The borrowers' shares must add up to 100%.")
+    if t.lender_id is not None and (t.lender_id not in known or t.lender_id in owners):
+        raise LoanError("The lender must be a family member who isn't a borrower.")
+
+
+def save_loan(conn: sqlite3.Connection, terms: LoanTerms, loan_id: int | None = None) -> int:
+    """Add a loan, or replace what is said about a saved one. Its balances and payments stay."""
+    ensure_loan_schema(conn)
+    with write_tx(conn):
+        _check(conn, terms)
+        same = conn.execute(
+            "SELECT id FROM loans WHERE lender = ? AND kind = ? AND start_date = ? AND id IS NOT ?",
+            (terms.lender.strip(), terms.kind, terms.start.isoformat(), loan_id),
+        ).fetchone()
+        if same:
+            raise LoanError("This lender's loan of the same kind and start date is already here.")
+        if terms.property_id is not None:
+            _mark_property(conn, terms.property_id)
+        values = {
+            "lender": terms.lender.strip(), "lender_id": terms.lender_id, "kind": terms.kind,
+            "amount": f"{terms.amount:.2f}", "start_date": terms.start.isoformat(),
+            "rate": None if terms.rate is None else f"{terms.rate:f}", "term_months": terms.term_months,
+            "emi": None if terms.emi is None else f"{terms.emi:.2f}", "property_id": terms.property_id,
+            "note": terms.note.strip(),
+            "closed_on": None if terms.closed_on is None else terms.closed_on.isoformat(),
+        }
+        if loan_id is None:
+            loan_id = conn.execute(
+                f"INSERT INTO loans ({', '.join(values)}) VALUES ({', '.join('?' for _ in values)})",
+                tuple(values.values()),
+            ).lastrowid
+            assert loan_id is not None
+        else:
+            _need(conn, loan_id)
+            early = conn.execute(
+                "SELECT 1 FROM loan_balances WHERE loan_id = ? AND as_of < ?",
+                (loan_id, values["start_date"]),
+            ).fetchone()
+            if early:
+                raise LoanError("A saved balance is from before this start date. Remove it first.")
+            conn.execute(
+                f"UPDATE loans SET {', '.join(f'{name} = ?' for name in values)} WHERE id = ?",
+                (*values.values(), loan_id),
+            )
+        conn.execute("DELETE FROM loan_borrowers WHERE loan_id = ?", (loan_id,))
+        conn.executemany(
+            "INSERT INTO loan_borrowers (loan_id, owner_id, share) VALUES (?, ?, ?)",
+            [(loan_id, owner, f"{share:f}") for owner, share in terms.borrowers],
+        )
+    return loan_id
+
+
+def _mark_property(conn: sqlite3.Connection, instrument_id: int) -> None:
+    found = conn.execute("SELECT kind FROM instruments WHERE id = ?", (instrument_id,)).fetchone()
+    if found is None or found[0] != "custom":
+        raise LoanError("The linked property isn't one of your custom assets.")
+    try:
+        save_asset_type(conn, instrument_id, PROPERTY)
+    except ValueError as exc:
+        raise LoanError(str(exc)) from exc
+
+
+def _need(conn: sqlite3.Connection, loan_id: int) -> sqlite3.Row:
+    ensure_loan_schema(conn)
+    found = conn.execute("SELECT * FROM loans WHERE id = ?", (loan_id,)).fetchone()
+    if found is None:
+        raise LoanError("This loan isn't here any more.")
+    return found
+
+
+def delete_loan(conn: sqlite3.Connection, loan_id: int) -> None:
+    with write_tx(conn):
+        _need(conn, loan_id)
+        for table in LOAN_TABLES[1:]:
+            conn.execute(f"DELETE FROM {table} WHERE loan_id = ?", (loan_id,))
+        conn.execute("DELETE FROM loans WHERE id = ?", (loan_id,))
+
+
+def set_balance(conn: sqlite3.Connection, loan_id: int, day: date, balance: Decimal | None) -> None:
+    """What the lender's statement says is owed at the end of a day; None removes it."""
+    with write_tx(conn):
+        loan = _need(conn, loan_id)
+        if balance is None:
+            conn.execute(
+                "DELETE FROM loan_balances WHERE loan_id = ? AND as_of = ?", (loan_id, day.isoformat())
+            )
+            return
+        _amount(balance, "The balance", zero=True)
+        if not loan["start_date"] <= day.isoformat() <= today_ist().isoformat():
+            raise LoanError("The balance's date must be between the loan's start and today.")
+        conn.execute(
+            "INSERT INTO loan_balances (loan_id, as_of, balance) VALUES (?, ?, ?) "
+            "ON CONFLICT(loan_id, as_of) DO UPDATE SET balance = excluded.balance",
+            (loan_id, day.isoformat(), f"{balance:.2f}"),
+        )
+
+
+def set_payee(conn: sqlite3.Connection, loan_id: int, payee: str, linked: bool) -> None:
+    """Every payment a borrower makes to this payee, past and future, repays the loan."""
+    with write_tx(conn):
+        _need(conn, loan_id)
+        if not payee:
+            raise LoanError("The bank names nobody on this payment, so link payments one by one.")
+        other = conn.execute("SELECT loan_id FROM loan_payees WHERE payee = ?", (payee,)).fetchone()
+        if linked and other and other[0] != loan_id:
+            raise LoanError("This payee already repays another loan. Link its payments one by one.")
+        conn.execute("DELETE FROM loan_payees WHERE payee = ? AND loan_id = ?", (payee, loan_id))
+        if linked:
+            conn.execute("INSERT INTO loan_payees (payee, loan_id) VALUES (?, ?)", (payee, loan_id))
+
+
+def set_payments(
+    conn: sqlite3.Connection, loan_id: int, txn_ids: Collection[int], linked: bool
+) -> None:
+    """Say that single bank payments repaid the loan, or that they didn't, whatever the payee."""
+    with write_tx(conn):
+        start = _need(conn, loan_id)["start_date"]
+        for txn_id in txn_ids:
+            row = conn.execute(
+                "SELECT txn_date, debit FROM bank_transactions WHERE id = ?", (txn_id,)
+            ).fetchone()
+            if row is None or not Decimal(row["debit"]):
+                raise LoanError("Only money that left a bank account can repay a loan.")
+            if linked and row["txn_date"] < start:
+                raise LoanError("This payment is from before the loan began.")
+            other = conn.execute(
+                "SELECT 1 FROM loan_payments WHERE txn_id = ? AND linked = 1 AND loan_id != ?",
+                (txn_id, loan_id),
+            ).fetchone()
+            if other:
+                raise LoanError("This payment already repays another loan.")
+            conn.execute(
+                "INSERT INTO loan_payments (txn_id, loan_id, linked) VALUES (?, ?, ?) "
+                "ON CONFLICT(txn_id) DO UPDATE SET loan_id = excluded.loan_id, linked = excluded.linked",
+                (txn_id, loan_id, int(linked)),
+            )

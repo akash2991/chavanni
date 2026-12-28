@@ -53,3 +53,11 @@ test("privacy mode hides amounts and payees", async ({ page }) => {
   );
   expect(said).not.toMatch(/Sample Landlord|Sample Cook|Netflix/i);
 });
+
+test("a phone finds it under More", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto(server.url);
+  await page.getByRole("button", { name: /^More/ }).click();
+  await page.getByRole("menuitem", { name: "Recurring" }).click();
+  await expect(page.getByRole("heading", { name: "Must pay" })).toBeVisible();
+});
