@@ -68,6 +68,8 @@ class WalletEntry:
     tax_withheld: Decimal
     balance: Decimal
     event_id: int | None
+    # Of a transfer: what left the bank less TCS, or what reached it. See `us_account.py`.
+    rupees: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +162,7 @@ class _Move:
     fees: Decimal = ZERO
     tax_withheld: Decimal = ZERO
     event_id: int | None = None
+    rupees: Decimal | None = None
 
     @property
     def amount(self) -> Decimal | None:
@@ -280,7 +283,15 @@ def build_us_wallets(
             continue
         key = (pan_of[d.owner_id], _broker_key(d.broker))
         names.setdefault(key, d.broker)
-        moves[key].append(_Move(d.paid_on, WITHDRAWAL if d.is_withdrawal else DEPOSIT, None, d.usd))
+        moves[key].append(
+            _Move(
+                d.paid_on,
+                WITHDRAWAL if d.is_withdrawal else DEPOSIT,
+                None,
+                d.usd,
+                rupees=d.amount_inr if d.is_withdrawal else d.amount_inr - (d.tcs_inr or ZERO),
+            )
+        )
     if not moves:
         return ()
 
@@ -313,7 +324,10 @@ def build_us_wallets(
         for m in rows:
             balance += m.amount or ZERO
             entries.append(
-                WalletEntry(m.day, m.kind, m.name, m.amount, m.fees, m.tax_withheld, balance, m.event_id)
+                WalletEntry(
+                    m.day, m.kind, m.name, m.amount, m.fees, m.tax_withheld, balance, m.event_id,
+                    m.rupees,
+                )
             )
         problems = _problems(names[key], key in at_broker, entries)
         wallets.append(

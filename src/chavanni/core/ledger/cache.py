@@ -15,7 +15,8 @@ Tables whose content can change a cached ledger result (all read by `load_ledger
 `pans`, `accounts`, `account_links`, `instruments`, `ledger_events`, `corporate_actions`,
 `prices`, `scheme_classification`, `nav_2018_01_31`, `statement_snapshots`, `import_files`,
 `import_file_coverage`, `skipped_conflicts`, `mf_portfolio_holdings`, `statement_account_lists`,
-`instrument_links`, `fund_expense_ratios`, the `broker_deposits` row of `app_settings`, `import_commits` for the sales E*TRADE's Benefit
+`instrument_links`, `fund_expense_ratios`, the `broker_deposits` row of `app_settings`, `bank_accounts`,
+`bank_statements`, `import_commits` for the sales E*TRADE's Benefit
 History lists, and `corporate_action_feed` and rejected `review_items` for listed splits.
 """
 
@@ -31,6 +32,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any, TypeVar
 
+from chavanni.core.bank.money import BANK_MONEY_TABLES
+from chavanni.core.bank.schema import bank_schema_version
 from chavanni.core.broker_deposits import BROKER_DEPOSITS_KEY
 from chavanni.core.clock import today_ist
 from chavanni.core.db.connect import connect_rw, write_tx
@@ -192,6 +195,10 @@ def _fingerprint_and_foreign(conn: sqlite3.Connection) -> tuple[bytes, bool]:
     if transfers is not None:
         h.update(str(transfers[0]).encode("utf-8", "backslashreplace"))
         foreign_bases.add("USD")
+    if bank_schema_version(conn):
+        # A saved bank transaction never changes, and new ones only come with a statement.
+        for table in BANK_MONEY_TABLES:
+            _hash_query(h, conn, table, f'SELECT * FROM "{table}" ORDER BY id', ())
     if foreign_bases:
         sorted_bases = sorted(foreign_bases)
         marks = ",".join("?" for _ in sorted_bases)

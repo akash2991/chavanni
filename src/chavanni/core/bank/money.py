@@ -1,0 +1,206 @@
+"""Bank money in net worth: each account's own printed balance on every day.
+
+A balance is never worked out. It is the last one the bank printed up to that day, from the first day
+of the account's first statement. Between two statements, and after the newest, that balance stays
+until the bank prints another. It counts even when it is old, and `untold_transfers` says where money
+has moved since. It has no cost or gain, so invested, gain, XIRR and TWR never include it.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from bisect import bisect_right
+from collections import defaultdict
+from collections.abc import Collection, Iterable, Sequence
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import TYPE_CHECKING
+
+from chavanni.core.bank.categories import TEST_PAYMENT_MAX
+from chavanni.core.bank.schema import bank_schema_version
+from chavanni.core.bank.store import BankAccount, load_accounts, load_coverage
+from chavanni.core.ledger.models import ZERO, Ledger
+
+if TYPE_CHECKING:
+    from chavanni.core.bank.book import BankBook, Txn
+
+# What `load_bank_money` reads that can change.
+BANK_MONEY_TABLES = ("bank_accounts", "bank_statements")
+BANK_LABEL = "Bank accounts"
+
+
+@dataclass(frozen=True, slots=True)
+class BankMoney:
+    account: BankAccount
+    # Oldest first: the days the printed balance changed, and what it was at the end of each.
+    days: tuple[date, ...]
+    balances: tuple[Decimal, ...]
+    # The last day the newest statement covers. None without a statement: the balance isn't known.
+    as_of: date | None
+    # Days between two statements that none covers.
+    gaps: tuple[tuple[date, date], ...] = ()
+
+    @property
+    def balance(self) -> Decimal | None:
+        """Less than 0 when overdrawn."""
+        return self.balances[-1] if self.balances else None
+
+    def on(self, day: date) -> Decimal | None:
+        at = bisect_right(self.days, day)
+        return self.balances[at - 1] if at else None
+
+    def is_old(self, today: date, limit_days: int) -> bool:
+        return self.as_of is not None and (today - self.as_of).days > limit_days
+
+
+def load_bank_money(conn: sqlite3.Connection, as_of: date) -> tuple[BankMoney, ...]:
+    if bank_schema_version(conn) == 0:
+        return ()
+    until = as_of.isoformat()
+    points: dict[int, dict[date, Decimal]] = defaultdict(dict)
+    spans: dict[int, list[tuple[date, date]]] = defaultdict(list)
+    for c in load_coverage(conn):
+        if c.start <= as_of:
+            spans[c.account_id].append((c.start, min(c.end, as_of)))
+    starts = {(account_id, start) for account_id, runs in spans.items() for start, _end in runs}
+    for account_id, start, opening in conn.execute(
+        "SELECT account_id, period_from, opening FROM bank_statements ORDER BY id"
+    ):
+        key = (int(account_id), date.fromisoformat(start))
+        if key in starts:
+            points[key[0]].setdefault(key[1], Decimal(opening))
+    for account_id, day, balance in conn.execute(
+        "SELECT account_id, txn_date, balance FROM bank_transactions WHERE txn_date <= ? "
+        "ORDER BY txn_date, day_position, id",
+        (until,),
+    ):
+        points[int(account_id)][date.fromisoformat(day)] = Decimal(balance)
+    for account_id, day, closing in conn.execute(
+        "SELECT account_id, period_to, closing FROM bank_statements WHERE period_to <= ? ORDER BY id",
+        (until,),
+    ):
+        points[int(account_id)][date.fromisoformat(day)] = Decimal(closing)
+    out = []
+    for account in load_accounts(conn):
+        runs, known = spans[account.id], sorted(points[account.id].items())
+        out.append(
+            BankMoney(
+                account,
+                tuple(day for day, _ in known),
+                tuple(balance for _, balance in known),
+                runs[-1][1] if runs else None,
+                tuple(
+                    (before[1] + timedelta(days=1), after[0] - timedelta(days=1))
+                    for before, after in zip(runs, runs[1:], strict=False)
+                ),
+            )
+        )
+    return tuple(out)
+
+
+def bank_in_scope(
+    ledger: Ledger, *, pan: str | None = None, bucket: str | None = None
+) -> list[BankMoney]:
+    """A HUF's or another holder's account is only in the family's, never in a person's.
+
+    Bank money is no asset type, so any asset filter leaves it out.
+    """
+    if bucket not in (None, "", "all"):
+        return []
+    if pan is None:
+        return list(ledger.bank_money)
+    info = ledger.pans.get(pan)
+    return [b for b in ledger.bank_money if info is not None and b.account.owner_id == info.pan_id]
+
+
+def bank_total(accounts: Iterable[BankMoney], day: date | None = None) -> Decimal | None:
+    """What is known of it, now or at the end of a past day. None when no balance is."""
+    held = [b.balance if day is None else b.on(day) for b in accounts]
+    known = [v for v in held if v is not None]
+    return sum(known, ZERO) if known else None
+
+
+def for_owners(
+    accounts: Iterable[BankMoney], pan_ids: Collection[str], *, everyone: bool
+) -> tuple[BankMoney, ...]:
+    """Those of these people. A HUF without a PAN here belongs to no one of them, so only to everyone."""
+    return tuple(
+        b for b in accounts if b.account.owner_id in pan_ids or (everyone and not _has_pan(b.account))
+    )
+
+
+def without_pan(accounts: Iterable[BankMoney]) -> list[tuple[str, Decimal | None]]:
+    """Each HUF, or other holder, that no PAN stands for, with what its accounts hold."""
+    found: dict[str, list[BankMoney]] = defaultdict(list)
+    for b in accounts:
+        if not _has_pan(b.account):
+            found[b.account.owner_id].append(b)
+    return [(held[0].account.owner_label, bank_total(held)) for held in found.values()]
+
+
+def _has_pan(account: BankAccount) -> bool:
+    return ":" not in account.owner_id
+
+
+def joined_on(accounts: Iterable[BankMoney], start: date, end: date) -> list[tuple[date, list[str]]]:
+    """Accounts whose first statement begins between two days: net worth jumps there without a gain."""
+    found: dict[date, list[str]] = defaultdict(list)
+    for b in accounts:
+        if b.days and start < b.days[0] <= end:
+            found[b.days[0]].append(b.account.label)
+    return sorted(found.items())
+
+
+@dataclass(frozen=True, slots=True)
+class UntoldTransfer:
+    """A family transfer that only the other account's statement has, dated after an old balance.
+
+    `amount` more than 0 left the old account and is already in the other one, so net worth has it
+    twice. Less than 0 went into the old account, so net worth misses it.
+    """
+
+    owner_id: str
+    owner_label: str
+    # Of the owner whose balance is old. More than one: which of them it was isn't printed.
+    old_accounts: tuple[str, ...]
+    balance_as_of: date
+    other_owner: str
+    other_account: str
+    day: date
+    amount: Decimal
+
+
+def untold_transfers(book: BankBook, accounts: Sequence[BankMoney]) -> list[UntoldTransfer]:
+    by_owner: dict[str, list[BankMoney]] = defaultdict(list)
+    for b in accounts:
+        if b.as_of is not None:
+            by_owner[b.account.owner_id].append(b)
+
+    def told(t: Txn) -> list[BankMoney]:
+        # The other side can only be in an account whose statements end before that day.
+        return [
+            b
+            for b in by_owner.get(t.other_owner or "", ())
+            if b.account.id != t.account.id and b.as_of is not None and b.as_of < t.posted
+        ]
+
+    counted = {b.account.id: b for b in accounts}
+    return [
+        UntoldTransfer(
+            old[0].account.owner_id,
+            old[0].account.owner_label,
+            tuple(b.account.label for b in old),
+            max(b.as_of for b in old if b.as_of is not None),
+            t.account.owner_label,
+            t.account.label,
+            t.posted,
+            t.credit - t.debit,
+        )
+        for t in book.txns
+        if t.pair_id is None
+        and t.other_owner is not None
+        and t.account.id in counted
+        and t.amount > TEST_PAYMENT_MAX
+        and (old := told(t))
+    ]

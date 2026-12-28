@@ -58,6 +58,7 @@ from chavanni.web.routes import (
     holdings_v2,
     imports,
     jobs,
+    net_worth,
     nps,
     originals,
     portfolio,
@@ -507,6 +508,7 @@ def create_app(
     app.include_router(holdings_v2.router)
     app.include_router(realized.router)
     app.include_router(us_wallet.router)
+    app.include_router(net_worth.router)
     app.include_router(summary_v2.router)
     app.include_router(data_age.router)
     app.include_router(nps.router)

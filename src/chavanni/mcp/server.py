@@ -23,6 +23,7 @@ from starlette.applications import Starlette
 from starlette.routing import Mount
 
 from chavanni.core.account_labels import account_label as format_account_label
+from chavanni.core.analytics.bank_worth import bank_in_net_worth, bank_payload, bank_reasons
 from chavanni.core.analytics.data_health import build_data_health
 from chavanni.core.analytics.income import compute_income
 from chavanni.core.analytics.lookthrough import compute_look_through, lookthrough_payload
@@ -33,6 +34,7 @@ from chavanni.core.analytics.returns import (
     returns_left_out,
     twr_and_series,
 )
+from chavanni.core.bank.money import for_owners
 from chavanni.core.clock import today_ist
 from chavanni.core.config import Config
 from chavanni.core.data_age import build_data_age
@@ -256,6 +258,11 @@ def restrict_ledger(ledger: Ledger, allowed_pans: set[str]) -> Ledger:
         events=[e for e in ledger.events if e.account_id in accounts],
         benefit_histories=tuple(b for b in ledger.benefit_histories if b.account_id in accounts),
         us_wallets=tuple(w for w in ledger.us_wallets if w.owner_pan in allowed_pans),
+        bank_money=for_owners(
+            ledger.bank_money,
+            {info.pan_id for p, info in ledger.pans.items() if p in allowed_pans},
+            everyone=set(ledger.pans) <= set(allowed_pans),
+        ),
         # The messages can name other people.
         us_wallet_errors=(
             ("The saved list of transfers to a US broker can't be read.",)
@@ -1302,7 +1309,12 @@ def create_ext_read_service(
         }
         has_events = has_scope_events(ledger, pan=eff_pan, bucket=bucket)
         scope_mismatches = mismatch_reasons(ledger, rec_rows, pan=eff_pan)
-        is_empty = not hs and not has_events and not scope_mismatches
+        bank = bank_in_net_worth(
+            ledger, today=eff_date, staleness=staleness, pan=eff_pan, bucket=bucket
+        )
+        is_empty = (
+            not hs and not has_events and not scope_mismatches and not bank.accounts
+        )
         total_parts = (
             reasons_except(hq.values(), {UNITS_MISMATCH})
             + scope_mismatches
@@ -1310,7 +1322,7 @@ def create_ext_read_service(
         )
         net_quality = figure_quality(
             "net_worth",
-            total_parts,
+            total_parts + bank_reasons(bank),
             figure_known=net_worth is not None,
             empty=is_empty,
         )
@@ -1388,12 +1400,13 @@ def create_ext_read_service(
                 if totals.fd_snapshot_value is not None
                 else None
             ),
-            # Dollar cash at US brokers: in net worth, not in invested, gain, XIRR or TWR.
+            # Dollar cash at US brokers: in net worth, invested, gain, XIRR and TWR, in rupees.
             "us_wallet_value": (
                 f"{to_paisa(totals.us_wallet_value):.2f}"
                 if totals.us_wallet_value is not None
                 else None
             ),
+            **bank_payload(bank),
             "us_wallets": [
                 {
                     "person": redact_text(ledger.pans[w.owner_pan].label),

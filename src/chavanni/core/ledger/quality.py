@@ -90,6 +90,8 @@ FD_BALANCE_ESTIMATED = "fd_balance_estimated"
 FD_SNAPSHOT_ONLY = "fd_snapshot_only"
 # Cash at a US broker that the saved transfers and trades don't fully explain.
 US_WALLET_INCOMPLETE = "us_wallet_incomplete"
+BANK_BALANCE_OLD = "bank_balance_old"
+BANK_BALANCE_UNKNOWN = "bank_balance_unknown"
 
 # Keys in `ledger_events.detail`.
 COST_KNOWN_KEY = "cost_known"
@@ -1057,10 +1059,27 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
         US_WALLET_INCOMPLETE,
         "US wallet incomplete",
         "The cash at a US broker can't be worked out from the saved deposits, withdrawals and "
-        "trades, so net worth leaves it out. The US wallet card on Summary says what is missing.",
+        "trades, so net worth and the returns leave it out. The US wallet card on Summary says what is missing.",
         INCOMPLETE,
         None,
         None,
+    ),
+    BANK_BALANCE_OLD: ReasonSpec(
+        BANK_BALANCE_OLD,
+        "Old bank balance",
+        "Net worth uses the last balance the bank printed. Money that has left since, for example into "
+        "an investment or another account here, counts twice. Import a newer statement.",
+        ESTIMATED,
+        "/bank",
+        "Open Bank",
+    ),
+    BANK_BALANCE_UNKNOWN: ReasonSpec(
+        BANK_BALANCE_UNKNOWN,
+        "Bank balance unknown",
+        "No statement of this account is saved up to this date, so net worth leaves it out.",
+        INCOMPLETE,
+        "/bank",
+        "Open Bank",
     ),
     SEGREGATION_COST_UNVERIFIED: ReasonSpec(
         SEGREGATION_COST_UNVERIFIED,
@@ -1119,6 +1138,8 @@ REASON_ORDER: tuple[str, ...] = (
     SGB_PRICE_ESTIMATED,
     SEGREGATION_COST_UNVERIFIED,
     US_WALLET_INCOMPLETE,
+    BANK_BALANCE_UNKNOWN,
+    BANK_BALANCE_OLD,
 )
 _REASON_INDEX = {code: i for i, code in enumerate(REASON_ORDER)}
 
@@ -1148,6 +1169,7 @@ _NET_VALUE_CODES = frozenset(
         US_WALLET_INCOMPLETE,
     }
 )
+_BANK_CODES = frozenset({BANK_BALANCE_OLD, BANK_BALANCE_UNKNOWN})
 _COST_CODES = frozenset(
     {
         COST_UNKNOWN,
@@ -1226,10 +1248,10 @@ _TWR_CODES = (TWR_LEFT_OUT_REASONS - {FD_SNAPSHOT_ONLY}) | frozenset(
     }
 )
 FIGURE_REASON_CODES: dict[str, frozenset[str]] = {
-    "net_worth": _NET_VALUE_CODES,
+    "net_worth": _NET_VALUE_CODES | _BANK_CODES,
     "market_value": _NET_VALUE_CODES,
     "day_change": _NET_VALUE_CODES,
-    "allocation": _NET_VALUE_CODES,
+    "allocation": _NET_VALUE_CODES | _BANK_CODES,
     "invested": _INVESTED_CODES,
     "cost": _COST_CODES,
     "average_cost": _COST_CODES,

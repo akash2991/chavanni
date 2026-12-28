@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 from collections import defaultdict
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, DecimalException, localcontext
@@ -13,6 +13,7 @@ from fractions import Fraction
 from itertools import accumulate
 
 from chavanni.core.analytics.family_gifts import FamilyGiftMatch, match_family_gifts
+from chavanni.core.bank.money import bank_in_scope, bank_total
 from chavanni.core.benchmark import benchmark_label
 from chavanni.core.ledger.cash import is_summary_deposit
 from chavanni.core.ledger.engine import (
@@ -74,6 +75,7 @@ from chavanni.core.ledger.quality import (
 )
 from chavanni.core.ledger.settlement import event_source_natural_key, is_market_sale
 from chavanni.core.ledger.shared import shared
+from chavanni.core.ledger.us_account import account_flows, rupee_wallets
 from chavanni.core.rsu import rsu_linked_vest_key
 
 INFLOW_TYPES = frozenset(
@@ -1502,7 +1504,9 @@ def portfolio_cashflows(
     """Extract investor cashflows (negative = invested, positive = withdrawn/terminal).
 
     `exclude_instruments` leaves out every flow of those instruments (for example ones with an
-    unknown cost); `current_value` must then exclude their value too.
+    unknown cost); `current_value` must then exclude their value too. Dollar cash at a US broker is
+    counted with the shares bought from it, so only transfers from and to the bank are flows
+    (`core/ledger/us_account.py`). Leaving out that cash's own instrument undoes this.
     """
     if instrument_id is None:
         require_rupee_ledger(ledger, "portfolio_cashflows")
@@ -1535,6 +1539,11 @@ def portfolio_cashflows(
             twr=False,
         )
         internal_known = set(internal_set)
+        us_account = account_flows(
+            ledger, pan=pan, bucket=bucket, exclude=exclude_instruments, until=cutoff
+        )
+        internal_known |= us_account.inside
+        cfs += [(day, -amount) for day, amount in us_account.outside]
     for ev in source:
         if ev.trade_date > cutoff or ev.id in internal_known:
             continue
@@ -1737,10 +1746,22 @@ def _portfolio_values_on_dates(
             continue
         scoped.append((acc_id, inst_id, series))
 
+    us_cash = rupee_wallets(ledger, pan=pan, bucket=bucket, exclude=exclude_instruments)
     out: list[tuple[Decimal, Decimal]] = []
     for i, d in enumerate(dates):
         total_val = ZERO
         total_cost = ZERO
+        for w in us_cash:
+            held = w.on(d)
+            if held is None or held.usd == ZERO:
+                continue
+            fx = ledger.fx_store.lookup("USD", d) if ledger.fx_store is not None else None
+            if fx is None:
+                if fx_missing_by_date is not None:
+                    fx_missing_by_date.setdefault(i, set()).add(w.wallet.instrument_id)
+                continue
+            total_val += held.usd * fx.rate
+            total_cost += held.cost
         px_cache = prices.setdefault(d, {}) if prices is not None else {}
         for acc_id, inst_id, series in scoped:
             units, cost, cash_val, known_cost, pending_units = series[i]
@@ -2099,6 +2120,11 @@ def _twr_and_series_impl(
     inside_fallback: dict[tuple[date, int], Decimal] = defaultdict(Decimal)
     first_event_date: date | None = None
     first_any_date: date | None = None  # including instruments left out, for the amounts on the chart
+    us_account = account_flows(ledger, pan=pan, bucket=bucket, exclude=twr_left_out, until=end)
+    if us_account.first_day is not None:
+        first_event_date = first_any_date = us_account.first_day
+    for flow_day, amount in us_account.outside:
+        add_flow(flow_day, amount)
     for ev in ledger.events:
         if ev.trade_date > end or ev.id in suppressed_share_credits:
             continue
@@ -2138,6 +2164,8 @@ def _twr_and_series_impl(
         first_date_by_holding[holding] = min(
             ev.trade_date, first_date_by_holding.get(holding, ev.trade_date)
         )
+        if ev.id in us_account.inside:
+            continue
         if ev.id in gift_unclear:
             continue
         move = known_move_by_event.get(ev.id)
@@ -2638,7 +2666,7 @@ def _twr_and_series_impl(
 class PortfolioTotals:
     """Net worth, invested, gain and XIRR for a list of holdings, without made-up costs.
 
-    `net_worth` values every priced holding. Invested and gain cover only holdings whose cost is
+    `net_worth` is `holdings_value`, every priced holding, and `bank_value`. Invested and gain cover only holdings whose cost is
     known and which have a price. A holding with no price counts in `unpriced_count` only, whatever
     its cost; `cost_unknown_count`/`cost_unknown_value` cover only priced holdings with an unknown
     cost. XIRR also leaves out every instrument that `returns_left_out()` lists
@@ -2662,9 +2690,23 @@ class PortfolioTotals:
     left_out_counts: tuple[tuple[str, int], ...] = ()
     # Fixed-deposit balances with no transactions: in net worth, not in invested or gain.
     fd_snapshot_value: Decimal | None = None
-    # Cash at US brokers: in net worth, not in invested, gain, XIRR or TWR.
+    # Cash at US brokers, which is also in invested, gain, XIRR and TWR.
     us_wallet_value: Decimal | None = None
+    # Of that, what has a rupee amount missing, so only net worth counts it.
+    us_wallet_cost_unknown: Decimal | None = None
+    holdings_value: Decimal | None = None
+    # Balances the banks printed: in net worth, not in invested, gain, XIRR or TWR.
+    bank_value: Decimal | None = None
     bonus_stripping_adjustment: Decimal = ZERO
+
+
+def wallets_left_out(holdings_list: Iterable[HoldingSummary]) -> frozenset[int]:
+    """Cash at US brokers without a rupee cost or value: the trades beside it are the flows then."""
+    return frozenset(
+        h.instrument_id
+        for h in holdings_list
+        if h.us_wallet and (h.cost_basis is None or h.market_value is None)
+    )
 
 
 def _portfolio_totals_impl(
@@ -2677,15 +2719,20 @@ def _portfolio_totals_impl(
 ) -> PortfolioTotals:
     valued = [h for h in holdings_list if h.market_value is not None]
     unpriced_h = [h for h in holdings_list if h.market_value is None]
-    net_worth: Decimal | None = sum((h.market_value for h in valued), ZERO)
+    holdings_value: Decimal | None = sum((h.market_value for h in valued), ZERO)
     if holdings_list and not valued:
-        net_worth = None
+        holdings_value = None
+    bank_value = bank_total(bank_in_scope(ledger, pan=pan, bucket=bucket))
+    net_worth = (
+        holdings_value if bank_value is None else (holdings_value or ZERO) + bank_value
+    )
 
     # A holding with no price counts only in unpriced_count, whatever its cost; unknown cost
     # then counts only priced holdings, and its value is the value of those priced holdings.
     cost_unknown_h = [h for h in valued if h.cost_basis is None and not h.balance_only]
     snapshots = [h.market_value for h in valued if h.balance_only and not h.us_wallet]
     wallets = [h.market_value for h in valued if h.us_wallet]
+    wallets_without_cost = [h.market_value for h in valued if h.us_wallet and h.cost_basis is None]
     # Invested and gain cover exactly the priced holdings whose cost is known: an unpriced
     # holding's cost is left out too, never subtracted from the gain as a made-up loss.
     eligible = [h for h in valued if h.cost_basis is not None]
@@ -2695,7 +2742,7 @@ def _portfolio_totals_impl(
         else None
     )
     gain: Decimal | None = None
-    if net_worth is not None and invested is not None and eligible:
+    if holdings_value is not None and invested is not None and eligible:
         # Unrealized gain follows the tax cost (which includes a bonus-stripping adjustment),
         # while invested stays what the person paid.
         gain = sum(
@@ -2721,19 +2768,18 @@ def _portfolio_totals_impl(
 
     # XIRR needs the value and the flows of the same instruments: both leave out `left_out`.
     left_out = returns_left_out(ledger, replay, pan=pan, bucket=bucket)
-    left_out_ids = left_out.xirr_ids
+    left_out_ids = left_out.xirr_ids | wallets_left_out(holdings_list)
     counted = left_out.counted_ids({h.instrument_id for h in holdings_list})
     xirr_value = (
         sum(
             (
                 h.market_value
                 for h in valued
-                # The trades beside it are the flows: a sale already counts as money received.
-                if h.instrument_id not in left_out_ids and not h.us_wallet
+                if h.instrument_id not in left_out_ids
             ),
             ZERO,
         )
-        if net_worth is not None
+        if holdings_value is not None
         else None
     )
     cfs = portfolio_cashflows(
@@ -2758,6 +2804,9 @@ def _portfolio_totals_impl(
         left_out_counts=left_out.reason_counts(counted),
         fd_snapshot_value=sum(snapshots, ZERO) if snapshots else None,
         us_wallet_value=sum(wallets, ZERO) if wallets else None,
+        us_wallet_cost_unknown=sum(wallets_without_cost, ZERO) if wallets_without_cost else None,
+        holdings_value=holdings_value,
+        bank_value=bank_value,
         bonus_stripping_adjustment=sum(
             (h.bonus_stripping_adjustment for h in holdings_list), ZERO
         ),
@@ -2774,7 +2823,7 @@ def portfolio_totals(
 ) -> PortfolioTotals:
     """Net worth, invested, gain and XIRR for a list of holdings, without made-up costs.
 
-    `net_worth` values every priced holding. Invested and gain cover only holdings whose cost is
+    `net_worth` values every priced holding and adds the bank balances of the scope. Invested and gain cover only holdings whose cost is
     known and which have a price. A holding with no price counts in `unpriced_count` only, whatever
     its cost; `cost_unknown_count`/`cost_unknown_value` cover only priced holdings with an unknown
     cost. XIRR also leaves out the instruments of `returns_left_out()` (`xirr_excluded_count`).

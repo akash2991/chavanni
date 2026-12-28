@@ -24,6 +24,7 @@ from operator import attrgetter
 from typing import Any, cast
 
 from chavanni.core.account_labels import account_label as format_account_label
+from chavanni.core.bank.money import load_bank_money
 from chavanni.core.broker_deposits import BrokerDepositsError, load_broker_deposits
 from chavanni.core.clock import indian_fy as indian_fy
 from chavanni.core.clock import to_ist_date, today_ist
@@ -165,6 +166,7 @@ from chavanni.core.ledger.settlement import (
     safe_row_index,
 )
 from chavanni.core.ledger.shared import is_shared, shared
+from chavanni.core.ledger.us_account import rupee_wallets
 from chavanni.core.ledger.us_wallet import (
     UsWallet,
     build_us_wallets,
@@ -1727,6 +1729,7 @@ def load_ledger(
         listed_splits=listed_splits,
         us_wallets=us_wallets,
         us_wallet_errors=us_wallet_errors,
+        bank_money=load_bank_money(conn, effective_as_of) if instrument_ids is None else (),
     )
     # For a linked share the holding panel's value belongs to the ISIN it had on 31 Jan 2018.
     for survivor in survivors:
@@ -11520,15 +11523,19 @@ def _us_wallet_holdings(
 ) -> list[HoldingSummary]:
     """Cash at US brokers, one holding per broker, valued at the rate of the day like a US share.
 
-    Like a fixed deposit known only by its balance, it has no cost, gain or return.
+    In rupees it has a cost and so a gain, by `us_account.py`. In dollars it has neither.
     """
     by_inst: dict[int, list[UsWallet]] = defaultdict(list)
     for wallet in wallets_in_scope(ledger, pan=pan, bucket=bucket):
         if wallet.counted:
             by_inst[wallet.instrument_id].append(wallet)
+    costs: dict[int, Decimal] = defaultdict(Decimal)
+    for w in rupee_wallets(ledger, pan=pan, bucket=bucket):
+        costs[w.wallet.instrument_id] += w.steps[-1].cost
     out: list[HoldingSummary] = []
     for inst_id, wallets in by_inst.items():
         inst = ledger.instruments[inst_id]
+        cost = costs.get(inst_id)
         # A few cents under zero are the broker's rounding, not money owed.
         usd = sum((max(w.balance, ZERO) for w in wallets), ZERO)
         if usd <= ZERO:
@@ -11543,6 +11550,7 @@ def _us_wallet_holdings(
             ledger.as_of,
             adjust_per_unit=False,
         )
+        gain = value.price - cost if value is not None and cost is not None else None
         out.append(
             HoldingSummary(
                 instrument_id=inst_id,
@@ -11561,7 +11569,7 @@ def _us_wallet_holdings(
                 ter=None,
                 units=ONE,
                 avg_cost=None,
-                cost_basis=None,
+                cost_basis=cost,
                 latest_price=value.price if value is not None else None,
                 price_date=day,
                 price_source="ledger",
@@ -11569,15 +11577,15 @@ def _us_wallet_holdings(
                 market_value=value.price if value is not None else None,
                 day_change=None,
                 day_change_pct=None,
-                unrealized_gain=None,
-                unrealized_gain_pct=None,
+                unrealized_gain=gain,
+                unrealized_gain_pct=gain / cost * HUNDRED if gain is not None and cost else None,
                 xirr_pct=None,
                 xirr_annualised=True,
                 account_ids=tuple(sorted({a for w in wallets for a in w.account_ids})),
                 owner_pans=tuple(sorted({w.owner_pan for w in wallets})),
                 scheme_basis="other",
                 scheme_basis_source=SOURCE_KIND,
-                cost_known=False,
+                cost_known=cost is not None,
                 balance_only=True,
                 us_wallet=True,
                 currency="USD" if ledger.basis == LEDGER_BASIS_NATIVE else "INR",

@@ -8,6 +8,7 @@ from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
 from chavanni.core.analytics.summary import filters_by_asset_type, share_pct, thinned
+from chavanni.core.bank.money import bank_in_scope, without_pan
 from chavanni.core.clock import today_ist
 from chavanni.core.ledger.engine import compute_holdings
 from chavanni.core.ledger.models import ZERO
@@ -52,9 +53,20 @@ class SummaryPersonDto(BaseModel):
     )
 
 
+class BankHolderDto(BaseModel):
+    """A HUF, or another account holder without a PAN here, with money in the bank."""
+
+    label: str
+    net_worth: str | None
+    share_pct: str | None
+
+
 class SummaryV2Response(BaseModel):
     people: list[SummaryPersonDto] = Field(
         description="People with something to show under this asset filter. Empty for one person."
+    )
+    bank_holders: list[BankHolderDto] = Field(
+        description="In the family's net worth, and in no person's row."
     )
     no_owner_net_worth: str | None = Field(
         description="What accounts without an owner hold: in the family's net worth, in no row."
@@ -85,13 +97,14 @@ def get_summary_v2(
     held = compute_holdings(ledger, ledger_cache.replay(ledger), pan=pan, bucket=bucket)
 
     people: list[SummaryPersonDto] = []
+    holders: list[BankHolderDto] = []
     no_owner: Decimal | None = None
     if pan is None:
         family = _decimal(build_overview(ledger_cache, conn, cfg, None, bucket, _PERIOD).net_worth)
         for owner in _in_family_order(ledger, ledger.pans):
             info = ledger.pans[owner]
             own = build_overview(ledger_cache, conn, cfg, owner, bucket, _PERIOD)
-            if own.holdings_count == 0:
+            if own.holdings_count == 0 and own.bank is None:
                 continue
             share = share_pct(_decimal(own.net_worth), family)
             people.append(
@@ -107,10 +120,21 @@ def get_summary_v2(
                 )
             )
         rest = (family or ZERO) - sum((_decimal(p.net_worth) or ZERO for p in people), ZERO)
+        for label, value in without_pan(bank_in_scope(ledger, bucket=bucket)):
+            share = share_pct(value, family)
+            holders.append(
+                BankHolderDto(
+                    label=redact_text(label),
+                    net_worth=_s(value),
+                    share_pct=None if share is None else f"{share:.1f}",
+                )
+            )
+            rest -= value or ZERO
         # Each person's figure is rounded to the paisa, so a sliver isn't money without an owner.
         no_owner = rest if abs(rest) >= 1 else None
     return SummaryV2Response(
         people=people,
+        bank_holders=holders,
         no_owner_net_worth=_s(no_owner),
         asset_type_filters=filters_by_asset_type(ledger, held, offered),
     )

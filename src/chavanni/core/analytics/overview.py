@@ -9,6 +9,12 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
+from chavanni.core.analytics.bank_worth import (
+    BankInNetWorth,
+    bank_in_net_worth,
+    bank_reasons,
+    shares_with_bank,
+)
 from chavanni.core.analytics.lookthrough import (
     compute_look_through,
     equity_market_cap_eligibility,
@@ -28,6 +34,7 @@ from chavanni.core.analytics.returns import (
     twr_and_series,
 )
 from chavanni.core.analytics.risk_notes import compute_risk_notes
+from chavanni.core.bank.money import BANK_LABEL, bank_total
 from chavanni.core.broker_deposits import BrokerDeposit, BrokerDepositsError, load_broker_deposits
 from chavanni.core.config import Config
 from chavanni.core.jobs import latest_feed_check, latest_feed_data_date
@@ -144,10 +151,13 @@ class BreakdownSliceData:
 @dataclass(slots=True)
 class TwrPointData:
     as_of: str
+    # Holdings, dollar cash and bank money, as in net worth.
     portfolio_value: str
     invested: str
     twr_pct: str | None
     benchmark_pct: str | None
+    # The bank's part of `portfolio_value`. None on a day no statement covers yet.
+    bank_value: str | None = None
 
 
 @dataclass(slots=True)
@@ -233,6 +243,7 @@ class OverviewData:
     # What is wrong with the saved deposits, when that keeps US money out of the chart.
     us_cashflow_errors: list[str]
     look_through_dates: list[str]
+    bank: BankInNetWorth
 
 
 def _s(v: Decimal | None, places: int = 2) -> str | None:
@@ -547,7 +558,12 @@ def compute_overview(
     }
     has_events_ov = has_scope_events(ledger, pan=pan or None, bucket=bucket)
     scope_mismatches = mismatch_reasons(ledger, reconcile_rows_ov, pan=pan or None)
-    is_empty_ov = not holdings_list and not has_events_ov and not scope_mismatches
+    bank = bank_in_net_worth(
+        ledger, today=today, staleness=staleness, pan=pan or None, bucket=bucket
+    )
+    is_empty_ov = (
+        not holdings_list and not has_events_ov and not scope_mismatches and not bank.accounts
+    )
     total_parts = (
         reasons_except(hq_by_inst.values(), {UNITS_MISMATCH})
         + scope_mismatches
@@ -555,7 +571,7 @@ def compute_overview(
     )
     net_quality = figure_quality(
         "net_worth",
-        total_parts,
+        total_parts + bank_reasons(bank),
         figure_known=net_worth_opt is not None,
         empty=is_empty_ov,
     )
@@ -641,9 +657,11 @@ def compute_overview(
             cost_txt = f"{gain_word} {abs(total_gain_pct):.1f}% on cost"
         elif total_gain is not None:
             cost_txt = f"gain is {format_inr_lead(total_gain)}"
+        elif not holdings_list and bank.accounts:
+            cost_txt = "all of it in bank accounts"
         elif holdings_list and all(h.balance_only for h in holdings_list):
             cost_txt = (
-                "with no gain or loss on cash"
+                "gain is unknown on cash at US brokers"
                 if all(h.us_wallet for h in holdings_list)
                 else "gain is unavailable for FD snapshots"
             )
@@ -798,7 +816,18 @@ def compute_overview(
     if any(h.balance_only and not h.us_wallet for h in holdings_list):
         lead += " FD snapshot balances count toward net worth. Invested, gain, XIRR and TWR omit them."
     if any(h.us_wallet for h in holdings_list):
-        lead += " Cash at US brokers counts toward net worth. Invested, gain, XIRR and TWR omit it."
+        lead += (
+            " Cash at US brokers counts in rupees, with the shares bought from it: money goes in when "
+            "it leaves the bank."
+        )
+    if totals.us_wallet_cost_unknown is not None:
+        lead += (
+            " The rupee cost of some cash at US brokers isn't known, so only net worth counts it."
+        )
+    if bank.value is not None:
+        lead += " Bank balances count toward net worth. Invested, gain, XIRR and TWR omit them."
+    if bank.old_value is not None:
+        lead += f" {format_inr_lead(bank.old_value)} of net worth is from old bank statements."
 
     chips = freshness_chips(ledger, conn, today=today, staleness=staleness)
 
@@ -871,7 +900,7 @@ def compute_overview(
     # invested does, so the rows add up to it; the rest is reported per row as
     # cost_unknown_* (priced) and unpriced_count (no price).
     alloc_rows: list[AllocationRowData] = []
-    tot_v = sum((v["val"] for v in alloc_map.values()), ZERO)
+    tot_v = sum((v["val"] for v in alloc_map.values()), ZERO) + (bank.value or ZERO)
     for lbl, d in sorted(alloc_map.items(), key=lambda x: x[1]["val"], reverse=True):
         any_known = d["known"] > ZERO
         tax_cost = d["cost"] + d["adj"]
@@ -906,6 +935,29 @@ def compute_overview(
                 **_native_row_figures(alloc_holdings.get(lbl, []), foreign_map),
             )
         )
+
+    if bank.accounts:
+        bank_pct = shares_with_bank([tot_v - (bank.value or ZERO)], bank.value)[1]
+        alloc_rows.append(
+            AllocationRowData(
+                label=BANK_LABEL,
+                cost_basis=None,
+                market_value=_s(bank.value),
+                pct=_s(bank_pct, 1),
+                day_change=None,
+                unrealized_gain=None,
+                unrealized_gain_pct=None,
+                bonus_stripping_adjustment="0.00",
+                cost_unknown_count=0,
+                cost_unknown_value=None,
+                unpriced_count=0,
+                rate_missing_count=0,
+                quality=figure_quality(
+                    "allocation", bank_reasons(bank), figure_known=bank.value is not None
+                ),
+            )
+        )
+        alloc_rows.sort(key=lambda r: Decimal(r.market_value or 0), reverse=True)
 
     # Recent events (top 12)
     recent = []
@@ -945,7 +997,9 @@ def compute_overview(
         [
             h
             for h in priced_h
-            if h.unrealized_gain_pct is not None and h.unrealized_gain_pct > ZERO
+            if not h.us_wallet
+            and h.unrealized_gain_pct is not None
+            and h.unrealized_gain_pct > ZERO
         ],
         key=lambda h: h.unrealized_gain_pct or ZERO,
         reverse=True,
@@ -954,7 +1008,9 @@ def compute_overview(
         [
             h
             for h in priced_h
-            if h.unrealized_gain_pct is not None and h.unrealized_gain_pct < ZERO
+            if not h.us_wallet
+            and h.unrealized_gain_pct is not None
+            and h.unrealized_gain_pct < ZERO
         ],
         key=lambda h: h.unrealized_gain_pct or ZERO,
     )[:5]
@@ -1097,6 +1153,18 @@ def compute_overview(
         BreakdownSliceData(label=s.label, value=_s(s.value) or "0.00", pct=f"{s.pct:.1f}")
         for s in lt.asset_allocation
     ]
+    if asset_mix_slices and bank.value is not None and bank.value > ZERO:
+        mix_pcts, bank_pct = shares_with_bank(
+            [Decimal(s.value) for s in asset_mix_slices], bank.value
+        )
+        for s, pct in zip(asset_mix_slices, mix_pcts, strict=True):
+            s.pct = f"{pct or ZERO:.1f}"
+        asset_mix_slices.append(
+            BreakdownSliceData(
+                label=BANK_LABEL, value=_s(bank.value) or "0.00", pct=f"{bank_pct or ZERO:.1f}"
+            )
+        )
+        asset_mix_slices.sort(key=lambda s: Decimal(s.value), reverse=True)
     if not asset_mix_slices and alloc_rows:
         asset_mix_slices = [
             BreakdownSliceData(label=r.label, value=r.market_value, pct=r.pct)
@@ -1139,10 +1207,14 @@ def compute_overview(
         twr_series=[
             TwrPointData(
                 as_of=p.as_of.isoformat(),
-                portfolio_value=_s(p.portfolio_value) or "0.00",
+                portfolio_value=_s(
+                    p.portfolio_value + (bank_total(bank.accounts, p.as_of) or ZERO)
+                )
+                or "0.00",
                 invested=_s(p.invested) or "0.00",
                 twr_pct=_s(p.twr_pct, 1),
                 benchmark_pct=_s(p.benchmark_pct, 1),
+                bank_value=_s(bank_total(bank.accounts, p.as_of)),
             )
             for p in twr_res.points
         ],
@@ -1196,4 +1268,5 @@ def compute_overview(
         statement_dates=dict(provenance["statement_dates"]),
         import_dates=dict(provenance["import_dates"]),
         look_through_dates=list(provenance["look_through_dates"]),
+        bank=bank,
     )
