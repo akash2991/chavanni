@@ -255,6 +255,10 @@ def bucket_label(bucket: str) -> str:
         "etfs": "ETFs",
         "equity": "Stocks & ETFs",
         "nps": "NPS",
+        "epf": "EPF",
+        "ppf": "PPF",
+        "rsus": "RSUs",
+        "esops": "ESOPs",
         "fixed_gold": "Fixed & Gold",
     }.get(bucket, bucket.replace("_", " ").title())
 

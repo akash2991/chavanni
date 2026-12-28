@@ -188,6 +188,18 @@ describe("SummaryV2", () => {
   });
 });
 
+describe("an empty view", () => {
+  const empty = { ...DATA, holdings_count: 0 };
+
+  it.each([
+    [{ bucket: "nps" }, "No NPS holdings in this view yet"],
+    [{ panId: "id-Asha", hasAccounts: true }, "No holdings in this view yet"],
+  ])("says so instead of showing the first steps: %o", (over, title) => {
+    render(<SummaryV2 {...props({ data: empty, ...over })} />);
+    expect(screen.getByRole("heading", { name: title })).toBeTruthy();
+  });
+});
+
 describe("the version switch", () => {
   const New: React.FC = () => <p>New one</p>;
   const Original: React.FC = () => <p>Original one</p>;

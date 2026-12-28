@@ -3567,6 +3567,10 @@ class ManualEventRequest(BaseModel):
         default=None,
         description="Optional answer to 'Is this listed in India?' when saving a new share or ETF.",
     )
+    asset_type: str | None = Field(
+        default=None,
+        description="What a custom asset is: 'property' or 'esop'. Each has its own asset filter.",
+    )
     quantity: str = "1"
     price: str = "1"
     amount: str | None = Field(

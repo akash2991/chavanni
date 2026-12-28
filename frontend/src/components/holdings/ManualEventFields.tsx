@@ -7,6 +7,8 @@ import {
   manualAccountChoices,
 } from "../../lib/manualAccounts";
 import {
+  ASSET_TYPES,
+  type AssetType,
   canRepeatMonthly,
   currencySymbol,
   INR_ONLY_KINDS,
@@ -28,6 +30,8 @@ type AccountDto = components["schemas"]["AccountDto"];
 export interface ManualFormState {
   pan: string;
   kind: string;
+  /** What a custom asset is, or "" when it has no filter of its own. */
+  asset_type: "" | AssetType;
   currency: string;
   name: string;
   ticker: string;
@@ -168,7 +172,7 @@ export const ManualEventFields: React.FC<{
             <NativeSelect
               disabled={lockedDeposit}
               ref={kindInputRef}
-              value={mForm.kind}
+              value={mForm.asset_type || mForm.kind}
               onChange={(e) => onKindChange(e.target.value)}
             >
               <option value="equity">Stock</option>
@@ -178,6 +182,11 @@ export const ManualEventFields: React.FC<{
               <option value="epf">EPF</option>
               <option value="ppf">PPF</option>
               <option value="fixed_deposit">Fixed Deposit</option>
+              {ASSET_TYPES.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
               <option value="custom">Custom Asset</option>
             </NativeSelect>
           </Field>
@@ -222,9 +231,15 @@ export const ManualEventFields: React.FC<{
             readOnly={lockedDeposit}
             value={mForm.name}
             onChange={(e) => setMForm({ ...mForm, name: e.target.value })}
-            placeholder={instrumentNamePlaceholder(mForm.kind)}
+            placeholder={instrumentNamePlaceholder(mForm.asset_type || mForm.kind)}
           />
         </Field>
+        {mForm.asset_type === "esop" && (
+          <p className="text-sm text-ink-muted">
+            Add only options that have vested, at what they are worth after the exercise price. Tax on ESOPs
+            isn&apos;t worked out here.
+          </p>
+        )}
 
         {mForm.kind === "fixed_deposit" && !lockedDeposit && (
           <>

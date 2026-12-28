@@ -31,6 +31,7 @@ from chavanni.core.ingest.instrument_kind import kind_for_isin
 from chavanni.core.ingest.models import IngestionError
 from chavanni.core.ledger import corporate_actions as corp_actions
 from chavanni.core.ledger.account_links import broker_link_fields
+from chavanni.core.ledger.asset_types import clean_asset_type, save_asset_type
 from chavanni.core.ledger.cash import (
     FIXED_DEPOSIT_KIND,
     is_summary_deposit,
@@ -1581,6 +1582,7 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
             "existing_instrument_id",
             "confirm_different_instrument",
             "indian_listed",
+            "asset_type",
             "foreign_tax_withheld",
             "dividend_tax_date",
             "dividend_tax_country",
@@ -1623,6 +1625,10 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
     if kind not in _ALLOWED_MANUAL_KINDS:
         raise HTTPException(status_code=400, detail=f"Unsupported instrument kind '{body.kind}'.")
     kind = kind_for_isin(kind, clean_isin(body.isin) if body.isin else None)
+    try:
+        asset_type = clean_asset_type(body.asset_type, kind)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     ev_type = body.event_type.strip().upper()
     if ev_type not in _ALLOWED_MANUAL_EVENTS:
         raise HTTPException(status_code=400, detail=f"Unsupported event_type '{body.event_type}'.")
@@ -2309,6 +2315,8 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
                         )
                     else:
                         inst_id = int(inst["id"])
+                    if asset_type is not None:
+                        save_asset_type(conn, inst_id, asset_type)
 
             acc_row = conn.execute(
                 "SELECT kind, institution, external_id FROM accounts WHERE id = ?",

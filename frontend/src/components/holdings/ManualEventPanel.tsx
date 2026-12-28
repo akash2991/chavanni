@@ -11,6 +11,7 @@ import {
   canRepeatMonthly,
   catalogSearchPlaceholder,
   INR_ONLY_KINDS,
+  kindAndType,
   manualFieldPlan,
   manualPanelTitle,
   showsInstrumentIdentifiers,
@@ -66,6 +67,7 @@ function emptyForm(pan: string): ManualFormState {
   return {
     pan,
     kind: "equity",
+    asset_type: "",
     currency: "INR",
     name: "",
     ticker: "",
@@ -172,6 +174,7 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
         setMForm((prev) => ({
           ...prev,
           kind: prefill.kind,
+          asset_type: "",
           currency: (prefill.currency || "INR").toUpperCase(),
           name: prefill.name,
           isin: prefill.isin,
@@ -324,6 +327,7 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
           amount: amt,
           fees: mForm.fees,
         };
+    if (mForm.asset_type) payload.asset_type = mForm.asset_type;
     if (
       (isRsuVest || (mForm.event_type === "BUY" && cleanCurrency !== "INR")) &&
       mForm.employer_tax_inr_per_share.trim()
@@ -402,7 +406,8 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
     return payload;
   };
 
-  const changeKind = (nextKind: string) => {
+  const changeKind = (choice: string) => {
+    const { kind: nextKind, asset_type } = kindAndType(choice);
     setSearchQuery("");
     setSearchResults([]);
     setDropdownOpen(false);
@@ -412,6 +417,7 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
       const next = {
         ...prev,
         kind: nextKind,
+        asset_type,
         currency: INR_ONLY_KINDS.has(nextKind) ? "INR" : prev.currency,
         event_type: nextEvent,
         // Instrument details belong to the old kind; keeping them could resolve to the wrong

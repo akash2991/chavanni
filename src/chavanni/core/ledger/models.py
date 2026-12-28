@@ -11,6 +11,7 @@ from fractions import Fraction
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from chavanni.core.ledger.asset_types import ASSET_TYPE_LABELS, ESOP, PROPERTY, asset_type_of
 from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND
 from chavanni.core.ledger.disclosure_rows import is_government_security_isin
 from chavanni.core.ledger.metals import BOTH, GOLD, SILVER, metal_held
@@ -313,6 +314,7 @@ def classify_asset_label(
     guessed: bool = False,
     currency: str | None = "INR",
     metal: str | None = None,
+    asset_type: str | None = None,
 ) -> str:
     """Map an instrument kind, tax basis and currency to a human-readable asset allocation label.
 
@@ -324,7 +326,9 @@ def classify_asset_label(
     if kind == FIXED_DEPOSIT_KIND:
         return "Fixed Deposits"
     if kind in ("epf", "ppf"):
-        return "Provident & Fixed (EPF/PPF)"
+        return kind.upper()
+    if asset_type is not None:
+        return ASSET_TYPE_LABELS[asset_type]
     if kind == "nps":
         return "NPS (Retirement)"
     # US dollars are the only foreign currency Chavanni supports.
@@ -333,11 +337,11 @@ def classify_asset_label(
     if metal is not None:
         return _METAL_LABELS[metal]
     if kind == "etf":
-        return "ETFs"
+        return "Indian Stocks & ETFs"
     if is_government_bond_saved_as_share(kind, isin):
         return "Other Assets"
     if kind == "equity":
-        return "Indian Stocks"
+        return "Indian Stocks & ETFs"
     if kind == "mutual_fund":
         if scheme_basis == "equity_oriented":
             return "Equity Mutual Funds"
@@ -458,6 +462,8 @@ class Instrument:
     ter: Decimal | None
     currency: str
     metadata: dict[str, Any] = field(default_factory=dict)
+    # Some of its shares came from an employer: the ledger has an RSU vest of it.
+    has_rsu_vest: bool = False
 
     @property
     def effective_kind(self) -> str:
@@ -491,8 +497,15 @@ class Instrument:
         return official if isinstance(official, str) and official.strip() else None
 
     @property
+    def asset_type(self) -> str | None:
+        """Property or ESOP, when the owner of a custom asset says so."""
+        return asset_type_of(self.effective_kind, self.metadata)
+
+    @property
     def metal(self) -> str | None:
         """Gold, silver or both, when that is what this holding is; see `metals.metal_held`."""
+        if self.asset_type is not None:
+            return None
         return metal_held(
             kind=self._bucket_kind,
             name=self.name,
@@ -516,6 +529,7 @@ class Instrument:
             guessed=guessed,
             currency=self.currency,
             metal=self.metal,
+            asset_type=self.asset_type,
         )
 
     @property
@@ -551,8 +565,10 @@ class Instrument:
         the ETFs of both. Older links and API clients still send `stocks` (shares in any currency)
         and `equity` (shares and ETFs in any currency).
 
-        `metals` is every gold and silver holding and `fixed` what is left of the older `fixed_gold`.
-        A metal fund or ETF is also under its own kind, so the filters can overlap.
+        `metals` is every gold and silver holding. `epf`, `ppf`, `property` and `esops` are those, and
+        `fixed` what is left of the older `fixed_gold`. `rsus` is every share with an RSU vest, bought
+        shares of the same company included. A metal fund or ETF, and a share under `rsus`, is also
+        under its own kind, so the filters can overlap.
         """
         if not bucket or bucket == "all":
             return True
@@ -576,9 +592,19 @@ class Instrument:
             return self.metal is not None
         if bucket in (GOLD, SILVER):
             return self.metal == bucket
-        if bucket in ("fixed_gold", "fixed"):
-            other = ek not in ("mutual_fund", "equity", "etf", "nps")
-            return other and (bucket == "fixed_gold" or self.metal is None)
+        if bucket in ("epf", "ppf"):
+            return ek == bucket
+        if bucket == "property":
+            return self.asset_type == PROPERTY
+        if bucket == "esops":
+            return self.asset_type == ESOP
+        if bucket == "rsus":
+            return self.has_rsu_vest
+        if bucket == "fixed_gold":
+            return ek not in ("mutual_fund", "equity", "etf", "nps")
+        if bucket == "fixed":
+            own_filter = ("mutual_fund", "equity", "etf", "nps", "epf", "ppf")
+            return ek not in own_filter and self.metal is None and self.asset_type is None
         return self.bucket == bucket
 
 

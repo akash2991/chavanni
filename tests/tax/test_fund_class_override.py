@@ -549,10 +549,10 @@ def test_cash_like_funds_are_shown_apart_from_other_debt_funds(
 @pytest.mark.parametrize(
     ("kind", "name", "currency", "label"),
     [
-        ("equity", "Test Industries Ltd", "INR", "Indian Stocks"),
+        ("equity", "Test Industries Ltd", "INR", "Indian Stocks & ETFs"),
         ("equity", "Test Corp", "USD", "US Stocks & ETFs"),
         ("etf", "Test Gold Trust", "usd", "US Stocks & ETFs"),
-        ("etf", "Test Nifty ETF", "INR", "ETFs"),
+        ("etf", "Test Nifty ETF", "INR", "Indian Stocks & ETFs"),
         ("custom", "Broker Cash balance", "USD", "Cash"),
         ("custom", "Cashew farm share", "INR", "Other Assets"),
     ],

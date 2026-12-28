@@ -353,7 +353,7 @@ describe("useLedgerData scoped cache", () => {
     await waitFor(
       () =>
         expect(
-          requests.some((url) => url.startsWith("/api/holdings?") && url.includes("bucket=etfs"))
+          requests.some((url) => url.startsWith("/api/holdings?") && url.includes("bucket=us_stocks"))
         ).toBe(true),
       { timeout: 2000 }
     );

@@ -463,7 +463,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 </span>
 
                 <div
-                  className={extraOwners ? "hidden" : "hidden lg:block shrink-0"}
+                  className={extraOwners ? "hidden" : "hidden 2xl:block shrink-0"}
                   aria-busy={loading && showScopeBar ? true : undefined}
                   {...bucketIntentProps}
                 >
@@ -577,12 +577,12 @@ export const AppShell: React.FC<AppShellProps> = ({
         )}
         </header>
 
-        {/* Asset filter below the header, where the header has no room for it (<1024px) */}
+        {/* Asset filter below the header, where the header has no room for it (<1536px) */}
         {showScopeBar && !extraOwners && (
           <section
             aria-label="Asset type filter"
             aria-busy={loading ? true : undefined}
-            className="lg:hidden px-3 sm:px-6 py-1.5 border-b border-rule bg-surface overflow-x-auto"
+            className="2xl:hidden px-3 sm:px-6 py-1.5 border-b border-rule bg-surface overflow-x-auto"
             {...bucketIntentProps}
           >
             <SegmentedControl

@@ -2,6 +2,7 @@ import React from "react";
 import { InfoTip } from "../../components/common/InfoTip";
 import { DualMoney, FxRateNote } from "../../components/money/DualMoney";
 import { Money, ReturnBadge } from "../../components/money/Money";
+import { formatUnits } from "../../lib/units";
 import type { CurrencyView } from "../../lib/currency";
 import { missingFigureNeed } from "../../lib/holdingsPanel";
 import { formatDayMonth } from "../../lib/istDate";
@@ -27,7 +28,9 @@ export type ColumnId =
 const TRADED: ColumnId[] = ["weight", "units", "avg_cost", "price", "invested", "value", "gain", "xirr"];
 
 const COLUMNS: Record<string, ColumnId[]> = {
-  provident: ["weight", "invested", "value", "gain", "xirr"],
+  epf: ["weight", "invested", "value", "gain", "xirr"],
+  ppf: ["weight", "invested", "value", "gain", "xirr"],
+  property: ["weight", "invested", "value", "gain", "xirr"],
   fixed_deposits: ["weight", "principal", "rate", "maturity", "interest", "value"],
   cash: ["weight", "as_of", "value"],
 };
@@ -119,10 +122,6 @@ const Missing: React.FC<{ why?: string }> = ({ why }) => (
   </span>
 );
 
-export function unitsText(units: string): string {
-  return Number(units).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
-}
-
 const noGainNote = (row: Row): string =>
   row.holding.us_wallet && row.holding.market_value !== null
     ? "Cash has no gain or loss"
@@ -135,13 +134,15 @@ export interface CellContext {
   totalValue: number | null;
   /** Paisa and cents too, so that lines under a holding can be added up. */
   exact: boolean;
+  /** In a table: keep room for the percentage and "p.a.", so the figures line up row to row. */
+  inColumn: boolean;
   privacy: boolean;
 }
 
 /** The holding's own figure in a column, or one person's when their part is given. */
 export function cell(
   id: ColumnId,
-  { row, group, totalValue, exact, privacy }: CellContext,
+  { row, group, totalValue, exact, inColumn, privacy }: CellContext,
   person?: { amounts: Amounts; units: string | null; deposit: Deposit | null }
 ): React.ReactNode {
   const h = row.holding;
@@ -159,7 +160,7 @@ export function cell(
       return `${((Number(h.market_value) / totalValue) * 100).toFixed(1)}%`;
     }
     case "units":
-      return row.hasUnits && units !== null ? unitsText(units) : <Missing />;
+      return row.hasUnits && units !== null ? formatUnits(units, exact ? 4 : 3) : <Missing />;
     case "avg_cost":
       return row.hasUnits ? (
         <DualMoney
@@ -239,6 +240,7 @@ export function cell(
           decimals={decimals}
           signed
           showArrow
+          inColumn={inColumn}
         />
       );
     case "xirr":
@@ -249,6 +251,7 @@ export function cell(
           annualised={amounts.xirr_annualised}
           leftOutNote={amounts.xirr_note}
           compact
+          inColumn={inColumn}
         />
       );
     case "principal":

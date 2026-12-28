@@ -2,6 +2,7 @@ import React, { Suspense, useState } from "react";
 import type { components } from "../../api/schema";
 import { LoadError } from "../../components/common/LoadError";
 import { OverviewOnboarding } from "../../components/overview/OverviewOnboarding";
+import { OverviewSectionEmpty } from "../../components/overview/OverviewSectionEmpty";
 import { OverviewPluginCards } from "../../components/overview/OverviewPluginCards";
 import { UpdateNotice } from "../../components/overview/UpdateNotice";
 import { Button } from "../../components/ui";
@@ -44,16 +45,30 @@ export const SummaryV2: React.FC<SummaryV2Props> = (props) => {
   const { data, privacy, onNavigate, pluginsRefresh = null } = props;
   const empty = data.holdings_count === 0 && data.recent_events.length === 0;
   if (empty) {
+    const onlyThisView =
+      props.bucket !== "all" || props.sampleMode || (Boolean(props.panId) && props.hasAccounts);
     return (
       <div className="space-y-5">
-        <OverviewOnboarding
-          data={data}
-          launchMode={props.launchMode ?? "web"}
-          onOpenBackups={props.onOpenBackups}
-          onNavigate={onNavigate}
-          onOpenManual={props.onOpenManual}
-          onEnterSample={props.onEnterSample}
-        />
+        {onlyThisView ? (
+          <>
+            <UpdateNotice />
+            <OverviewSectionEmpty
+              data={data}
+              bucket={props.bucket}
+              onNavigate={onNavigate}
+              onOpenManual={props.onOpenManual}
+            />
+          </>
+        ) : (
+          <OverviewOnboarding
+            data={data}
+            launchMode={props.launchMode ?? "web"}
+            onOpenBackups={props.onOpenBackups}
+            onNavigate={onNavigate}
+            onOpenManual={props.onOpenManual}
+            onEnterSample={props.onEnterSample}
+          />
+        )}
         <OverviewPluginCards
           cards={data.plugin_cards ?? []}
           refresh={pluginsRefresh}

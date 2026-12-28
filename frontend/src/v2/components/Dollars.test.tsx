@@ -53,7 +53,7 @@ describe("US holdings on the new Summary", () => {
     render(types);
     const row = screen.getByText("US Stocks & ETFs").closest("tr")?.textContent;
     expect(row).toContain("$1,500.00");
-    expect(row).toContain("▲ +$500.00 (+50.0%)");
+    expect(row).toContain("▲ +$500.00 +50.0%");
     expect(screen.getByText("Total").closest("tr")?.textContent).not.toContain("$");
   });
 

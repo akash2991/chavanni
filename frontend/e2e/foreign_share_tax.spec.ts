@@ -98,6 +98,8 @@ async function checkLooks(page: Page, label: string, issues: string[]): Promise<
       await page.evaluate((t) => localStorage.setItem("chavanni_theme", t), theme);
       await page.emulateMedia({ colorScheme: theme });
       await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
+      // Colours measured while the new theme is still being painted belong to neither theme.
+      await page.waitForTimeout(250);
       await addOverflowFailures(page, `${label} ${size} ${theme}`, issues);
       await addAxeFailures(page, `${label} ${size} ${theme}`, issues);
       if (SHOTS) {

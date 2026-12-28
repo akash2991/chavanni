@@ -964,6 +964,10 @@ def load_ledger(
             )
         )
 
+    for vested in {ev.instrument_id for ev in live_events if ev.event_type == "RSU_VEST"}:
+        if vested in instruments:
+            instruments[vested] = replace(instruments[vested], has_rsu_vest=True)
+
     # Settlement is derived from the live source rows (issue #14): matched depository quantities
     # are hidden from lot replay and partial remainders become in-memory remainder rows.
     settled = apply_settlement(live_events, accounts)

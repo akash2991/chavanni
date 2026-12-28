@@ -408,7 +408,7 @@ def test_every_holding_is_under_one_asset_filter(tmp_path: Path) -> None:
             1, kind, isin, None, None, None, "Sample", None, None, None, None, None, None, None,
             None, currency, {},
         )
-        ids = ("mutual_funds", "india_stocks", "us_stocks", "etfs", "nps", "fixed", "fixed_gold", "stocks", "equity")
+        ids = ("mutual_funds", "india_stocks", "us_stocks", "etfs", "nps", "epf", "ppf", "fixed", "fixed_gold", "stocks", "equity")
         return {b for b in ids if inst.matches_bucket(b)}
 
     # The last three are the older, broader ids.
@@ -418,6 +418,8 @@ def test_every_holding_is_under_one_asset_filter(tmp_path: Path) -> None:
     assert matches("etf", "USD") == {"us_stocks", "etfs", "equity"}
     assert matches("mutual_fund", "INR") == {"mutual_funds"}
     assert matches("nps", "INR") == {"nps"}
+    assert matches("epf", "INR") == {"epf", "fixed_gold"}
+    assert matches("ppf", "INR") == {"ppf", "fixed_gold"}
     assert matches("custom", "USD") == {"fixed", "fixed_gold"}
     assert matches("sgb", "INR") == {"fixed_gold"}
 

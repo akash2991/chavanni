@@ -748,7 +748,7 @@ def test_government_bonds_count_as_fixed_and_gold_whichever_file_they_came_from(
         allocation[kind] = {
             row.label: row.value for row in compute_look_through(ledger, holdings_list=holdings).asset_allocation
         }
-    assert allocation["equity"] == allocation["custom"] == {"Indian Stocks": D("1000"), "Other Assets": D("3000")}
+    assert allocation["equity"] == allocation["custom"] == {"Indian Stocks & ETFs": D("1000"), "Other Assets": D("3000")}
 
 
 def test_two_demats_same_day_different_prices_use_last_entered_for_both(tmp_path: Path) -> None:

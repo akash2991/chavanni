@@ -130,8 +130,8 @@ describe("Positions", () => {
     expect(onSelect).not.toHaveBeenCalled();
     const [asha, ravi] = within(us).getAllByTestId("person-line").map(cells);
     expect(asha).toEqual([
-      "Asha Sample · 60.0% of this", "", "6.00", "$100.00", "", "$600.00", "$900.00",
-      "▲ +$300.00 (+50.0%)", "▲ +12.5% p.a.",
+      "Asha Sample · 60.0% of this", "", "6.0000", "$100.00", "", "$600.00", "$900.00",
+      "▲ +$300.00 +50.0%", "▲ +12.5% p.a.",
     ]);
     const amount = (text: string | null) => Number(text!.replace(/[^\d.]/g, ""));
     const whole = cells(within(us).getByRole("row", { name: /^Test Corp/ }));

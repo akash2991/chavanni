@@ -24,7 +24,7 @@
   "twr_excluded_count": 0,
   "allocation_rows": [
     {
-      "label": "Provident & Fixed (EPF/PPF)",
+      "label": "EPF",
       "cost_basis": "900000.00",
       "market_value": "1006560.00",
       "pct": "100.0",
@@ -125,7 +125,7 @@
   ],
   "asset_mix": [
     {
-      "label": "Provident & Fixed (EPF/PPF)",
+      "label": "EPF",
       "value": "1006560.00",
       "pct": "100.0"
     }

@@ -10,10 +10,14 @@ export const ASSET_BUCKETS: readonly AssetBucket[] = [
   { id: "mutual_funds", label: "MFs" },
   { id: "india_stocks", label: "India stocks", short: "India" },
   { id: "us_stocks", label: "US stocks", short: "US" },
-  { id: "etfs", label: "ETFs" },
+  { id: "rsus", label: "RSUs" },
+  { id: "esops", label: "ESOPs" },
   { id: "nps", label: "NPS" },
+  { id: "epf", label: "EPF" },
+  { id: "ppf", label: "PPF" },
   { id: "fixed", label: "Fixed" },
   { id: "metals", label: "Metals" },
+  { id: "property", label: "Property" },
 ];
 
 /** The second choice, shown while Metals is on. */

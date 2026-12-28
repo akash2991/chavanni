@@ -607,7 +607,7 @@ def test_overview_shows_us_shares_in_dollars_at_the_newest_rate(tmp_path: Path) 
         "native_unrealized_gain": "500.00",
         "native_unrealized_gain_pct": "50.0",
     }
-    assert {v for k, v in rows["Indian Stocks"].items() if k.startswith("native_")} == {None}
+    assert {v for k, v in rows["Indian Stocks & ETFs"].items() if k.startswith("native_")} == {None}
     top = {h["instrument_id"]: h for h in body["top_holdings"]}
     assert (top[priced_id]["native_currency"], top[priced_id]["native_market_value"]) == (
         "USD",

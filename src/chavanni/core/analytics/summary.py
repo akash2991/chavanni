@@ -30,6 +30,7 @@ def asset_label(ledger: Ledger, h: HoldingSummary) -> str:
         guessed=h.scheme_basis_source == "guess",
         currency=inst.currency,
         metal=inst.metal,
+        asset_type=inst.asset_type,
     )
 
 

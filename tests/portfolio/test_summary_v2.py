@@ -66,7 +66,7 @@ def test_every_asset_type_opens_the_narrowest_filter_that_shows_it(world: World)
     labels = {r["label"] for r in client.get("/api/overview").json()["allocation_rows"]}
     found = client.get("/api/summary-v2", params={"filters": FILTERS}).json()["asset_type_filters"]
     assert set(found) == labels
-    assert found["Indian Stocks"] == "india_stocks"
+    assert found["Indian Stocks & ETFs"] == "india_stocks"
     assert {label: found[label] for label in ("Gold", "Silver", "Gold & Silver")} == {
         "Gold": "gold", "Silver": "silver", "Gold & Silver": "metals",
     }

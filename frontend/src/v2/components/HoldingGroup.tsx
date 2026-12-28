@@ -175,7 +175,7 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
   const own = { currency: totals.currency, decimals: totals.currency === "INR" ? 0 : 2, privacy };
   const note = leftOut(rows, group.id, totals.costUnknownCount, totals.unpricedCount);
 
-  const subtotal = (id: ColumnId): React.ReactNode => {
+  const subtotal = (id: ColumnId, inColumn: boolean): React.ReactNode => {
     switch (id) {
       case "weight":
         return inRupees.netWorth !== null && totalValue
@@ -186,7 +186,7 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
       case "value":
         return <Money value={totals.netWorth} {...own} />;
       case "gain":
-        return <Money value={totals.gain} pct={totals.gainPct} signed showArrow {...own} />;
+        return <Money value={totals.gain} pct={totals.gainPct} signed showArrow inColumn={inColumn} {...own} />;
       case "principal":
         return <Money value={sumKnown(rows.map((r) => r.deposit?.principal))} privacy={privacy} />;
       case "interest":
@@ -196,7 +196,14 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
     }
   };
 
-  const context = (row: Row, open: boolean): CellContext => ({ row, group, totalValue, exact: open, privacy });
+  const context = (row: Row, open: boolean, inColumn: boolean): CellContext => ({
+    row,
+    group,
+    totalValue,
+    exact: open,
+    inColumn,
+    privacy,
+  });
   const lines = (row: Row) =>
     row.people.map((p) => ({
       person: p,
@@ -275,7 +282,7 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
                     </td>
                     {columns.map((column) => (
                       <td key={column} className="num">
-                        {cell(column, context(row, open))}
+                        {cell(column, context(row, open, true))}
                       </td>
                     ))}
                   </tr>
@@ -287,7 +294,7 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
                         </td>
                         {columns.map((column) => (
                           <td key={column} className="num text-sm">
-                            {cell(column, context(row, true), part)}
+                            {cell(column, context(row, true, true), part)}
                           </td>
                         ))}
                       </tr>
@@ -308,7 +315,7 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
               <td>Subtotal</td>
               {columns.map((column) => (
                 <td key={column} className="num">
-                  {subtotal(column)}
+                  {subtotal(column, true)}
                 </td>
               ))}
             </tr>
@@ -330,7 +337,7 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
               onClick={() => onSelectInstrument(id)}
             >
               <Title row={row} {...props} />
-              <Fields columns={columns} group={group} render={(c) => cell(c, context(row, open))} />
+              <Fields columns={columns} group={group} render={(c) => cell(c, context(row, open, false))} />
               <div className="flex flex-wrap items-center justify-between gap-x-2">
                 {props.family ? <Holders row={row} open={open} onToggle={() => onToggle(id)} /> : <span />}
                 <Button
@@ -349,7 +356,7 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
                 lines(row).map(({ person, part, name }) => (
                   <div key={person.pan_id} className="space-y-1 border-t border-rule pt-2">
                     <div className="text-sm">{name}</div>
-                    <Fields columns={columns} group={group} render={(c) => cell(c, context(row, true), part)} />
+                    <Fields columns={columns} group={group} render={(c) => cell(c, context(row, true, false), part)} />
                   </div>
                 ))}
               {open && Object.keys(row.gaps).length > 0 && <GapNote row={row} privacy={privacy} />}
@@ -358,7 +365,7 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
         })}
         <Card className="space-y-1 bg-surface-sunken p-3">
           <div className="text-sm font-semibold">{group.label}: subtotal</div>
-          <Fields columns={columns} group={group} render={subtotal} />
+          <Fields columns={columns} group={group} render={(c) => subtotal(c, false)} />
         </Card>
       </div>
       {note && <p className="text-sm text-ink-muted">{note}</p>}

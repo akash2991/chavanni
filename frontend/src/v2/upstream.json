@@ -1,5 +1,5 @@
 {
-  "reviewed": "0de31a13b65cfee4e354e792333d67e5ccdbfa4d",
+  "reviewed": "9720c6057b894e17012f4ad0c60ab037cef554ba",
   "beside": {
     "v2/pages/HoldingsV2.tsx": ["pages/HoldingsPage.tsx"],
     "v2/components/Positions.tsx": ["components/holdings/HoldingsPositionsTab.tsx"],
@@ -40,14 +40,5 @@
     "systems/",
     "theme/"
   ],
-  "decisions": {
-    "8424e4fc9d1d38deaec71cfb81d94fb405e048a7": {
-      "decision": "adapt",
-      "reason": "Our Summary shows TWR under its chart, so the shares it leaves out are named there."
-    },
-    "64c34a723dc2b79f5e06e8b524da0cfff69f20be": {
-      "decision": "accept",
-      "reason": "It arrives with the shared theme files."
-    }
-  }
+  "decisions": {}
 }

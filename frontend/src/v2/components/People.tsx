@@ -17,8 +17,14 @@ const Gain: React.FC<{ person: Person; privacy: boolean }> = ({ person, privacy 
     className="justify-end"
   />
 );
-const Xirr: React.FC<{ person: Person }> = ({ person }) => (
-  <ReturnBadge kind="XIRR" ratePct={person.xirr_pct} annualised={person.xirr_annualised} compact />
+const Xirr: React.FC<{ person: Person; inColumn?: boolean }> = ({ person, inColumn }) => (
+  <ReturnBadge
+    kind="XIRR"
+    ratePct={person.xirr_pct}
+    annualised={person.xirr_annualised}
+    compact
+    inColumn={inColumn}
+  />
 );
 
 /** One row per family member. Choosing one opens their holdings. */
@@ -36,7 +42,7 @@ export const People: React.FC<{
           <tr>
             <th>Person</th>
             <th className="num">Net worth</th>
-            <th className="num hidden sm:table-cell">Share</th>
+            <th className="num hidden sm:max-xl:table-cell 2xl:table-cell">Share</th>
             <th className="num hidden sm:table-cell">Gain, not sold yet</th>
             <th className="num hidden sm:table-cell">XIRR</th>
           </tr>
@@ -61,7 +67,7 @@ export const People: React.FC<{
                 <span className="font-semibold">
                   <Money value={p.net_worth} privacy={privacy} />
                 </span>{" "}
-                <span className="text-xs text-ink-muted sm:hidden">
+                <span className="text-xs text-ink-muted sm:max-xl:hidden 2xl:hidden">
                   {p.share_pct === null ? "—" : `${p.share_pct}%`}
                 </span>
                 <div className="text-xs sm:hidden">
@@ -69,12 +75,12 @@ export const People: React.FC<{
                 </div>
                 <QualityBadge quality={p.net_worth_quality} subject={`${p.label}'s net worth`} compact />
               </td>
-              <td className="num hidden sm:table-cell">{p.share_pct === null ? "—" : `${p.share_pct}%`}</td>
+              <td className="num hidden sm:max-xl:table-cell 2xl:table-cell">{p.share_pct === null ? "—" : `${p.share_pct}%`}</td>
               <td className="num hidden sm:table-cell">
                 <Gain person={p} privacy={privacy} />
               </td>
               <td className="num hidden sm:table-cell">
-                <Xirr person={p} />
+                <Xirr person={p} inColumn />
               </td>
             </tr>
           ))}

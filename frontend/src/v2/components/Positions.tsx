@@ -13,6 +13,7 @@ import { holdingName } from "../../lib/holdingName";
 import { formatDayMonth } from "../../lib/istDate";
 import { takesTyping } from "../../lib/keyboard";
 import { eventTypeLabel, instrumentKindLabel } from "../../lib/labels";
+import { bucketLabel } from "../../lib/buckets";
 import { accountNameWithOwner } from "../../lib/pan";
 import { unmatchedSectionTitle } from "../../lib/unmatched";
 import { COLUMN_NAMES, columnsOf, sortValue, type ColumnId } from "./holdingColumns";
@@ -217,7 +218,7 @@ export const Positions: React.FC<{
   const soldOut = unmatchedSales.filter((s) => !s.still_held);
   if (holdings.length === 0 && soldOut.length === 0) {
     return (
-      <EmptyState title="No holdings yet">
+      <EmptyState title={bucket === "all" ? "No holdings yet" : `No ${bucketLabel(bucket)} yet`}>
         <p>Import a statement or add a transaction to see units, cost, value and returns here.</p>
       </EmptyState>
     );
@@ -346,6 +347,11 @@ export const Positions: React.FC<{
           accountName={accountName}
         />
       ))}
+      {bucket === "rsus" && (
+        <p className="text-sm text-ink-muted">
+          Shares of any company you have an RSU vest from. Ones you bought yourself are counted too.
+        </p>
+      )}
       {bucket === "us_stocks" && (
         <UsWallet panId={panId} bucket={bucket} refreshToken={holdings} privacy={privacy} />
       )}

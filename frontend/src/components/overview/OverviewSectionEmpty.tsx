@@ -32,6 +32,33 @@ const SECTION_COPY: Record<string, SectionEmptyCopy> = {
     note: "You can also add an ETF manually (choose ETF as the asset kind), and drop an NSDL or CDSL demat CAS later to reconcile closing balances.",
     actionOrder: "import-first",
   },
+  rsus: {
+    title: "No RSUs in this view yet",
+    body: "Import your employer's E*TRADE or Charles Schwab files in Inbox, or add a stock manually with the event type RSU vest.",
+    note: "Only shares that have vested count. They also stay under India stocks or US stocks.",
+    actionOrder: "import-first",
+  },
+  esops: {
+    title: "No ESOPs in this view yet",
+    body: "Add one manually: choose ESOP as the asset kind, then enter what you paid and what it is worth today.",
+    note: "Leave out options that haven't vested.",
+    actionOrder: "manual-first",
+  },
+  epf: {
+    title: "No EPF in this view yet",
+    body: "Add your EPF account manually: choose EPF as the asset kind, then enter its balance and contributions.",
+    actionOrder: "manual-first",
+  },
+  ppf: {
+    title: "No PPF in this view yet",
+    body: "Add your PPF account manually: choose PPF as the asset kind, then enter its balance and contributions.",
+    actionOrder: "manual-first",
+  },
+  property: {
+    title: "No property in this view yet",
+    body: "Add one manually: choose Property as the asset kind, then enter what you paid and what it is worth today.",
+    actionOrder: "manual-first",
+  },
   nps: {
     title: "No NPS holdings in this view yet",
     body: "Open Holdings and use Add or manage NPS to record your NPS account and contributions, or bulk-import them with the Chavanni CSV template in Inbox.",

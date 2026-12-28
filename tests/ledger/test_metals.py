@@ -125,7 +125,7 @@ def test_metals_stay_under_their_own_filters_too() -> None:
     # The older id keeps its meaning: gold bonds and entered metal, but no funds.
     assert under(_inst("sgb", "SGB SEP 2028")) == {"fixed_gold", "metals", "gold"}
     assert under(_inst("custom", "Gold coins")) == {"fixed_gold", "metals", "gold"}
-    assert under(_inst("ppf", "PPF")) == {"fixed_gold", "fixed"}
+    assert under(_inst("ppf", "PPF")) == {"fixed_gold"}
 
 
 @pytest.mark.parametrize(
@@ -168,7 +168,7 @@ def test_the_api_splits_metals_and_the_total_stays_whole(tmp_path: Path) -> None
             return {h["instrument_id"] for h in rows}
 
         assert held("gold") and held("gold") | held("silver") == held("metals")
-        assert held("fixed") == held("fixed_gold") - held("metals")
+        assert held("fixed") == held("fixed_gold") - held("metals") - held("epf") - held("ppf")
         # The old id still answers, so saved links and API clients keep working.
         assert held("fixed_gold") - held("fixed")
 

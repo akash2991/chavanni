@@ -114,7 +114,7 @@ Both views have these fields. An amount is a decimal string in rupees, or `null`
 | --- | --- |
 | `total_market_value` | Value of the holdings with a price. `null` when there are holdings but none has one. |
 | `cost_unknown_value` | Value of the holdings with an unknown cost |
-| `allocation_rows` | List of `label` (such as `Indian Stocks`), `count`, `priced_count`, `unpriced_count` and `market_value` |
+| `allocation_rows` | List of `label` (such as `Indian Stocks & ETFs`), `count`, `priced_count`, `unpriced_count` and `market_value` |
 
 `holdings` adds `total_priced_value`, which is the same as `total_market_value` above, and `items`, one for each holding:
 

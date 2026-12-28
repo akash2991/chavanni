@@ -23,6 +23,7 @@ const Gain: React.FC<{ row: Row; privacy: boolean }> = ({ row, privacy }) => (
     signed
     showArrow
     pct={row.unrealized_gain_pct}
+    inColumn
   />
 );
 
@@ -107,6 +108,7 @@ export const AssetTypes: React.FC<{
                   signed
                   showArrow
                   pct={data.total_gain_pct}
+                  inColumn
                 />
               </td>
             </tr>
