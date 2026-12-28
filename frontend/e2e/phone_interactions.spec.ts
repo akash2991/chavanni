@@ -8,7 +8,14 @@ import {
   type AppServer,
 } from "./fixtures";
 import { HOLDING, PAN_AND_CONFLICT_CSV } from "./testData";
-import { addAxeFailures, addOverflowFailures, choose, optionNames } from "./uiChecks";
+import {
+  addAxeFailures,
+  addOverflowFailures,
+  choose,
+  closeThemePicker,
+  openThemePicker,
+  optionNames,
+} from "./uiChecks";
 
 let server: AppServer;
 
@@ -33,10 +40,10 @@ async function openApp(page: Page, path: string): Promise<void> {
 async function ensureTheme(page: Page, theme: "light" | "dark"): Promise<void> {
   const resolved = () => page.evaluate(() => document.documentElement.getAttribute("data-theme"));
   if ((await resolved()) === theme) return;
-  await page.getByRole("button", { name: /^Theme:/ }).click();
+  await openThemePicker(page);
   await page.getByRole("dialog").getByRole("button", { name: theme === "light" ? "Light" : "Dark", exact: true }).click();
   await expect.poll(resolved).toBe(theme);
-  await page.keyboard.press("Escape");
+  await closeThemePicker(page);
 }
 
 async function prepareTaxPerson(page: Page): Promise<void> {

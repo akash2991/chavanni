@@ -64,9 +64,7 @@ test("sample US holding shows dollar figures, gain split, and manual price in da
   await privacyBtn.click();
 
   // One currency shows at a time; the split of the rupee gain comes with rupees.
-  await page.getByRole("button", { name: /^Currency:/ }).click();
-  await page.getByRole("dialog", { name: "Show amounts in" }).getByRole("button", { name: "Rupees" }).click();
-  await page.keyboard.press("Escape");
+  await page.getByRole("group", { name: "Show amounts in" }).getByRole("button", { name: "Rupees" }).click();
   const gainSplit = page.getByTestId("foreign-gain-split");
   await expect(gainSplit).toContainText("Share price:");
   await expect(gainSplit).toContainText("Rupee (FX):");

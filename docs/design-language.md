@@ -5,7 +5,7 @@ Chavanni is a modern Indian passbook. Its default theme, Passbook, has khadi pap
 ## Principles
 
 1. **Numbers first.** Every screen leads with exact, aligned, clearly labelled figures.
-2. **Scope is always visible.** The active Family/PAN, asset bucket, and period stay anchored in the top bar.
+2. **Scope is always visible.** The active Family/PAN, asset bucket, and period are always on the page: the person in the sidebar (the top bar on phones), the bucket above the page's content.
 3. **Review before commit.** Statement imports show `+ New`, `= Duplicate`, and `! Conflict` counts before writing.
 4. **Never rely on colour alone.** Gains, losses, and reconciliation states pair colour with `▲`, `▼`, or explicit labels.
 5. **Private by default.** `P` masks every rupee amount with fixed-width `₹ •••••` placeholders (not CSS blur, which leaks digit count). PANs are always `••••••XXXX` (`<PanText>` in `lib/pan.ts`), with an eye button to reveal one PAN; privacy mode hides all. Pickers show only label and masked PAN. NPS PRANs are masked by account kind; labels never show a raw PRAN. Tier I holdings carry a visible **Locked** label.
@@ -38,11 +38,12 @@ Feed freshness reads `Prices as of 16 Dec · Last checked 23:30` (IST; time alon
 
 ```mermaid
 flowchart LR
-  rail["Left rail: Portfolio, Operations, Tax & System"] --- main["Top scope bar + ledger area"] --- panel["Slide-over/docked panel: detail or manual entry"]
+  rail["Left rail: Portfolio, Operations, Tax & System"] --- main["Asset filter + ledger area"] --- panel["Slide-over/docked panel: detail or manual entry"]
 ```
 
 - **Left rail (`AppShell.tsx`):** **Portfolio** — Summary, Holdings, Quality, Look-through; **Operations** — Inbox, Reconcile; **Tax & System** — Tax, Settings. Plain-text counts sit beside Quality, Inbox, and Reconcile where relevant. No desktop icons; the ¼ coin seal and serif wordmark head the rail.
-- **Scope bar:** anchored on Summary, Holdings, Quality, Look-through, Tax, and Reconcile (`Family` or a PAN, plus bucket `All`, `MFs`, `India stocks`, `US stocks`, `ETFs`, `NPS`, `Fixed`, `Metals` with `All`, `Gold`, `Silver`), alongside privacy, theme, command palette, shortcuts help, and sign-out.
+- **Global controls (`v2/components/shell/SidebarControls.tsx`):** scope (`Family` or a PAN) and search head the rail; currency, privacy, theme, shortcuts help and sign-out are at its foot. From 768 to 1279 px the rail is 60 px of icons with tooltips. There is no top bar above it, only strips for sample data and updates. Phones keep a top bar with scope, search and privacy; the rest is in `More`.
+- **Asset filter:** above the content of Summary, Holdings, Quality, Look-through, Tax, and Reconcile ( `All`, `MFs`, `India stocks`, `US stocks`, `ETFs`, `NPS`, `Fixed`, `Metals` with `All`, `Gold`, `Silver`).
 - **Detail panel (`RightPanel.tsx`):** from 1440 px it docks beside the table non-modally (focus stays on the page, Esc closes and returns focus). Below 1440 px it is a modal slide-over that traps focus. It is deep-linked by URL hash (`#holdings?instrument=<id>`). Manual saves show a banner naming the account saved to.
 - **Keyboard:** `⌘/Ctrl+K` command palette, `P` privacy, `/` filters the active table, `?` shortcut reference, `Esc` closes drawers/dialogs, and `g` + `o/h/d/t/i/r/l/s` jumps to Summary, Holdings, Quality, Tax, Inbox, Reconcile, Look-through, Settings.
 

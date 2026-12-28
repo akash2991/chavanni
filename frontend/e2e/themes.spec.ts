@@ -272,7 +272,7 @@ test("Settings General picks a theme, keeps focus on the chosen radio, and survi
   });
   expect(tabGap).toBeGreaterThanOrEqual(12);
 
-  // Opening the top-bar Theme menu on General and switching themes keeps focus in the menu.
+  // Opening the Theme menu on General and switching themes keeps focus in the menu.
   await page.getByRole("button", { name: /^Theme:/ }).click();
   const dialog = page.getByRole("dialog");
   const graphite = dialog.getByRole("radio", { name: /^Graphite/ });

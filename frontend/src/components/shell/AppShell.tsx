@@ -1,29 +1,30 @@
 import {
   Activity,
   ArrowLeftRight,
-  Eye,
-  EyeOff,
   FileSpreadsheet,
   Inbox,
-  Keyboard,
   Layers,
   Landmark,
   LayoutDashboard,
-  LogOut,
   MoreHorizontal,
   PieChart,
   RefreshCw,
-  Search,
   Settings,
 } from "../ui/icons";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ASSET_BUCKETS, METAL_BUCKETS, topBucket, type AssetBucket } from "../../lib/buckets";
 import { panOptionLabel } from "../../lib/pan";
 import { BrandMark } from "../common/BrandMark";
-import { ThemeMenu } from "../common/ThemePicker";
-import { CurrencySwitch } from "../money/CurrencySwitch";
 import type { CurrencySwitchState } from "../../hooks/useCurrencyChoice";
-import { Badge, Button, IconButton, SegmentedControl, Select, Spinner } from "../ui";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
+import {
+  NarrowScope,
+  PhoneMoreControls,
+  PrivacyButton,
+  SearchButton,
+  SidebarFoot,
+} from "../../v2/components/shell/SidebarControls";
+import { Badge, Button, SegmentedControl, Select, Spinner } from "../ui";
 
 export type NavTab =
   | "overview"
@@ -259,15 +260,18 @@ export const AppShell: React.FC<AppShellProps> = ({
     if (!moreOpen) return;
     const first = moreMenuRef.current?.querySelector<HTMLButtonElement>("button");
     first?.focus();
+    // The theme picker opens from this menu, outside its box.
+    const inPopup = (el: Element | null) => !!el?.closest('[role="dialog"]');
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !inPopup(document.activeElement)) {
         e.preventDefault();
         setMoreOpen(false);
         moreButtonRef.current?.focus();
       }
     };
     const onPress = (e: PointerEvent) => {
-      const target = e.target as Node;
+      const target = e.target as Element;
+      if (inPopup(target)) return;
       if (!moreMenuRef.current?.contains(target) && !moreButtonRef.current?.contains(target)) {
         setMoreOpen(false);
       }
@@ -280,13 +284,14 @@ export const AppShell: React.FC<AppShellProps> = ({
     };
   }, [moreOpen]);
 
-  // The strips below the top bar come and go, and wrap on phones, so the height is measured.
+  // The phone's top bar and the strips below it come and go, and wrap, so the height is measured.
+  // With a sidebar and no strip, there is no bar at all.
   const headerRef = useRef<HTMLElement>(null);
-  const [headerHeight, setHeaderHeight] = useState(53);
+  const [headerHeight, setHeaderHeight] = useState(0);
   useLayoutEffect(() => {
     const header = headerRef.current;
     if (!header) return;
-    const measure = () => setHeaderHeight(header.offsetHeight || 53);
+    const measure = () => setHeaderHeight(header.offsetHeight);
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
@@ -295,6 +300,52 @@ export const AppShell: React.FC<AppShellProps> = ({
   }, []);
 
   const showScopeBar = SCOPE_TABS.has(activeTab) || extraOwners !== undefined;
+
+  const sidebar = useMediaQuery("(min-width: 768px)");
+  const wideSidebar = useMediaQuery("(min-width: 1280px)");
+  const scopeChoices = [
+    { value: "", label: "Family (All PANs)" },
+    ...pans.map((p) => ({ value: p.pan_id, label: panOptionLabel(p) })),
+    ...(extraOwners ?? []),
+  ];
+  const choosePan = (next: string) => {
+    clearIntent("pan");
+    onSelectPan(next);
+  };
+
+  const scopePicker = (
+    <span
+      className={sidebar ? "flex min-w-0 w-full" : "inline-flex min-w-0"}
+      title={scopeChoices.find((c) => c.value === selectedPan)?.label}
+      onPointerEnter={(e) => {
+        if (e.pointerType === "mouse") {
+          scheduleIntent("pan", () => onPrefetchPanChoices?.());
+        }
+      }}
+      onPointerLeave={() => {
+        clearIntent("pan");
+        onCancelPrefetchPanChoices?.();
+      }}
+      onFocus={() => scheduleIntent("pan", () => onPrefetchPanChoices?.(), 250)}
+      onBlur={() => {
+        clearIntent("pan");
+        onCancelPrefetchPanChoices?.();
+      }}
+    >
+      {sidebar && !wideSidebar ? (
+        <NarrowScope choices={scopeChoices} value={selectedPan} onChoose={choosePan} />
+      ) : (
+        <Select
+          label="PAN scope"
+          appearance="plain"
+          value={selectedPan}
+          onValueChange={choosePan}
+          options={scopeChoices}
+          className={sidebar ? "w-full justify-between" : "max-w-full"}
+        />
+      )}
+    </span>
+  );
 
   const mobilePrimaryTabs: NavTab[] = ["overview", "holdings", "health", "tax", "inbox"];
   const mobileMoreTabs: NavTab[] = ["reconcile", "bank", "overlap", "settings"];
@@ -305,8 +356,8 @@ export const AppShell: React.FC<AppShellProps> = ({
       style={{ "--cv-top-bar": `${headerHeight}px` } as React.CSSProperties}
     >
       {/* Desktop & Tablet Left Rail: contents spine at xl, 60px at md */}
-      <aside aria-label="Left navigation rail" className="cv-rail hidden md:flex md:flex-col md:w-[60px] xl:w-[188px] shrink-0 border-r border-rule bg-rail sticky top-0 h-screen">
-        <div className="h-header px-3.5 flex items-center gap-2.5 border-b border-rule">
+      <aside aria-label="Left navigation rail" className="cv-rail hidden md:flex md:flex-col md:w-[60px] xl:w-[188px] shrink-0 border-r border-rule bg-rail sticky top-0 z-(--z-panel) h-screen overflow-y-auto">
+        <div className="h-header shrink-0 px-3.5 flex items-center gap-2.5 border-b border-rule">
           <BrandMark size={30} />
           <div className="hidden xl:block min-w-0">
             <div className="cv-wordmark font-serif-display text-xl font-semibold leading-none tracking-tight text-ink">
@@ -318,7 +369,26 @@ export const AppShell: React.FC<AppShellProps> = ({
           </div>
         </div>
 
-        <nav className="flex-1 py-3 px-2 space-y-0.5 overflow-y-auto" aria-label="Primary">
+        <div className={`shrink-0 space-y-2 border-b border-rule ${wideSidebar ? "p-2.5" : "flex flex-col items-center p-1.5"}`}>
+          {/* The same height on pages about the whole family, so the menu below doesn't jump. */}
+          <div className={`flex w-full flex-col justify-center gap-0.5 ${wideSidebar ? "min-h-12" : "min-h-14"}`}>
+            {wideSidebar && (
+              <span className="cv-scope-label font-label text-2xs label-case tracking-label font-semibold text-ink-muted">
+                Scope
+              </span>
+            )}
+            {showScopeBar ? (
+              sidebar && scopePicker
+            ) : (
+              <span className={wideSidebar ? "flex h-8 items-center text-base text-ink-muted" : "text-center text-2xs text-ink-muted"}>
+                Household-wide
+              </span>
+            )}
+          </div>
+          <SearchButton layout={wideSidebar ? "wide" : "icon"} onClick={onOpenCommandPalette} />
+        </div>
+
+        <nav className="min-h-24 flex-1 py-3 px-2 space-y-0.5 overflow-y-auto" aria-label="Primary">
           {FLAT_NAV.map((item, index) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -386,96 +456,31 @@ export const AppShell: React.FC<AppShellProps> = ({
           })}
         </nav>
 
-        <div className="p-2.5 border-t border-rule space-y-1.5 hidden xl:block">
-          <div className="flex items-center gap-1.5">
-            <Button size="sm" className="flex-1" onClick={onOpenCommandPalette}>
-              <span className="flex flex-1 items-center justify-between gap-1.5">
-                <span className="inline-flex items-center gap-1.5">
-                  <Search />
-                  <span>Quick jump</span>
-                </span>
-                <kbd className="cv-kbd">⌘K</kbd>
-              </span>
-            </Button>
-            <IconButton
-              label="Keyboard shortcuts"
-              title="Keyboard shortcuts (?)"
-              variant="secondary"
-              size="sm"
-              onClick={onOpenShortcuts}
-            >
-              <Keyboard />
-            </IconButton>
-          </div>
-          <div className="px-1 font-mono-figure text-2xs tracking-wide text-ink-muted">
-            Saved locally
-          </div>
-        </div>
+        {sidebar && (
+          <SidebarFoot
+            narrow={!wideSidebar}
+            privacy={privacy}
+            onTogglePrivacy={onTogglePrivacy}
+            currency={currency}
+            onLogout={onLogout}
+            onOpenShortcuts={onOpenShortcuts}
+            loading={loading}
+          />
+        )}
       </aside>
 
       {/* Main Column + Optional Push Right Panel */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Contextual Top Bar + permanent sample strip */}
-        <header ref={headerRef} className="cv-topbar sticky top-0 z-(--z-chrome) bg-surface border-b border-rule-strong">
-        <div className="h-header px-3 sm:px-6 relative flex items-center justify-between gap-2">
+        {/* The phone's top bar, and the strips for sample data and updates. With a sidebar, only the strips. */}
+        <header ref={headerRef} className="cv-topbar sticky top-0 z-(--z-chrome) bg-surface border-b border-rule-strong md:border-b-0!">
+        {!sidebar && <div className="h-header px-3 sm:px-6 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="md:hidden shrink-0">
+            <div className="shrink-0">
               <BrandMark size={24} />
             </div>
 
             {showScopeBar ? (
-              <>
-                <span className="cv-scope-label font-label text-2xs label-case tracking-label font-semibold text-ink-muted hidden lg:inline">
-                  Scope
-                </span>
-                <span
-                  className="inline-flex min-w-0"
-                  onPointerEnter={(e) => {
-                    if (e.pointerType === "mouse") {
-                      scheduleIntent("pan", () => onPrefetchPanChoices?.());
-                    }
-                  }}
-                  onPointerLeave={() => {
-                    clearIntent("pan");
-                    onCancelPrefetchPanChoices?.();
-                  }}
-                  onFocus={() => scheduleIntent("pan", () => onPrefetchPanChoices?.(), 250)}
-                  onBlur={() => {
-                    clearIntent("pan");
-                    onCancelPrefetchPanChoices?.();
-                  }}
-                >
-                <Select
-                  label="PAN scope"
-                  appearance="plain"
-                  value={selectedPan}
-                  onValueChange={(next) => {
-                    clearIntent("pan");
-                    onSelectPan(next);
-                  }}
-                  options={[
-                    { value: "", label: "Family (All PANs)" },
-                    ...pans.map((p) => ({ value: p.pan_id, label: panOptionLabel(p) })),
-                    ...(extraOwners ?? []),
-                  ]}
-                  className="max-w-full"
-                />
-                </span>
-
-                <div
-                  className={extraOwners ? "hidden" : "hidden 2xl:block shrink-0"}
-                  aria-busy={loading && showScopeBar ? true : undefined}
-                  {...bucketIntentProps}
-                >
-                  <SegmentedControl
-                    label="Asset type"
-                    size="sm"
-                    value={selectedTop}
-                    onValueChange={chooseTopBucket}
-                    items={bucketItems}
-                  />
-                </div>
-              </>
+              scopePicker
             ) : (
               <div className="flex items-center gap-2 text-base font-semibold text-ink">
                 <span>
@@ -496,52 +501,22 @@ export const AppShell: React.FC<AppShellProps> = ({
               </Badge>
             )}
 
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={onOpenCommandPalette}
-              title="Quick jump & search (Ctrl/⌘K)"
-              aria-label="Search ⌘K, open quick jump command palette"
-              icon={<Search />}
-            >
-              <span className="hidden xl:inline">Search…</span>
-              {/* Some themes set how a kbd is laid out, so the wrapper is what hides it. */}
-              <span className="hidden lg:inline-flex">
-                <kbd className="cv-kbd">⌘K</kbd>
-              </span>
-            </Button>
-
-            <Button
-              size="sm"
-              onClick={onTogglePrivacy}
-              title="Toggle privacy masking (shortcut: P)"
-              aria-pressed={privacy}
-              icon={privacy ? <EyeOff /> : <Eye />}
-            >
-              <span className="sr-only sm:not-sr-only">{privacy ? "Masked" : "Privacy"}</span>
-            </Button>
-
-            <CurrencySwitch {...currency} />
-
-            <ThemeMenu />
-
-            <IconButton label="Sign out" size="sm" onClick={onLogout}>
-              <LogOut />
-            </IconButton>
+            <SearchButton layout="icon" onClick={onOpenCommandPalette} />
+            <PrivacyButton privacy={privacy} onToggle={onTogglePrivacy} showName={false} />
           </div>
 
-          {loading && (
-            <div
-              aria-hidden="true"
-              className="absolute inset-x-0 bottom-0 h-[2px] bg-indicator animate-pulse"
-            />
-          )}
-        </div>
+        </div>}
+        {loading && (
+          <div
+            aria-hidden="true"
+            className={`absolute inset-x-0 h-[2px] bg-indicator animate-pulse ${sidebar ? "top-0" : "top-[calc(var(--spacing-header)-2px)]"}`}
+          />
+        )}
         {sampleMode && (
           <div
             role="status"
             aria-label="Sample data"
-            className="px-3 sm:px-6 py-1.5 border-t border-highlight/50 bg-highlight-soft text-sm text-ink flex items-center justify-between gap-2"
+            className="px-3 sm:px-6 py-1.5 border-t md:border-t-0 md:border-b border-highlight/50 bg-highlight-soft text-sm text-ink flex items-center justify-between gap-2"
           >
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <span className="inline-flex shrink-0 items-center font-label text-2xs font-semibold label-case tracking-label text-highlight">
@@ -567,7 +542,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           <div
             role="status"
             aria-label="Update"
-            className="px-3 sm:px-6 py-1.5 border-t border-rule bg-surface-raised text-sm text-ink flex items-center justify-between gap-2"
+            className="px-3 sm:px-6 py-1.5 border-t md:border-t-0 md:border-b border-rule bg-surface-raised text-sm text-ink flex items-center justify-between gap-2"
           >
             <span className="min-w-0">Chavanni was updated. Reload to use the new version.</span>
             <Button size="sm" onClick={onReloadForUpdate}>
@@ -577,12 +552,11 @@ export const AppShell: React.FC<AppShellProps> = ({
         )}
         </header>
 
-        {/* Asset filter below the header, where the header has no room for it (<1536px) */}
         {showScopeBar && !extraOwners && (
           <section
             aria-label="Asset type filter"
             aria-busy={loading ? true : undefined}
-            className="2xl:hidden px-3 sm:px-6 py-1.5 border-b border-rule bg-surface overflow-x-auto"
+            className="px-3 sm:px-6 py-1.5 border-b border-rule bg-surface overflow-x-auto"
             {...bucketIntentProps}
           >
             <SegmentedControl
@@ -692,10 +666,9 @@ export const AppShell: React.FC<AppShellProps> = ({
           {moreOpen && (
             <div
               ref={moreMenuRef}
-              role="menu"
-              aria-label="More screens"
-              className="absolute bottom-14 right-0 w-48 rounded-popup border border-rule-strong bg-surface-raised shadow-raised p-1.5"
+              className="absolute bottom-14 right-0 w-64 max-h-[calc(100dvh-8rem)] overflow-y-auto rounded-popup border border-rule-strong bg-surface-raised shadow-raised p-1.5"
             >
+              <div role="menu" aria-label="More screens">
               {mobileMoreTabs.map((tabId) => {
                 const item = FLAT_NAV.find((n) => n.id === tabId)!;
                 const Icon = item.icon;
@@ -721,6 +694,8 @@ export const AppShell: React.FC<AppShellProps> = ({
                   </button>
                 );
               })}
+              </div>
+              <PhoneMoreControls currency={currency} onLogout={onLogout} />
             </div>
           )}
         </div>

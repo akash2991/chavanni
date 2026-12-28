@@ -66,7 +66,7 @@ for dates and amounts, which Quartz, Glaze, Lime and Sodium set in their text fa
 
 ### Space, corners, depth, motion, stacking
 
-- **Spacing** is a 4px grid: `p-2` is 8px and `gap-3` is 12px. Half steps (`p-1.5`, 6px) are for tight controls only. In CSS, write `calc(var(--spacing) * 3)`. The top bar's height is `--spacing-header` (52px), so panels use `top-header` and `h-header`.
+- **Spacing** is a 4px grid: `p-2` is 8px and `gap-3` is 12px. Half steps (`p-1.5`, 6px) are for tight controls only. In CSS, write `calc(var(--spacing) * 3)`. The phone's top bar and the sidebar's brand are `h-header` high (`--spacing-header`, 52px). `--cv-top-bar` is the height of whatever sticks at the top, which is 0 on a desktop without a strip; place sticky things below that.
 - **Corners** are named by what they round: `rounded-control` (buttons), `rounded-field`, `rounded-card`, `rounded-box`, `rounded-popup`, `rounded-item`, `rounded-badge`. The theme sets each one. `rounded-full` is only for dots and progress bars.
 - **Depth:** the page is flat. Only things that float get a shadow: `shadow-raised` for a lifted card or panel, `shadow-overlay` for popups and dialogs. Rules drawn as inset shadows, which add no width, are tokens too: `shadow-ring` (a pressed segment), `shadow-mark` (the selected row's accent bar), `shadow-edge` (a sticky column's edge), and `shadow-thumb` for the switch knob.
 - **Motion:** 120ms for hover and press, 160ms for small reveals, 220ms for panels (`--cv-duration-*`), with `ease-out`. Only opacity, transform, colour and borders animate. Numbers never animate. Under reduced motion everything is instant.
@@ -81,7 +81,7 @@ for dates and amounts, which Quartz, Glaze, Lime and Sodium set in their text fa
   | `motion-fade` | opacity | base | backdrops |
   | `motion-slide` | translate, scale | base | a switch thumb, an arrow nudge, a progress bar (`scale-x`) |
   | `motion-underline` | translate, width | base | the tab underline only |
-- **Stacking** uses named layers, lowest first: sticky table cells, lifted content, the top bar and phone tab bar (`chrome`), the scrim, the slide-over panel, dialogs, popovers, then tooltips. Tailwind makes no `z-*` names from them, so write `z-(--z-dialog)`. A bare number like `z-50` is drift.
+- **Stacking** uses named layers, lowest first: sticky table cells, lifted content, the top strips and the phone's bars (`chrome`), the scrim, the slide-over panel and the sidebar, dialogs, popovers, then tooltips. Tailwind makes no `z-*` names from them, so write `z-(--z-dialog)`. A bare number like `z-50` is drift.
 
 ## Themes
 
