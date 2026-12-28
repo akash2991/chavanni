@@ -4,7 +4,7 @@ import { QualityBadge } from "../../components/common/QualityBadge";
 import { Money } from "../../components/money/Money";
 import { Badge, Button, Card } from "../../components/ui";
 import { formatDayMonth } from "../../lib/istDate";
-import { BANK_ACCOUNTS } from "../lib/assetTypes";
+import { BANK_ACCOUNTS, US_WALLET } from "../lib/assetTypes";
 import { useCurrency } from "../lib/currency";
 import type { OverviewNavigate } from "../lib/navigate";
 import { AssetTypeSplit } from "./AssetTypeSplit";
@@ -49,7 +49,7 @@ const HeldAs: React.FC<{
           return (
             <tbody key={part.label}>
               <tr>
-                <th scope="rowgroup" className="border-b! border-rule! bg-transparent! py-2! text-left text-sm! font-semibold!">
+                <th scope="rowgroup" className="border-b! border-rule! bg-transparent! py-2! text-left text-sm! font-semibold! whitespace-normal!">
                   <span className="flex flex-wrap items-center gap-x-3">
                     {part.label}
                     {part.quality && <QualityBadge quality={part.quality} subject={part.label} compact />}
@@ -60,8 +60,8 @@ const HeldAs: React.FC<{
                     )}
                   </span>
                   <ShareBar pct={Number(part.share_pct ?? 0)} className={colour} />
-                  {/* Its date is the whole type's, so only where all of the type is this asset. */}
-                  {part.quality && <UpdatedOn of="investment_types" id={part.label} subject={part.label} />}
+                  {/* A balance is only as good as its date. */}
+                  {[BANK_ACCOUNTS, US_WALLET].includes(part.label) && <UpdatedOn of="investment_types" id={part.label} subject={part.label} />}
                 </th>
                 <td className="num font-semibold">
                   <TypeValue of={part} privacy={privacy} />
@@ -78,7 +78,7 @@ const HeldAs: React.FC<{
               </tr>
               {(all || more <= 1 ? part.holdings : part.holdings.slice(0, FEW)).map((h, i) => (
                 <tr key={i}>
-                  <td className="pl-6!">
+                  <td className="pl-6! whitespace-normal!">
                     {h.instrument_id != null ? (
                       <Button
                         variant="link"

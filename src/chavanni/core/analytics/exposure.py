@@ -21,12 +21,12 @@ from chavanni.core.ledger.disclosure_rows import is_government_security_isin
 from chavanni.core.ledger.engine import automatic_fund_class, scheme_class_on
 from chavanni.core.ledger.metals import BOTH, GOLD, SGB_NAME_RE
 from chavanni.core.ledger.models import (
+    CASH_LABEL,
     ZERO,
     HoldingSummary,
     Instrument,
     Ledger,
     classify_asset_label,
-    normalize_currency,
 )
 from chavanni.core.tax.fund_class import (
     EQUITY_ORIENTED,
@@ -55,7 +55,7 @@ INDIAN_EQUITY = "Indian equity"
 INTERNATIONAL_EQUITY = "International equity"
 RETIREMENT = "Retirement"
 DEBT = "Debt"
-CASH = "Cash & liquid"
+CASH = "Liquid"
 MIXED_FUNDS = "Mixed funds"
 NOT_KNOWN = "Mix not known"
 OTHER_ASSETS = "Other assets"
@@ -81,10 +81,7 @@ class Asset:
 
 
 def _is_cash(inst: Instrument) -> bool:
-    return (
-        inst.asset_type is None
-        and classify_asset_label(inst.effective_kind, "", name=inst.name, metal=inst.metal) == "Cash"
-    )
+    return inst.allocation_label("other") == CASH_LABEL
 
 
 def investment_type(ledger: Ledger, instrument_id: int) -> str:
@@ -111,7 +108,7 @@ def investment_type(ledger: Ledger, instrument_id: int) -> str:
     if inst.metal is not None:
         return PHYSICAL_METAL
     # The wallets Chavanni works out, and dollar cash typed in for a broker without one.
-    if _is_cash(inst) and normalize_currency(inst.currency) != "INR":
+    if inst.is_dollar_cash:
         return US_WALLET
     return OTHER
 

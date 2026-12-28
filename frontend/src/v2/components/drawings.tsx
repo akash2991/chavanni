@@ -38,7 +38,8 @@ export const ShareRing: React.FC<{
               stroke="currentColor"
               strokeWidth="15"
               pathLength="100"
-              strokeDasharray={`${drawn} ${100 - drawn}`}
+              // A gap longer than the ring: one that only fills it can round short, and the part starts again.
+              strokeDasharray={`${drawn} 200`}
               strokeDashoffset={-from}
               className={`${RING[i % RING.length]} ${onPick ? "cursor-pointer motion-safe:transition-opacity" : ""}`}
               opacity={active === null || active === part.label ? 1 : 0.35}

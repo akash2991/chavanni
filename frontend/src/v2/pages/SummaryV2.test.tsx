@@ -67,7 +67,7 @@ const TYPES = {
   },
   Cash: {
     filter: null,
-    parts: [made("Cash & liquid", "100000.00", "100.0")],
+    parts: [made("Liquid", "100000.00", "100.0")],
     split: { by: "holding", no_owner_value: null, parts: [part({ instrument_id: 9, label: "Made-up Cash", market_value: "100000.00", share_pct: "100.0" })] },
   },
 };
@@ -88,7 +88,7 @@ const ASSETS = {
   },
 };
 const OLD = { ...EXACT, state: "estimated", label: "Old bank balance", note: "Made-up note on the old balance.", reasons: [{ code: "bank_balance_old", label: "Old bank balance", note: "n", count: 1, value: null, value_unknown: false, link_path: null }] };
-const CASH_ROW = { label: "Cash & liquid", market_value: "70000.00", pct: "17.5", unrealized_gain: null, quality: OLD };
+const CASH_ROW = { label: "Liquid", market_value: "70000.00", pct: "17.5", unrealized_gain: null, quality: OLD };
 const CASH = {
   filter: null, split: null,
   parts: [
@@ -211,7 +211,7 @@ describe("SummaryV2", () => {
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Made-up Metals: show what it is made of");
     fireEvent.click(screen.getByRole("button", { name: "Cash: show what it is made of" }));
     // One asset needs no list.
-    expect((await screen.findByText(/all of it is/)).textContent).toBe("By asset: all of it is Cash & liquid.");
+    expect((await screen.findByText(/all of it is/)).textContent).toBe("By asset: all of it is Liquid.");
     fireEvent.click(within(await screen.findByRole("table", { name: "Cash, by holding" })).getByRole("button", { name: "Made-up Cash" }));
     expect(actions.onNavigate).toHaveBeenLastCalledWith("holdings", { instrumentId: 9 });
   });
@@ -276,7 +276,7 @@ describe("SummaryV2", () => {
   });
 
   const cashOpened = async (choice: "original" | "INR" | "USD") => {
-    answers["/api/summary-v2"] = { people: [], bank_holders: [], no_owner_net_worth: null, investment_types: TYPES, assets: { ...ASSETS, "Cash & liquid": CASH } };
+    answers["/api/summary-v2"] = { people: [], bank_holders: [], no_owner_net_worth: null, investment_types: TYPES, assets: { ...ASSETS, "Liquid": CASH } };
     const data = { ...DATA, asset_rows: [...DATA.asset_rows, CASH_ROW] } as Overview;
     const screenOf = (privacy: boolean) => (
       <CurrencyContext.Provider value={{ choice, usdRate: { rate: 90, date: "2026-12-24", source: "SBI" } }}>
@@ -284,15 +284,15 @@ describe("SummaryV2", () => {
       </CurrencyContext.Provider>
     );
     const { rerender } = render(screenOf(false));
-    const card = await screen.findByRole("button", { name: "Cash & liquid: show what it is made of" });
+    const card = await screen.findByRole("button", { name: "Liquid: show what it is made of" });
     // Net worth depends on it, so the card says so before it is opened.
     expect(screen.getAllByRole("button", { name: /Old bank balance/ })).toHaveLength(1);
     fireEvent.click(card);
-    const table = await screen.findByRole("table", { name: "Cash & liquid, by investment type" });
+    const table = await screen.findByRole("table", { name: "Liquid, by investment type" });
     return { table, hide: () => rerender(screenOf(true)) };
   };
 
-  it("opens Cash & liquid to each bank account, wallet and fund, with what is old or missing", async () => {
+  it("opens Liquid to each bank account, wallet and fund, with what is old or missing", async () => {
     const { table, hide } = await cashOpened("original");
     expect(screen.queryByRole("heading", { name: "Liquids" })).toBeNull();
     expect(within(table).getByRole("button", { name: /Old bank balance/ })).toBeTruthy();

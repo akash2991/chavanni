@@ -134,9 +134,9 @@ def test_one_person_and_a_filter_add_up_too(world: UsWorld) -> None:
 @pytest.mark.parametrize(
     ("kind", "name", "heading", "asset"),
     [
-        ("mutual_fund", "Sample Liquid Fund", ("Debt Scheme", "Liquid Fund"), "Cash & liquid"),
-        ("mutual_fund", "Sample Overnight Fund", ("Debt Scheme", "Overnight Fund"), "Cash & liquid"),
-        ("etf", "Sample Nifty 1D Rate Liquid ETF", ("Other Scheme", "Other  ETFs"), "Cash & liquid"),
+        ("mutual_fund", "Sample Liquid Fund", ("Debt Scheme", "Liquid Fund"), "Liquid"),
+        ("mutual_fund", "Sample Overnight Fund", ("Debt Scheme", "Overnight Fund"), "Liquid"),
+        ("etf", "Sample Nifty 1D Rate Liquid ETF", ("Other Scheme", "Other  ETFs"), "Liquid"),
         ("mutual_fund", "Sample Gilt Fund", ("Debt Scheme", "Gilt Fund"), "Debt"),
         ("mutual_fund", "Sample Crisil IBX Gilt Index Fund", ("Other Scheme", "Index Funds"), "Debt"),
         ("mutual_fund", "Sample Flexi Cap Fund", (EQUITY, "Flexi Cap Fund"), "Indian equity"),
@@ -182,7 +182,7 @@ def test_what_a_holding_is(
         ("sgb", "Sovereign Gold Bond", None, "Gold bonds (SGB)", "Gold"),
         ("custom", "Silver coins 1 kg", None, "Physical gold & silver", "Silver"),
         ("custom", "Sample painting", None, "Other", "Other assets"),
-        ("custom", "Cash at home", None, "Other", "Cash & liquid"),
+        ("custom", "Cash at home", None, "Other", "Liquid"),
     ],
 )
 def test_how_a_holding_is_held(
@@ -247,18 +247,18 @@ def test_cash_adds_bank_wallet_and_liquid_funds(world: UsWorld) -> None:
     client = world.client()
     got, held, assets = _rows(client)
     _adds_up(got, "19505.00")
-    assert set(assets) == {"Cash & liquid"}
+    assert set(assets) == {"Liquid"}
     # Rupees and dollars together have no one currency.
-    assert assets["Cash & liquid"]["native_currency"] is None
+    assert assets["Liquid"]["native_currency"] is None
     assert held["US wallet"]["native_market_value"] == "100.00"
     detail = client.get("/api/summary-v2").json()
-    cash = detail["assets"]["Cash & liquid"]["parts"]
+    cash = detail["assets"]["Liquid"]["parts"]
     assert [(p["label"], p["market_value"], p["native_market_value"]) for p in cash] == [
         ("Bank accounts", "10005.00", None), ("US wallet", "9000.00", "100.00"), ("Liquid mutual funds", "500.00", None),
     ]
     assert cash[0]["holdings"][0]["label"] == "A, HDFC Bank ••1111"
     ages = client.get("/api/data-age").json()
-    assert "Bank accounts" in ages["investment_types"] and "Cash & liquid" in ages["assets"]
+    assert "Bank accounts" in ages["investment_types"] and "Liquid" in ages["assets"]
     # Bank money has no filter, so a filtered view leaves it out of both sections.
     got, held, _assets = _rows(client, bucket="mutual_funds")
     _adds_up(got, "500.00")

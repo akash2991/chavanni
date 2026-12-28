@@ -18,6 +18,8 @@ export type AssetType = (typeof ASSET_TYPES)[number]["id"];
 
 /** The server's label of the investment type that Bank shows, and Holdings doesn't. */
 export const BANK_ACCOUNTS = "Bank accounts";
+/** The server's label of dollar cash at US brokers. */
+export const US_WALLET = "US wallet";
 
 export const PMS_CONTENTS = "What's inside isn't known until its statement is added.";
 

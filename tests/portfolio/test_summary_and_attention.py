@@ -1,4 +1,4 @@
-"""What Cash & liquid is made of, each investment type's split, and the list of what needs attention."""
+"""What Liquid is made of, each investment type's split, and the list of what needs attention."""
 
 from __future__ import annotations
 
@@ -53,9 +53,9 @@ def _fund(world: UsWorld, account: int, units: str, price: str | None = "50") ->
 
 
 def _cash(client, **params: str) -> dict:
-    """The Cash & liquid row, with its parts by label."""
-    row = {r["label"]: r for r in client.get("/api/overview", params=params).json()["asset_rows"]}["Cash & liquid"]
-    made = client.get("/api/summary-v2", params=params).json()["assets"]["Cash & liquid"]
+    """The Liquid row, with its parts by label."""
+    row = {r["label"]: r for r in client.get("/api/overview", params=params).json()["asset_rows"]}["Liquid"]
+    made = client.get("/api/summary-v2", params=params).json()["assets"]["Liquid"]
     return {"row": row, "parts": {p["label"]: p for p in made["parts"]}}
 
 
@@ -93,6 +93,10 @@ def test_cash_opens_to_each_account_wallet_and_fund_with_whose_it_is(world: UsWo
     one = _cash(client, pan_id=people["A"])
     assert one["row"]["market_value"] == "19005.00"
     assert [h["label"] for h in one["parts"]["Bank accounts"]["holdings"]] == ["HDFC Bank ••1111"]
+    links = client.get("/api/summary-v2?filters=all,us_stocks,fixed").json()
+    # No filter but All shows a wallet, so nothing may link to one that would come up empty.
+    assert links["investment_types"]["US wallet"]["filter"] is None
+    assert links["assets"]["Liquid"]["filter"] is None
     assert not one["parts"]["US wallet"]["holdings"][0]["label"].startswith("A, ")
 
 
