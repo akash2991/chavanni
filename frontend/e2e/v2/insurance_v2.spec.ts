@@ -1,0 +1,86 @@
+// Our Insurance screen, on made-up statements for the demo family. The tests run in order on one server.
+
+import path from "node:path";
+import { disposeServer, expect, REPO_ROOT, signInWithCreateSession, startServer, test, type AppServer } from "./fixtures";
+import { expectPrivacyHidesAmounts } from "./privacyChecks";
+import { addAxeFailures, addOverflowFailures, choiceIn } from "./uiChecks";
+
+test.describe.configure({ mode: "serial" });
+
+let server: AppServer;
+test.beforeAll(async () => {
+  server = await startServer();
+  server.runPython([path.join(REPO_ROOT, "frontend/e2e/v2/seed_insurance.py")]);
+});
+test.afterAll(async () => disposeServer(server));
+test.beforeEach(async ({ context }) => signInWithCreateSession(server, context));
+
+test("it fits a phone and a desktop, and passes the accessibility checks", async ({ page }) => {
+  test.setTimeout(120_000);
+  const failures: string[] = [];
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 6000 });
+      await page.goto(`${server.url}/insurance`);
+      await expect(page.getByRole("region", { name: "Car" })).toContainText("No car premium found");
+      await page.getByRole("button", { name: /^Details.*: Star Health/ }).click();
+      await page.getByRole("button", { name: "One at a time: Tata AIG" }).click();
+      await page.getByRole("button", { name: /Reimbursement received/ }).first().click();
+      await expect(page.getByText("Where this came from")).toBeVisible();
+      await page.getByRole("button", { name: "Add a premium" }).click();
+      await addOverflowFailures(page, `Insurance at ${width}, ${colorScheme}`, failures);
+      await addAxeFailures(page, `Insurance at ${width}, ${colorScheme}`, failures);
+    }
+  }
+  expect(failures).toEqual([]);
+});
+
+test("a type for one insurer moves its policies and payments, and is undone", async ({ page }) => {
+  await page.goto(`${server.url}/insurance`);
+  await page.getByRole("combobox", { name: "Everything with Tata AIG is" }).click();
+  await page.getByRole("option", { name: "Health" }).click();
+  await expect(page.getByRole("region", { name: "Health" }).getByRole("group", { name: /^Tata AIG/ })).toBeVisible();
+  await choiceIn(page.getByLabel("Type of insurance"), "Health").click();
+  await choiceIn(page.getByLabel("What to show"), "Claims").click();
+  await expect(page.getByRole("button", { name: /Reimbursement received/ })).toHaveCount(2);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("combobox", { name: "Everything with Tata AIG is" })).toBeVisible();
+});
+
+test("a premium entered by hand counts here and in Recurring, until it is removed", async ({ page }) => {
+  await page.goto(`${server.url}/insurance`);
+  const total = page.getByRole("group", { name: "Premiums a year" });
+  await expect(total).toContainText("₹");
+  const before = await total.innerText();
+  await page.getByRole("button", { name: "Add a premium" }).click();
+  const form = page.getByRole("form", { name: "Add a premium" });
+  await form.getByRole("combobox", { name: "Type" }).click();
+  await page.getByRole("option", { name: "Car" }).click();
+  await form.getByLabel("Insurer").fill("Sample Motor");
+  await form.getByLabel(/^Premium/).fill("11,250");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("region", { name: "Car" })).toContainText("₹11,250");
+  expect(await total.innerText()).not.toBe(before);
+  await page.goto(`${server.url}/recurring`);
+  await expect(page.getByRole("group", { name: "Sample Motor · Car" })).toContainText("₹11,250");
+  await page.goto(`${server.url}/insurance`);
+  await page.getByRole("button", { name: /^Remove Sample Motor/ }).click();
+  await page.getByRole("button", { name: /^Yes, remove Sample Motor/ }).click();
+  await expect(page.getByRole("region", { name: "Car" })).toContainText("No car premium found");
+  await expect.poll(() => total.innerText()).toBe(before);
+});
+
+test("privacy mode hides amounts and insurers", async ({ page }) => {
+  await page.goto(`${server.url}/insurance`);
+  await expect(page.getByRole("group", { name: "Premiums a year" })).toContainText("₹");
+  await expectPrivacyHidesAmounts(page);
+});
+
+test("a phone finds it under More", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto(server.url);
+  await page.locator("button[aria-haspopup=menu]", { hasText: "More" }).click();
+  await page.getByRole("menuitem", { name: "Insurance" }).click();
+  await expect(page.getByRole("heading", { name: "Insurance", level: 1 })).toBeVisible();
+});

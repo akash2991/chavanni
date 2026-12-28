@@ -57,6 +57,9 @@ _BRANDS = (
     (_re(r"STAR ?HEALT"), "Star Health"),
     (_re(r"NIVA ?BUPA"), "Niva Bupa"),
     (_re(r"CARE ?HEALTH"), "Care Health"),
+    (_re(r"\bABHICL\b|ADITYA ?BIRLA ?HEALTH"), "Aditya Birla Health"),
+    (_re(r"\bPMSBY\b"), "PMSBY"),
+    (_re(r"\bPMJJBY\b"), "PMJJBY"),
     (_re(r"\bLIC\b|LICPGI|LIC[ ._]?BILL|\bLIC_|LIFEINCORP|\bLIFE INS\w* CORP|(?:^|[-/*])LIFE INS"), "LIC"),
 )
 _SERVICES = (
@@ -112,6 +115,9 @@ _NOT_PERSON_RE = _re(
     r"|CRED|MONEY|COST|FOODS?|HOTEL|MEDIA|NETWORKS?|UTILITY|POSTPAID|PREPAID|GPAY|BILLDESK|AMZN\w*)\b"
 )
 _HEALTH_RE = _re(r"HEALTH|MEDICLAIM|STAR HEALT|NIVA ?BUPA")
+_MOTOR_RE = _re(r"\bMOTOR INS|\bCAR INS|\bVEHICLE INS")
+# A name cut before "Corporation".
+_BARE_LIFE_RE = _re(r"LIFE INSURANCE(?: CO?R?)?")
 _TERM_RE = _re(r"\bTERM\b")
 _LIFE_RE = _re(r"\bLIFE\b|AIA|\bTALIC_|PMJJBY")
 
@@ -133,7 +139,7 @@ class Paid:
 
 def _brand(t: Txn) -> str | None:
     if t.category == "insurance":
-        return next((name for words, name in _BRANDS if words.search(t.narration)), None)
+        return _insurer_brand(t.narration)
     if t.category == "bills":
         # The narration has the bank's own words too, such as the branch, so the payee's part is asked first.
         for text in (t.party.name.strip(), f"{t.party.note} {t.party.upi_id}"):
@@ -141,6 +147,43 @@ def _brand(t: Txn) -> str | None:
                 return found
     text = f"{t.party.name} {t.party.upi_id}".strip()
     return next((name for words, name in _SERVICES if words.search(text)), None)
+
+
+def _insurer_brand(text: str) -> str | None:
+    return next((name for words, name in _BRANDS if words.search(text)), None)
+
+
+def insurer_of(t: Txn) -> str:
+    """The insurer a payment names, or whoever else it names."""
+    payee = rule_payee(t)
+    if t.credit and _BARE_LIFE_RE.fullmatch(payee):
+        # Most likely LIC, but the bank cut the name, so it isn't proven.
+        return payee
+    return _insurer_brand(t.narration) or payee
+
+
+def shown_name(t: Txn, payee: str) -> str:
+    return payee if payee in _PUBLIC or not t.party.name else t.party.name.strip().title()
+
+
+def is_life_insurer(t: Txn) -> bool:
+    return insurer_of(t) == "LIC" or bool(_LIFE_RE.search(t.narration))
+
+
+def insurance_type(payee: str, words: str) -> str:
+    """What the payee or the bank's words prove it insures; "" when they don't.
+
+    An insurer that sells several kinds of cover proves nothing, nor does "life": it can be a savings plan.
+    """
+    if payee == "LIC":
+        return "lic"
+    if payee in ("PMSBY", "PMJJBY"):
+        return "other"
+    if _HEALTH_RE.search(f"{payee} {words}"):
+        return "health"
+    if _MOTOR_RE.search(words):
+        return "car"
+    return "term" if _TERM_RE.search(words) else ""
 
 
 def insurer_known(paid: list[Paid]) -> list[Paid]:

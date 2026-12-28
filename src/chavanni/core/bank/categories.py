@@ -30,6 +30,8 @@ PROPERTY = "property"
 LOAN_RETURNED = "loan_returned"
 SALARY = "salary"
 OTHER_IN = "other_in"
+# Claims, maturity money and premiums given back: `insurance.py` tells which.
+INSURANCE_IN = "insurance_in"
 MISC = "miscellaneous"
 NEEDS_REVIEW = "needs_review"
 
@@ -49,6 +51,7 @@ CATEGORIES = (
     Category("dividend", "Dividend", IN),
     Category("rent_received", "Rent received", IN),
     Category("refund", "Refund", IN),
+    Category(INSURANCE_IN, "Paid by insurers", IN),
     Category(LOAN_RETURNED, "Loan returned", IN),
     Category(OTHER_IN, "Other money in", IN),
     Category(INVESTMENTS, "Investments", OUT),
@@ -135,8 +138,12 @@ _MERCHANT_RULES = (
     _rule("card_payment", OUT, r"\bCRED[ .]?(?:CLUB|CCBP|CC)\b", "Credit card bill, paid through CRED"),
     _rule("medical", OUT, r"HOSPITAL|CLINIC|PHARMA|MEDICO|MEDICAL|MEDICA?DE|DIAGNOSTIC|PATH ?LABS?|HEALTH ?CARE|MANIPALHEALTH|NURSING|PRACTO|1MG|NETMEDS|LIFE ?LINE|\bEYE\b|DENTAL|ARTEMIS", "Hospital, chemist or test lab"),
     _rule("insurance", OUT, r"LIFE ?INS|LIC ?BILL|LICPGI|TATA ?AI[AG]|INSURANCE|\bLIC\b|POLICYBAZAAR|\bACKO\b|STAR HEALTH|HDFC ERGO|HDFC LIFE", "Insurer"),
-    _rule("refund", IN, r"GENERAL INS|INSURANCE COMPANY", "Paid back by an insurer"),
-    _rule(OTHER_IN, IN, r"LIFE INSURANCE", "Paid by a life insurer"),
+    _rule(
+        INSURANCE_IN, IN,
+        r"GENERAL INS|INSURANCE COMPANY|LIFE INSURANCE|HEALTH INSURANCE|LIFEINCORP|\bLIC OF INDIA\b|TATA ?AI[AG]|\bABHICL\b"
+        r"|STAR ?HEALTH|NIVA ?BUPA|CARE ?HEALTH|HDFC ?ERGO|\bACKO\b",
+        "Paid by an insurer",
+    ),
     _rule("car", OUT, r"CARGO ?MOTORS|\bMG ?MOTORS?\b|MORRIS ?GARAGES", "Car maker or dealer"),
     _rule("transport", OUT, r"\bUBER\b|UBERRIDES|\bOLA\b|OLACABS|RAPIDO|METRO RAIL|\bDMRC\b|\bBMRCL\b|FASTAG|PARKIN|PETROL|\bOIL\b|\bBPCL\b|\bHPCL\b|FILLING|\bCAB\b|\bGMR\b|BLUSMART", "Rides, fuel or parking"),
     _rule("travel", OUT, r"INDIGO|INTERGLOBE|AIR INDIA|VISTARA|AKASA|MAKEMYTRIP|\bMMT\b|IRCTC|GOIBIBO|CLEARTRIP|IXIGO|REDBUS|AIRBNB|\bOYO\b|EASEMYTRIP|BOOKING\.COM|TRAVELS\b", "Travel company"),

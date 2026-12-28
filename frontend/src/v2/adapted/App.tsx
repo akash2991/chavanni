@@ -82,6 +82,9 @@ const BankPage = lazyPage(() => import("../pages/BankPage").then((m) => ({ defau
 const RecurringPage = lazyPage(() =>
   import("../pages/RecurringPage").then((m) => ({ default: m.RecurringPage }))
 );
+const InsurancePage = lazyPage(() =>
+  import("../pages/InsurancePage").then((m) => ({ default: m.InsurancePage }))
+);
 const LoansPage = lazyPage(() => import("../pages/LoansPage").then((m) => ({ default: m.LoansPage })));
 const MissingPage = lazyPage(() => import("../pages/MissingPage").then((m) => ({ default: m.MissingPage })));
 const AttentionPage = lazyPage(() =>
@@ -118,6 +121,7 @@ function loadPageFile(tab: NavTab) {
     reconcile: ReconcileV2,
     bank: BankPage,
     recurring: RecurringPage,
+    insurance: InsurancePage,
     loans: LoansPage,
     missing: MissingPage,
     overlap: OverlapRiskPage,
@@ -146,6 +150,7 @@ const TAB_LOADING_LABELS: Record<NavTab, string> = {
   reconcile: "Comparing ledger balances against statements…",
   bank: "Loading bank transactions…",
   recurring: "Finding payments that repeat…",
+  insurance: "Loading insurance…",
   loans: "Loading loans…",
   missing: "Loading the list…",
   overlap: "Computing fund overlap & look-through exposure…",
@@ -244,6 +249,7 @@ const NAV_TABS: readonly NavTab[] = [
   "reconcile",
   "bank",
   "recurring",
+  "insurance",
   "loans",
   "missing",
   "overlap",
@@ -369,7 +375,7 @@ const AppRoot: React.FC = () => {
   // query strings without reaching access logs or browser history.
   const [selectedPan, setSelectedPan] = useState("");
   const bankScope = useBankScope(
-    tab === "bank" || tab === "recurring" || (tab === "reconcile" && reconcileView !== "units"),
+    tab === "bank" || tab === "recurring" || tab === "insurance" || (tab === "reconcile" && reconcileView !== "units"),
     selectedPan,
     setSelectedPan
   );
@@ -480,8 +486,9 @@ const AppRoot: React.FC = () => {
   }, [dataMode]);
 
   // Import & export works with the Inbox's data, the files imported so far; Attention with Summary's.
-  // Bank, Recurring and Loans load their own.
-  const loadsItself = tab === "bank" || tab === "recurring" || tab === "loans" || tab === "missing";
+  // Bank, Recurring, Insurance and Loans load their own.
+  const loadsItself =
+    tab === "bank" || tab === "recurring" || tab === "insurance" || tab === "loans" || tab === "missing";
   const dataTab =
     tab === "files" || loadsItself ? "inbox" : tab === "attention" ? "overview" : tab;
   const { syncFailed, setLedgerError, runSync } = useSyncOutcome(setBannerError);
@@ -949,6 +956,7 @@ const AppRoot: React.FC = () => {
           r: "reconcile",
           b: "bank",
           c: "recurring",
+          u: "insurance",
           n: "loans",
           l: "overlap",
           e: "files",
@@ -1060,6 +1068,7 @@ const AppRoot: React.FC = () => {
       reconcile: "reconcile",
       bank: "bank",
       recurring: "recurring",
+      insurance: "insurance",
       loans: "loans",
       missing: "missing",
       overlap: "overlap",
@@ -1931,6 +1940,22 @@ const AppRoot: React.FC = () => {
           {tab === "recurring" && (
             <KeepsCurrency note="Bank amounts are always in rupees.">
               <RecurringPage privacy={privacy} themeKey={themeKey} owner={bankScope.owner} />
+            </KeepsCurrency>
+          )}
+          {tab === "insurance" && (
+            <KeepsCurrency note="Bank amounts are always in rupees.">
+              <InsurancePage
+                privacy={privacy}
+                owner={bankScope.owner}
+                onOpenHolding={(instrumentId) => {
+                  setSelectedInstrumentId(instrumentId);
+                  setTab("holdings");
+                }}
+                onOpenReconcile={() => {
+                  setReconcileView("bank");
+                  setTab("reconcile");
+                }}
+              />
             </KeepsCurrency>
           )}
           {tab === "bank" && (

@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from chavanni.core.bank import recurring as rec
 from chavanni.core.bank import store
 from chavanni.core.bank.display import masked
+from chavanni.core.bank.insurance import find_payments
 from chavanni.core.bank.recurring_payees import COMMITTED, GROUPS
 from chavanni.core.bank.schema import get_meta
 from chavanni.core.clock import today_ist
@@ -40,7 +41,7 @@ _BEHIND_DAYS = 35
 
 
 class RecurringPaymentDto(BaseModel):
-    txn_id: int
+    txn_id: int = Field(description="Below zero for a premium entered by hand on the Insurance page.")
     day: str
     amount: str
     account: str
@@ -48,7 +49,9 @@ class RecurringPaymentDto(BaseModel):
 
 
 class RecurringItemDto(BaseModel):
-    id: int = Field(description="Its newest payment. Send it back to answer about this item.")
+    id: int = Field(
+        description="Its newest payment. Send it back to answer about this item. Below zero when all were entered by hand."
+    )
     name: str
     group: Group
     kind: str = Field(description="What a policy covers, where the payments say; else empty.")
@@ -166,14 +169,14 @@ def _cost(c: rec.Cost) -> RecurringCostDto:
     return RecurringCostDto(monthly=_text(c.monthly), yearly=_text(c.yearly), count=c.count)
 
 
-def _found(request: Request, conn: DbDep, book: rec.BankBook) -> rec.Found:
+def recurring_payments(request: Request, conn: DbDep, book: rec.BankBook) -> rec.Found:
     cache, today = get_ledger_cache(request), today_ist()
 
     def key():
         return ("recurring", get_meta(conn, "revision"), today, book.small_amount)
 
     return cache.derived(
-        cache.get(), key(), lambda: rec.find_recurring(book, store.load_recurring(conn), today), key_check=key
+        cache.get(), key(), lambda: find_payments(conn, book, today), key_check=key
     )
 
 
@@ -182,14 +185,18 @@ def get_recurring(request: Request, conn: DbDep, owner: OwnerQuery = None) -> Re
     """What is paid again and again, what may be, what stopped, and what it adds up to."""
     require_full_session(request, conn, get_config(request))
     snapshot = _snapshot(request, conn)
-    if snapshot is None or not any(not owner or a.owner_id == owner for a in snapshot.book.accounts):
+    has = snapshot is not None and any(not owner or a.owner_id == owner for a in snapshot.book.accounts)
+    # Someone without a statement can have premiums entered by hand.
+    if snapshot is None or not (has or any(i.owner_id == owner for i in recurring_payments(request, conn, snapshot.book).items)):
         return RecurringResponse(
             has_statements=False, total=None, committed=None, regular=None, groups=[], people=[], months=[],
             card=None, behind=[], items=[], maybe=[], by_card=[], by_card_cost=None, stopped=[], dismissed=[],
         )
     book, today = snapshot.book, today_ist()
-    found = _found(request, conn, book)
-    labels = {a.owner_id: masked(a.owner_label) for a in book.accounts}
+    found = recurring_payments(request, conn, book)
+    labels = {i: masked(n) for i, n in book.family.labels.items()} | {
+        a.owner_id: masked(a.owner_label) for a in book.accounts
+    }
 
     def of_owner(items: list[rec.Item]) -> list[rec.Item]:
         return [i for i in items if not owner or i.owner_id == owner]
@@ -206,7 +213,7 @@ def get_recurring(request: Request, conn: DbDep, owner: OwnerQuery = None) -> Re
             why=i.why, card_since=i.card_since, payment_count=len(i.payments),
             payments=[
                 RecurringPaymentDto(
-                    txn_id=t.id, day=t.posted.isoformat(), amount=_text(t.debit), account=t.account.label,
+                    txn_id=t.id, day=t.posted.isoformat(), amount=_text(t.debit), account=t.account.label if t.id > 0 else t.account.bank,
                     owner_label=labels[t.account.owner_id],
                 )
                 for t in i.payments[:_MAX_PAYMENTS]
@@ -268,7 +275,7 @@ def answer_recurring(body: RecurringAnswerRequest, request: Request, conn: DbDep
     )
     if answer and (fault := rec.answer_fault(answer, today_ist())):
         raise HTTPException(status_code=400, detail=fault)
-    found = _found(request, conn, snapshot.book)
+    found = recurring_payments(request, conn, snapshot.book)
     series = next(
         (
             i for i in (*found.items, *found.maybe, *found.by_card, *found.stopped, *found.dismissed)

@@ -10,9 +10,8 @@ from dataclasses import dataclass
 
 from chavanni.core.analytics.income import compute_income, export_income_csv
 from chavanni.core.bank.display import masked
-from chavanni.core.bank.recurring import find_recurring
+from chavanni.core.bank.insurance import find_payments
 from chavanni.core.bank.schema import bank_tables_readable
-from chavanni.core.bank.store import load_recurring
 from chavanni.core.bank.summary import load_snapshot
 from chavanni.core.clock import today_ist
 from chavanni.core.ledger.cache import LedgerCache
@@ -97,8 +96,8 @@ def recurring_file(conn: sqlite3.Connection, pan: str | None, *, sample: bool) -
     ])
     if bank_tables_readable(conn):
         book = load_snapshot(conn, load_ledger(conn)).book
-        found = find_recurring(book, load_recurring(conn), today_ist())
-        names = {a.owner_id: a.owner_label for a in book.accounts}
+        found = find_payments(conn, book, today_ist())
+        names = book.family.labels | {a.owner_id: a.owner_label for a in book.accounts}
         owner = conn.execute("SELECT pan_id FROM pans WHERE pan = ?", (pan,)).fetchone() if pan else None
         for status, items in (
             ("current", found.items), ("maybe", found.maybe), ("maybe by card", found.by_card), ("stopped", found.stopped),

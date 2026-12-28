@@ -12,7 +12,7 @@ import {
   Settings,
   Upload,
 } from "../../../../components/ui/icons";
-import { HandCoins, Landmark, ListTodo, Repeat } from "../../../components/icons";
+import { HandCoins, Landmark, ListTodo, Repeat, ShieldCheck } from "../../../components/icons";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ASSET_BUCKETS, METAL_BUCKETS, topBucket, type AssetBucket } from "../../../lib/buckets";
 import { panOptionLabel } from "../../../../lib/pan";
@@ -40,6 +40,7 @@ export type NavTab =
   | "reconcile"
   | "bank"
   | "recurring"
+  | "insurance"
   | "loans"
   | "missing"
   | "overlap"
@@ -117,6 +118,7 @@ const NAV_GROUPS: Array<{
       { id: "reconcile", label: "Reconcile", shortLabel: "Reconcile", icon: ArrowLeftRight },
       { id: "bank", label: "Bank", shortLabel: "Bank", icon: Landmark },
       { id: "recurring", label: "Recurring", shortLabel: "Recurring", icon: Repeat },
+      { id: "insurance", label: "Insurance", shortLabel: "Insurance", icon: ShieldCheck },
       { id: "files", label: "Import & export", shortLabel: "Files", icon: Upload },
       // Temporary, with v2/pages/MissingPage.tsx.
       { id: "missing", label: "Missing files", shortLabel: "Missing", icon: ListTodo },
@@ -364,7 +366,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   );
 
   const mobilePrimaryTabs: NavTab[] = ["overview", "holdings", "health", "tax", "inbox"];
-  const mobileMoreTabs: NavTab[] = ["attention", "files", "reconcile", "bank", "recurring", "loans", "missing", "overlap", "settings"];
+  const mobileMoreTabs: NavTab[] = ["attention", "files", "reconcile", "bank", "recurring", "insurance", "loans", "missing", "overlap", "settings"];
 
   return (
     <div
