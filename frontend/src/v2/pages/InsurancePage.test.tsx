@@ -67,6 +67,20 @@ it("has all four sections, and says what is missing in an empty one", async () =
   expect(document.body.textContent).toContain("1,234");
 });
 
+it("shows the total and its parts in one card, by type or by person", async () => {
+  const cost = (yearly: string) => ({ monthly: "0.00", yearly, count: 1 });
+  served = { ...DATA, owners: [
+    { owner_id: "a", owner_label: "Asha", ...cost("6000.00") }, { owner_id: "b", owner_label: "Ravi", ...cost("3000.00") },
+  ] };
+  await show();
+  const card = screen.getByRole("group", { name: "Premiums a year" });
+  expect(card.textContent).toMatch(/9,000.*LIC.*9,000/);
+  expect(card.textContent).not.toContain("Ravi");
+  fireEvent.click(within(card).getByText("By person"));
+  expect(card.textContent).toMatch(/9,000.*Asha.*6,000.*Ravi.*3,000/);
+  expect(card.textContent).not.toContain("LIC");
+});
+
 it("says when a premium wasn't found, and believes a person who said it was paid", async () => {
   served = { ...DATA, policies: [
     policy({ insurer: "First Life", next_expected: null, due_unseen: "2026-01-17", standing: "missed" }),

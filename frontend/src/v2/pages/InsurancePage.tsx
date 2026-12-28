@@ -16,40 +16,52 @@ import { Payments } from "../components/insurance/Payments";
 import { Policies } from "../components/insurance/Policies";
 import { useRangedReport } from "../hooks/useRangedReport";
 
-const Costs: React.FC<{ title: string; costs: [string, string][]; privacy: boolean }> = ({ title, costs, privacy }) => (
-  <FigureCard label={title} className="h-full">
-    <dl className="space-y-1">
-      {costs.map(([name, yearly]) => (
-        <div key={name} className="flex flex-wrap items-baseline justify-between gap-x-3">
-          <dt>{name}</dt>
-          <dd className="font-semibold tabular-nums"><Rupees value={yearly} privacy={privacy} whole /></dd>
-        </div>
-      ))}
-    </dl>
-  </FigureCard>
-);
-
-/** What current policies cost a year: the same figure as Insurance on the Recurring page. */
-const Totals: React.FC<{ data: Insurance; owner: string; privacy: boolean }> = ({ data, owner, privacy }) => (
-  <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+/** What current policies cost a year, and what that is made of. The same figure as Insurance on the Recurring page. */
+const Total: React.FC<{ data: Insurance; owner: string; privacy: boolean }> = ({ data, owner, privacy }) => {
+  const [by, setBy] = useState<"type" | "person">("type");
+  const many = !owner && data.owners.length > 1;
+  const parts =
+    many && by === "person"
+      ? data.owners.map((o) => ({ name: o.owner_label, yearly: o.yearly }))
+      : data.types.map((t) => ({ name: typeLabel(t.type), yearly: t.yearly }));
+  return (
     <FigureCard
       strong
-      className="h-full"
+      className="max-w-2xl"
       label="Premiums a year"
       figure={
-        <div className="py-2 font-serif-display text-3xl font-semibold leading-none tracking-tight 2xl:text-4xl">
-          <Rupees value={data.total && data.total.yearly} privacy={privacy} whole />
+        <div className="space-y-2 py-2">
+          <div className="font-serif-display text-3xl font-semibold leading-none tracking-tight 2xl:text-4xl">
+            <Rupees value={data.total && data.total.yearly} privacy={privacy} whole />
+          </div>
+          <p className="text-sm">
+            {data.total === null ? "No policy with a known premium yet." : `${data.total.count} ${data.total.count === 1 ? "policy" : "policies"}, as counted in Recurring.`}
+          </p>
         </div>
       }
     >
-      <p className="text-sm text-ink-muted">
-        {data.total === null ? "No policy with a known premium yet." : `${data.total.count} ${data.total.count === 1 ? "policy" : "policies"}, as counted in Recurring.`}
-      </p>
+      {many && (
+        <SegmentedControl
+          label="Split by"
+          size="sm"
+          value={by}
+          onValueChange={setBy}
+          items={[{ value: "type", label: "By type" }, { value: "person", label: "By person" }]}
+        />
+      )}
+      {parts.length > 0 && (
+        <dl className="space-y-1 pt-1">
+          {parts.map((part) => (
+            <div key={part.name} className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <dt>{part.name}</dt>
+              <dd className="font-semibold tabular-nums"><Rupees value={part.yearly} privacy={privacy} whole /></dd>
+            </div>
+          ))}
+        </dl>
+      )}
     </FigureCard>
-    {data.types.length > 0 && <Costs title="By type" costs={data.types.map((t) => [typeLabel(t.type), t.yearly])} privacy={privacy} />}
-    {!owner && data.owners.length > 0 && <Costs title="By person" costs={data.owners.map((o) => [o.owner_label, o.yearly])} privacy={privacy} />}
-  </div>
-);
+  );
+};
 
 /** Every premium, claim and maturity payment in one place. Figures come from the server. */
 export const InsurancePage: React.FC<{
@@ -80,7 +92,7 @@ export const InsurancePage: React.FC<{
       {!data && !failed && <Card className="h-64 animate-pulse" aria-busy="true" />}
       {data && (
         <>
-          <Totals data={data} owner={owner} privacy={privacy} />
+          <Total data={data} owner={owner} privacy={privacy} />
           <NeedsType rows={data.needs_type} privacy={privacy} decisions={decisions} />
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <SegmentedControl<InsuranceType | "all">
