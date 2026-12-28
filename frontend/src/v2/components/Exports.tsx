@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import type { components } from "../../api/schema";
 import { buttonClass, Callout, Card, Select } from "../../components/ui";
 import { Download } from "../../components/ui/icons";
-import { useLoaded } from "../../hooks/useLoaded";
+import { useLoaded } from "../hooks/useLoaded";
 import { apiFetch } from "../../lib/api";
 import { downloadBlob, filenameFromDisposition } from "../../lib/download";
 import { panOptionLabel } from "../../lib/pan";

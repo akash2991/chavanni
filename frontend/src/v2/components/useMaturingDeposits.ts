@@ -1,5 +1,5 @@
 import type { components } from "../../api/schema";
-import { useLoaded } from "../../hooks/useLoaded";
+import { useLoaded } from "../hooks/useLoaded";
 import { apiJson } from "../../lib/api";
 
 type HoldingDto = components["schemas"]["HoldingDto"];

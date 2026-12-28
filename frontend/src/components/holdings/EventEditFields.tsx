@@ -1,9 +1,10 @@
 import React from "react";
-import { beforeEpfTaxableStart, takesTds, type EventFormValues } from "../../lib/eventEdit";
+import { beforeEpfTaxableStart, type EventFormValues } from "../../lib/eventEdit";
 import { eventTypeLabel } from "../../lib/labels";
 import { editEventTypesForKind } from "../../lib/manualAccounts";
 import { currencySymbol, manualFieldPlan } from "../../lib/manualEntry";
-import { EMPLOYER_VALUE_HELP, EMPLOYER_VALUE_LABEL, TDS_HELP, TDS_LABEL } from "../../lib/tax";
+import { EMPLOYER_VALUE_HELP, EMPLOYER_VALUE_LABEL } from "../../lib/tax";
+import { takesTds, TDS_HELP, TDS_LABEL } from "../../v2/lib/tds";
 import { Field, Input, Select } from "../ui";
 
 /** Shared transaction-edit form fields used by both the holding detail panel and the events table. */

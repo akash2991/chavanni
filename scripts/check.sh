@@ -60,7 +60,7 @@ build_frontend() {
 check_build_and_size() {
   build_frontend &&
     echo "==> Checking first-page JavaScript size..." &&
-    node scripts/check_frontend_size.mjs
+    node scripts/check_ui_sizes.mjs
 }
 
 # Run named lanes in parallel inside a subshell, buffering each lane's output so concurrent lanes
@@ -132,6 +132,8 @@ lane_hidden_errors() { uv run python scripts/check_hidden_errors.py; }
 lane_dead_frontend() { pnpm --dir frontend unused; }
 lane_typecheck() { pnpm --dir frontend typecheck; }
 lane_vitest() { pnpm --dir frontend test; }
+lane_vitest_copies() { pnpm --dir frontend exec vitest run -c vitest.adapted.config.ts; }
+lane_ui_upstream() { uv run python scripts/ui_upstream.py check; }
 lane_pytest_main() { CHAVANNI_SKIP_SPEED_TESTS=1 ./scripts/pytest.sh; }
 lane_playwright() { pnpm --dir frontend exec playwright test; }
 
@@ -149,6 +151,8 @@ check_static() {
     openapi check_openapi \
     typecheck lane_typecheck \
     vitest lane_vitest \
+    vitest-copies lane_vitest_copies \
+    ui-upstream lane_ui_upstream \
     build+size check_build_and_size
 }
 

@@ -1,0 +1,30 @@
+/* What upstream's stylesheet needs changed for our shell, which has no top bar on a wide window. */
+:root {
+  --cv-top-bar: 0px;
+}
+
+html {
+  scroll-padding-top: calc(var(--spacing) * 12);
+}
+
+@media (max-width: 767px) {
+  html {
+    scroll-padding-top: calc(var(--spacing) * 24);
+  }
+}
+
+@media (min-width: 768px) {
+  .cv-panel-slide {
+    top: var(--cv-top-bar);
+  }
+
+  /* The scrim behind the slide-over panel. */
+  [aria-hidden="true"]:has(+ .cv-panel-slide) {
+    top: 0;
+  }
+}
+
+/* Glaze's faintest text is too pale to read as "Choose a category". */
+html.glaze[data-look] [data-slot="select-value"][data-placeholder] {
+  color: var(--text-2);
+}

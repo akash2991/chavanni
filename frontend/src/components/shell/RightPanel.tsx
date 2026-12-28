@@ -96,7 +96,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
       <div
         aria-hidden="true"
         onClick={requestClose}
-        className="fixed inset-0 top-header md:top-0 z-(--z-scrim) bg-scrim min-[1440px]:hidden"
+        className="fixed inset-0 top-header z-(--z-scrim) bg-scrim min-[1440px]:hidden"
       />
       <aside
         ref={panelRef}
@@ -109,7 +109,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
           lastField.current = input;
           if (!startValues.current.has(input)) startValues.current.set(input, input.value);
         }}
-        className="cv-panel-slide fixed top-header md:top-(--cv-top-bar) bottom-0 right-0 z-(--z-panel) w-full sm:w-[448px] min-[1440px]:sticky min-[1440px]:top-[var(--cv-top-bar)] min-[1440px]:h-[calc(100vh-var(--cv-top-bar))] min-[1440px]:z-auto min-[1440px]:shrink-0 bg-surface-raised border-l border-rule-strong shadow-raised flex flex-col outline-none"
+        className="cv-panel-slide fixed top-header bottom-0 right-0 z-(--z-panel) w-full sm:w-[448px] min-[1440px]:sticky min-[1440px]:top-[var(--cv-top-bar,53px)] min-[1440px]:h-[calc(100vh-var(--cv-top-bar,53px))] min-[1440px]:z-auto min-[1440px]:shrink-0 bg-surface-raised border-l border-rule-strong shadow-raised flex flex-col outline-none"
       >
         <div className="flex items-start justify-between gap-3 px-4 py-3.5 border-b border-rule bg-surface/50 shrink-0">
           <div className="min-w-0">

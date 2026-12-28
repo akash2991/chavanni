@@ -27,12 +27,15 @@ export interface OverviewPageProps {
   selectedPeriod: string;
   onSelectPeriod: (period: string) => void;
   onNavigate: OverviewNavigate;
+  onOpenManual: () => void;
   sampleMode?: boolean;
   pluginsRefresh?: PluginsRefresh;
   launchMode?: "start" | "web";
   onOpenBackups?: () => void;
   onEnterSample: () => Promise<void> | void;
   onDismissNote: (noteKey: string, action: "dismiss" | "snooze") => void;
+  onSyncAll: () => void;
+  syncing: boolean;
 }
 
 export const OverviewPage: React.FC<OverviewPageProps> = ({
@@ -45,12 +48,15 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   selectedPeriod,
   onSelectPeriod,
   onNavigate,
+  onOpenManual,
   sampleMode = false,
   pluginsRefresh = null,
   launchMode = "web",
   onOpenBackups,
   onEnterSample,
   onDismissNote,
+  onSyncAll,
+  syncing,
 }) => {
   if (data.holdings_count === 0 && data.recent_events.length === 0) {
     const showSectionEmpty =
@@ -60,13 +66,20 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         {showSectionEmpty ? (
           <>
             <UpdateNotice />
-            <OverviewSectionEmpty data={data} bucket={bucket} />
+            <OverviewSectionEmpty
+              data={data}
+              bucket={bucket}
+              onNavigate={onNavigate}
+              onOpenManual={onOpenManual}
+            />
           </>
         ) : (
           <OverviewOnboarding
             data={data}
             launchMode={launchMode}
             onOpenBackups={onOpenBackups}
+            onNavigate={onNavigate}
+            onOpenManual={onOpenManual}
             onEnterSample={onEnterSample}
           />
         )}
@@ -86,7 +99,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       <OverviewHero
         data={data}
         privacy={privacy}
+        syncing={syncing}
+        sampleMode={sampleMode}
         onNavigate={onNavigate}
+        onSyncAll={onSyncAll}
       />
       <OverviewFreshness data={data} onNavigate={onNavigate} />
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_264px] gap-7 items-start">
@@ -103,7 +119,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             data={data}
             privacy={privacy}
             themeKey={themeKey}
-              />
+            syncing={syncing}
+            sampleMode={sampleMode}
+            onSyncAll={onSyncAll}
+          />
           <OverviewPluginCards
             cards={data.plugin_cards ?? []}
             refresh={pluginsRefresh}

@@ -2,7 +2,7 @@ import "./theme/fonts";
 import { CSPProvider } from "@base-ui/react/csp-provider";
 import React from "react";
 import ReactDOM from "react-dom/client";
-import { App } from "./App";
+import { App } from "./v2/ui";
 import "./styles/theme.css";
 import { prepareTheme } from "./theme/store";
 

@@ -57,8 +57,7 @@ function renderPage(
   pack?: { complete: boolean; count: number },
   changed: Partial<GainsResponse> = {},
   privacy = false,
-  onSaveResidency = vi.fn().mockResolvedValue(undefined),
-  pan = "ABCDE1234F"
+  onSaveResidency = vi.fn().mockResolvedValue(undefined)
 ) {
   const gains = { ...gainsWithExemptionOrder(shown), ...changed };
   if (pack) {
@@ -68,7 +67,7 @@ function renderPage(
   return render(
     <TaxPage
       pans={[
-        { pan_id: "p1", pan, label: "Asha Example", is_primary: true },
+        { pan_id: "p1", pan: "ABCDE1234F", label: "Asha Example", is_primary: true },
       ]}
       selectedPan="p1"
       onSelectPan={vi.fn()}
@@ -242,12 +241,50 @@ describe("TaxPage sales needing details", () => {
   });
 });
 
-describe("a HUF's tax", () => {
-  it("warns that the figures follow the rules for individuals", () => {
-    renderPage(false).unmount();
-    expect(screen.queryByText("HUF tax isn't supported")).toBeNull();
-    // The 4th letter of a HUF's PAN is H.
-    renderPage(false, undefined, {}, false, undefined, "ABCDE1234F".replace("D", "H"));
-    expect(screen.getByText("HUF tax isn't supported")).toBeTruthy();
+describe("TaxPage tax pack download", () => {
+  it("shows Download tax pack with a Complete line and a safe PAN-id link", () => {
+    renderPage(false, { complete: true, count: 0 });
+    const link = screen.getByRole("link", { name: /Download tax pack/ });
+    expect(link.getAttribute("href")).toBe("/api/tax-pack.zip?fy=2024-25&pan_id=p1");
+    expect(screen.getByTestId("tax-pack-status").textContent).toBe("Complete");
+    expect(link.getAttribute("href")).not.toContain("ABCDE1234F");
+  });
+
+  it("still allows download and shows Incomplete with the count", () => {
+    renderPage(false, { complete: false, count: 2 });
+    const link = screen.getByRole("link", { name: /Download tax pack/ });
+    expect(link.getAttribute("href")).toBe("/api/tax-pack.zip?fy=2024-25&pan_id=p1");
+    expect(screen.getByTestId("tax-pack-status").textContent).toBe(
+      "Incomplete: 2 things missing"
+    );
+  });
+});
+
+describe("TaxPage tax pack error and accessibility", () => {
+  it("ties the status line to the download link with aria-describedby", () => {
+    renderPage(false, { complete: true, count: 0 });
+    const link = screen.getByRole("link", { name: /Download tax pack/ });
+    expect(link.getAttribute("aria-describedby")).toBe("tax-pack-status");
+    expect(screen.getByTestId("tax-pack-status").id).toBe("tax-pack-status");
+  });
+
+  it("stays on the page and shows the app's normal error message when the download fails", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ detail: "Could not build the tax pack." }), {
+        status: 500,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+    try {
+      const user = userEvent.setup();
+      renderPage(false, { complete: true, count: 0 });
+      const link = screen.getByRole("link", { name: /Download tax pack/ });
+      await user.click(link);
+      await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Could not build the tax pack."));
+      expect(screen.getByRole("link", { name: /Download tax pack/ })).toBeTruthy();
+      expect(window.location.pathname).not.toContain("tax-pack");
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import type { components } from "../../../api/schema";
-import { Rupees } from "../../../components/bank/bankShared";
+import { Rupees } from "./bankShared";
 import { Card, cx } from "../../../components/ui";
 import { ChevronDown } from "../../../components/ui/icons";
 import { formatDayMonth } from "../../../lib/istDate";

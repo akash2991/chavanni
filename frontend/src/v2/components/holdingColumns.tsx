@@ -1,9 +1,9 @@
 import React from "react";
 import { InfoTip } from "../../components/common/InfoTip";
-import { DualMoney, FxRateNote } from "../../components/money/DualMoney";
+import { DualMoney, FxRateNote } from "./money/DualMoney";
 import { Money, ReturnBadge } from "../../components/money/Money";
 import { formatUnits } from "../../lib/units";
-import type { CurrencyView } from "../../lib/currency";
+import type { CurrencyView } from "../lib/currency";
 import { missingFigureNeed } from "../../lib/holdingsPanel";
 import { formatDayMonth } from "../../lib/istDate";
 import { maskInrText } from "../../lib/privacy";

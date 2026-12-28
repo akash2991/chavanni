@@ -1,12 +1,9 @@
-import { holdingName } from "../../lib/holdingName";
 import React, { useEffect, useContext, useMemo, useRef, useState } from "react";
 import type { components } from "../../api/schema";
 import type { Shortfall } from "../../lib/api";
 import { eventFormValues, type EventEditPayload, type EventFormValues } from "../../lib/eventEdit";
-import { KeepsCurrency } from "../money/CurrencySwitch";
 import type { QualityLike } from "../../lib/quality";
 import { QualityUiContext } from "../common/QualityBadge";
-import { UsWallet } from "../../v2/components/UsWallet";
 import { RightPanel } from "../shell/RightPanel";
 import { CorporateActions } from "./CorporateActions";
 import { CostEntryForm } from "./CostEntryForm";
@@ -328,29 +325,18 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
     <QualityUiContext.Provider value={panelQualityUi}>
     <RightPanel
       open={detail !== null}
-      title={detail ? holdingName(detail.holding) : ""}
+      title={detail?.holding.name || ""}
       subtitle={
         detail
-          ? detail.holding.us_wallet
-            ? "Dollar cash at your broker"
-            : `${detail.holding.full_name || instrumentKindLabel(detail.holding.kind)} · ${
-                detail.holding.isin || detail.holding.ticker || "Manual"
-              }`
+          ? `${instrumentKindLabel(detail.holding.kind)} · ${
+              detail.holding.isin || detail.holding.ticker || "Manual"
+            }`
           : undefined
       }
       onClose={onClose}
       returnFocusKey={returnFocusKey}
     >
-      {detail?.holding.us_wallet && (
-        <UsWallet
-          panId={selectedPan ?? ""}
-          bucket="all"
-          refreshToken={detail}
-          privacy={privacy}
-          instrumentId={detail.holding.instrument_id}
-        />
-      )}
-      {detail && !detail.holding.us_wallet && (
+      {detail && (
         <div className="space-y-4 text-base">
           <HoldingDetailSummary
             detail={detail}
@@ -386,32 +372,30 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
 
           <HoldingDetailPriceChart detail={detail} privacy={privacy} themeKey={themeKey} />
 
-          <KeepsCurrency>
-            <CorporateActions
-              instrumentId={detail.holding.instrument_id}
-              actions={detail.corporate_actions}
-              canAdd={
-                detail.holding.kind === "equity" ||
-                detail.holding.kind === "etf" ||
-                detail.holding.kind === "mutual_fund"
-              }
-              wholeUnits={
-                (detail.holding.kind === "equity" || detail.holding.kind === "etf") &&
-                (detail.holding.currency || "INR").toUpperCase() === "INR"
-              }
-              allotmentLeadDays={allotmentLeadDays}
-              selectedPan={selectedPan}
-              privacy={privacy}
-              bonusCreditPrefills={detail.bonus_credit_prefills ?? []}
-              bonusCreditNotes={detail.bonus_credit_notes ?? []}
-              openBonusCreditDate={openBonusCreditDate ?? panelBonusCreditDate}
-              onOpenedBonusCredit={() => {
-                setPanelBonusCreditDate(null);
-                onOpenedBonusCredit?.();
-              }}
-              onChanged={onCorporateActionsChanged}
-            />
-          </KeepsCurrency>
+          <CorporateActions
+            instrumentId={detail.holding.instrument_id}
+            actions={detail.corporate_actions}
+            canAdd={
+              detail.holding.kind === "equity" ||
+              detail.holding.kind === "etf" ||
+              detail.holding.kind === "mutual_fund"
+            }
+            wholeUnits={
+              (detail.holding.kind === "equity" || detail.holding.kind === "etf") &&
+              (detail.holding.currency || "INR").toUpperCase() === "INR"
+            }
+            allotmentLeadDays={allotmentLeadDays}
+            selectedPan={selectedPan}
+            privacy={privacy}
+            bonusCreditPrefills={detail.bonus_credit_prefills ?? []}
+            bonusCreditNotes={detail.bonus_credit_notes ?? []}
+            openBonusCreditDate={openBonusCreditDate ?? panelBonusCreditDate}
+            onOpenedBonusCredit={() => {
+              setPanelBonusCreditDate(null);
+              onOpenedBonusCredit?.();
+            }}
+            onChanged={onCorporateActionsChanged}
+          />
 
           <HoldingDetailLots
             detail={detail}

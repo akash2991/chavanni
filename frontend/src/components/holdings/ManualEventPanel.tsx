@@ -3,7 +3,6 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { components } from "../../api/schema";
 import { ApiError, apiFetch, type Shortfall } from "../../lib/api";
 import { todayIst } from "../../lib/istDate";
-import { takesTds } from "../../lib/eventEdit";
 import { makeSaveKey } from "../../lib/saveKey";
 import { ShortfallNotice } from "../common/ShortfallNotice";
 import { RightPanel } from "../shell/RightPanel";
@@ -12,7 +11,6 @@ import {
   canRepeatMonthly,
   catalogSearchPlaceholder,
   INR_ONLY_KINDS,
-  kindAndType,
   manualFieldPlan,
   manualPanelTitle,
   showsInstrumentIdentifiers,
@@ -20,6 +18,8 @@ import {
   submittedQuantity,
   supportsCatalogSearch,
 } from "../../lib/manualEntry";
+import { kindAndType } from "../../v2/lib/assetTypes";
+import { takesTds } from "../../v2/lib/tds";
 import { MAX_REPEATS, monthlyDates, monthOf } from "../../lib/monthly";
 import { ManualEventFields, type ManualFormState } from "./ManualEventFields";
 import { Button, Callout, Field, Input } from "../ui";

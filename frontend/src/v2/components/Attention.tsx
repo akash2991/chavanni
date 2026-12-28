@@ -3,7 +3,7 @@ import type { components } from "../../api/schema";
 import { QualityUiContext } from "../../components/common/QualityBadge";
 import { Money } from "../../components/money/Money";
 import { Button, Card } from "../../components/ui";
-import { useLoaded } from "../../hooks/useLoaded";
+import { useLoaded } from "../hooks/useLoaded";
 import { formatDayMonth } from "../../lib/istDate";
 import { useMaturingDeposits } from "./useMaturingDeposits";
 

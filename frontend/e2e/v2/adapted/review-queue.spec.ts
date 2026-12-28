@@ -1,0 +1,401 @@
+import type { Page } from "@playwright/test";
+import {
+  disposeServer,
+  expect,
+  signInWithCreateSession,
+  startServer,
+  test,
+  type AppServer,
+} from "../fixtures";
+import { addAxeFailures, addOverflowFailures } from "../uiChecks";
+
+let server: AppServer;
+
+test.beforeAll(async () => {
+  server = await startServer({ dataset: "one_pan" });
+});
+
+test.afterAll(async () => {
+  if (!server) return;
+  try {
+    server.assertNoOutside("during the review queue browser test");
+  } finally {
+    await disposeServer(server);
+  }
+});
+
+async function mcpCall(
+  baseUrl: string,
+  token: string,
+  name: string,
+  argumentsObj: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  const res = await fetch(`${baseUrl}/mcp/`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name, arguments: argumentsObj },
+    }),
+  });
+  expect(res.status).toBe(200);
+  const body = (await res.json()) as {
+    result: { isError?: boolean; structuredContent?: Record<string, unknown>; content?: Array<{ text: string }> };
+  };
+  expect(body.result.isError).toBeFalsy();
+  return body.result.structuredContent ?? JSON.parse(body.result.content?.[0]?.text ?? "{}");
+}
+
+async function runAxeLightAndDark(page: Page, label: string): Promise<void> {
+  const failures: string[] = [];
+  await addAxeFailures(page, `${label} (light)`, failures);
+
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  await addAxeFailures(page, `${label} (dark)`, failures);
+
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "light";
+  });
+  expect(failures).toEqual([]);
+}
+
+test("agent submits statement & corporate action via MCP, owner reviews, approves, undoes, and manages tokens", async ({
+  page,
+}) => {
+  await signInWithCreateSession(server, page.context());
+  await page.goto(`${server.url}/#settings?tab=mcp`);
+
+  // 1) Create an AI agent token in Settings -> Connected apps & AI
+  await expect(page.getByRole("tab", { name: "Connected apps & AI" })).toBeVisible();
+  await page.getByPlaceholder(/Client name/i).fill("E2E AI Agent");
+  await page.getByLabel(/AI agent/).check();
+  await page.getByRole("button", { name: "Create token" }).click();
+  const tokenBox = page.locator("div.font-mono-code.select-all");
+  await expect(tokenBox).toBeVisible();
+  const rawToken = (await tokenBox.innerText()).trim();
+  expect(rawToken).toMatch(/^chv_/);
+
+  // 2) Submit a statement-v1 with closing snapshot via HTTP MCP
+  const receipt = await mcpCall(server.url, rawToken, "submit_statement", {
+    title: "E2E Agent PPFAS",
+    retry_key: "e2e-stmt-1",
+    statement: {
+      format: "statement-v1",
+      events: [
+        {
+          account: "E2E-CUSTOM-1",
+          institution: "Vault",
+          kind: "custom",
+          name: "E2E Custom Asset",
+          event_type: "BUY",
+          trade_date: "2024-06-15",
+          quantity: "100",
+          price: "75.00",
+          amount: "7500.00",
+        },
+      ],
+      snapshots: [
+        {
+          account: "E2E-CUSTOM-1",
+          institution: "Vault",
+          kind: "custom",
+          name: "E2E Custom Asset",
+          as_of: "2024-06-30",
+          reported_units: "100",
+          reported_value: "7600.00",
+        },
+      ],
+    },
+  });
+  expect(receipt.state).toBe("queued");
+
+  // 3) Open Inbox -> defaults to To review (1) AND left-rail Inbox badge shows 1 item to review
+  await page.goto(`${server.url}/#inbox`);
+  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /To review \(1\)/ })).toBeVisible();
+  const inboxNavBtn = page
+    .getByRole("navigation", { name: "Primary" })
+    .getByRole("button", { name: /Inbox/ });
+  await expect(inboxNavBtn).toHaveAttribute("title", /1 item to review/);
+  await expect(page.getByText("E2E Agent PPFAS").first()).toBeVisible();
+  await expect(page.getByText("Transcribed by an agent")).toBeVisible();
+
+  await runAxeLightAndDark(page, "Inbox To review");
+
+  // Confirm account owner PAN if requested, then approve the statement
+  const panSelect = page.getByLabel(/PAN for /);
+  if (await panSelect.isVisible()) {
+    await panSelect.selectOption({ index: 1 });
+  }
+  const approveBtn = page.getByRole("button", { name: "Approve" });
+  await expect(approveBtn).toBeEnabled();
+  await approveBtn.click();
+  await expect(page.getByRole("status").filter({ hasText: /Approved/ })).toBeVisible();
+  await expect(inboxNavBtn).not.toHaveAttribute("title", /to review/);
+
+  // Check History shows Transcribed by an agent badge
+  await page.getByRole("tab", { name: /^History \(/ }).click();
+  await expect(page.getByText("Transcribed by an agent")).toBeVisible();
+
+  // Check Reconcile shows Transcribed by an agent badge
+  await page.goto(`${server.url}/#reconcile?view=units`);
+  await expect(page.getByText("Transcribed by an agent").filter({ visible: true })).toHaveCount(1);
+
+  // Legacy #inbox?tab=jobs AND cold-load /inbox?tab=jobs redirect cleanly to Settings -> Sync & Backups and survive reload
+  await page.goto(`${server.url}/#inbox?tab=jobs`);
+  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+  await expect(page).toHaveURL(/#settings\?tab=system/);
+
+  await page.goto(`${server.url}/inbox?tab=jobs&job=sync-mf-portfolios`);
+  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+  await expect(page).toHaveURL(/#settings\?tab=system&job=sync-mf-portfolios/);
+  await page.reload();
+  await expect(page).toHaveURL(/#settings\?tab=system&job=sync-mf-portfolios/);
+
+  // Switching to Connected apps & AI clears job= and persists #settings?tab=mcp across reload
+  await page.getByRole("tab", { name: "Connected apps & AI" }).click();
+  await expect(page).toHaveURL(/#settings\?tab=mcp$/);
+  await page.reload();
+  await expect(page).toHaveURL(/#settings\?tab=mcp$/);
+
+  await page.getByRole("button", { name: "Pause" }).first().click();
+  await expect(page.getByText("Paused", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Resume" }).first().click();
+  await expect(page.getByText("Active", { exact: true })).toBeVisible();
+
+  // 4) Bulk transaction edits & deletions via MCP -> Review in Inbox -> untick -> approve -> undo
+  const eventsRes = await mcpCall(server.url, rawToken, "list_events", { limit: 20 });
+  const eventsList = eventsRes.rows as Array<Record<string, unknown>>;
+  const buyEvents = eventsList.filter((e) => e.event_type === "BUY");
+  expect(buyEvents.length).toBeGreaterThanOrEqual(2);
+  const ev1 = buyEvents[0];
+  const ev2 = buyEvents[1];
+
+  const bulkReceipt = await mcpCall(server.url, rawToken, "propose_transaction_changes", {
+    title: "E2E Bulk Fee Fix",
+    retry_key: "e2e-bulk-1",
+    changes: [
+      {
+        op: "transaction_edit",
+        event_id: ev1.id,
+        expected: {
+          event_type: ev1.event_type,
+          trade_date: ev1.trade_date,
+          quantity: ev1.exact_quantity,
+          price: ev1.exact_price,
+          amount: ev1.exact_amount,
+          fees: ev1.exact_fees,
+        },
+        changes: { fees: "19.50" },
+        reason: "Add contract note brokerage",
+      },
+      {
+        op: "transaction_edit",
+        event_id: ev2.id,
+        expected: {
+          event_type: ev2.event_type,
+          trade_date: ev2.trade_date,
+          quantity: ev2.exact_quantity,
+          price: ev2.exact_price,
+          amount: ev2.exact_amount,
+          fees: ev2.exact_fees,
+        },
+        changes: { fees: "15.00" },
+        reason: "Add contract note brokerage",
+      },
+    ],
+  });
+  expect(bulkReceipt.state).toBe("queued");
+
+  await page.goto(`${server.url}/#inbox`);
+  await expect(page.getByText("E2E Bulk Fee Fix").first()).toBeVisible();
+  await expect(page.getByText("Proposed edits (2)")).toBeVisible();
+  await runAxeLightAndDark(page, "Inbox Bulk Transaction Review");
+
+  // Untick second row, approve first row, then undo cleanly
+  await page.getByLabel(`Include edit for transaction #${ev2.id}`).uncheck();
+  await expect(page.getByText("Skipped")).toBeVisible();
+  await page.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /Approved/ })).toBeVisible();
+  await expect(page.getByText(/Edited 1 · Deleted 0 · Skipped 1/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /Undid/ })).toBeVisible();
+});
+
+test("on a phone, results and the opened item are on the screen", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInWithCreateSession(server, page.context());
+
+  // The new token is shown only once, so it must not appear below the screen.
+  await page.goto(`${server.url}/#settings?tab=mcp`);
+  await page.getByPlaceholder(/Client name/i).fill("Phone agent");
+  await page.getByLabel(/AI agent/).check();
+  await page.getByRole("button", { name: "Create token" }).click();
+  const newToken = page.getByRole("group", { name: /Your new token/ });
+  await expect(newToken).toBeInViewport({ ratio: 1 });
+  await expect(newToken).toBeFocused();
+  const token = (await newToken.locator(".select-all").innerText()).trim();
+
+  for (let i = 1; i <= 8; i += 1) {
+    await mcpCall(server.url, token, "submit_statement", {
+      title: `Phone item ${i}`,
+      retry_key: `phone-${i}`,
+      statement: {
+        format: "statement-v1",
+        events: [
+          {
+            account: "E2E-PHONE-1",
+            institution: "Vault",
+            kind: "custom",
+            name: `Phone asset ${i}`,
+            event_type: "BUY",
+            trade_date: "2024-06-15",
+            quantity: "1",
+            price: "10.00",
+            amount: "10.00",
+          },
+        ],
+      },
+    });
+  }
+
+  await page.goto(`${server.url}/#inbox`);
+  await page.getByRole("button", { name: /Phone item 2/ }).click();
+  await expect(page.getByRole("heading", { name: "Phone item 2" })).toBeInViewport();
+  const panSelect = page.getByLabel(/PAN for /);
+  if (await panSelect.isVisible()) await panSelect.selectOption({ index: 1 });
+  const approve = page.getByRole("button", { name: "Approve" });
+  await expect(approve).toBeEnabled();
+  await approve.click();
+  await expect(page.getByRole("status").filter({ hasText: /Approved/ })).toBeInViewport({ ratio: 1 });
+  await page.getByRole("button", { name: "Dismiss message" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /Approved/ })).toHaveCount(0);
+
+  // Back returns to the list, and leaves the Inbox open.
+  await page.goBack();
+  await expect(page.getByRole("complementary", { name: "Resolved request" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Phone item 3/ })).toBeInViewport();
+
+  // However long a title is, the whole of it shows and Approve stays on the screen.
+  const long = "Trades for November and December from both demat accounts, sent again after the broker corrected two prices";
+  await mcpCall(server.url, token, "submit_statement", {
+    title: long,
+    retry_key: "phone-long",
+    statement: {
+      format: "statement-v1",
+      events: [
+        {
+          account: "E2E-PHONE-1",
+          institution: "Vault",
+          kind: "custom",
+          name: "Phone asset 9",
+          event_type: "BUY",
+          trade_date: "2024-06-15",
+          quantity: "1",
+          price: "10.00",
+          amount: "10.00",
+        },
+      ],
+    },
+  });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.reload();
+  await page.getByRole("button", { name: new RegExp(long) }).click();
+  await expect(page.getByRole("heading", { name: long })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: "Approve" })).toBeInViewport({ ratio: 1 });
+  const failures: string[] = [];
+  await addOverflowFailures(page, "a request with a long title at 320px", failures);
+  expect(failures).toEqual([]);
+
+  // On a wide screen the same title takes no more room than a short one.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const approveTop = async (name: string | RegExp) => {
+    await page.getByRole("button", { name }).click();
+    await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
+    return (await page.getByRole("button", { name: "Approve" }).boundingBox())!.y;
+  };
+  expect(await approveTop(new RegExp(long))).toBe(await approveTop(/Phone item 3/));
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  // A value that a plugin refuses is explained where the owner is looking.
+  await page.goto(`${server.url}/#settings?tab=extensions`);
+  await page
+    .getByTestId("plugin-row-goal_projection")
+    .getByRole("button", { name: /^Settings$/ })
+    .click();
+  await page.getByLabel(/Horizon/).fill("41");
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: /at most 40/ })).toBeInViewport({ ratio: 1 });
+});
+
+/** Imports a made-up RSU vest and queues a change of its employer value. */
+const QUEUE_EMPLOYER_VALUE_EDIT = `
+import hashlib, json
+from chavanni.core.config import Config
+from chavanni.core.db.connect import connect_rw, write_tx
+from chavanni.core.ingest.pipeline import commit_import, preview_import
+from chavanni.core.review_queue import enqueue_transaction_change_set
+
+cfg = Config.load()
+conn = connect_rw(cfg.db_path)
+with write_tx(conn):
+    conn.execute("INSERT INTO pans (pan, label, is_primary, created_at, pan_id) "
+                 "VALUES ('ABCDE1234F', 'Person A', 1, '2026-01-01', 'pan_a')")
+vest = {"account": "STOCK-1", "pan": "ABCDE1234F", "institution": "Demo Broker US", "kind": "equity",
+        "ticker": "ACME", "name": "Acme Corp", "currency": "USD", "event_type": "RSU_VEST",
+        "trade_date": "2025-05-15", "quantity": "6", "price": "100.00", "amount": "600.00",
+        "vested_shares": "10", "withheld_shares": "4", "salary_tax_withheld": "400",
+        "employer_tax_inr_per_share": "5621.3", "grant_number": "GRANT-2024-000123",
+        "vest_date": "2025-05-15", "vest_period": "1"}
+raw = json.dumps({"format": "statement-v1", "events": [vest]}).encode()
+(cfg.imports_dir / hashlib.sha256(raw).hexdigest()).write_bytes(raw)
+commit_import(conn, cfg, preview_import(conn, raw, "vest.statement-v1.json"), raw)
+row = conn.execute("SELECT * FROM ledger_events").fetchone()
+fields = ("event_type", "trade_date", "quantity", "price", "amount", "fees")
+edit = {"op": "transaction_edit", "event_id": row["id"], "expected": {f: row[f] for f in fields},
+        "changes": {"employer_tax_inr_per_share": "5732.75"}}
+enqueue_transaction_change_set(conn, changes=[edit], producer="mcp_stdio",
+                               producer_label="Demo app", title="RSU employer value")
+conn.close()
+`;
+
+test("a long field of a proposed edit wraps on a 360px phone, in every theme", async ({ page }) => {
+  test.setTimeout(90_000);
+  const phone = await startServer({ dataset: "empty" });
+  try {
+    phone.runPython(["-c", QUEUE_EMPLOYER_VALUE_EDIT]);
+    await page.setViewportSize({ width: 360, height: 800 });
+    await signInWithCreateSession(phone, page.context());
+    await page.goto(`${phone.url}/#inbox`);
+    await page.getByRole("tab", { name: /To review/ }).click();
+    await page.getByRole("button", { name: /RSU employer value/ }).click();
+    const failures: string[] = [];
+    // A reload keeps the request open.
+    for (const look of ["passbook", "graphite", "contrast", "quartz", "glaze", "lime", "sodium"]) {
+      await page.evaluate((l) => localStorage.setItem("chavanni_look", l), look);
+      await page.reload();
+      await expect(page.locator("html")).toHaveAttribute("data-look", look);
+      const edits = page.getByRole("region", { name: "Proposed edits" });
+      await expect(edits.getByText("Employer tax per share")).toBeVisible();
+      const privacy = page.getByRole("button", { name: /^(Privacy|Masked)/ }).first();
+      for (const masked of [false, true]) {
+        if ((await privacy.getAttribute("aria-pressed")) !== String(masked)) await privacy.click();
+        await expect(edits).toContainText(masked ? /₹ •••••\s*→\s*₹ •••••/ : /5,621\.3\s*→\s*5,732\.75/);
+        await addOverflowFailures(page, `${look}, privacy ${masked ? "on" : "off"}`, failures);
+      }
+    }
+    expect(failures).toEqual([]);
+    phone.assertNoOutside("during the phone review check");
+  } finally {
+    await disposeServer(phone);
+  }
+});

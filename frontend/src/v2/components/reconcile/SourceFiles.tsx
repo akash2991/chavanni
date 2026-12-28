@@ -1,19 +1,19 @@
 import React, { useState } from "react";
 import type { components } from "../../../api/schema";
-import { useLoaded } from "../../../hooks/useLoaded";
+import { useLoaded } from "../../hooks/useLoaded";
 import { apiJson } from "../../../lib/api";
 import { formatDayMonth } from "../../../lib/istDate";
 import { screenText } from "../../../lib/privacy";
 import { sourceKindLabel } from "../../../lib/sourceLabels";
-import { errorText, Rupees } from "../../../components/bank/bankShared";
+import { errorText, Rupees } from "../bank/bankShared";
 import { EmptyState } from "../../../components/common/EmptyState";
-import { LoadError } from "../../../components/common/LoadError";
-import { OriginalFileButton } from "../../../components/sources/OriginalFile";
+import { LoadError } from "../LoadError";
+import { OriginalFileButton } from "../sources/OriginalFile";
 import { FigureCard } from "../FigureCard";
 import { Pager } from "../Pager";
 import { Fold } from "./Fold";
 import { Badge, Button, Callout, Card } from "../../../components/ui";
-import { FilesLink } from "../../../components/common/FilesLink";
+import { FilesLink } from "../FilesLink";
 
 type Report = components["schemas"]["SourceFilesResponse"];
 type SourceFile = Report["files"][number];

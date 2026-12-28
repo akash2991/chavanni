@@ -3,13 +3,13 @@ import type { components } from "../../api/schema";
 import { ImportStatements } from "../components/bank/ImportStatements";
 import type { BankOverview } from "../components/bank/bankText";
 import { Exports, type ExportsProps } from "../components/Exports";
-import { LoadError } from "../../components/common/LoadError";
-import { KeepsCurrency } from "../../components/money/CurrencySwitch";
-import NpsPanel from "../../components/nps/NpsPanel";
+import { LoadError } from "../components/LoadError";
+import { KeepsCurrency } from "../components/money/CurrencySwitch";
+import NpsPanel from "../adapted/components/nps/NpsPanel";
 import { Button, Callout, Card, Tabs } from "../../components/ui";
 import { Plus } from "../../components/ui/icons";
-import { useLoaded } from "../../hooks/useLoaded";
-import type { FilesTab } from "../../lib/filesPage";
+import { useLoaded } from "../hooks/useLoaded";
+import type { FilesTab } from "../lib/filesPage";
 
 export interface FilesPageProps extends Omit<ExportsProps, "pans"> {
   pans: components["schemas"]["PanDto"][];

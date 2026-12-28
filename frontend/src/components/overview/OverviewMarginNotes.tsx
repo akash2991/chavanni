@@ -13,7 +13,7 @@ export const OverviewMarginNotes: React.FC<{
   onDismissNote: (noteKey: string, action: "dismiss" | "snooze") => void;
   onNavigate: OverviewNavigate;
 }> = ({ data, privacy, onDismissNote, onNavigate }) => (
-  <aside aria-label="Margin notes" className="xl:sticky xl:top-[calc(var(--cv-top-bar)+var(--spacing)*4)]">
+  <aside aria-label="Margin notes" className="xl:sticky xl:top-[calc(var(--spacing-header)+var(--spacing)*4)]">
     <div className="flex items-baseline justify-between border-b border-ink pb-1.5">
       <h2 className="font-label text-2xs font-semibold label-case tracking-label text-ink-muted">
         Worth knowing
@@ -71,7 +71,7 @@ export const OverviewMarginNotes: React.FC<{
                 } else if (note.link_path.startsWith("/overlap")) {
                   onNavigate("overlap");
                 } else if (note.link_path.startsWith("/inbox")) {
-                  onNavigate("inbox", { inboxTab: "upload" });
+                  onNavigate("inbox");
                 } else {
                   onNavigate("holdings");
                 }

@@ -25,7 +25,7 @@ const holding = (id: number, name: string) => ({
   instrument_id: id,
   name,
   units: "1",
-  bucket: "india_stocks",
+  bucket: "stocks",
 });
 
 const params = (overrides: Partial<Parameters<typeof useLedgerData>[0]> = {}) => ({
@@ -65,7 +65,7 @@ function mockResponses(overrides: { holdings?: (url: string) => Promise<unknown>
     if (url.startsWith("/api/holdings/summary")) return {};
     if (url.startsWith("/api/holdings")) {
       if (overrides.holdings) return overrides.holdings(url);
-      return url.includes("bucket=india_stocks")
+      return url.includes("bucket=stocks")
         ? [holding(2, "Stock")]
         : [holding(1, "Fund"), holding(2, "Stock")];
     }
@@ -159,7 +159,7 @@ describe("useLedgerData scoped cache", () => {
       requests.filter((url) => url.startsWith("/api/holdings?")).length;
     const afterAll = allRequests();
 
-    rerender(params({ selectedBucket: "india_stocks" }));
+    rerender(params({ selectedBucket: "stocks" }));
     await waitFor(() => expect(result.current.holdings).toHaveLength(1));
     expect(result.current.tabDataStaleForChoice).toBe(false);
 
@@ -217,7 +217,7 @@ describe("useLedgerData scoped cache", () => {
     const stocks = deferred<unknown[]>();
     const requests = mockResponses({
       holdings: async (url) =>
-        url.includes("bucket=india_stocks")
+        url.includes("bucket=stocks")
           ? stocks.promise
           : [holding(1, "Fund"), holding(2, "Stock")],
     });
@@ -226,7 +226,7 @@ describe("useLedgerData scoped cache", () => {
     });
     await waitFor(() => expect(result.current.holdings).toHaveLength(2));
 
-    rerender(params({ selectedBucket: "india_stocks" }));
+    rerender(params({ selectedBucket: "stocks" }));
     await waitFor(() =>
       expect(requests.filter((url) => url.startsWith("/api/holdings?")).length).toBe(2)
     );
@@ -249,7 +249,7 @@ describe("useLedgerData scoped cache", () => {
     expect(allCount()).toBe(1);
 
     act(() => result.current.resetData());
-    rerender(params({ selectedBucket: "india_stocks" }));
+    rerender(params({ selectedBucket: "stocks" }));
     await waitFor(() => expect(result.current.holdings).toHaveLength(1));
     rerender(params({ selectedBucket: "all" }));
     await waitFor(() => expect(result.current.holdings).toHaveLength(2));
@@ -353,7 +353,7 @@ describe("useLedgerData scoped cache", () => {
     await waitFor(
       () =>
         expect(
-          requests.some((url) => url.startsWith("/api/holdings?") && url.includes("bucket=us_stocks"))
+          requests.some((url) => url.startsWith("/api/holdings?") && url.includes("bucket=etfs"))
         ).toBe(true),
       { timeout: 2000 }
     );
@@ -363,12 +363,12 @@ describe("useLedgerData scoped cache", () => {
 
     const stocksHoldingRequests = () =>
       requests.filter(
-        (url) => url.startsWith("/api/holdings?") && url.includes("bucket=india_stocks")
+        (url) => url.startsWith("/api/holdings?") && url.includes("bucket=stocks")
       ).length;
     const before = stocksHoldingRequests();
-    rerender(params({ selectedBucket: "india_stocks" }));
+    rerender(params({ selectedBucket: "stocks" }));
     await waitFor(() =>
-      expect(result.current.holdings.map((h) => h.name)).toEqual(["Fund-india_stocks"])
+      expect(result.current.holdings.map((h) => h.name)).toEqual(["Fund-stocks"])
     );
     expect(stocksHoldingRequests()).toBe(before);
   });
@@ -558,7 +558,7 @@ describe("useLedgerData scoped cache", () => {
       if (url.startsWith("/api/data-health")) return { scope: "Family" };
       if (url.startsWith("/api/holdings/summary")) return {};
       if (url.startsWith("/api/holdings")) {
-        if (url.includes("bucket=india_stocks")) {
+        if (url.includes("bucket=stocks")) {
           init?.signal?.addEventListener("abort", () => {
             aborted = true;
             const err = new Error("aborted");
@@ -580,11 +580,11 @@ describe("useLedgerData scoped cache", () => {
     await waitFor(() => expect(result.current.holdings).toHaveLength(1));
     const stocksHoldingRequests = () =>
       requests.filter(
-        (url) => url.startsWith("/api/holdings?") && url.includes("bucket=india_stocks")
+        (url) => url.startsWith("/api/holdings?") && url.includes("bucket=stocks")
       ).length;
     await waitFor(() => expect(stocksHoldingRequests()).toBe(1), { timeout: 2000 });
 
-    rerender(params({ selectedBucket: "india_stocks" }));
+    rerender(params({ selectedBucket: "stocks" }));
     await waitFor(() => expect(result.current.tabLoading).toBe(true));
     // The active load joined the prefetch instead of issuing another request.
     expect(stocksHoldingRequests()).toBe(1);
@@ -601,25 +601,25 @@ describe("useLedgerData scoped cache", () => {
       initialProps: params(),
     });
     await waitFor(() => expect(result.current.holdings).toHaveLength(2));
-    act(() => result.current.prefetchBucket("india_stocks"));
+    act(() => result.current.prefetchBucket("stocks"));
     await waitFor(
       () =>
         expect(
           requests.some(
-            (url) => url.startsWith("/api/holdings?") && url.includes("bucket=india_stocks")
+            (url) => url.startsWith("/api/holdings?") && url.includes("bucket=stocks")
           )
         ).toBe(true)
     );
     expect(result.current.holdings).toHaveLength(2);
     expect(result.current.tabLoading).toBe(false);
     const before = requests.filter(
-      (url) => url.startsWith("/api/holdings?") && url.includes("bucket=india_stocks")
+      (url) => url.startsWith("/api/holdings?") && url.includes("bucket=stocks")
     ).length;
-    rerender(params({ selectedBucket: "india_stocks" }));
+    rerender(params({ selectedBucket: "stocks" }));
     await waitFor(() => expect(result.current.holdings).toHaveLength(1));
     expect(
       requests.filter(
-        (url) => url.startsWith("/api/holdings?") && url.includes("bucket=india_stocks")
+        (url) => url.startsWith("/api/holdings?") && url.includes("bucket=stocks")
       ).length
     ).toBe(before);
   });
@@ -634,7 +634,7 @@ describe("useLedgerData scoped cache", () => {
       if (url.startsWith("/api/data-health")) return { scope: "Family" };
       if (url.startsWith("/api/holdings/summary")) return {};
       if (url.startsWith("/api/holdings")) {
-        if (url.includes("bucket=india_stocks")) {
+        if (url.includes("bucket=stocks")) {
           init?.signal?.addEventListener("abort", () => {
             aborted = true;
             const err = new Error("aborted");
@@ -654,11 +654,11 @@ describe("useLedgerData scoped cache", () => {
       initialProps: params(),
     });
     await waitFor(() => expect(result.current.holdings).toHaveLength(2));
-    act(() => result.current.prefetchBucket("india_stocks"));
+    act(() => result.current.prefetchBucket("stocks"));
     await waitFor(() =>
-      expect(requests.some((url) => url.startsWith("/api/holdings?") && url.includes("bucket=india_stocks"))).toBe(true)
+      expect(requests.some((url) => url.startsWith("/api/holdings?") && url.includes("bucket=stocks"))).toBe(true)
     );
-    act(() => result.current.cancelBucketPrefetch("india_stocks"));
+    act(() => result.current.cancelBucketPrefetch("stocks"));
     await waitFor(() => expect(aborted).toBe(true));
     expect(result.current.holdings).toHaveLength(2);
   });
@@ -1716,7 +1716,7 @@ describe("useLedgerData epoch invalidation", () => {
       if (url === "/api/meta") return { current_fy: TEST_FY, pans: [], accounts: [] };
       if (url.startsWith("/api/data-health")) return { scope: "Family", summary: { attention_count: 0 } };
       if (url.startsWith("/api/holdings/summary")) return {};
-      if (url.startsWith("/api/holdings?") && url.includes("bucket=india_stocks")) {
+      if (url.startsWith("/api/holdings?") && url.includes("bucket=stocks")) {
         return [holding(1, "Infosys")];
       }
       if (url.startsWith("/api/holdings?") && url.includes("bucket=mutual_funds")) {
@@ -1737,7 +1737,7 @@ describe("useLedgerData epoch invalidation", () => {
 
     const { result, rerender } = renderHook(
       (props) => useLedgerData(props),
-      { initialProps: params({ tab: "holdings", selectedBucket: "india_stocks" }) }
+      { initialProps: params({ tab: "holdings", selectedBucket: "stocks" }) }
     );
 
     await waitFor(() => expect(result.current.loadedTabs.holdings).toBe(true));

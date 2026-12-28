@@ -1,15 +1,15 @@
 import React, { useCallback, useState } from "react";
 import { EmptyState } from "../../components/common/EmptyState";
-import { LoadError } from "../../components/common/LoadError";
+import { LoadError } from "../components/LoadError";
 import { Button, Callout, Card, cx, IconButton, Tabs } from "../../components/ui";
 import { X } from "../../components/ui/icons";
-import { useLoaded } from "../../hooks/useLoaded";
+import { useLoaded } from "../hooks/useLoaded";
 import { AccountBalances, Accounts } from "../components/bank/Accounts";
 import { DataAgeProvider } from "../components/UpdatedOn";
 import { count, dayRange, type BankOverview } from "../components/bank/bankText";
 import { FindPayment } from "../components/bank/FindPayment";
 import { Categories, Months } from "../components/bank/Flows";
-import { FilesLink } from "../../components/common/FilesLink";
+import { FilesLink } from "../components/FilesLink";
 import { Family, Friends } from "../components/bank/People";
 import { PeriodPicker } from "../components/bank/PeriodPicker";
 import { Review } from "../components/bank/Review";

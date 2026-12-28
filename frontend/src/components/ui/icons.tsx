@@ -44,7 +44,6 @@ export const Inbox = icon("Inbox");
 export const Info = icon("Info");
 export const KeyRound = icon("KeyRound");
 export const Keyboard = icon("Keyboard");
-export const Landmark = icon("Landmark");
 export const Layers = icon("Layers");
 export const LayoutDashboard = icon("LayoutDashboard");
 export const LoaderCircle = icon("LoaderCircle");

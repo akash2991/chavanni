@@ -1,0 +1,61 @@
+import { expect, type Page } from "@playwright/test";
+import { addAxeFailures as upstreamAxeFailures } from "../uiChecks";
+
+export * from "../uiChecks";
+
+/** Waits until colours stop changing, for example after a switch to dark: axe would measure one mid-fade. */
+async function coloursSettled(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    // A fade starts in the frame after the change.
+    await frame();
+    await frame();
+    // Not every animation ends: some are paused or follow scrolling.
+    const until = performance.now() + 1000;
+    const fading = () => document.getAnimations().some((a) => a instanceof CSSTransition && a.playState === "running");
+    while (fading() && performance.now() < until) await frame();
+  });
+}
+
+export async function addAxeFailures(...args: Parameters<typeof upstreamAxeFailures>): Promise<void> {
+  await coloursSettled(args[0]);
+  await upstreamAxeFailures(...args);
+}
+
+/** The theme picker: in the sidebar, or in the More menu on a phone. */
+export async function openThemePicker(page: Page): Promise<void> {
+  if ((page.viewportSize()?.width ?? 1280) < 768) {
+    await page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("button", { name: "More", exact: true }).click();
+  }
+  await page.getByRole("button", { name: /^Theme:/ }).click();
+}
+
+export async function closeThemePicker(page: Page): Promise<void> {
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Theme" })).toHaveCount(0);
+  if ((page.viewportSize()?.width ?? 1280) < 768) {
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu", { name: "More screens" })).toHaveCount(0);
+  }
+}
+
+/** Opens a tab of Import & export from any page, as a link to it does. */
+export async function openFiles(page: Page, tab: "import" | "bank" | "add" | "export"): Promise<void> {
+  // The app follows the address only once it has started.
+  await expect(page.getByRole("navigation").first()).toBeVisible();
+  await page.evaluate((name) => {
+    window.location.hash = `#files?tab=${name}`;
+  }, tab);
+  await expect(page.getByRole("heading", { name: "Import & export", level: 1 })).toBeVisible();
+}
+
+export async function openAddForm(page: Page): Promise<void> {
+  await openFiles(page, "add");
+  await page.getByRole("button", { name: "Add transaction / asset" }).click();
+}
+
+/** Goes to Holdings without loading the app again, for a form that was opened from another page. */
+export async function openHoldings(page: Page): Promise<void> {
+  await page.evaluate(() => (window.location.hash = "#holdings"));
+  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+}

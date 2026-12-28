@@ -1,14 +1,14 @@
 import React, { Suspense, useState } from "react";
 import type { components } from "../../api/schema";
-import { LoadError } from "../../components/common/LoadError";
+import { LoadError } from "../components/LoadError";
 import { OverviewPluginCards } from "../../components/overview/OverviewPluginCards";
 import { UpdateNotice } from "../../components/overview/UpdateNotice";
 import { Button } from "../../components/ui";
 import { ChevronDown, ChevronRight } from "../../components/ui/icons";
-import { useLoaded } from "../../hooks/useLoaded";
-import { useScopedReport } from "../../hooks/useScopedReport";
-import { ASSET_BUCKETS, METAL_BUCKETS } from "../../lib/buckets";
-import type { OverviewPageProps } from "../../pages/OverviewPage";
+import { useLoaded } from "../hooks/useLoaded";
+import { useScopedReport } from "../hooks/useScopedReport";
+import { ASSET_BUCKETS, METAL_BUCKETS } from "../lib/buckets";
+import type { OverviewPageProps as OriginalProps } from "../../pages/OverviewPage";
 import { AssetTypes } from "../components/AssetTypes";
 import { Attention } from "../components/Attention";
 import { CashflowChart, NetWorthChart, RealizedChart } from "../components/Charts";
@@ -19,10 +19,10 @@ import { DataAgeProvider } from "../components/UpdatedOn";
 
 // Only an empty portfolio needs these.
 const OverviewOnboarding = React.lazy(() =>
-  import("../../components/overview/OverviewOnboarding").then((m) => ({ default: m.OverviewOnboarding }))
+  import("../adapted/components/overview/OverviewOnboarding").then((m) => ({ default: m.OverviewOnboarding }))
 );
 const OverviewSectionEmpty = React.lazy(() =>
-  import("../../components/overview/OverviewSectionEmpty").then((m) => ({ default: m.OverviewSectionEmpty }))
+  import("../adapted/components/overview/OverviewSectionEmpty").then((m) => ({ default: m.OverviewSectionEmpty }))
 );
 const MoreCards = React.lazy(() => import("../components/MoreCards"));
 
@@ -30,7 +30,7 @@ type ContributionsResponse = components["schemas"]["ContributionsResponse"];
 type RealizedProfitResponse = components["schemas"]["RealizedProfitResponse"];
 type SummaryV2Response = components["schemas"]["SummaryV2Response"];
 
-export interface SummaryV2Props extends OverviewPageProps {
+export interface SummaryV2Props extends Omit<OriginalProps, "onOpenManual" | "onSyncAll" | "syncing"> {
   panId: string;
   bucket: string;
   onSelectBucket: (bucket: string) => void;

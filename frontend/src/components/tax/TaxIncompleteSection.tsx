@@ -114,9 +114,9 @@ export const TaxIncompleteSection: React.FC<{
                       <Button
                         variant="secondary"
                         size="sm"
-                        onClick={() => qualityUi.navigate?.("/files?tab=import")}
+                        onClick={() => qualityUi.navigate?.("/inbox?tab=upload")}
                       >
-                        Open Import &amp; export
+                        Open Inbox
                       </Button>
                     ) : r.status === "needs_sale_price" && !sgbProblem ? (
                       <span className="text-sm text-ink-muted max-w-[14rem]">

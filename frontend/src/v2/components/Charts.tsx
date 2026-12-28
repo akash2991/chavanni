@@ -2,13 +2,14 @@ import React, { useMemo, useState } from "react";
 import type { components } from "../../api/schema";
 import { LedgerChart } from "../../charts/LedgerChart";
 import type { ChartTokens } from "../../charts/theme";
-import type { ScopedReport } from "../../hooks/useScopedReport";
+import type { ScopedReport } from "../hooks/useScopedReport";
 import { InfoTip } from "../../components/common/InfoTip";
 import { Button, Callout, SegmentedControl } from "../../components/ui";
 import { formatIndianNumber, ReturnBadge } from "../../components/money/Money";
-import { fromRupees, pastAmountsNote, rupeeSymbol, rupeesShownIn, showsNative, tableRupees, useCurrency } from "../../lib/currency";
-import { fmtCompact, fmtCompactInr, PERIODS, type OverviewNavigate } from "../../lib/overview";
-import { buildHeroChartOption, buildMonthlyCashflowOption } from "../../lib/overviewCharts";
+import { fromRupees, pastAmountsNote, rupeeSymbol, rupeesShownIn, showsNative, tableRupees, useCurrency } from "../lib/currency";
+import { PERIODS, type OverviewNavigate } from "../../lib/overview";
+import { fmtCompact, fmtCompactInr } from "../lib/compact";
+import { buildHeroChartOption, buildMonthlyCashflowOption } from "../adapted/lib/overviewCharts";
 
 type OverviewResponse = components["schemas"]["OverviewResponse"];
 type RealizedProfitResponse = components["schemas"]["RealizedProfitResponse"];

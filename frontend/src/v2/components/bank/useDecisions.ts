@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import type { components } from "../../../api/schema";
-import { errorText, postJson } from "../../../components/bank/bankShared";
+import { errorText, postJson } from "./bankShared";
 
 type Done = components["schemas"]["BankDoneResponse"];
 export type Decision = components["schemas"]["BankDecisionRequest"];

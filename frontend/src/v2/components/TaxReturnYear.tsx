@@ -1,10 +1,10 @@
 import React from "react";
 import type { components } from "../../api/schema";
 import { Money } from "../../components/money/Money";
-import { OriginalFileButton } from "../../components/sources/OriginalFile";
+import { OriginalFileButton } from "./sources/OriginalFile";
 import { Badge, Button, Callout, Card } from "../../components/ui";
 import type { Tone } from "../../components/ui/Badge";
-import { useLoaded } from "../../hooks/useLoaded";
+import { useLoaded } from "../hooks/useLoaded";
 import { formatDayMonth } from "../../lib/istDate";
 import { maskPanText } from "../../lib/pan";
 

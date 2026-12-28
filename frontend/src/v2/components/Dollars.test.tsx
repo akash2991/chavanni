@@ -2,7 +2,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
-import { CurrencyContext, type CurrencyView } from "../../lib/currency";
+import { CurrencyContext, type CurrencyView } from "../lib/currency";
 import { AssetTypes } from "./AssetTypes";
 import { CashflowChart } from "./Charts";
 import { HoldingList } from "./HoldingList";

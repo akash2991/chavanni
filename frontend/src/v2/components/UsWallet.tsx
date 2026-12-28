@@ -1,9 +1,9 @@
 import React, { useState } from "react";
 import type { components } from "../../api/schema";
-import { useLoaded } from "../../hooks/useLoaded";
+import { useLoaded } from "../hooks/useLoaded";
 import { formatDayMonth } from "../../lib/istDate";
-import { LoadError } from "../../components/common/LoadError";
-import { DualMoney, FxRateNote } from "../../components/money/DualMoney";
+import { LoadError } from "./LoadError";
+import { DualMoney, FxRateNote } from "./money/DualMoney";
 import { Money } from "../../components/money/Money";
 import { Badge, Button, Callout, Card } from "../../components/ui";
 import { ChevronDown, ChevronRight } from "../../components/ui/icons";

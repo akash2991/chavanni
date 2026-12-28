@@ -1,10 +1,10 @@
 import React, { Suspense, useEffect, useState } from "react";
-import type { CommandPaletteProps } from "../../components/common/CommandPalette";
+import type { CommandPaletteProps } from "../adapted/components/common/CommandPalette";
 import { PageLoadErrorBoundary } from "../../components/common/PageLoadError";
-import { lazyPage } from "../../lib/lazyPage";
+import { lazyPage } from "../lib/lazyPage";
 
 const Palette = lazyPage(() =>
-  import("../../components/common/CommandPalette").then((m) => ({ default: m.CommandPalette }))
+  import("../adapted/components/common/CommandPalette").then((m) => ({ default: m.CommandPalette }))
 );
 
 /**

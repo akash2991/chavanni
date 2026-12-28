@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { monthLabel, Rupees } from "../../../components/bank/bankShared";
+import { monthLabel, Rupees } from "../bank/bankShared";
 import { Badge, Button, Card } from "../../../components/ui";
 import { formatDayMonth } from "../../../lib/istDate";
 import { count } from "../bank/bankText";

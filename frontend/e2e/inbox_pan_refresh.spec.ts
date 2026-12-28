@@ -62,8 +62,8 @@ test("two missing PANs, typed custom PANs, and explicit Preview keep the choices
     await route.continue();
   });
   await signInWithCreateSession(server, page.context());
-  await page.goto(`${server.url}/files`);
-  await expect(page.getByRole("heading", { name: "Import & export" })).toBeVisible();
+  await page.goto(`${server.url}/inbox`);
+  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
   await page.locator('input[type="file"]').setInputFiles([
     { name: "lic_cas.pdf", mimeType: "application/pdf", buffer: LIC_CAS_PDF },
     { name: "tradebook-RM4730.csv", mimeType: "text/csv", buffer: Buffer.from(TRADEBOOK) },

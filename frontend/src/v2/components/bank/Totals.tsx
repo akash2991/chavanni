@@ -1,5 +1,5 @@
 import React from "react";
-import { Rupees } from "../../../components/bank/bankShared";
+import { Rupees } from "./bankShared";
 import { FigureCard } from "../FigureCard";
 import { dayRange, digitsHidden, type BankOverview } from "./bankText";
 

@@ -1,5 +1,5 @@
 import React from "react";
-import { Rupees } from "../../../components/bank/bankShared";
+import { Rupees } from "../bank/bankShared";
 import { Button, Card } from "../../../components/ui";
 import { count, dayRange } from "../bank/bankText";
 import { Fold, useFirst } from "./Fold";

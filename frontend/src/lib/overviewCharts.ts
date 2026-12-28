@@ -1,8 +1,7 @@
 import type { components } from "../api/schema";
 import type { ChartTokens } from "../charts/theme";
 import { dateAxis } from "../charts/dateAxis";
-import { fromRupees, OWN_CURRENCIES, rupeesShownIn, type CurrencyView } from "./currency";
-import { fmtCompact, fmtCompactInr, truncLabel } from "./overview";
+import { fmtCompactInr, truncLabel } from "./overview";
 
 type OverviewResponse = components["schemas"]["OverviewResponse"];
 
@@ -10,10 +9,8 @@ export function buildHeroChartOption(
   series: OverviewResponse["twr_series"],
   perfMode: "twr" | "wealth",
   privacy: boolean,
-  benchmarkLabel = "Nifty 50",
-  view: CurrencyView = OWN_CURRENCIES
+  benchmarkLabel = "Nifty 50"
 ) {
-  const currency = rupeesShownIn(view);
   return (tokens: ChartTokens) => {
     const areaGrad = {
       type: "linear" as const,
@@ -35,7 +32,7 @@ export function buildHeroChartOption(
           borderColor: tokens.rule,
           textStyle: { color: tokens.ink, fontSize: 12 },
           valueFormatter: (val: unknown) =>
-            typeof val === "number" ? fmtCompact(val, privacy, currency) : String(val ?? "—"),
+            typeof val === "number" ? fmtCompactInr(val, privacy) : String(val ?? "—"),
         },
         legend: {
           top: 0,
@@ -49,7 +46,7 @@ export function buildHeroChartOption(
           axisLabel: {
             color: tokens.inkMuted,
             fontSize: 11,
-            formatter: (v: number) => fmtCompact(v, privacy, currency),
+            formatter: (v: number) => fmtCompactInr(v, privacy),
           },
           splitLine: { lineStyle: { color: tokens.rule, type: "dashed" as const } },
         },
@@ -62,7 +59,7 @@ export function buildHeroChartOption(
             lineStyle: { color: tokens.main, width: 2.2 },
             itemStyle: { color: tokens.main },
             areaStyle: { color: areaGrad },
-            data: series.map((p) => [p.as_of, fromRupees(Number(p.portfolio_value), view)]),
+            data: series.map((p) => [p.as_of, Number(p.portfolio_value)]),
           },
           {
             name: "Net Invested",
@@ -71,7 +68,7 @@ export function buildHeroChartOption(
             showSymbol: false,
             lineStyle: { color: tokens.inkMuted, width: 1.6, type: "dashed" as const },
             itemStyle: { color: tokens.inkMuted },
-            data: series.map((p) => [p.as_of, fromRupees(Number(p.invested), view)]),
+            data: series.map((p) => [p.as_of, Number(p.invested)]),
           },
         ],
       };
@@ -131,8 +128,7 @@ export function buildHeroChartOption(
 
 export function buildSectorBarOption(
   sectorMix: NonNullable<OverviewResponse["sector_mix"]>,
-  privacy: boolean,
-  view: CurrencyView = OWN_CURRENCIES
+  privacy: boolean
 ) {
   return (tokens: ChartTokens) => {
     const rows = [...sectorMix].reverse();
@@ -148,7 +144,7 @@ export function buildSectorBarOption(
           const p = arr[0];
           if (!p) return "";
           const found = sectorMix.find((s) => s.label === p.name);
-          return `<strong>${found?.label || p.name}</strong><br/>${p.value}% (${fmtCompactInr(Number(found?.value || 0), privacy, view)})`;
+          return `<strong>${found?.label || p.name}</strong><br/>${p.value}% (${fmtCompactInr(Number(found?.value || 0), privacy)})`;
         },
       },
       grid: { left: 132, right: 38, top: 6, bottom: 20 },
@@ -190,10 +186,8 @@ export function buildSectorBarOption(
 
 export function buildMonthlyCashflowOption(
   monthlyCfs: NonNullable<OverviewResponse["monthly_cashflows"]>,
-  privacy: boolean,
-  view: CurrencyView = OWN_CURRENCIES
+  privacy: boolean
 ) {
-  const currency = rupeesShownIn(view);
   return (tokens: ChartTokens) => ({
   tooltip: {
     trigger: "axis" as const,
@@ -201,7 +195,7 @@ export function buildMonthlyCashflowOption(
     borderColor: tokens.rule,
     textStyle: { color: tokens.ink, fontSize: 12 },
     valueFormatter: (val: unknown) =>
-      typeof val === "number" ? fmtCompact(Math.abs(val), privacy, currency) : "—",
+      typeof val === "number" ? fmtCompactInr(Math.abs(val), privacy) : "—",
   },
   legend: {
     top: 0,
@@ -220,7 +214,7 @@ export function buildMonthlyCashflowOption(
     axisLabel: {
       color: tokens.inkMuted,
       fontSize: 10,
-      formatter: (v: number) => fmtCompact(v, privacy, currency),
+      formatter: (v: number) => fmtCompactInr(v, privacy),
     },
     splitLine: { lineStyle: { color: tokens.rule, type: "dashed" as const } },
   },
@@ -231,7 +225,7 @@ export function buildMonthlyCashflowOption(
       stack: "cf",
       barMaxWidth: 16,
       itemStyle: { color: tokens.gain, borderRadius: [3, 3, 0, 0] },
-      data: monthlyCfs.map((m) => fromRupees(Number(m.inflow), view)),
+      data: monthlyCfs.map((m) => Number(m.inflow)),
     },
     {
       name: "Outflows",
@@ -239,7 +233,7 @@ export function buildMonthlyCashflowOption(
       stack: "cf",
       barMaxWidth: 16,
       itemStyle: { color: tokens.loss, borderRadius: [0, 0, 3, 3] },
-      data: monthlyCfs.map((m) => -fromRupees(Number(m.outflow), view)),
+      data: monthlyCfs.map((m) => -Number(m.outflow)),
     },
   ],
   });

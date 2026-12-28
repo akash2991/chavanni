@@ -7,14 +7,7 @@ import {
   test,
   type AppServer,
 } from "./fixtures";
-import {
-  addAxeFailures,
-  addOverflowFailures,
-  choose,
-  closeThemePicker,
-  openThemePicker,
-  optionNames,
-} from "./uiChecks";
+import { addAxeFailures, addOverflowFailures, choose, optionNames } from "./uiChecks";
 
 let defaultServer: AppServer;
 let emptyServer: AppServer;
@@ -74,19 +67,15 @@ async function waitLoaded(page: Page, path: string): Promise<void> {
     ).toBeVisible();
   } else if (path === "/inbox") {
     await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
-  } else if (path === "/files") {
-    await expect(page.getByRole("heading", { name: "Import & export" })).toBeVisible();
   } else if (path === "/reconcile") {
     await expect(
-      page.getByRole("heading", { name: "Reconcile", exact: true })
+      page.getByRole("heading", { name: "Reconcile statements vs computed ledger" })
     ).toBeVisible();
   } else if (path === "/tax") {
     await expect(page.getByRole("heading", { name: "Tax & Schedule 112A" })).toBeVisible();
   } else if (path === "/settings") {
     await expect(page.getByRole("heading", { name: "Theme" })).toBeVisible();
   }
-  // Until the chosen person's figures arrive, the last ones are shown faded.
-  await expect(page.getByRole("status").filter({ hasText: "Showing" })).toHaveCount(0);
 }
 
 async function prepareTax(page: Page, preferPerson?: string): Promise<void> {
@@ -142,22 +131,11 @@ function groups(server: AppServer, taxPerson?: string): Array<GroupDef & { base:
       tabs: [
         { label: "review", button: /^To review/ },
         { label: "alerts", button: /^Alerts/ },
+        { label: "upload", button: /^Import$/ },
         { label: "history", button: /^History \(/ },
       ],
     },
-    {
-      base,
-      path: "/files",
-      tabId: "files",
-      label: "Import & export",
-      tabs: [
-        { label: "import", button: /^Investments & EPF$/ },
-        { label: "bank", button: /^Bank & tax papers$/ },
-        { label: "add", button: /^Add by hand$/ },
-        { label: "export", button: /^Export$/ },
-      ],
-    },
-    { base, path: "/reconcile", tabId: "reconcile", label: "Reconcile", tabs: [{ label: "bank", button: /^Bank and investments/ }, { label: "units", button: /^Units/ }, { label: "files", button: /^Source files/ }] },
+    { base, path: "/reconcile", tabId: "reconcile", label: "Reconcile", tabs: [{ label: "Reconcile" }] },
     {
       base,
       path: "/tax",
@@ -207,14 +185,13 @@ async function visitGroup(
 }
 
 
-type NavTabId = "overview" | "holdings" | "health" | "overlap" | "inbox" | "files" | "reconcile" | "tax" | "settings";
+type NavTabId = "overview" | "holdings" | "health" | "overlap" | "inbox" | "reconcile" | "tax" | "settings";
 const NAV_LABELS: Record<NavTabId, string> = {
   overview: "Summary",
   holdings: "Holdings",
   health: "Quality",
   overlap: "Look-through",
   inbox: "Inbox",
-  files: "Import & export",
   reconcile: "Reconcile",
   tax: "Tax",
   settings: "Settings",
@@ -225,12 +202,11 @@ const MOBILE_LABELS: Record<NavTabId, string> = {
   health: "Quality",
   overlap: "Look",
   inbox: "Inbox",
-  files: "Import & export",
   reconcile: "Reconcile",
   tax: "Tax",
   settings: "Settings",
 };
-const MORE_TABS: NavTabId[] = ["files", "reconcile", "overlap", "settings"];
+const MORE_TABS: NavTabId[] = ["reconcile", "overlap", "settings"];
 
 function escapeRe(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -263,10 +239,10 @@ async function navigateTo(page: Page, tab: NavTabId): Promise<void> {
 async function ensureTheme(page: Page, theme: "light" | "dark"): Promise<void> {
   const resolved = () => page.evaluate(() => document.documentElement.getAttribute("data-theme"));
   if ((await resolved()) === theme) return;
-  await openThemePicker(page);
+  await page.getByRole("button", { name: /^Theme:/ }).click();
   await page.getByRole("dialog").getByRole("button", { name: theme === "light" ? "Light" : "Dark", exact: true }).click();
   await expect.poll(resolved).toBe(theme);
-  await closeThemePicker(page);
+  await page.keyboard.press("Escape");
 }
 
 test("no page or tab scrolls sideways at 360, 390, 768 or 1280 px", async ({ page }) => {
@@ -337,7 +313,7 @@ test("every data state fits: empty, one person, two people, long names and big l
   expect(failures, failures.join("\n")).toEqual([]);
 });
 
-test("header and sidebar controls never cover each other, and the title and menu name the page", async ({ page }) => {
+test("header controls never cover each other, and the title and menu name the page", async ({ page }) => {
   await signInWithCreateSession(defaultServer, page.context());
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`${defaultServer.url}/holdings`);
@@ -348,7 +324,7 @@ test("header and sidebar controls never cover each other, and the title and menu
   for (const width of [320, 360, 640, 700, 800, 1023, 1024, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     const covered = await page.evaluate(() => {
-      const boxes = [...document.querySelectorAll("header button, aside button")]
+      const boxes = [...document.querySelectorAll("header button")]
         .map((el) => ({ name: el.getAttribute("aria-label") || el.textContent, box: el.getBoundingClientRect() }))
         .filter(({ box }) => box.width > 0);
       return boxes.flatMap((a, i) =>
@@ -363,7 +339,7 @@ test("header and sidebar controls never cover each other, and the title and menu
       );
     });
     if (covered.length > 0) failures.push(`${width}px: ${covered.join(", ")}`);
-    await expect(page.getByRole("button", { name: "Metals", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Fixed/Gold" })).toBeVisible();
   }
   expect(failures).toEqual([]);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -507,8 +483,8 @@ test("column matching panel with open questions, errors and sample rows fits and
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(defaultServer.url);
   await waitLoaded(page, "/overview");
-  await navigateTo(page, "files");
-  await waitLoaded(page, "/files");
+  await navigateTo(page, "inbox");
+  await waitLoaded(page, "/inbox");
 
   const csv = [
     "Date,Ticker,Type,Qty,Price,Order Status",
@@ -559,8 +535,8 @@ test("saved column mappings card fits and passes axe in phone and desktop widths
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(defaultServer.url);
   await waitLoaded(page, "/overview");
-  await navigateTo(page, "files");
-  await waitLoaded(page, "/files");
+  await navigateTo(page, "inbox");
+  await waitLoaded(page, "/inbox");
 
   const name = "phone-mapping-saved.csv";
   const csv = [

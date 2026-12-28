@@ -1,14 +1,10 @@
-import { holdingName } from "../../lib/holdingName";
 import { Plus } from "../ui/icons";
 import React, { useEffect, useState } from "react";
 import type { components } from "../../api/schema";
 import { apiJson } from "../../lib/api";
-import { showsNative, useCurrency } from "../../lib/currency";
 import { todayIst } from "../../lib/istDate";
 import { currencySymbol } from "../../lib/manualEntry";
 import { QualityBadge } from "../common/QualityBadge";
-import { DualMoney } from "../money/DualMoney";
-import { KeepsCurrency } from "../money/CurrencySwitch";
 import { Money, ReturnBadge } from "../money/Money";
 import { unmatchedSectionTitle } from "../../lib/unmatched";
 import { accountNameWithOwner } from "../../lib/pan";
@@ -159,7 +155,6 @@ const ManualPricePanel: React.FC<{
   onChanged: () => Promise<void>;
 }> = ({ holding, corporateActions, privacy, openSignal, containerRef, onChanged }) => {
   const currency = (holding.currency || "INR").toUpperCase();
-  const rupeesFirst = !showsNative(currency, useCurrency());
   const isForeign = currency !== "INR";
   const isManualPrice = holding.price_source === "manual";
   const canManualPrice = holding.takes_manual_price;
@@ -255,18 +250,22 @@ const ManualPricePanel: React.FC<{
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-0.5 min-w-0">
             <div className="text-xs label-case tracking-wider font-semibold text-ink-muted">
-              Latest price ({rupeesFirst ? "INR" : currency})
+              Latest price ({currency})
             </div>
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <span className="text-base font-semibold">
                 <Money
-                  value={(rupeesFirst ? holding.latest_price : holding.native_latest_price) ?? null}
-                  currency={rupeesFirst ? "INR" : currency}
-                  keepCurrency
+                  value={holding.native_latest_price ?? null}
+                  currency={currency}
                   privacy={privacy}
                   decimals={2}
                 />
               </span>
+              {holding.latest_price != null && (
+                <span className="text-xs text-ink-muted">
+                  (<Money value={holding.latest_price} privacy={privacy} decimals={2} />)
+                </span>
+              )}
             </div>
             <div className="text-xs text-ink-muted space-y-0.5">
               {holding.price_date ? (
@@ -304,19 +303,34 @@ const ManualPricePanel: React.FC<{
               Day&apos;s change
             </div>
             <div className="text-base font-semibold">
-              <DualMoney
-                value={holding.day_change}
-                native={holding.native_day_change}
-                nativePct={holding.native_day_change_pct}
-                nativeCurrency={currency}
-                privacy={privacy}
-                decimals={2}
-                signed
-                showArrow
-                pct={holding.day_change_pct}
-                wrapPct
-              />
+              {holding.day_change !== null ? (
+                <Money
+                  value={holding.day_change}
+                  privacy={privacy}
+                  decimals={2}
+                  signed
+                  showArrow
+                  pct={holding.day_change_pct}
+                  wrapPct
+                />
+              ) : (
+                <span className="text-ink-muted">—</span>
+              )}
             </div>
+            {holding.native_day_change != null && (
+              <div className="text-xs text-ink-muted">
+                <Money
+                  value={holding.native_day_change}
+                  currency={currency}
+                  privacy={privacy}
+                  decimals={2}
+                  signed
+                  showArrow
+                  pct={holding.native_day_change_pct}
+                  wrapPct
+                />
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -460,7 +474,6 @@ export const HoldingDetailSummary: React.FC<{
   ownerByAccount = new Map(),
 }) => {
   const holdingCcy = (detail.holding.currency || "INR").toUpperCase();
-  const nativeShown = showsNative(holdingCcy, useCurrency());
   const isForeign = holdingCcy !== "INR";
   return (
   <>
@@ -474,21 +487,25 @@ export const HoldingDetailSummary: React.FC<{
                   <span className="text-ink-muted" title="No units held">
                     —
                   </span>
-                ) : (
+                ) : detail.holding.market_value === null ? (
                   <span className="inline-flex items-center gap-1">
-                    <DualMoney
-                      value={detail.holding.market_value}
-                      native={detail.holding.native_market_value}
-                      nativeCurrency={holdingCcy}
-                      privacy={privacy}
-                      decimals={2}
-                    />
-                    {detail.holding.market_value === null && (
-                      <QualityBadge quality={detail.holding.quality} subject="Market value" compact />
-                    )}
+                    <Money value={null} privacy={privacy} decimals={2} />
+                    <QualityBadge quality={detail.holding.quality} subject="Market value" compact />
                   </span>
+                ) : (
+                  <Money value={detail.holding.market_value} privacy={privacy} decimals={2} />
                 )}
               </div>
+              {isForeign && !isSoldOut && detail.holding.native_market_value != null && (
+                <div className="text-xs text-ink-muted">
+                  <Money
+                    value={detail.holding.native_market_value}
+                    currency={holdingCcy}
+                    privacy={privacy}
+                    decimals={2}
+                  />
+                </div>
+              )}
             </div>
             <div className="space-y-0.5 min-w-0">
               <div className="text-xs label-case tracking-wider font-semibold text-ink-muted">
@@ -499,29 +516,39 @@ export const HoldingDetailSummary: React.FC<{
                   <span className="text-ink-muted" title="No units held">
                     —
                   </span>
-                ) : (
+                ) : detail.holding.unrealized_gain === null ? (
                   <span className="inline-flex items-center gap-1">
-                    <DualMoney
-                      value={detail.holding.unrealized_gain}
-                      native={detail.holding.native_unrealized_gain}
-                      nativeCurrency={holdingCcy}
-                      privacy={privacy}
-                      decimals={2}
-                      nativePct={detail.holding.native_unrealized_gain_pct}
-                      signed
-                      showArrow
-                      pct={detail.holding.unrealized_gain_pct}
-                      wrapPct
-                    />
-                    {detail.holding.unrealized_gain === null && (
-                      <QualityBadge quality={detail.holding.quality} subject="Unrealized P&L" compact />
-                    )}
+                    <Money value={null} privacy={privacy} decimals={2} />
+                    <QualityBadge quality={detail.holding.quality} subject="Unrealized P&L" compact />
                   </span>
+                ) : (
+                  <Money
+                    value={detail.holding.unrealized_gain}
+                    privacy={privacy}
+                    decimals={2}
+                    signed
+                    showArrow
+                    pct={detail.holding.unrealized_gain_pct}
+                    wrapPct
+                  />
                 )}
               </div>
+              {isForeign && !isSoldOut && detail.holding.native_unrealized_gain != null && (
+                <div className="text-xs text-ink-muted">
+                  <Money
+                    value={detail.holding.native_unrealized_gain}
+                    currency={holdingCcy}
+                    privacy={privacy}
+                    decimals={2}
+                    signed
+                    showArrow
+                    pct={detail.holding.native_unrealized_gain_pct}
+                    wrapPct
+                  />
+                </div>
+              )}
               {isForeign &&
                 !isSoldOut &&
-                !nativeShown &&
                 detail.holding.share_gain_inr != null &&
                 detail.holding.fx_gain_inr != null && (
                   <div
@@ -532,7 +559,6 @@ export const HoldingDetailSummary: React.FC<{
                       Share price:{" "}
                       <Money
                         value={detail.holding.share_gain_inr}
-                        keepCurrency
                         privacy={privacy}
                         decimals={2}
                         signed
@@ -542,7 +568,6 @@ export const HoldingDetailSummary: React.FC<{
                       Rupee (FX):{" "}
                       <Money
                         value={detail.holding.fx_gain_inr}
-                        keepCurrency
                         privacy={privacy}
                         decimals={2}
                         signed
@@ -560,30 +585,36 @@ export const HoldingDetailSummary: React.FC<{
                   <span className="text-ink-muted" title="No units held">
                     —
                   </span>
-                ) : (
+                ) : detail.holding.cost_basis === null ? (
                   <span className="inline-flex items-center gap-1">
-                    <DualMoney
-                      value={detail.holding.cost_basis}
-                      native={detail.holding.native_cost_basis}
-                      nativeCurrency={holdingCcy}
-                      privacy={privacy}
-                      decimals={2}
-                    />
-                    {detail.holding.cost_basis === null && (
-                      <QualityBadge quality={detail.holding.quality} subject="Cost basis" compact />
-                    )}
+                    <Money value={null} privacy={privacy} decimals={2} />
+                    <QualityBadge quality={detail.holding.quality} subject="Cost basis" compact />
                   </span>
+                ) : (
+                  <Money value={detail.holding.cost_basis} privacy={privacy} decimals={2} />
                 )}
               </div>
-              {isForeign && !isSoldOut && detail.holding.native_avg_cost != null && (
+              {isForeign && !isSoldOut && detail.holding.native_cost_basis != null && (
                 <div className="text-xs text-ink-muted">
-                  avg{" "}
                   <Money
-                    value={nativeShown ? detail.holding.native_avg_cost : detail.holding.avg_cost}
-                    currency={nativeShown ? holdingCcy : "INR"}
+                    value={detail.holding.native_cost_basis}
+                    currency={holdingCcy}
                     privacy={privacy}
                     decimals={2}
                   />
+                  {detail.holding.native_avg_cost != null && (
+                    <span>
+                      {" "}
+                      (avg{" "}
+                      <Money
+                        value={detail.holding.native_avg_cost}
+                        currency={holdingCcy}
+                        privacy={privacy}
+                        decimals={2}
+                      />
+                      )
+                    </span>
+                  )}
                 </div>
               )}
             </div>
@@ -650,7 +681,6 @@ export const HoldingDetailSummary: React.FC<{
                     Bonus-stripping adjustment{" "}
                     <Money
                       value={detail.holding.bonus_stripping_adjustment}
-                      keepCurrency
                       privacy={privacy}
                       decimals={2}
                     />
@@ -658,8 +688,8 @@ export const HoldingDetailSummary: React.FC<{
                 }
               >
                 <p className="leading-snug">
-                  Paid cost stays <Money value={detail.holding.cost_basis} privacy={privacy} decimals={2} keepCurrency />.
-                  Tax cost is <Money value={detail.holding.tax_cost_basis} privacy={privacy} decimals={2} keepCurrency />,
+                  Paid cost stays <Money value={detail.holding.cost_basis} privacy={privacy} decimals={2} />.
+                  Tax cost is <Money value={detail.holding.tax_cost_basis} privacy={privacy} decimals={2} />,
                   which includes the ignored loss added to the bonus units.
                 </p>
                 {detail.holding.bonus_stripping_note && (
@@ -697,15 +727,13 @@ export const HoldingDetailSummary: React.FC<{
 
           {(detail.holding.kind === "mutual_fund" || detail.holding.kind === "etf") && (
             <div ref={taxClassRef} tabIndex={-1} className="outline-none">
-              <KeepsCurrency>
-                <TaxClassPanel
-                  instrumentId={detail.holding.instrument_id}
-                  privacy={privacy}
-                  pans={pans}
-                  selectedPan={selectedPan}
-                  onChanged={onTaxClassChanged}
-                />
-              </KeepsCurrency>
+              <TaxClassPanel
+                instrumentId={detail.holding.instrument_id}
+                privacy={privacy}
+                pans={pans}
+                selectedPan={selectedPan}
+                onChanged={onTaxClassChanged}
+              />
             </div>
           )}
 
@@ -718,7 +746,7 @@ export const HoldingDetailSummary: React.FC<{
                     <span>
                       {unmatchedSectionTitle(unmatchedSales)} ({unmatchedSales.length})
                     </span>
-                    <QualityBadge quality={detail.holding.quality} subject={holdingName(detail.holding)} compact />
+                    <QualityBadge quality={detail.holding.quality} subject={detail.holding.name} compact />
                   </span>
                 }
               >
@@ -772,19 +800,17 @@ export const HoldingDetailSummary: React.FC<{
             detail.fmv_2018_01_31 !== null ||
             fmvMissingDetail) && (
             <div ref={fmvRef} tabIndex={-1} className="outline-none">
-              <KeepsCurrency>
-                <Fmv2018Panel
-                  instrumentId={detail.holding.instrument_id}
-                  fmv={detail.fmv_2018_01_31}
-                  sourceLabel={detail.fmv_2018_source_label ?? null}
-                  enteredByUser={detail.fmv_2018_entered_by_user}
-                  privacy={privacy}
-                  canEnter={detail.fmv_2018_applicable || fmvMissingDetail}
-                  splitOn={detail.fmv_2018_split ?? null}
-                  editSignal={fmvEditSignal}
-                  onChanged={onFmvChanged}
-                />
-              </KeepsCurrency>
+              <Fmv2018Panel
+                instrumentId={detail.holding.instrument_id}
+                fmv={detail.fmv_2018_01_31}
+                sourceLabel={detail.fmv_2018_source_label ?? null}
+                enteredByUser={detail.fmv_2018_entered_by_user}
+                privacy={privacy}
+                canEnter={detail.fmv_2018_applicable || fmvMissingDetail}
+                splitOn={detail.fmv_2018_split ?? null}
+                editSignal={fmvEditSignal}
+                onChanged={onFmvChanged}
+              />
             </div>
           )}
   </>

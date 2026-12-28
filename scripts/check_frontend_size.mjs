@@ -7,18 +7,12 @@
  * statically import (following Vite's build manifest). Dynamically imported other pages and the
  * lazily imported ECharts chunk are not part of that first load and are not counted.
  */
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 
-// Our own Summary opens in place of upstream's, so it is measured by itself, against the same limit.
-const OWN_SUMMARY = "src/v2/pages/SummaryV2.tsx";
-const FIRST_PAGE_SOURCES = ["src/pages/AuthScreen.tsx", process.argv[3] || "src/pages/OverviewPage.tsx"];
-
-/** Vite gives a page that shares code with another one a name, not a source. */
-const isOwnSummary = (value) => value.src === OWN_SUMMARY || value.name === "SummaryV2";
+const FIRST_PAGE_SOURCES = ["src/pages/AuthScreen.tsx", "src/pages/OverviewPage.tsx"];
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const STATIC_DIR = path.resolve(process.argv[2] || path.join(ROOT, "src/chavanni/web/static"));
@@ -52,10 +46,7 @@ for (const match of html.matchAll(/<link\b[^>]*\brel="modulepreload"[^>]*>/gi)) 
 
 for (const source of FIRST_PAGE_SOURCES) {
   const entry = Object.values(manifest).find(
-    (value) =>
-      value.src === source ||
-      value.src?.replace(/\\/g, "/").endsWith(`/${source}`) ||
-      (source === OWN_SUMMARY && isOwnSummary(value))
+    (value) => value.src === source || value.src?.replace(/\\/g, "/").endsWith(`/${source}`)
   );
   if (!entry?.file) {
     fail(`manifest is missing the first-page chunk for ${source}; run pnpm --dir frontend build first.`);
@@ -112,12 +103,4 @@ if (total > LIMIT_BYTES) {
 }
 if ([...counted.keys()].some((file) => /(^|\/)echarts[-.]/i.test(file))) {
   fail("ECharts is in the first-page scripts before charts; keep it dynamically imported by charts.");
-}
-if (!process.argv[3]) {
-  if (Object.values(manifest).some(isOwnSummary)) {
-    console.log(`With ${OWN_SUMMARY}:`);
-    const own = [fileURLToPath(import.meta.url), STATIC_DIR, OWN_SUMMARY];
-    process.exit(spawnSync(process.execPath, own, { stdio: "inherit" }).status ?? 1);
-  }
-  console.warn(`${OWN_SUMMARY} isn't in this build, so it was not measured.`);
 }

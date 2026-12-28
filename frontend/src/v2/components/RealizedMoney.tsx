@@ -1,6 +1,6 @@
 import React from "react";
 import type { components } from "../../api/schema";
-import { DualMoney } from "../../components/money/DualMoney";
+import { DualMoney } from "./money/DualMoney";
 
 type Period = components["schemas"]["RealizedPeriodDto"];
 

@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState } from "react";
 import type { components } from "../../api/schema";
 import { Badge } from "../../components/ui";
-import { useLoaded } from "../../hooks/useLoaded";
+import { useLoaded } from "../hooks/useLoaded";
 import { formatDayMonth } from "../../lib/istDate";
 
 type DataAge = components["schemas"]["DataAgeResponse"];

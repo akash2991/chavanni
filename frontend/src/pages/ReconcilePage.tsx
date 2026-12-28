@@ -1,13 +1,12 @@
-import { AlertTriangle, CheckCircle2, ChevronDown } from "../components/ui/icons";
+import { AlertTriangle, CheckCircle2, ChevronDown, Upload } from "../components/ui/icons";
 import React, { useMemo, useState } from "react";
 import type { components } from "../api/schema";
 import { EmptyState } from "../components/common/EmptyState";
 import { Money } from "../components/money/Money";
-import { Badge, Button, Callout, Card, SegmentedControl } from "../components/ui";
+import { Badge, Button, buttonClass, Callout, Card, SegmentedControl } from "../components/ui";
 import { formatDayMonth } from "../lib/istDate";
 import { sourceKindLabel } from "../lib/sourceLabels";
 import { formatUnits, unitsText } from "../lib/units";
-import { FilesLink } from "../components/common/FilesLink";
 
 type ReconcileRowDto = components["schemas"]["ReconcileRowDto"];
 type PossibleDoubleCountDto = components["schemas"]["PossibleDoubleCountDto"];
@@ -171,9 +170,9 @@ export const ReconcilePage: React.FC<ReconcilePageProps> = ({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-lg font-semibold tracking-tight">
+          <h1 className="text-xl font-semibold tracking-tight">
             Reconcile statements vs computed ledger
-          </h2>
+          </h1>
           <p className="text-base text-ink-muted">
             Closing units on CAMS/KFintech/MFCentral and CDSL statements, against the units your transactions
             add up to on that date.
@@ -193,7 +192,15 @@ export const ReconcilePage: React.FC<ReconcilePageProps> = ({
       {nothingChecked ? (
         <EmptyState
           title="Nothing checked yet"
-          action={<FilesLink />}
+          action={
+            <a
+              href="#inbox"
+              className={buttonClass("primary", "md")}
+            >
+              <Upload />
+              <span>Import statements</span>
+            </a>
+          }
         >
           <p>
             Statement closing balances will be compared here with the units your transactions add
@@ -201,8 +208,8 @@ export const ReconcilePage: React.FC<ReconcilePageProps> = ({
             statement reported.
           </p>
           <p className="mt-2">
-            Import a CAMS/KFintech/MFCentral mutual fund statement or a CDSL depository statement to
-            start checking. Nothing has been checked yet, so no result is good or bad.
+            Import a CAMS/KFintech/MFCentral mutual fund statement or a CDSL depository statement in Inbox &amp;
+            Sync to start checking. Nothing has been checked yet, so no result is good or bad.
           </p>
         </EmptyState>
       ) : (

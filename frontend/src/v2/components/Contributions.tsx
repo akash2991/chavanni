@@ -1,7 +1,7 @@
 import React from "react";
 import type { components } from "../../api/schema";
-import type { ScopedReport } from "../../hooks/useScopedReport";
-import { DualMoney } from "../../components/money/DualMoney";
+import type { ScopedReport } from "../hooks/useScopedReport";
+import { DualMoney } from "./money/DualMoney";
 import { Money } from "../../components/money/Money";
 import { Button, Callout, Card } from "../../components/ui";
 import { CONTRIBUTIONS_CARD_ID } from "./cards";

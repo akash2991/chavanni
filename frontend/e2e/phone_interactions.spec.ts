@@ -8,7 +8,7 @@ import {
   type AppServer,
 } from "./fixtures";
 import { HOLDING, PAN_AND_CONFLICT_CSV } from "./testData";
-import { addAxeFailures, addOverflowFailures, choose, closeThemePicker, openAddForm, openFiles, openThemePicker, optionNames } from "./uiChecks";
+import { addAxeFailures, addOverflowFailures, choose, optionNames } from "./uiChecks";
 
 let server: AppServer;
 
@@ -33,10 +33,10 @@ async function openApp(page: Page, path: string): Promise<void> {
 async function ensureTheme(page: Page, theme: "light" | "dark"): Promise<void> {
   const resolved = () => page.evaluate(() => document.documentElement.getAttribute("data-theme"));
   if ((await resolved()) === theme) return;
-  await openThemePicker(page);
+  await page.getByRole("button", { name: /^Theme:/ }).click();
   await page.getByRole("dialog").getByRole("button", { name: theme === "light" ? "Light" : "Dark", exact: true }).click();
   await expect.poll(resolved).toBe(theme);
-  await closeThemePicker(page);
+  await page.keyboard.press("Escape");
 }
 
 async function prepareTaxPerson(page: Page): Promise<void> {
@@ -147,7 +147,7 @@ test("Open lots table scrolls inside its box with an opaque sticky first column 
 
 test("Reconcile Action column is not fixed over account numbers at 800 px", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 844 });
-  await openApp(page, "/#reconcile?view=units");
+  await openApp(page, "/reconcile");
   await expect(
     page.getByRole("heading", { name: "Reconcile statements vs computed ledger" })
   ).toBeVisible();
@@ -193,7 +193,7 @@ test("Reconcile on a phone shows a mismatch's figures and its fix without scroll
       ],
     });
   });
-  await openApp(page, "/#reconcile?view=units");
+  await openApp(page, "/reconcile");
   const card = page.getByTestId("reconcile-cards").getByRole("article");
   await expect(card).toHaveCount(1);
   await card.scrollIntoViewIfNeeded();
@@ -268,8 +268,6 @@ test("Overview Unrealized P&L stays inside its cell, also for crores", async ({ 
       expect(space, `${figure} at ${width} px`).toBeGreaterThanOrEqual(8);
     }
   }
-  // The page may still be asking again when the test ends.
-  await page.unrouteAll({ behavior: "wait" });
 });
 
 test("Unrealized P&L in crores is not cut off on the narrowest phones", async ({ page }) => {
@@ -454,7 +452,6 @@ test("keyboard focus stays in panels and dialogs, Escape closes and returns focu
   ).toBe(`View details for ${HOLDING.name}`);
 
   // Manual panel
-  await openFiles(page, "add");
   const addButton = page.getByRole("button", { name: "Add transaction / asset" });
   await addButton.focus();
   await page.keyboard.press("Enter");
@@ -605,8 +602,6 @@ test("keyboard focus is visible and not hidden under fixed bars; popup notes are
   await page.keyboard.press("Escape");
   await expect(page.locator('[role="tooltip"]')).toHaveCount(0);
   const tips = page.locator('button[aria-label^="Explain "]');
-  // It may be the one that already has the focus, which wouldn't open it again.
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await tips.first().scrollIntoViewIfNeeded();
   await tips.first().focus();
   await expect(page.locator('[role="tooltip"]')).toHaveCount(1);
@@ -653,14 +648,9 @@ test("keyboard focus is visible and not hidden under fixed bars; popup notes are
     clientHeight: el.clientHeight,
   }));
   expect(bodyInfo.scrollHeight).toBeGreaterThan(bodyInfo.clientHeight);
-  // Measured once the popup has finished opening: its size still changes before that.
-  await tinyTip.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
   const bodyBox = await tinyTip.locator("[data-infotip-body]").boundingBox();
   expect(bodyBox).not.toBeNull();
   if (bodyBox) {
-    // The popup stays open once the mouse is on it.
-    await page.mouse.move(bodyBox.x + bodyBox.width / 2, bodyBox.y + bodyBox.height / 2);
-    await page.waitForTimeout(200);
     await page.mouse.click(bodyBox.x + bodyBox.width - 4, bodyBox.y + bodyBox.height / 2);
     await expect(tinyTip).toBeVisible();
   }
@@ -734,7 +724,6 @@ test("NPS holdings table and forms fit and pass axe in light and dark", async ({
   await expect(nps.getByRole("columnheader", { name: "Scheme" })).toBeVisible();
   await expect(nps.getByText(/Suryodaya Pension Fund NPS Scheme/).first()).toBeVisible();
   const failures: string[] = [];
-  await page.goto(`${server.url}/files?tab=add`);
   const formTabs = ["Add account", "Contribution", "Scheme change", "Charge", "Enter NAV"];
   for (const viewport of [
     { width: 360, height: 800 },
@@ -754,7 +743,7 @@ test("NPS holdings table and forms fit and pass axe in light and dark", async ({
   }
   for (const theme of ["light", "dark"] as const) {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`${server.url}/files?tab=add`);
+    await page.goto(`${server.url}/holdings`);
     await expect(nps).toBeVisible();
     await ensureTheme(page, theme);
     if ((await nps.getByRole("button", { name: "Add or manage NPS" }).getAttribute("aria-expanded")) !== "true") {
@@ -804,7 +793,7 @@ test("open panels, dialogs, menus, popups and forms fit and pass axe", async ({ 
     await expect(panel).toHaveCount(0);
 
     // Manual entry panel.
-    await openAddForm(p);
+    await p.getByRole("button", { name: "Add transaction / asset" }).click();
     const manualPanel = p.getByRole("complementary", {
       name: "Add manual transaction or asset",
     });
@@ -847,8 +836,8 @@ test("open panels, dialogs, menus, popups and forms fit and pass axe", async ({ 
     await expect(tip).toHaveCount(0);
 
     // Import preview with PAN question and conflict select.
-    await p.goto(`${server.url}/files`);
-    await expect(p.getByRole("heading", { name: "Import & export" })).toBeVisible();
+    await p.goto(`${server.url}/inbox`);
+    await expect(p.getByRole("heading", { name: "Inbox" })).toBeVisible();
     await ensureTheme(p, theme);
     await p.locator('input[type="file"]').setInputFiles({
       name: "pan-and-conflict.csv",
@@ -914,8 +903,8 @@ test("a whole import (choose file, answer PAN and conflicts, commit) works with 
   page,
 }) => {
   test.setTimeout(120_000);
-  await openApp(page, "/files");
-  await expect(page.getByRole("heading", { name: "Import & export" })).toBeVisible();
+  await openApp(page, "/inbox");
+  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 
   // Choose a file with the keyboard only (Enter on the upload button opens the file chooser).

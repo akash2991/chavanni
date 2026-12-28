@@ -1,4 +1,3 @@
-import { holdingName } from "../../lib/holdingName";
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import {
   Activity,
@@ -7,7 +6,6 @@ import {
   FileSpreadsheet,
   Inbox,
   Keyboard,
-  Landmark,
   Layers,
   LayoutDashboard,
   Palette,
@@ -17,7 +15,6 @@ import {
   Search,
   Settings,
   SunMoon,
-  Upload,
   Users,
   X,
 } from "../ui/icons";
@@ -31,7 +28,6 @@ import { setTheme, setThemeMode, useTheme } from "../../theme/store";
 import { MODES, THEMES } from "../../theme/themes";
 import { IconButton } from "../ui";
 import { cx } from "../ui/cx";
-import { screenSwitchItems } from "../../v2/screens";
 import { instrumentKindLabel } from "../../lib/labels";
 
 type HoldingDto = components["schemas"]["HoldingDto"];
@@ -48,8 +44,6 @@ export interface CommandPaletteProps {
   holdings: HoldingDto[];
   /** Opens a screen by its path, such as `/inbox?tab=alerts`. */
   onNavigate: (path: string) => void;
-  /** Looks for a payment on Bank. */
-  onFindPayment: (text: string) => void;
   onSelectPan: (pan: string) => void;
   onOpenManual: () => void;
   onSyncAll: () => void;
@@ -72,40 +66,10 @@ interface PaletteItem {
 /** Places inside a screen. They appear only while searching, so the first list stays short. */
 const DEEPER: Array<{ path: string; label: string; sub: string; keywords: string }> = [
   {
-    path: "/files?tab=import",
+    path: "/inbox?tab=upload",
     label: "Import a statement",
-    sub: "CAS PDF, EPF passbook, broker CSV or Excel",
+    sub: "Inbox → Import: CAS PDF, broker CSV or Excel",
     keywords: "imports upload file cams kfintech mfcentral nsdl cdsl zerodha groww tradebook template",
-  },
-  {
-    path: "/files?tab=bank",
-    label: "Import bank statements",
-    sub: "HDFC Bank, SBI and Axis Bank, and tax papers",
-    keywords: "upload add account 26as ais tis itr",
-  },
-  {
-    path: "/files?tab=add",
-    label: "Add or manage NPS",
-    sub: "Accounts, contributions, charges and NAVs",
-    keywords: "pension scheme change",
-  },
-  {
-    path: "/files?tab=export",
-    label: "Download tax pack",
-    sub: "Export for a person and year, with Schedule 112A and income as CSV",
-    keywords: "zip export dividends interest",
-  },
-  {
-    path: "/files?tab=export",
-    label: "Download ledger",
-    sub: "Export transactions as CSV, or the full ledger archive",
-    keywords: "zip export excel spreadsheet",
-  },
-  {
-    path: "/reconcile?view=files",
-    label: "Source files",
-    sub: "Reconcile: check your data against the files it came from",
-    keywords: "verify original ground truth statement check",
   },
   {
     path: "/inbox?tab=review",
@@ -163,10 +127,6 @@ const DEEPER: Array<{ path: string; label: string; sub: string; keywords: string
   },
 ];
 
-/** A long number that isn't an ISIN, or a whole line of a statement. */
-const looksLikePayment = (text: string) =>
-  text.length > 60 || (/\d(?:[\s-]?\d){8}/.test(text) && !/^[A-Z]{2}[A-Z0-9]{9}\d$/i.test(text));
-
 const NO_HITS = { query: "", rows: [] as InstrumentSearchDto[] };
 
 const SHORTCUTS_LIST: Array<{ keys: string[]; label: string }> = [
@@ -180,9 +140,7 @@ const SHORTCUTS_LIST: Array<{ keys: string[]; label: string }> = [
   { keys: ["g", "d"], label: "Go to Quality" },
   { keys: ["g", "t"], label: "Go to Tax" },
   { keys: ["g", "i"], label: "Go to Inbox" },
-  { keys: ["g", "e"], label: "Go to Import & export" },
   { keys: ["g", "r"], label: "Go to Reconcile" },
-  { keys: ["g", "b"], label: "Go to Bank" },
   { keys: ["g", "l"], label: "Go to Look-through" },
   { keys: ["g", "s"], label: "Go to Settings" },
 ];
@@ -208,7 +166,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   privacy,
   holdings,
   onNavigate,
-  onFindPayment,
   onSelectPan,
   onOpenManual,
   onSyncAll,
@@ -236,8 +193,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   useEffect(() => {
     if (!open) return;
     const q = query.trim();
-    // This search puts the text in a URL, and URLs are logged: never a payment reference.
-    if (q.length < 2 || looksLikePayment(q)) return;
+    if (q.length < 2) return;
     const timer = setTimeout(async () => {
       try {
         const res = await apiFetch(`/api/instruments/search?q=${encodeURIComponent(q)}`);
@@ -297,37 +253,19 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: "nav-inbox",
         section: "Navigate",
         label: "Inbox",
-        sub: "Review changes, see alerts & past imports",
+        sub: "Import statements, review changes & see alerts",
         shortcut: "g i",
         icon: Inbox,
         onSelect: () => onNavigate("/inbox"),
       },
       {
-        id: "nav-files",
-        section: "Navigate",
-        label: "Import & export",
-        sub: "Every import, form to add by hand, and download",
-        shortcut: "g e",
-        icon: Upload,
-        onSelect: () => onNavigate("/files"),
-      },
-      {
         id: "nav-reconcile",
         section: "Navigate",
         label: "Reconcile",
-        sub: "Investments against bank payments, and statement units against the ledger",
+        sub: "Compare statements vs computed ledger",
         shortcut: "g r",
         icon: ArrowLeftRight,
-        onSelect: () => onNavigate("/reconcile?view=bank"),
-      },
-      {
-        id: "nav-bank",
-        section: "Navigate",
-        label: "Bank",
-        sub: "Money in and out, and bank payments against investments",
-        shortcut: "g b",
-        icon: Landmark,
-        onSelect: () => onNavigate("/bank"),
+        onSelect: () => onNavigate("/reconcile"),
       },
       {
         id: "nav-overlap",
@@ -376,7 +314,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         icon: Eye,
         onSelect: onTogglePrivacy,
       },
-      ...screenSwitchItems(onNavigate).map((item) => ({ ...item, icon: LayoutDashboard })),
       ...THEMES.map((t) => ({
         id: `theme-${t.id}`,
         section: "Theme",
@@ -412,12 +349,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     ];
 
     const deeper: PaletteItem[] = DEEPER.map((d) => ({
-      id: `go-${d.path}-${d.label}`,
+      id: `go-${d.path}`,
       section: "Navigate",
       label: d.label,
       sub: d.sub,
       keywords: d.keywords,
-      icon: d.path.startsWith("/inbox") ? Inbox : d.path.startsWith("/files") ? Upload : Settings,
+      icon: d.path.startsWith("/inbox") ? Inbox : Settings,
       onSelect: () => onNavigate(d.path),
     }));
 
@@ -427,9 +364,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     const holdingItems: PaletteItem[] = holdings.map((h) => ({
       id: `hold-${h.instrument_id}`,
       section: "Holdings",
-      label: holdingName(h),
+      label: h.name,
       sub: `${h.isin || h.ticker || instrumentKindLabel(h.kind)} · Click to inspect lots`,
-      keywords: [h.ticker, h.name, h.full_name].filter(Boolean).join(" "),
+      keywords: h.ticker || "",
       icon: Layers,
       onSelect: () => onNavigate(`/holdings?instrument=${h.instrument_id}`),
     }));
@@ -456,18 +393,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     const found = [...holdingItems, ...deeper, ...all].filter(matches);
     const exact = found.filter((item) => item.label.toLowerCase() === q);
     // The server already matched its results, also by codes that aren't shown.
-    const payment: PaletteItem = {
-      id: "find-payment",
-      section: "Bank",
-      label: "Find this in bank transactions",
-      sub: "By reference, text, amount or date, with why it was made",
-      icon: Landmark,
-      onSelect: () => onFindPayment(query.trim()),
-    };
-    const rest = [...exact, ...found.filter((item) => !exact.includes(item)), ...remoteItems];
-    return [...rest, payment];
+    return [...exact, ...found.filter((item) => !exact.includes(item)), ...remoteItems];
   }, [
-    open,
     query,
     holdings,
     remoteHits,
@@ -477,7 +404,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     theme,
     mode,
       onNavigate,
-    onFindPayment,
     onOpenManual,
     onSyncAll,
     onTogglePrivacy,

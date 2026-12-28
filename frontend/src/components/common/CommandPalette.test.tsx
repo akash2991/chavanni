@@ -12,7 +12,6 @@ function open(searchHits: unknown[] = [], holdings: Partial<HoldingDto>[] = []) 
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(searchHits))));
   const onNavigate = vi.fn();
   const nothing = vi.fn();
-  const onFindPayment = vi.fn();
   render(
     <CommandPalette
       open
@@ -24,24 +23,18 @@ function open(searchHits: unknown[] = [], holdings: Partial<HoldingDto>[] = []) 
       privacy={false}
       holdings={holdings as HoldingDto[]}
       onNavigate={onNavigate}
-      onFindPayment={onFindPayment}
       onSelectPan={nothing}
       onOpenManual={nothing}
       onSyncAll={nothing}
       onTogglePrivacy={nothing}
     />
   );
-  return { onNavigate, onFindPayment, field: screen.getByRole("textbox") };
+  return { onNavigate, field: screen.getByRole("textbox") };
 }
 
 describe("quick jump", () => {
   it.each([
-    ["import", "/files?tab=import"],
-    ["bank statements", "/files?tab=bank"],
-    ["tax pack", "/files?tab=export"],
-    ["export", "/files?tab=export"],
-    ["ledger archive", "/files?tab=export"],
-    ["nps", "/files?tab=add"],
+    ["import", "/inbox?tab=upload"],
     ["inbox", "/inbox"],
     ["settings", "/settings"],
     ["alert", "/inbox?tab=alerts"],
@@ -71,15 +64,6 @@ describe("quick jump", () => {
     await userEvent.type(field, "hdfcbank");
     await userEvent.click(await screen.findByRole("button", { name: /HDFC BANK LTD/ }));
     expect(onNavigate).toHaveBeenCalledWith("/holdings?instrument=7");
-  });
-
-  it("hands a payment reference to Bank without putting it in a URL", async () => {
-    const { onFindPayment, field } = open();
-    fireEvent.change(field, { target: { value: " 5000 0000 0042 " } });
-    await new Promise((done) => setTimeout(done, 400));
-    expect(fetch).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: /Find this in bank transactions/ }));
-    expect(onFindPayment).toHaveBeenCalledWith("5000 0000 0042");
   });
 
   it("drops results for an earlier search while the next ones load", async () => {

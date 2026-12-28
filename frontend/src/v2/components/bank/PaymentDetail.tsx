@@ -1,13 +1,13 @@
 import React from "react";
 import type { components } from "../../../api/schema";
-import { Rupees } from "../../../components/bank/bankShared";
+import { Rupees } from "./bankShared";
 import { Badge, Button } from "../../../components/ui";
 import { formatDayMonth } from "../../../lib/istDate";
 import { digitsHidden, HIDDEN, payeeText, type BankOverview } from "./bankText";
 import { CategoryPicker } from "./CategoryPicker";
 import { SourceFile } from "./SourceFile";
 import type { Decisions } from "./useDecisions";
-import { FilesLink } from "../../../components/common/FilesLink";
+import { FilesLink } from "../FilesLink";
 
 export type Explained = components["schemas"]["BankExplainedDto"];
 

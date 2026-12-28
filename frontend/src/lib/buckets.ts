@@ -1,37 +1,12 @@
-export interface AssetBucket {
-  id: string;
-  label: string;
-  /** Shown in place of the label on a phone, so the whole filter fits. */
-  short?: string;
-}
-
-export const ASSET_BUCKETS: readonly AssetBucket[] = [
+export const ASSET_BUCKETS = [
   { id: "all", label: "All" },
   { id: "mutual_funds", label: "MFs" },
-  { id: "india_stocks", label: "India stocks", short: "India" },
-  { id: "us_stocks", label: "US stocks", short: "US" },
-  { id: "rsus", label: "RSUs" },
-  { id: "esops", label: "ESOPs" },
+  { id: "stocks", label: "Stocks" },
+  { id: "etfs", label: "ETFs" },
   { id: "nps", label: "NPS" },
-  { id: "epf", label: "EPF" },
-  { id: "ppf", label: "PPF" },
-  { id: "fixed", label: "Fixed" },
-  { id: "metals", label: "Metals" },
-  { id: "property", label: "Property" },
-];
-
-/** The second choice, shown while Metals is on. */
-export const METAL_BUCKETS: readonly AssetBucket[] = [
-  { id: "metals", label: "All" },
-  { id: "gold", label: "Gold" },
-  { id: "silver", label: "Silver" },
-];
-
-/** The asset filter that is on when `id` is chosen: Gold and Silver sit under Metals. */
-export function topBucket(id: string): string {
-  return METAL_BUCKETS.some((b) => b.id === id) ? "metals" : id;
-}
+  { id: "fixed_gold", label: "Fixed/Gold" },
+] as const;
 
 export function bucketLabel(id: string): string {
-  return [...ASSET_BUCKETS, ...METAL_BUCKETS].find((b) => b.id === id)?.label ?? id;
+  return ASSET_BUCKETS.find((b) => b.id === id)?.label ?? id;
 }

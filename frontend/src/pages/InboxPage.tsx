@@ -39,7 +39,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
 }) => {
   const s = useInboxImport({ onPreview, onRereadImport, onCommit, onBatchComplete, pans });
   const [localSubTab, setLocalSubTab] = useState<InboxSubTab>(
-    pendingReviewCount > 0 ? "review" : activeAlertCount > 0 ? "alerts" : "review"
+    pendingReviewCount > 0 ? "review" : activeAlertCount > 0 ? "alerts" : "upload"
   );
   const subTab = activeSubTab ?? localSubTab;
   const setSubTab = (next: InboxSubTab) => {
@@ -57,8 +57,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* The import is drawn on Import & export, under that page's own heading. */}
-      {subTab !== "upload" && <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold tracking-tight">Inbox</h1>
         <Tabs
           label="Inbox views"
@@ -70,10 +69,11 @@ export const InboxPage: React.FC<InboxPageProps> = ({
           items={[
             { value: "review", label: pendingReviewCount > 0 ? `To review (${pendingReviewCount})` : "To review" },
             { value: "alerts", label: activeAlertCount > 0 ? `Alerts (${activeAlertCount})` : "Alerts" },
+            { value: "upload", label: "Import" },
             { value: "history", label: `History (${imports.length})` },
           ]}
         />
-      </div>}
+      </div>
 
       <InboxStaleBanner
         staleChips={staleChips}
@@ -125,11 +125,8 @@ export const InboxPage: React.FC<InboxPageProps> = ({
         </Suspense>
       )}
 
-      {/* Half-done column matching stays, asleep, while another page or Inbox tab is open. */}
-      {(subTab === "upload" || unfinished) && (
-        <React.Activity mode={subTab === "upload" ? "visible" : "hidden"}>
-          <InboxUploadTab s={s} pans={pans} accounts={accounts} privacy={privacy} />
-        </React.Activity>
+      {subTab === "upload" && (
+        <InboxUploadTab s={s} pans={pans} accounts={accounts} privacy={privacy} />
       )}
 
       {subTab === "history" && (

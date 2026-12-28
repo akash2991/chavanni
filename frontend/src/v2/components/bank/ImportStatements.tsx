@@ -4,7 +4,7 @@ import { apiJson } from "../../../lib/api";
 import { formatDayMonth } from "../../../lib/istDate";
 import { Badge, Button, Callout, Card, Select } from "../../../components/ui";
 import { Upload } from "../../../components/ui/icons";
-import { errorText, postJson, Rupees } from "../../../components/bank/bankShared";
+import { errorText, postJson, Rupees } from "./bankShared";
 import { digitsHidden, HIDDEN, type BankOverview } from "./bankText";
 
 type Preview = components["schemas"]["BankImportPreviewResponse"];

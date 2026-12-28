@@ -1,0 +1,515 @@
+import type { Page } from "@playwright/test";
+import { THEMES } from "../../../src/theme/themes";
+import {
+  disposeServer,
+  expect,
+  signInWithCreateSession,
+  startServer,
+  test,
+  type AppServer,
+} from "../fixtures";
+import { HOLDING } from "../../testData";
+import { choose, openAddForm, openHoldings } from "../uiChecks";
+
+let server: AppServer;
+
+test.beforeAll(async () => {
+  server = await startServer({ dataset: "default" });
+});
+
+test.afterAll(async () => {
+  if (!server) return;
+  try {
+    server.assertNoOutside("during phone layout browser tests");
+  } finally {
+    await disposeServer(server);
+  }
+});
+
+async function openApp(page: Page, path: string): Promise<void> {
+  await signInWithCreateSession(server, page.context());
+  await page.goto(`${server.url}${path}`);
+}
+
+test("manual entry says which account the entry went to", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await openApp(page, "/holdings");
+  await openAddForm(page);
+  const panel = page.getByRole("complementary", { name: "Add manual transaction or asset" });
+  await expect(panel).toBeVisible();
+  const accountSelect = panel.locator("select").filter({
+    has: page.locator("option", { hasText: "Account by name, or a new one" }),
+  });
+  const zerodha = accountSelect.locator("option", { hasText: "Zerodha" }).first();
+  const zerodhaValue = await zerodha.getAttribute("value");
+  expect(zerodhaValue).toBeTruthy();
+  await accountSelect.selectOption(zerodhaValue as string);
+  await panel.getByLabel("Instrument name").fill("Batch 5 Manual Entry Ltd");
+  await panel.getByLabel("Price / NAV").fill("100");
+  await panel.getByRole("button", { name: "Save transaction" }).click();
+  await expect(panel).toHaveCount(0);
+  const status = page.getByRole("status").filter({ hasText: /^Saved in / });
+  await expect(status).toBeVisible();
+  await expect(status).toContainText("Saved in Zerodha · ZRD-AARAV-01");
+});
+
+test("adds a fixed deposit from Holdings using a recorded principal amount", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await openApp(page, "/holdings");
+  await openAddForm(page);
+  const panel = page.getByRole("complementary", { name: "Add manual transaction or asset" });
+  await panel.getByLabel("Asset kind").selectOption("fixed_deposit");
+  await expect(panel.getByLabel("Event type")).toHaveValue("CONTRIBUTION");
+  await expect(panel.getByLabel("Price / NAV")).toHaveCount(0);
+  await panel.getByLabel("Instrument name").fill("Example Bank FD Browser Test");
+  await panel.getByLabel("Account name (optional)").fill("Example Bank");
+  await panel.getByLabel("Trade date").fill("2026-04-10");
+  await panel.getByLabel("Principal deposited (₹)").fill("75000");
+  await panel.getByRole("button", { name: "Save transaction" }).click();
+  await expect(panel).toHaveCount(0);
+  await openHoldings(page);
+  const holding = page.getByRole("row", { name: /Example Bank FD Browser Test/ });
+  await expect(holding).toContainText("₹75,000");
+});
+
+test("NPS charge form asks which account when two hold the scheme", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openApp(page, "/files?tab=add");
+  const nps = page.getByRole("region", { name: "NPS holdings" });
+  await expect(nps).toBeVisible();
+  const open = nps.getByRole("button", { name: "Add or manage NPS" });
+  if ((await open.getAttribute("aria-expanded")) !== "true") await open.click();
+  await nps.getByRole("tab", { name: "Charge", exact: true }).click();
+  const select = nps.getByLabel("Account") as import("@playwright/test").Locator;
+  await expect(select).toBeVisible();
+  await expect(select.locator("option", { hasText: "Select account…" })).toHaveCount(1);
+  await expect(select).toHaveValue("");
+  const save = nps.getByRole("button", { name: "Save", exact: true });
+  await expect(save).toBeDisabled();
+  await select.selectOption({ index: 1 });
+  await expect(save).toBeEnabled();
+  await select.focus();
+  await page.keyboard.press("Tab");
+  await expect(save).toBeFocused();
+});
+
+test("at 390px the holding Transactions delete button stays in view without sideways scroll", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openApp(page, "/holdings");
+  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+  await page
+    .getByRole("button", { name: `View details for ${HOLDING.name}` })
+    .click();
+  const panel = page.getByRole("complementary", { name: HOLDING.name });
+  await expect(panel).toBeVisible();
+  const table = panel.locator('table:has(thead th:has-text("Action"))').first();
+  const actionHeader = table.getByRole("columnheader", { name: "Action" });
+  await actionHeader.scrollIntoViewIfNeeded();
+  const wrapper = table.locator("xpath=..");
+  const dims = await wrapper.evaluate((el) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+  }));
+  expect(dims.scrollWidth).toBeLessThanOrEqual(dims.clientWidth + 1);
+  const del = panel.getByRole("button", { name: /^Delete transaction/ }).first();
+  await del.scrollIntoViewIfNeeded();
+  const box = await wrapper.boundingBox();
+  const buttonBox = await del.boundingBox();
+  expect(box).not.toBeNull();
+  expect(buttonBox).not.toBeNull();
+  if (box && buttonBox) {
+    expect(buttonBox.x).toBeGreaterThanOrEqual(box.x - 1);
+    expect(buttonBox.x + buttonBox.width).toBeLessThanOrEqual(box.x + box.width + 1);
+    expect(buttonBox.y).toBeGreaterThanOrEqual(box.y - 1);
+    expect(buttonBox.y + buttonBox.height).toBeLessThanOrEqual(box.y + box.height + 1);
+  }
+  const edit = panel.getByRole("button", { name: /^Edit transaction/ }).first();
+  for (const button of [edit, del]) {
+    const size = await button.boundingBox();
+    expect(size).not.toBeNull();
+    if (size) {
+      expect(size.width).toBeGreaterThanOrEqual(24);
+      expect(size.height).toBeGreaterThanOrEqual(24);
+    }
+  }
+});
+
+for (const width of [360, 390]) {
+  test(`at ${width}px a long transaction quality badge wraps without overflowing or overlapping Action buttons`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.route("**/api/holdings/*", async (route) => {
+      if (!/\/api\/holdings\/\d+(?:\?|$)/.test(route.request().url())) {
+        await route.continue();
+        return;
+      }
+      const response = await route.fetch();
+      const body = (await response.json()) as {
+        events?: Array<{ quality?: Record<string, unknown> | null }>;
+      };
+      if (body.events && body.events.length > 0) {
+        body.events[0].quality = {
+          state: "incomplete",
+          label: "EPF employee amount missing",
+          summary: "EPF employee contribution split is missing.",
+          reasons: [
+            {
+              code: "epf_employee_amount_missing",
+              label: "EPF employee amount missing",
+              detail: "Enter the employee share so taxable EPF interest can be checked.",
+            },
+          ],
+          link_path: null,
+          link_label: null,
+        };
+      }
+      await route.fulfill({
+        response,
+        contentType: "application/json",
+        body: JSON.stringify(body),
+      });
+    });
+    await openApp(page, "/holdings");
+    await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+    await page
+      .getByRole("button", { name: `View details for ${HOLDING.name}` })
+      .click();
+    const panel = page.getByRole("complementary", { name: HOLDING.name });
+    await expect(panel).toBeVisible();
+    const table = panel.locator("table.cv-transactions-table").first();
+    const badge = table.locator(".cv-quality-badge-label", {
+      hasText: /EPF employee amount missing/i,
+    });
+    await expect(badge).toBeVisible();
+    await badge.scrollIntoViewIfNeeded();
+    const badgeMetrics = await badge.evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+      whiteSpace: getComputedStyle(el).whiteSpace,
+    }));
+    expect(badgeMetrics.whiteSpace).toBe("normal");
+    expect(badgeMetrics.scrollWidth).toBeLessThanOrEqual(badgeMetrics.clientWidth + 1);
+    const wrapper = table.locator("xpath=..");
+    const dims = await wrapper.evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    }));
+    expect(dims.scrollWidth).toBeLessThanOrEqual(dims.clientWidth + 1);
+    const row = table.locator("tbody tr").first();
+    const badgeBox = await badge.boundingBox();
+    const editBox = await row.getByRole("button", { name: /^Edit transaction/ }).boundingBox();
+    const delBox = await row.getByRole("button", { name: /^Delete transaction/ }).boundingBox();
+    const wrapperBox = await wrapper.boundingBox();
+    expect(badgeBox).not.toBeNull();
+    expect(editBox).not.toBeNull();
+    expect(delBox).not.toBeNull();
+    expect(wrapperBox).not.toBeNull();
+    if (badgeBox && editBox && delBox && wrapperBox) {
+      expect(badgeBox.x + badgeBox.width).toBeLessThanOrEqual(editBox.x + 1);
+      expect(badgeBox.x + badgeBox.width).toBeLessThanOrEqual(delBox.x + 1);
+      expect(delBox.x + delBox.width).toBeLessThanOrEqual(wrapperBox.x + wrapperBox.width + 1);
+    }
+  });
+}
+
+for (const width of [390, 1280]) test(`Transactions fit at ${width}px for every sample holding`, async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width, height: 844 });
+  await openApp(page, "/holdings");
+  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+  const holdings = (await page.evaluate(async () => {
+    const res = await fetch("/api/holdings");
+    return (await res.json()) as Array<{ instrument_id: number; name: string; display_name?: string | null }>;
+  })).slice(0, 30);
+  expect(holdings.length).toBeGreaterThanOrEqual(5);
+  for (const h of holdings) {
+    if (width < 1024) {
+      await page.getByRole("button", { name: `View details for ${h.name}` }).first().click();
+    } else {
+      const row = page
+        .locator("table.cv-ledger-table tbody tr[tabindex]")
+        .filter({ hasText: h.name })
+        .first();
+      await row.focus();
+      await page.keyboard.press("Enter");
+    }
+    // An ETF's panel is titled with its exchange symbol.
+    const panel = page.getByRole("complementary", { name: h.display_name || h.name });
+    await expect(panel).toBeVisible();
+    const table = panel.locator('table:has(thead th:has-text("Action"))').first();
+    if (await table.count()) {
+      await table.getByRole("columnheader", { name: "Action" }).scrollIntoViewIfNeeded();
+      const dims = await table.locator("xpath=..").evaluate((el) => ({
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+        cells: Array.from(el.querySelectorAll("thead th")).map((th) => ({
+          text: th.textContent,
+          width: Math.round(th.getBoundingClientRect().width),
+        })),
+      }));
+      expect(dims.scrollWidth, JSON.stringify({ name: h.name, ...dims })).toBeLessThanOrEqual(
+        dims.clientWidth + 1
+      );
+    }
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+  }
+});
+
+test("resizing across 1440px keeps focus, even in a form field, and Esc returns it to the row", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, "/holdings");
+  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+  const table = page
+    .locator("table.cv-ledger-table")
+    .filter({ has: page.getByRole("columnheader", { name: "Gain" }) })
+    .first();
+  const row = table.locator("tbody tr").first();
+  await row.focus();
+  await page.keyboard.press("Enter");
+  const panel = page.locator("aside.cv-panel-slide");
+  await expect(
+    panel.getByRole("button", { name: "Add corporate action" })
+  ).toBeVisible();
+  await panel.getByRole("button", { name: "Add corporate action" }).click();
+  const form = panel.getByRole("form", { name: "Add corporate action" });
+  const field = form.getByLabel(/^(New shares|New units)( received)?$/).first();
+  await field.focus();
+  await expect(field).toBeFocused();
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await expect(field).toBeFocused();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(field).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  expect(await row.evaluate((el) => el === document.activeElement)).toBe(true);
+});
+
+test("opening a second row with the keyboard and pressing Esc returns focus to the second row", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await openApp(page, "/holdings");
+  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+  const table = page
+    .locator("table.cv-ledger-table")
+    .filter({ has: page.getByRole("columnheader", { name: "Gain" }) })
+    .first();
+  const rows = table.locator("tbody tr");
+  expect(await rows.count()).toBeGreaterThan(1);
+  const first = rows.nth(0);
+  const second = rows.nth(1);
+  const secondName =
+    (await second.locator("td").first().locator("span").first().textContent())?.trim() || "";
+  await first.focus();
+  await page.keyboard.press("Enter");
+  const panel = page.getByRole("complementary", { name: secondName });
+  await expect(
+    page.getByRole("complementary").filter({ has: page.getByRole("button", { name: "Add corporate action" }) })
+  ).toBeVisible();
+  await second.focus();
+  await page.keyboard.press("Enter");
+  await expect(panel).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  expect(await second.evaluate((el) => el === document.activeElement)).toBe(true);
+});
+
+test("adds a fixed deposit, updates its details, records interest, and imports a rolling CSV", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openApp(page, "/holdings");
+  const name = "Example Bank FD Rolling";
+  const manualPanel = page.getByRole("complementary", { name: "Add manual transaction or asset" });
+  await openAddForm(page);
+  await manualPanel.getByLabel("Asset kind").selectOption("fixed_deposit");
+  await manualPanel.getByLabel("Instrument name").fill(name);
+  const owner = await manualPanel.getByLabel("Owner PAN").inputValue();
+  await manualPanel.getByLabel("Account name (optional)").fill("Example Rolling Bank");
+  await manualPanel.getByLabel("Trade date").fill("2026-04-10");
+  await manualPanel.getByLabel("Principal deposited").fill("20000");
+  await manualPanel.getByRole("button", { name: "Save transaction" }).click();
+  await expect(manualPanel).toHaveCount(0);
+
+  await openHoldings(page);
+  await page.getByRole("row", { name: new RegExp(name) }).click();
+  const fd = page.getByRole("region", { name: /Fixed deposit details.*Example Rolling Bank/ });
+  await fd.getByRole("button", { name: "Edit FD details" }).click();
+  await fd.getByLabel(/FD account or receipt reference/).fill("FD-0042");
+  await fd.getByLabel(/Annual rate/).fill("7.25");
+  await fd.getByLabel(/Maturity/).fill("2029-04-10");
+  await fd.getByRole("button", { name: "Save FD details" }).click();
+  await expect(fd).toContainText("••••0042");
+  await expect(fd).toContainText("7.25%");
+
+  await fd.getByRole("button", { name: "Record FD transaction" }).click();
+  await manualPanel.getByLabel("Event type").selectOption("INTEREST");
+  await manualPanel.getByLabel("Trade date").fill("2026-06-10");
+  await manualPanel.getByLabel("Interest credited to the deposit").fill("200");
+  await manualPanel.getByRole("button", { name: "Save transaction" }).click();
+  await expect(manualPanel).toHaveCount(0);
+
+  await page.getByRole("row", { name: new RegExp(name) }).click();
+  await expect(fd).toContainText("₹20,200.00");
+  await page.keyboard.press("Escape");
+  await expect(fd).toHaveCount(0);
+
+  await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Import & export" }).click();
+  const csv = [
+    "account,pan,kind,name,event_type,trade_date,amount,fd_reference",
+    `Example Rolling Bank,${owner},fixed_deposit,${name},CONTRIBUTION,2026-04-10,20000,FD-0042`,
+    `Example Rolling Bank,${owner},fixed_deposit,${name},INTEREST,2026-06-10,200,FD-0042`,
+    `Example Rolling Bank,${owner},fixed_deposit,${name},INTEREST,2026-07-10,210,FD-0042`,
+    "",
+  ].join("\n");
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "rolling-deposit.csv", mimeType: "text/csv", buffer: Buffer.from(csv),
+  });
+  await page.getByRole("button", { name: "Preview diff" }).click();
+  await expect(page.getByRole("heading", { name: "Diff preview: rolling-deposit.csv" })).toBeVisible();
+  await page.getByRole("button", { name: "Commit 1 transaction", exact: true }).click();
+  await expect(page.getByText(/Committed 1 file: 1 transaction inserted/)).toBeVisible();
+  await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Holdings" }).click();
+  await expect(page.getByRole("row", { name: /Example Bank FD Rolling.*0042/ })).toContainText("₹20,410");
+  await expect(page.getByText(/Current Value includes fixed-deposit snapshot balances/)).toHaveCount(0);
+});
+
+test("imports an FD snapshot from the shared template and opens it in Fixed", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, "/#files?tab=import");
+  await choose(page.getByLabel("Format override"), "Chavanni Universal CSV");
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download CSV template" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("chavanni_import_template.csv");
+  const chunks: Buffer[] = [];
+  for await (const chunk of await download.createReadStream()) chunks.push(chunk);
+  const [header, ...examples] = Buffer.concat(chunks).toString("utf8").trimEnd().split("\n");
+  const columns = header.split(",");
+  const snapshot = examples.find((row) => row.includes(",VALUATION,"));
+  expect(snapshot).toBeTruthy();
+
+  const values: Record<string, string> = {
+    pan: HOLDING.pan, account: "Example Snapshot Bank", name: "Example Statement FD",
+    amount: "10108.32", fd_reference: "FD-SNAPSHOT-0128",
+  };
+  const csv = [header, snapshot!.split(",").map((value, i) => values[columns[i]] ?? value).join(",")].join("\n");
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "fd-snapshot.csv", mimeType: "text/csv", buffer: Buffer.from(csv),
+  });
+  await page.getByRole("button", { name: "Preview diff" }).click();
+  await expect(page.getByRole("heading", { name: "Diff preview: fd-snapshot.csv" })).toBeVisible();
+  await page.getByRole("button", { name: "Commit 1 transaction", exact: true }).click();
+  await expect(page.getByText(/Committed 1 file: 1 transaction inserted/)).toBeVisible();
+
+  await page.goto(`${server.url}/#holdings`);
+  await page.getByRole("region", { name: "Asset type filter" }).getByRole("button", { name: "Fixed", exact: true }).click();
+  await expect(page.getByText(/Current Value includes fixed-deposit snapshot balances/)).toContainText(
+    "Invested and Unrealized P&L exclude them"
+  );
+  await page.getByRole("row", { name: /Example Statement FD/ }).click();
+  const fd = page.getByRole("region", { name: /Fixed deposit details.*Example Snapshot Bank/ });
+  await expect(fd).toContainText("Bank snapshot as of 2026-04-10");
+  await expect(fd).toContainText("₹10,108.32");
+  await expect(fd.getByRole("button", { name: /Edit FD details|Record FD transaction/ })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Balance snapshots (1)" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Edit transaction/ })).toBeDisabled();
+});
+
+test("a foreign dividend's whole tax date shows in its field in every theme", async ({ page }) => {
+  test.setTimeout(120_000);
+  await openApp(page, "/holdings");
+  for (const { id } of THEMES) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate((look) => localStorage.setItem("chavanni_look", look), id);
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-look", id);
+    await openAddForm(page);
+    const panel = page.getByRole("complementary", { name: "Add manual transaction or asset" });
+    await panel.getByLabel("Currency").selectOption("USD");
+    await panel.getByLabel("Event type").selectOption("DIVIDEND");
+    const date = panel.getByLabel("Tax date");
+    await date.fill("2026-06-15");
+    // The side panel stays narrow on a wide screen, so the columns that return there matter too.
+    for (const width of [360, 390, 640, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      // A cut date field doesn't widen the page: compare it with the width its own content takes.
+      const short = await date.evaluate((el: HTMLInputElement) => {
+        const copy = el.cloneNode() as HTMLInputElement;
+        copy.value = el.value;
+        Object.assign(copy.style, { position: "absolute", width: "max-content", minWidth: "0" });
+        el.parentElement!.append(copy);
+        const needed = copy.getBoundingClientRect().width;
+        copy.remove();
+        return needed - el.getBoundingClientRect().width;
+      });
+      expect(short, `${id} at ${width}px`).toBeLessThanOrEqual(2);
+    }
+  }
+});
+
+test("a long share name left out of TWR wraps in its own column in every theme", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.route("**/api/overview*", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.twr_split_date_shares = [
+      { instrument_id: 1, name: "International Business Machines Corporation" },
+    ];
+    await route.fulfill({ response, json: body });
+  });
+  await openApp(page, "/");
+  for (const { id } of THEMES) {
+    await page.evaluate((look) => localStorage.setItem("chavanni_look", look), id);
+    await page.reload();
+    const share = page.getByRole("button", { name: "International Business Machines Corporation" });
+    await expect(share).toBeVisible();
+    const spill = await share.evaluate((button) => {
+      const text = document.createRange();
+      text.selectNodeContents(button);
+      const note = button.parentElement!.getBoundingClientRect();
+      return text.getBoundingClientRect().right - note.right;
+    });
+    expect(spill, id).toBeLessThanOrEqual(1);
+  }
+});
+
+test("the exchange rate link in a transaction row is never cut off", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.route(/\/api\/holdings\/\d+(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const event = body.events[0];
+    event.quality_reasons = ["fx_rate_missing"];
+    event.quality.reasons = [
+      {
+        code: "fx_rate_missing",
+        label: "Exchange rate missing",
+        link_path: "/settings?tab=system&fx_date=2024-06-14",
+        link_label: "Enter exchange rate",
+      },
+    ];
+    await route.fulfill({ response, json: body });
+  });
+  await openApp(page, "/holdings?instrument=1");
+  for (const { id } of THEMES) {
+    await page.evaluate((look) => localStorage.setItem("chavanni_look", look), id);
+    await page.goto(`${server.url}/holdings?instrument=1`);
+    const link = page.getByRole("button", { name: "Enter exchange rate" });
+    await link.scrollIntoViewIfNeeded();
+    const cut = await link.evaluate((button) =>
+      [button, ...button.querySelectorAll("*")].some((el) => {
+        const style = getComputedStyle(el);
+        return style.overflowX !== "visible" && el.scrollWidth > el.clientWidth;
+      })
+    );
+    expect(cut, id).toBe(false);
+  }
+});

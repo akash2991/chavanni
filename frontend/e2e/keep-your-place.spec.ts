@@ -1,7 +1,6 @@
 import type { Browser, Page } from "@playwright/test";
 import { expect, signInWithCreateSession, test, type AppServer } from "./fixtures";
 import { HOLDING } from "./testData";
-import { openAddForm } from "./uiChecks";
 
 async function open(server: AppServer, page: Page, hash: string) {
   await signInWithCreateSession(server, page.context());
@@ -120,20 +119,18 @@ test("Back returns to the page before, asks about typed text and never gets stuc
 
   await page.goBack();
   await expect(positions(page)).toBeVisible();
-  await openAddForm(page);
+  await page.getByRole("button", { name: "Add transaction / asset" }).click();
   const panel = page.getByRole("complementary", { name: "Add manual transaction or asset" });
   await panel.getByLabel("Instrument name").fill("Half typed Ltd");
   await page.goBack();
   const question = panel.getByRole("alertdialog", { name: "Close without saving?" });
   await question.getByRole("button", { name: "Keep editing" }).click();
   await expect(panel.getByLabel("Instrument name")).toHaveValue("Half typed Ltd");
-  await expect(page).toHaveURL(/#files\?tab=add/);
+  await expect(page).toHaveURL(/#holdings/);
   await page.goBack();
   await question.getByRole("button", { name: "Discard" }).click();
-  await expect(positions(page)).toBeVisible();
-  await expect(panel).toHaveCount(0);
-  await page.goBack();
   await expect(menu(page, "Summary")).toHaveAttribute("aria-current", "page");
+  await expect(panel).toHaveCount(0);
   await expect(page).toHaveURL(/#overview$/);
 
   // An old Inbox link that now opens Settings must not catch Back.

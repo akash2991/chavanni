@@ -507,22 +507,6 @@ describe("ManualEventPanel form layout and conditional fields", () => {
     });
   });
 
-  it.each([
-    ["property", "Plot in Pune"],
-    ["esop", "Sample Ltd options"],
-  ])("saves a %s as a custom asset of that type", async (choice, name) => {
-    const onAdd = renderPanel(vi.fn(async () => ({ account_label: "Manual · HOME-1" })));
-    const kind = screen.getByLabelText("Asset kind") as HTMLSelectElement;
-    fireEvent.change(kind, { target: { value: choice } });
-    expect(kind.value).toBe(choice);
-    fireEvent.change(screen.getByLabelText("Instrument name"), { target: { value: name } });
-    fireEvent.change(screen.getByLabelText("Price / NAV"), { target: { value: "100000" } });
-    fireEvent.change(screen.getByPlaceholderText("Enter amount"), { target: { value: "100000" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save transaction" }));
-    await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(1));
-    expect(onAdd.mock.calls[0][0]).toMatchObject({ kind: "custom", asset_type: choice, name });
-  });
-
   it("uses an amount-only field for SGB interest", async () => {
     const onAdd = renderPanel(vi.fn(async () => ({ account_label: "Manual · HOME-1" })));
     fireEvent.change(screen.getByLabelText("Asset kind"), { target: { value: "sgb" } });

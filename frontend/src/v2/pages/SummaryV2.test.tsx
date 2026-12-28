@@ -1,12 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
 import { QualityUiContext } from "../../components/common/QualityBadge";
-import { CurrencyContext, type CurrencyView } from "../../lib/currency";
-import { OriginalSummaryNotes } from "../components/OriginalSummaryNotes";
-import { screenSwitchItems } from "../screens";
-import { versioned } from "../versioned";
 import { SummaryV2, type SummaryV2Props } from "./SummaryV2";
 
 vi.mock("../../charts/LedgerChart", () => ({
@@ -241,58 +236,5 @@ describe("an empty view", () => {
   ])("says so instead of showing the first steps: %o", async (over, title) => {
     render(<SummaryV2 {...props({ data: empty, ...over })} />);
     expect(await screen.findByRole("heading", { name: title })).toBeTruthy();
-  });
-});
-
-describe("the version switch", () => {
-  const New: React.FC = () => <p>New one</p>;
-  const Original: React.FC = () => <p>Original one</p>;
-  const Notes: React.FC = () => <p>A note</p>;
-  const Screen = versioned("overview", New, Original, Notes);
-  const DOLLARS: CurrencyView = { choice: "USD", usdRate: { rate: 90, date: "2026-12-24", source: "SBI" } };
-
-  it("starts on the new screen and remembers the original", () => {
-    const { unmount } = render(<Screen />);
-    expect(screen.getByText("New one")).toBeTruthy();
-    expect(screen.queryByText("A note")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Show original screen" }));
-    expect(screen.getByText("Original one")).toBeTruthy();
-    expect(screen.getByText("A note")).toBeTruthy();
-    unmount();
-    render(<Screen />);
-    fireEvent.click(screen.getByRole("button", { name: "Show new screen" }));
-    expect(screen.getByText("New one")).toBeTruthy();
-  });
-
-  it("switches from quick jump, also while the page is open", async () => {
-    render(<Screen />);
-    const go = vi.fn();
-    const [item] = screenSwitchItems(go);
-    expect(item.label).toBe("Show original screen: Summary");
-    item.onSelect();
-    expect(go).toHaveBeenCalledWith("/overview");
-    await waitFor(() => expect(screen.getByText("Original one")).toBeTruthy());
-    expect(screenSwitchItems(go)[0].label).toBe("Show new screen: Summary");
-  });
-
-  it("keeps the original in rupees and says so", () => {
-    localStorage.setItem("chavanni_screen_overview", "original");
-    render(
-      <CurrencyContext.Provider value={DOLLARS}>
-        <Screen />
-      </CurrencyContext.Provider>
-    );
-    expect(screen.getByText("The original screen shows amounts in rupees.")).toBeTruthy();
-  });
-
-  it("explains on the original what our server counts differently", () => {
-    const data = { us_wallet_value: "9000.00", us_cashflow_basis: "deposits" } as unknown as Overview;
-    const { container, rerender } = render(<OriginalSummaryNotes data={data} privacy={false} />);
-    expect(container.textContent).toContain("Net worth includes ₹9,000 of cash at US brokers");
-    expect(container.textContent).toContain("Monthly cashflows count what was sent");
-    rerender(<OriginalSummaryNotes data={data} privacy />);
-    expect(container.textContent).not.toContain("9,000");
-    rerender(<OriginalSummaryNotes data={{} as Overview} privacy={false} />);
-    expect(container.textContent).toBe("");
   });
 });

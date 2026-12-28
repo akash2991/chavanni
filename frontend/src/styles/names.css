@@ -5,7 +5,7 @@
 @theme {
   /* Spacing: every p-, m-, gap-, w-, h- step is 4px (half-steps are 2px). */
   --spacing: 4px;
-  /* The height of the phone's top bar and of the sidebar's brand (h-header, top-header). */
+  /* The top bar's height; panels and sticky columns start below it (h-header, top-header). */
   --spacing-header: calc(var(--spacing) * 13);
 
   --font-weight-normal: 400;
@@ -37,9 +37,9 @@
   --z-sticky-corner: 4;
   /* Content lifted over a decoration (the sign-in screen's rings), and a list dropped from a field. */
   --z-lifted: 10;
-  /* The top strips and the phone's two bars. */
+  /* The top bar and the phone tab bar. */
   --z-chrome: 20;
-  /* The scrim behind the slide-over panel, which covers the chrome below it, then the panel. The sidebar shares its layer, to stay usable. */
+  /* The scrim behind the slide-over panel, which covers the chrome below it, then the panel. */
   --z-scrim: 30;
   --z-panel: 40;
   /* Dialogs and the quick-jump palette, over everything on the page. */

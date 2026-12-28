@@ -1,14 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { components } from "../../../api/schema";
-import { errorText, postJson, Rupees } from "../../../components/bank/bankShared";
-import { LoadError } from "../../../components/common/LoadError";
+import { errorText, postJson, Rupees } from "./bankShared";
+import { LoadError } from "../LoadError";
 import { Button, Card, cx, Field, IconButton, Input } from "../../../components/ui";
 import { Search, X } from "../../../components/ui/icons";
 import { count, payeeText, type BankOverview } from "./bankText";
 import { CategoryPicker } from "./CategoryPicker";
 import type { PaymentActions } from "./PaymentDetail";
 import { focusRow, Results } from "./Results";
-import { FilesLink } from "../../../components/common/FilesLink";
+import { FilesLink } from "../FilesLink";
 
 type Found = components["schemas"]["BankFindResponse"];
 

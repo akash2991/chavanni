@@ -5,14 +5,16 @@ import type { PosFilter } from "../../components/holdings/HoldingsPositionsTab";
 import { useAllEvents } from "../../hooks/useAllEvents";
 import { useHoldingsEvents } from "../../hooks/useHoldingsEvents";
 import { ShortfallNotice } from "../../components/common/ShortfallNotice";
-import NpsPanel from "../../components/nps/NpsPanel";
+import NpsPanel from "../adapted/components/nps/NpsPanel";
 import { Callout, Tabs } from "../../components/ui";
 import type { HoldingsPageProps } from "../../pages/HoldingsPage";
 import { Positions } from "../components/Positions";
 import { DataAgeProvider } from "../components/UpdatedOn";
 
+type Props = Omit<HoldingsPageProps, "sampleMode" | "onOpenManualPanel" | "onOpenInbox" | "onDataChanged">;
+
 /** Our Holdings: the same tabs and actions as the original, with our own Positions. */
-export const HoldingsV2: React.FC<HoldingsPageProps> = ({
+export const HoldingsV2: React.FC<Props> = ({
   holdings,
   lots,
   events: newestEvents,

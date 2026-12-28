@@ -9,7 +9,7 @@ import {
   type AppServer,
 } from "./fixtures";
 import { HOLDING } from "./testData";
-import { choose, openAddForm, openHoldings } from "./uiChecks";
+import { choose } from "./uiChecks";
 
 let server: AppServer;
 
@@ -34,7 +34,7 @@ async function openApp(page: Page, path: string): Promise<void> {
 test("manual entry says which account the entry went to", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 850 });
   await openApp(page, "/holdings");
-  await openAddForm(page);
+  await page.getByRole("button", { name: "Add transaction / asset" }).click();
   const panel = page.getByRole("complementary", { name: "Add manual transaction or asset" });
   await expect(panel).toBeVisible();
   const accountSelect = panel.locator("select").filter({
@@ -56,7 +56,7 @@ test("manual entry says which account the entry went to", async ({ page }) => {
 test("adds a fixed deposit from Holdings using a recorded principal amount", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 850 });
   await openApp(page, "/holdings");
-  await openAddForm(page);
+  await page.getByRole("button", { name: "Add transaction / asset" }).click();
   const panel = page.getByRole("complementary", { name: "Add manual transaction or asset" });
   await panel.getByLabel("Asset kind").selectOption("fixed_deposit");
   await expect(panel.getByLabel("Event type")).toHaveValue("CONTRIBUTION");
@@ -67,14 +67,13 @@ test("adds a fixed deposit from Holdings using a recorded principal amount", asy
   await panel.getByLabel("Principal deposited (₹)").fill("75000");
   await panel.getByRole("button", { name: "Save transaction" }).click();
   await expect(panel).toHaveCount(0);
-  await openHoldings(page);
   const holding = page.getByRole("row", { name: /Example Bank FD Browser Test/ });
   await expect(holding).toContainText("₹75,000");
 });
 
 test("NPS charge form asks which account when two hold the scheme", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  await openApp(page, "/files?tab=add");
+  await openApp(page, "/holdings");
   const nps = page.getByRole("region", { name: "NPS holdings" });
   await expect(nps).toBeVisible();
   const open = nps.getByRole("button", { name: "Add or manage NPS" });
@@ -224,7 +223,7 @@ for (const width of [390, 1280]) test(`Transactions fit at ${width}px for every 
   await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
   const holdings = (await page.evaluate(async () => {
     const res = await fetch("/api/holdings");
-    return (await res.json()) as Array<{ instrument_id: number; name: string; display_name?: string | null }>;
+    return (await res.json()) as Array<{ instrument_id: number; name: string }>;
   })).slice(0, 30);
   expect(holdings.length).toBeGreaterThanOrEqual(5);
   for (const h of holdings) {
@@ -238,8 +237,7 @@ for (const width of [390, 1280]) test(`Transactions fit at ${width}px for every 
       await row.focus();
       await page.keyboard.press("Enter");
     }
-    // An ETF's panel is titled with its exchange symbol.
-    const panel = page.getByRole("complementary", { name: h.display_name || h.name });
+    const panel = page.getByRole("complementary", { name: h.name });
     await expect(panel).toBeVisible();
     const table = panel.locator('table:has(thead th:has-text("Action"))').first();
     if (await table.count()) {
@@ -406,7 +404,7 @@ test("adds a fixed deposit, updates its details, records interest, and imports a
   await openApp(page, "/holdings");
   const name = "Example Bank FD Rolling";
   const manualPanel = page.getByRole("complementary", { name: "Add manual transaction or asset" });
-  await openAddForm(page);
+  await page.getByRole("button", { name: "Add transaction / asset" }).click();
   await manualPanel.getByLabel("Asset kind").selectOption("fixed_deposit");
   await manualPanel.getByLabel("Instrument name").fill(name);
   const owner = await manualPanel.getByLabel("Owner PAN").inputValue();
@@ -416,7 +414,6 @@ test("adds a fixed deposit, updates its details, records interest, and imports a
   await manualPanel.getByRole("button", { name: "Save transaction" }).click();
   await expect(manualPanel).toHaveCount(0);
 
-  await openHoldings(page);
   await page.getByRole("row", { name: new RegExp(name) }).click();
   const fd = page.getByRole("region", { name: /Fixed deposit details.*Example Rolling Bank/ });
   await fd.getByRole("button", { name: "Edit FD details" }).click();
@@ -439,7 +436,7 @@ test("adds a fixed deposit, updates its details, records interest, and imports a
   await page.keyboard.press("Escape");
   await expect(fd).toHaveCount(0);
 
-  await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Import & export" }).click();
+  await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Inbox" }).click();
   const csv = [
     "account,pan,kind,name,event_type,trade_date,amount,fd_reference",
     `Example Rolling Bank,${owner},fixed_deposit,${name},CONTRIBUTION,2026-04-10,20000,FD-0042`,
@@ -459,9 +456,9 @@ test("adds a fixed deposit, updates its details, records interest, and imports a
   await expect(page.getByText(/Current Value includes fixed-deposit snapshot balances/)).toHaveCount(0);
 });
 
-test("imports an FD snapshot from the shared template and opens it in Fixed", async ({ page }) => {
+test("imports an FD snapshot from the shared template and opens it in Fixed/Gold", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await openApp(page, "/#files?tab=import");
+  await openApp(page, "/#inbox?tab=upload");
   await choose(page.getByLabel("Format override"), "Chavanni Universal CSV");
 
   const downloadPromise = page.waitForEvent("download");
@@ -489,7 +486,7 @@ test("imports an FD snapshot from the shared template and opens it in Fixed", as
   await expect(page.getByText(/Committed 1 file: 1 transaction inserted/)).toBeVisible();
 
   await page.goto(`${server.url}/#holdings`);
-  await page.getByRole("region", { name: "Asset type filter" }).getByRole("button", { name: "Fixed", exact: true }).click();
+  await page.getByRole("banner").getByRole("button", { name: "Fixed/Gold", exact: true }).click();
   await expect(page.getByText(/Current Value includes fixed-deposit snapshot balances/)).toContainText(
     "Invested and Unrealized P&L exclude them"
   );
@@ -510,7 +507,7 @@ test("a foreign dividend's whole tax date shows in its field in every theme", as
     await page.evaluate((look) => localStorage.setItem("chavanni_look", look), id);
     await page.reload();
     await expect(page.locator("html")).toHaveAttribute("data-look", id);
-    await openAddForm(page);
+    await page.getByRole("button", { name: "Add transaction / asset" }).click();
     const panel = page.getByRole("complementary", { name: "Add manual transaction or asset" });
     await panel.getByLabel("Currency").selectOption("USD");
     await panel.getByLabel("Event type").selectOption("DIVIDEND");

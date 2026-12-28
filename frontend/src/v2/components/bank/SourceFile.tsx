@@ -1,5 +1,5 @@
 import React from "react";
-import { OriginalFileButton } from "../../../components/sources/OriginalFile";
+import { OriginalFileButton } from "../sources/OriginalFile";
 import { HIDDEN } from "./bankText";
 
 /** The file a payment, a record or an account came from, its row, and the way to open it. */

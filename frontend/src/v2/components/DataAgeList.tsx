@@ -1,9 +1,9 @@
 import React, { useState } from "react";
 import type { components } from "../../api/schema";
-import { LoadError } from "../../components/common/LoadError";
-import { OriginalFileButton } from "../../components/sources/OriginalFile";
+import { LoadError } from "./LoadError";
+import { OriginalFileButton } from "./sources/OriginalFile";
 import { Badge, Button, Card } from "../../components/ui";
-import { useLoaded } from "../../hooks/useLoaded";
+import { useLoaded } from "../hooks/useLoaded";
 import { formatDayMonth } from "../../lib/istDate";
 import { digitsHidden, HIDDEN } from "./bank/bankText";
 import { daysAgo } from "./UpdatedOn";

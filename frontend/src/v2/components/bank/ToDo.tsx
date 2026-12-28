@@ -1,7 +1,7 @@
 import React from "react";
 import type { components } from "../../../api/schema";
 import { Button, Card } from "../../../components/ui";
-import { useLoaded } from "../../../hooks/useLoaded";
+import { useLoaded } from "../../hooks/useLoaded";
 import { count, type BankOverview } from "./bankText";
 
 type Reconcile = components["schemas"]["BankReconcileResponse"];

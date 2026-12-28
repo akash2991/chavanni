@@ -10,6 +10,7 @@
  */
 
 import { currencySymbol, manualFieldPlan } from "./manualEntry.ts";
+import { takesTds } from "../v2/lib/tds.ts";
 
 /** PATCH /api/events/{id}. Fields left out keep their current value. */
 export interface EventEditPayload {
@@ -93,11 +94,6 @@ export interface EventFormSource {
   linked_vest_key?: string | null;
 }
 
-
-/** Whether a transaction can have tax (TDS) held back: only money taken out of a fixed deposit. */
-export function takesTds(kind: string | null | undefined, eventType: string): boolean {
-  return kind === "fixed_deposit" && eventType === "WITHDRAWAL";
-}
 
 /** Whether an ISO date is before 1 April 2021, when EPF opening balances become split. */
 export function beforeEpfTaxableStart(dateText: string): boolean {

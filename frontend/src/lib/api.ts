@@ -1,6 +1,6 @@
 /** Fetch JSON and carry structured API errors (including 409 shortfall bodies) to forms. */
 
-import { forgetAnswers } from "./answers";
+import { forgetAnswers } from "../v2/lib/answers";
 
 let currentDataMode: "real" | "sample" = "real";
 

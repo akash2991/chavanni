@@ -1,19 +1,17 @@
-import { RefreshCw } from "../components/ui/icons";
+import { RefreshCw, Upload } from "../components/ui/icons";
 import React, { useMemo, useState } from "react";
 import type { components } from "../api/schema";
 import { LedgerChart } from "../charts/LedgerChart";
 import { EmptyState } from "../components/common/EmptyState";
 import { InfoTip } from "../components/common/InfoTip";
 import { QualityBadge } from "../components/common/QualityBadge";
-import { rupeeSymbol, tableRupees, useCurrency } from "../lib/currency";
 import { Money } from "../components/money/Money";
 import { FundLookThroughTable } from "../components/overlap/FundLookThroughTable";
 import { OverlapMatrix } from "../components/overlap/OverlapMatrix";
 import { PlanAuditTable } from "../components/overlap/PlanAuditTable";
 import { UncoveredHoldingsTable } from "../components/overlap/UncoveredHoldingsTable";
 import { UnderlyingStocksTable } from "../components/overlap/UnderlyingStocksTable";
-import { Badge, Button, Callout, Card, type Tone } from "../components/ui";
-import { FilesLink } from "../components/common/FilesLink";
+import { Badge, Button, buttonClass, Callout, Card, type Tone } from "../components/ui";
 
 type LookThroughResponse = components["schemas"]["LookThroughResponse"];
 
@@ -32,7 +30,6 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
   themeKey,
   onRunJob,
 }) => {
-  const view = useCurrency();
   const [syncingMf, setSyncingMf] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const sectorOption = useMemo(
@@ -141,7 +138,12 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
         </div>
         <EmptyState
           title="Nothing to look through yet"
-          action={<FilesLink />}
+          action={
+            <a href="#inbox" className={buttonClass("primary", "md")}>
+              <Upload />
+              <span>Import statements</span>
+            </a>
+          }
         >
           <p>
             Once you hold shares, ETFs or mutual funds, this page will show which companies they
@@ -312,7 +314,7 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
           {data.all_direct ? (
             <>
               <div className="text-xl font-semibold text-gain">
-                {rupeeSymbol(view)}0 · All Direct ✓
+                ₹0 · All Direct ✓
               </div>
               <div className="text-xs text-ink-muted">
                 No plan commission drag
@@ -351,10 +353,10 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
           headingLevel={2}
           themeKey={themeKey}
           buildOption={sectorOption}
-          tableHeaders={["Sector", `Value (${rupeeSymbol(view)})`, "Weight %"]}
+          tableHeaders={["Sector", "Value (₹)", "Weight %"]}
           tableRows={data.sector_allocation.map((s) => [
             s.label,
-            tableRupees(s.value, privacy, view),
+            privacy ? "₹ •••••" : Number(s.value).toLocaleString("en-IN"),
             `${s.pct}%`,
           ])}
         />
@@ -365,10 +367,10 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
           headingLevel={2}
           themeKey={themeKey}
           buildOption={capOption}
-          tableHeaders={["Market Cap", `Value (${rupeeSymbol(view)})`, "Weight %"]}
+          tableHeaders={["Market Cap", "Value (₹)", "Weight %"]}
           tableRows={data.market_cap_allocation.map((s) => [
             s.label,
-            tableRupees(s.value, privacy, view),
+            privacy ? "₹ •••••" : Number(s.value).toLocaleString("en-IN"),
             `${s.pct}%`,
           ])}
         />

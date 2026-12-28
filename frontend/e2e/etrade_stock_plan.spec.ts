@@ -92,7 +92,7 @@ test("E*TRADE wrong-file guidance, mixed-batch upload, and Data Health reminder 
   await signInWithCreateSession(server, page.context());
 
   await page.setViewportSize({ width: 1280, height: 850 });
-  await page.goto(`${server.url}/files?tab=import`);
+  await page.goto(`${server.url}/inbox?tab=upload`);
 
   // 1. Expand "How to export your statements" and check E*TRADE guide card
   const guideBtn = page.getByRole("button", { name: /How to export your statements/i });
@@ -156,7 +156,7 @@ test("E*TRADE wrong-file guidance, mixed-batch upload, and Data Health reminder 
 
 test("a second person's stock plan files wait for one owner choice", async ({ page }) => {
   await signInWithCreateSession(server, page.context());
-  await page.goto(`${server.url}/files?tab=import`);
+  await page.goto(`${server.url}/inbox?tab=upload`);
   await page
     .locator('input[type="file"]')
     .setInputFiles([

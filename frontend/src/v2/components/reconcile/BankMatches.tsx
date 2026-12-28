@@ -1,10 +1,10 @@
 import React, { useRef, useState } from "react";
-import { Rupees } from "../../../components/bank/bankShared";
+import { Rupees } from "../bank/bankShared";
 import { EmptyState } from "../../../components/common/EmptyState";
-import { FilesLink } from "../../../components/common/FilesLink";
-import { LoadError } from "../../../components/common/LoadError";
+import { FilesLink } from "../FilesLink";
+import { LoadError } from "../LoadError";
 import { Badge, Button, Callout, Card, Select } from "../../../components/ui";
-import { useLoaded } from "../../../hooks/useLoaded";
+import { useLoaded } from "../../hooks/useLoaded";
 import { count } from "../bank/bankText";
 import { ShareBar } from "../drawings";
 import { Fact, FigureCard } from "../FigureCard";

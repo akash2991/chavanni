@@ -1,15 +1,26 @@
 {
+  "pulled": "234109c726f3351baecedf52d1038b65fda66037",
   "reviewed": "9720c6057b894e17012f4ad0c60ab037cef554ba",
-  "beside": {
-    "v2/pages/HoldingsV2.tsx": ["pages/HoldingsPage.tsx"],
-    "v2/components/Positions.tsx": ["components/holdings/HoldingsPositionsTab.tsx"],
-    "v2/pages/SummaryV2.tsx": ["pages/OverviewPage.tsx", "components/overview/"],
-    "v2/components/Headline.tsx": ["components/overview/OverviewHero.tsx"],
+  "stands_for": {
+    "v2/pages/HoldingsV2.tsx": [
+      "pages/HoldingsPage.tsx"
+    ],
+    "v2/components/Positions.tsx": [
+      "components/holdings/HoldingsPositionsTab.tsx"
+    ],
+    "v2/pages/SummaryV2.tsx": [
+      "pages/OverviewPage.tsx"
+    ],
+    "v2/components/Headline.tsx": [
+      "components/overview/OverviewHero.tsx"
+    ],
     "v2/components/AssetTypes.tsx": [
       "components/overview/OverviewAllocation.tsx",
       "components/overview/OverviewAllocationTable.tsx"
     ],
-    "v2/components/EquityMix.tsx": ["components/overview/OverviewAllocation.tsx"],
+    "v2/components/EquityMix.tsx": [
+      "components/overview/OverviewAllocation.tsx"
+    ],
     "v2/components/Charts.tsx": [
       "components/overview/OverviewPerformanceChart.tsx",
       "components/overview/OverviewTopHoldings.tsx"
@@ -18,30 +29,34 @@
       "components/overview/OverviewTopHoldings.tsx",
       "components/overview/OverviewMovers.tsx"
     ],
-    "v2/components/reconcile/Units.tsx": ["pages/ReconcilePage.tsx"]
+    "v2/components/reconcile/Units.tsx": [
+      "pages/ReconcilePage.tsx"
+    ]
   },
-  "shared": [
-    "App.tsx",
-    "api/",
-    "charts/",
-    "components/common/",
-    "components/holdings/",
-    "components/inbox/",
-    "components/money/",
-    "components/nps/",
-    "components/overview/OverviewFreshness.tsx",
-    "components/overview/OverviewMarginNotes.tsx",
-    "components/overview/OverviewOnboarding.tsx",
-    "components/overview/OverviewPluginCards.tsx",
-    "components/overview/OverviewRecentActivity.tsx",
-    "components/overview/UpdateNotice.tsx",
-    "components/shell/",
-    "components/ui/",
-    "hooks/",
-    "lib/",
-    "styles/",
-    "systems/",
-    "theme/"
-  ],
-  "decisions": {}
+  "decisions": {
+    "d1709c45e7b5eb1dabfc935ecf9c28d3eb34baa3": {
+      "decision": "carried",
+      "reason": "Our Look-through is upstream's page with our currency switch, so it has Top pairs and ETFs in the overlap too."
+    }
+  },
+  "changed": {
+    "frontend/e2e/fixtures.ts": 6,
+    "frontend/knip.jsonc": 4,
+    "frontend/src/assets/chavanni_import_template.csv": 16,
+    "frontend/src/components/common/InfoTip.tsx": 4,
+    "frontend/src/components/holdings/EventEditFields.tsx": 13,
+    "frontend/src/components/holdings/FixedDepositDetails.tsx": 1,
+    "frontend/src/components/holdings/ManualEventFields.tsx": 32,
+    "frontend/src/components/holdings/ManualEventPanel.tsx": 15,
+    "frontend/src/components/inbox/InboxPreviewItem.tsx": 5,
+    "frontend/src/components/inbox/InboxReviewTab.tsx": 5,
+    "frontend/src/components/money/Money.tsx": 35,
+    "frontend/src/hooks/useLedgerData.ts": 7,
+    "frontend/src/lib/api.ts": 6,
+    "frontend/src/lib/duplicateEvent.ts": 1,
+    "frontend/src/lib/eventEdit.ts": 7,
+    "frontend/src/lib/manualEntry.ts": 6,
+    "frontend/src/lib/sourceLabels.ts": 1,
+    "frontend/src/main.tsx": 2
+  }
 }

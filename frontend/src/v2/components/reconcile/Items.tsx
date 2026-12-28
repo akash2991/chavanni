@@ -1,8 +1,8 @@
 import React, { useState } from "react";
-import { errorText, postJson, RecordLine, Rupees } from "../../../components/bank/bankShared";
-import { LoadError } from "../../../components/common/LoadError";
+import { errorText, postJson, RecordLine, Rupees } from "../bank/bankShared";
+import { LoadError } from "../LoadError";
 import { Badge, Button, Callout, Checkbox } from "../../../components/ui";
-import { useLoaded } from "../../../hooks/useLoaded";
+import { useLoaded } from "../../hooks/useLoaded";
 import { formatDayMonth } from "../../../lib/istDate";
 import { digitsHidden, payeeText } from "../bank/bankText";
 import { Pager } from "../Pager";

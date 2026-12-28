@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { Download, Plus, Upload } from "../components/ui/icons";
 import type { components } from "../api/schema";
 import { HoldingsEventsTab } from "../components/holdings/HoldingsEventsTab";
 import { HoldingsLotsTab } from "../components/holdings/HoldingsLotsTab";
@@ -8,7 +9,7 @@ import { useHoldingsEvents } from "../hooks/useHoldingsEvents";
 import { ShortfallNotice } from "../components/common/ShortfallNotice";
 import type { EventEditPayload } from "../lib/eventEdit";
 import NpsPanel from "../components/nps/NpsPanel";
-import { Callout, Tabs } from "../components/ui";
+import { Button, Callout, Tabs, buttonClass } from "../components/ui";
 
 type RecentEventDto = components["schemas"]["RecentEventDto"];
 type LotDto = components["schemas"]["LotDto"];
@@ -26,12 +27,16 @@ export interface HoldingsPageProps {
   selectedInstrumentId?: number | null;
   bucket?: string;
   privacy: boolean;
+  sampleMode?: boolean;
   onSelectInstrument: (id: number | null) => void;
+  onOpenManualPanel: () => void;
+  onOpenInbox: () => void;
   onEditEvent: (eventId: number, payload: EventEditPayload) => Promise<void>;
   onDeleteEvent: (eventId: number, confirmShortfall?: boolean) => Promise<void>;
   onBulkDeleteEvents: (eventIds: number[], confirmShortfall?: boolean) => Promise<void>;
   summary?: HoldingsSummaryResponse | null;
   accounts?: AccountDto[];
+  onDataChanged?: () => Promise<void>;
   notice?: string | null;
 }
 
@@ -44,12 +49,16 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
   selectedInstrumentId = null,
   bucket = "all",
   privacy,
+  sampleMode = false,
   onSelectInstrument,
+  onOpenManualPanel,
+  onOpenInbox,
   onEditEvent,
   onDeleteEvent,
   onBulkDeleteEvents,
   summary = null,
   accounts = [],
+  onDataChanged,
   notice = null,
 }) => {
   const ownerByAccount = useMemo(
@@ -91,25 +100,63 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
     setConfirmBulkDelete,
   } = ev;
 
-  // Most people have no NPS, so the block comes first only for those who do.
-  const npsFirst = bucket === "nps" || holdings.some((h) => h.kind === "nps");
+  // Most people have no NPS, so the block comes first only for those who do. It keeps its place
+  // while they add their first contribution in it.
+  const npsScope = `${selectedPan ?? ""}|${bucket}`;
+  const hasNps = bucket === "nps" || holdings.some((h) => h.kind === "nps");
+  const [npsPlace, setNpsPlace] = useState({ scope: npsScope, first: hasNps });
+  if (npsPlace.scope !== npsScope) setNpsPlace({ scope: npsScope, first: hasNps });
+  const npsFirst = npsPlace.first;
   const npsPanel = (bucket === "all" || bucket === "nps") && (
-    <NpsPanel part="figures" privacy={privacy} selectedPan={selectedPan} />
+    <NpsPanel privacy={privacy} selectedPan={selectedPan} onChanged={onDataChanged} />
   );
 
   return (
     <div className="space-y-4">
       <h1 className="sr-only">Holdings</h1>
-      <Tabs
-        label="Holdings views"
-        value={subTab}
-        onValueChange={setSubTab}
-        items={[
-          { value: "positions", label: `Positions (${holdings.length})` },
-          { value: "lots", label: `Open lots (${lots.length})` },
-          { value: "events", label: `Ledger events (${eventTotal})` },
-        ]}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Tabs
+          label="Holdings views"
+          value={subTab}
+          onValueChange={setSubTab}
+          items={[
+            { value: "positions", label: `Positions (${holdings.length})` },
+            { value: "lots", label: `Open lots (${lots.length})` },
+            { value: "events", label: `Ledger events (${eventTotal})` },
+          ]}
+        />
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="primary" icon={<Plus />} onClick={onOpenManualPanel}>
+            Add transaction / asset
+          </Button>
+          <Button icon={<Upload />} onClick={onOpenInbox}>
+            Import CAS / Excel
+          </Button>
+          <a
+            href="/api/export/ledger.zip"
+            download={sampleMode ? "chavanni_sample_ledger.zip" : "chavanni_ledger.zip"}
+            title="Complete importable ledger archive: portfolio, history, corporate actions, tax-class choices and settings"
+            className={buttonClass("secondary", "md")}
+          >
+            <Download />
+            <span>Full ledger archive</span>
+          </a>
+          <a
+            href={
+              selectedPan
+                ? `/api/export/ledger.csv?pan_id=${encodeURIComponent(selectedPan)}`
+                : "/api/export/ledger.csv"
+            }
+            download={sampleMode ? "chavanni_sample_ledger.csv" : "chavanni_ledger.csv"}
+            title="Current ledger events as CSV"
+            className={buttonClass("secondary", "md")}
+          >
+            <Download />
+            <span>Export CSV</span>
+          </a>
+        </div>
+      </div>
 
       {notice && (
         <div role="status">

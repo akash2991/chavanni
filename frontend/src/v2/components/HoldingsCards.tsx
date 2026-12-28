@@ -4,7 +4,7 @@ import { InfoTip } from "../../components/common/InfoTip";
 import { QualityBadge } from "../../components/common/QualityBadge";
 import { Money, ReturnBadge } from "../../components/money/Money";
 import { Button, Card } from "../../components/ui";
-import { useCurrency } from "../../lib/currency";
+import { useCurrency } from "../lib/currency";
 import { chartSwatches } from "../../lib/overview";
 import { ShareBar } from "./drawings";
 import { CardsOrTable, Fact, FigureCard } from "./FigureCard";

@@ -4,13 +4,14 @@ import {
   ChevronDown,
   ChevronUp,
   ShieldCheck,
+  Upload,
 } from "../components/ui/icons";
 import React, { useMemo, useState } from "react";
 import type { components } from "../api/schema";
 import { LongText } from "../components/common/LongText";
 import { BackupHealthSection } from "../components/datahealth/BackupHealthSection";
 import { Money } from "../components/money/Money";
-import { Badge, Button, Callout, Card } from "../components/ui";
+import { Badge, Button, buttonClass, Callout, Card } from "../components/ui";
 import {
   attentionCountLabel,
   completeHoldingsLabel,
@@ -24,8 +25,6 @@ import { makeSaveKey } from "../lib/saveKey";
 import { formatDayMonth, formatIst } from "../lib/istDate";
 import { maskQualityText } from "../lib/quality";
 import { accountNameWithOwner } from "../lib/pan";
-import { DataAgeList } from "../v2/components/DataAgeList";
-import { FilesLink } from "../components/common/FilesLink";
 
 type DataHealthResponse = components["schemas"]["DataHealthResponse"];
 type DataHealthItemDto = components["schemas"]["DataHealthItemDto"];
@@ -657,7 +656,17 @@ export const DataHealthPage: React.FC<DataHealthPageProps> = ({
             this page shows what can be trusted and what to fix first.
           </p>
           <div className="pt-1">
-            <FilesLink />
+            <a
+              href="/inbox?tab=upload"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate("/inbox?tab=upload");
+              }}
+              className={buttonClass("primary", "md")}
+            >
+              <Upload />
+              <span>Import statements</span>
+            </a>
           </div>
         </Card>
         {typedGroups.length > 0 && (
@@ -696,7 +705,6 @@ export const DataHealthPage: React.FC<DataHealthPageProps> = ({
             </div>
           </section>
         )}
-        <DataAgeList panId={data.pan_id ?? ""} token={data} privacy={privacy} />
         <HealthFacts
           data={data}
           privacy={privacy}
@@ -796,8 +804,6 @@ export const DataHealthPage: React.FC<DataHealthPageProps> = ({
           </div>
         )}
       </Card>
-
-      <DataAgeList panId={data.pan_id ?? ""} token={data} privacy={privacy} />
 
       {/* To-do list */}
       {typedGroups.length > 0 && (

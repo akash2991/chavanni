@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
-import { CurrencyContext, type CurrencyView } from "../../lib/currency";
+import { CurrencyContext, type CurrencyView } from "../lib/currency";
 import type { Group, Holding, Person } from "./holdingFigures";
 import { Positions } from "./Positions";
 

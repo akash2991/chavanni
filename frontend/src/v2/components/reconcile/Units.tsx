@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { EmptyState } from "../../../components/common/EmptyState";
-import { FilesLink } from "../../../components/common/FilesLink";
+import { FilesLink } from "../FilesLink";
 import { Money } from "../../../components/money/Money";
 import { Badge, Button, Callout, Card, SegmentedControl } from "../../../components/ui";
 import { formatDayMonth } from "../../../lib/istDate";

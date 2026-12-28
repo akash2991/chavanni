@@ -1,11 +1,12 @@
 import React from "react";
 import type { components } from "../../api/schema";
 import { QualityBadge } from "../../components/common/QualityBadge";
-import { DualMoney } from "../../components/money/DualMoney";
+import { DualMoney } from "./money/DualMoney";
 import { Money } from "../../components/money/Money";
 import { Button, Card } from "../../components/ui";
-import { useCurrency } from "../../lib/currency";
-import { chartSwatches, fmtCompactInr } from "../../lib/overview";
+import { useCurrency } from "../lib/currency";
+import { chartSwatches } from "../../lib/overview";
+import { fmtCompactInr } from "../lib/compact";
 import { ShareRing } from "./drawings";
 import { CardsOrTable, FigureCard } from "./FigureCard";
 import { UpdatedOn } from "./UpdatedOn";

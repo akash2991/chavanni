@@ -1,9 +1,9 @@
 import React from "react";
-import { ThemeMenu } from "../../../components/common/ThemePicker";
-import { CurrencySwitch } from "../../../components/money/CurrencySwitch";
+import { ThemeMenu } from "../../adapted/components/common/ThemePicker";
+import { CurrencySwitch } from "../money/CurrencySwitch";
 import { Button, IconButton, Menu, Spinner } from "../../../components/ui";
 import { Check, Eye, EyeOff, Keyboard, LogOut, Search, Users } from "../../../components/ui/icons";
-import type { CurrencySwitchState } from "../../../hooks/useCurrencyChoice";
+import type { CurrencySwitchState } from "../../hooks/useCurrencyChoice";
 import { SyncButton, SyncStatus, type SyncState } from "./SyncFeeds";
 
 /**

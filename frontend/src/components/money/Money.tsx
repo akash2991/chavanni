@@ -1,5 +1,5 @@
 import React from "react";
-import { compactUsd, convertAmount, useCurrency, usdRateText } from "../../lib/currency";
+import { compactUsd, convertAmount, useCurrency, usdRateText } from "../../v2/lib/currency";
 
 export function formatIndianNumber(
   num: number,

@@ -1,10 +1,10 @@
 import React, { useEffect } from "react";
 import type { components } from "../../api/schema";
 import { OverviewFreshness } from "../../components/overview/OverviewFreshness";
-import { OverviewMarginNotes } from "../../components/overview/OverviewMarginNotes";
+import { OverviewMarginNotes } from "../adapted/components/overview/OverviewMarginNotes";
 import { OverviewPluginCards, type PluginsRefresh } from "../../components/overview/OverviewPluginCards";
 import { OverviewRecentActivity } from "../../components/overview/OverviewRecentActivity";
-import type { ScopedReport } from "../../hooks/useScopedReport";
+import type { ScopedReport } from "../hooks/useScopedReport";
 import type { OverviewNavigate } from "../../lib/overview";
 import { Contributions } from "./Contributions";
 import { EquityMix } from "./EquityMix";

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
-import type { ScopedReport } from "../../hooks/useScopedReport";
+import type { ScopedReport } from "../hooks/useScopedReport";
 import { REALIZED_CARD_ID } from "./cards";
 import { NetWorthCard, Returns } from "./Headline";
 

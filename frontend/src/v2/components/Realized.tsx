@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import type { components } from "../../api/schema";
-import type { ScopedReport } from "../../hooks/useScopedReport";
+import type { ScopedReport } from "../hooks/useScopedReport";
 import { formatDayMonth } from "../../lib/istDate";
 import type { OverviewNavigate } from "../../lib/overview";
 import { unitsText } from "../../lib/units";

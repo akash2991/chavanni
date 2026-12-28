@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { monthLabel } from "../../../components/bank/bankShared";
+import { monthLabel } from "./bankShared";
 import { Button, Field, Input, Select } from "../../../components/ui";
 import { todayIst } from "../../../lib/istDate";
 import { monthOf } from "./bankText";

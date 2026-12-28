@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { monthLabel, Rupees } from "../../../components/bank/bankShared";
+import { monthLabel, Rupees } from "./bankShared";
 import { Button, Card, cx, IconButton } from "../../../components/ui";
 import { ChevronRight } from "../../../components/ui/icons";
 import { chartSwatches, fmtCompactInr } from "../../../lib/overview";

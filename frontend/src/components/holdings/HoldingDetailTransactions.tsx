@@ -16,7 +16,6 @@ import { ShortfallNotice } from "../common/ShortfallNotice";
 import { Money } from "../money/Money";
 import { accountNameWithOwner } from "../../lib/pan";
 import { HoldingEventEditForm } from "./HoldingEventEditForm";
-import { OriginalFileButton } from "../sources/OriginalFile";
 import { Button, Callout, IconButton } from "../ui";
 import { formatUnits } from "../../lib/units";
 import { eventTypeLabel } from "../../lib/labels";
@@ -207,11 +206,6 @@ export const HoldingDetailTransactions: React.FC<{
                             ) : (
                               <span className="text-ink-muted">—</span>
                             )}
-                            {ev.tds && (
-                              <span className="text-2xs text-ink-muted">
-                                TDS: <Money value={ev.tds} privacy={privacy} decimals={2} />
-                              </span>
-                            )}
                             <QualityBadge
                               quality={ev.quality}
                               subject={`${eventTypeLabel(ev.event_type)} on ${ev.trade_date}`}
@@ -238,7 +232,6 @@ export const HoldingDetailTransactions: React.FC<{
                             {ev.quality_reasons?.includes("fx_rate_missing") && (
                               <EnterRateButton quality={ev.quality} />
                             )}
-                            {ev.source_kind !== "manual" && <OriginalFileButton fileId={`event-${ev.id}`} compact />}
                             <IconButton
                               size="sm"
                               label={`Edit transaction ${ev.id}`}

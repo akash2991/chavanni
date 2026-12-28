@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
-import { useScopedReport } from "../../hooks/useScopedReport";
+import { useScopedReport } from "../hooks/useScopedReport";
 import { Contributions } from "./Contributions";
 
 const split = (sip: string | null, lump: string | null, total: string | null, more: object = {}) => ({

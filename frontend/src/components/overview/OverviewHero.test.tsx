@@ -25,7 +25,9 @@ const hero = (privacy: boolean, counts: Partial<OverviewResponse> = {}, onNaviga
         } as unknown as OverviewResponse
       }
       privacy={privacy}
+      syncing={false}
       onNavigate={onNavigate}
+      onSyncAll={vi.fn()}
     />
   );
 

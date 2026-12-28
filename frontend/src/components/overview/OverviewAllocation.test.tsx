@@ -73,10 +73,11 @@ describe("OverviewAllocation Equity Market Cap Mix states", () => {
       net_worth: "100000",
     });
 
-    render(<OverviewAllocation data={data} privacy={false} themeKey="light" />);
+    render(<OverviewAllocation data={data} privacy={false} themeKey="light" onSyncAll={vi.fn()} />);
     const card = within(getCapCard());
 
     expect(card.getByText("No equity holdings in this scope.")).toBeTruthy();
+    expect(card.queryByRole("button", { name: "Sync feeds" })).toBeNull();
 
     await toggleCapTable(user);
     expect(card.getByText("No equity holdings in this scope.")).toBeTruthy();
@@ -121,10 +122,11 @@ describe("OverviewAllocation Equity Market Cap Mix states", () => {
       net_worth: "100000",
     });
 
-    render(<OverviewAllocation data={data} privacy={false} themeKey="light" />);
+    render(<OverviewAllocation data={data} privacy={false} themeKey="light" onSyncAll={vi.fn()} />);
     const card = within(getCapCard());
 
     expect(card.getByText("No equity holdings in this scope.")).toBeTruthy();
+    expect(card.queryByRole("button", { name: "Sync feeds" })).toBeNull();
 
     await toggleCapTable(user);
     expect(card.getByText("No equity holdings in this scope.")).toBeTruthy();
@@ -133,19 +135,23 @@ describe("OverviewAllocation Equity Market Cap Mix states", () => {
 
   it("guides users to sync feeds when eligible equity holdings exist but are unpriced (chart and table modes)", async () => {
     const user = userEvent.setup();
+    const onSyncAll = vi.fn();
     const data = makeOverview({
       market_cap_eligible_count: 2,
       market_cap_unpriced_count: 2,
       net_worth: null,
     });
 
-    render(<OverviewAllocation data={data} privacy={false} themeKey="light" />);
+    render(<OverviewAllocation data={data} privacy={false} themeKey="light" onSyncAll={onSyncAll} />);
     const card = within(getCapCard());
 
     expect(card.getByText(/Equity prices haven't been synced yet/i)).toBeTruthy();
+    await user.click(card.getByRole("button", { name: "Sync feeds" }));
+    expect(onSyncAll).toHaveBeenCalledTimes(1);
 
     await toggleCapTable(user);
     expect(card.getByText(/Equity prices haven't been synced yet/i)).toBeTruthy();
+    expect(card.getByRole("button", { name: "Sync feeds" })).toBeTruthy();
     expect(card.queryByRole("table")).toBeNull();
   });
 
@@ -158,10 +164,11 @@ describe("OverviewAllocation Equity Market Cap Mix states", () => {
       net_worth: "50000",
     });
 
-    render(<OverviewAllocation data={data} privacy={false} themeKey="light" />);
+    render(<OverviewAllocation data={data} privacy={false} themeKey="light" onSyncAll={vi.fn()} />);
     const card = within(getCapCard());
 
     expect(card.getByText(/equity metadata or MF Monthly Holdings/i)).toBeTruthy();
+    expect(card.getByRole("button", { name: "Sync feeds" })).toBeTruthy();
 
     await toggleCapTable(user);
     expect(card.getByText(/equity metadata or MF Monthly Holdings/i)).toBeTruthy();
@@ -170,6 +177,7 @@ describe("OverviewAllocation Equity Market Cap Mix states", () => {
 
   it("explains missing metadata when all identified company holdings are Unclassified, and respects privacy", async () => {
     const user = userEvent.setup();
+    const onSyncAll = vi.fn();
     const data = makeOverview({
       asset_mix: [{ label: "Direct Stocks", value: "150000", pct: "100" }],
       market_cap_mix: [{ label: "Unclassified", value: "150000.00", pct: "100.0" }],
@@ -179,7 +187,7 @@ describe("OverviewAllocation Equity Market Cap Mix states", () => {
     });
 
     const { rerender } = render(
-      <OverviewAllocation data={data} privacy={false} themeKey="light" />
+      <OverviewAllocation data={data} privacy={false} themeKey="light" onSyncAll={onSyncAll} />
     );
     const card = within(getCapCard());
 
@@ -187,6 +195,7 @@ describe("OverviewAllocation Equity Market Cap Mix states", () => {
       card.getByText(/Market cap is unavailable for all identified company holdings \(₹1\.50 L\)\./i)
     ).toBeTruthy();
     expect(card.getByText(/equity metadata or MF Monthly Holdings/i)).toBeTruthy();
+    expect(card.getByRole("button", { name: "Sync feeds" })).toBeTruthy();
 
     await toggleCapTable(user);
     expect(
@@ -197,7 +206,7 @@ describe("OverviewAllocation Equity Market Cap Mix states", () => {
     expect(card.getByText("100.0%")).toBeTruthy();
 
     rerender(
-      <OverviewAllocation data={data} privacy={true} themeKey="light" />
+      <OverviewAllocation data={data} privacy={true} themeKey="light" onSyncAll={onSyncAll} />
     );
     expect(
       card.getByText(/Market cap is unavailable for all identified company holdings \(₹••••\)\./i)
@@ -214,7 +223,7 @@ describe("OverviewAllocation Equity Market Cap Mix states", () => {
       net_worth: "150000",
     });
 
-    render(<OverviewAllocation data={data} privacy={false} themeKey="light" />);
+    render(<OverviewAllocation data={data} privacy={false} themeKey="light" onSyncAll={vi.fn()} />);
     const card = within(getCapCard());
 
     expect(
@@ -241,9 +250,10 @@ describe("OverviewAllocation Equity Market Cap Mix states", () => {
       net_worth: "100000",
     });
 
-    render(<OverviewAllocation data={data} privacy={false} themeKey="light" />);
+    render(<OverviewAllocation data={data} privacy={false} themeKey="light" onSyncAll={vi.fn()} />);
     const card = within(getCapCard());
 
+    expect(card.queryByRole("button", { name: "Sync feeds" })).toBeNull();
     expect(card.getByText("Large Cap")).toBeTruthy();
     expect(card.getByText("70.0%")).toBeTruthy();
     expect(card.getByText("Unclassified")).toBeTruthy();
@@ -264,10 +274,44 @@ describe("OverviewAllocation Equity Market Cap Mix states", () => {
       net_worth: "50000",
     });
 
-    render(<OverviewAllocation data={data} privacy={false} themeKey="light" />);
+    render(<OverviewAllocation data={data} privacy={false} themeKey="light" onSyncAll={vi.fn()} />);
     expect(
       within(getCapCard()).getByText(/prices, equity metadata, or MF Monthly Holdings/i)
     ).toBeTruthy();
+  });
+
+  it("disables Sync feeds button in sample mode and shows syncing label while syncing", () => {
+    const data = makeOverview({
+      market_cap_eligible_count: 1,
+      market_cap_unpriced_count: 1,
+      net_worth: null,
+    });
+
+    const { rerender } = render(
+      <OverviewAllocation
+        data={data}
+        privacy={false}
+        themeKey="light"
+        sampleMode={true}
+        onSyncAll={vi.fn()}
+      />
+    );
+    const card = within(getCapCard());
+    expect((card.getByRole("button", { name: "Sync feeds" }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+
+    rerender(
+      <OverviewAllocation
+        data={data}
+        privacy={false}
+        themeKey="light"
+        syncing={true}
+        onSyncAll={vi.fn()}
+      />
+    );
+    const syncingBtn = card.getByRole("button", { name: "Syncing…" }) as HTMLButtonElement;
+    expect(syncingBtn.disabled).toBe(true);
   });
 });
 
@@ -282,9 +326,10 @@ describe("OverviewAllocation with only exchange rates missing", () => {
       rate_missing_count: 2,
       net_worth: null,
     });
-    render(<OverviewAllocation data={data} privacy={false} themeKey="light" />);
+    render(<OverviewAllocation data={data} privacy={false} themeKey="light" onSyncAll={vi.fn()} />);
 
     expect(screen.getByText(/Exchange rates are missing, so equity holdings have no value/)).toBeTruthy();
     expect(screen.queryByText(/prices haven't been synced/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sync feeds" })).toBeNull();
   });
 });

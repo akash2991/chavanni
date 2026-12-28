@@ -1,5 +1,5 @@
 import React from "react";
-import { Rupees } from "../../../components/bank/bankShared";
+import { Rupees } from "./bankShared";
 import { Badge, Button, Card } from "../../../components/ui";
 import { formatDayMonth, todayIst } from "../../../lib/istDate";
 import { accountName, accountText, dayRange, type BankAccount, type BankOverview } from "./bankText";

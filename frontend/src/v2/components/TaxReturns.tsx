@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import type { components } from "../../api/schema";
 import { Money } from "../../components/money/Money";
 import { Badge, Button, Callout, Card } from "../../components/ui";
-import { useLoaded } from "../../hooks/useLoaded";
+import { useLoaded } from "../hooks/useLoaded";
 import { formatDayMonth } from "../../lib/istDate";
 import { maskPanText } from "../../lib/pan";
 import { Fact } from "./FigureCard";

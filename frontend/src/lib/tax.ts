@@ -64,9 +64,6 @@ export const EMPLOYER_VALUE_LABEL = "Full market value per share used for salary
 export const EMPLOYER_VALUE_HELP =
   "The price you paid plus the taxed discount. Not the discount alone.";
 
-export const TDS_LABEL = "Tax held back (TDS) (₹)";
-export const TDS_HELP = "Enter the amount above before this tax. Your bank received the rest.";
-
 export function costSourceLabel(source: string | null | undefined): string {
   switch (source) {
     case "actual":

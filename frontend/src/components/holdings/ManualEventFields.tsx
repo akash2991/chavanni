@@ -1,14 +1,12 @@
 import React from "react";
 import type { components } from "../../api/schema";
-import { beforeEpfTaxableStart, takesTds } from "../../lib/eventEdit";
+import { beforeEpfTaxableStart } from "../../lib/eventEdit";
 import {
   chosenAccountId,
   eventTypesForKind,
   manualAccountChoices,
 } from "../../lib/manualAccounts";
 import {
-  ASSET_TYPES,
-  type AssetType,
   canRepeatMonthly,
   currencySymbol,
   INR_ONLY_KINDS,
@@ -17,7 +15,9 @@ import {
   showsInstrumentIdentifiers,
 } from "../../lib/manualEntry";
 import { panOptionLabel } from "../../lib/pan";
-import { EMPLOYER_VALUE_HELP, EMPLOYER_VALUE_LABEL, TDS_HELP, TDS_LABEL } from "../../lib/tax";
+import { EMPLOYER_VALUE_HELP, EMPLOYER_VALUE_LABEL } from "../../lib/tax";
+import { ASSET_TYPES, type AssetType } from "../../v2/lib/assetTypes";
+import { takesTds, TDS_HELP, TDS_LABEL } from "../../v2/lib/tds";
 import { monthOf } from "../../lib/monthly";
 import { formatDayMonth, todayIst } from "../../lib/istDate";
 import { X } from "../ui/icons";

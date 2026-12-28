@@ -1,5 +1,5 @@
 import type { components } from "../../api/schema";
-import { showsNative, type CurrencyView } from "../../lib/currency";
+import { showsNative, type CurrencyView } from "../lib/currency";
 import { holdingTotals, type HoldingsTotals } from "../../lib/holdingsTotals";
 
 export type Holding = components["schemas"]["HoldingDto"];

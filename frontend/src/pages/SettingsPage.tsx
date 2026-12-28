@@ -46,8 +46,6 @@ export interface SettingsPageProps {
   onChangeSubTab?: (tab: SettingsSubTab) => void;
   /** Scroll to and focus one account's link choice when arriving from Quality. */
   initialAccountId?: number | null;
-  /** The name to fill in when a PAN is being added for someone known. */
-  newPanLabel?: string;
   /** The date of a missing exchange rate to enter when arriving from Quality. */
   initialFxDate?: string | null;
   /** Focus the fund folio selector for this mutual fund when arriving from Quality. */
@@ -105,7 +103,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   initialSubTab,
   onChangeSubTab,
   initialAccountId,
-  newPanLabel = "",
   initialFxDate = null,
   initialInstrumentId,
   summary,
@@ -174,7 +171,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [confirmSecretName, setConfirmSecretName] = useState<string | null>(null);
 
   // Family PAN form
-  const [panForm, setPanForm] = useState({ pan: "", label: newPanLabel, isPrimary: false });
+  const [panForm, setPanForm] = useState({ pan: "", label: "", isPrimary: false });
   const [acctPanDraft, setAcctPanDraft] = useState<Record<number, string>>({});
 
   // Security / Secret form

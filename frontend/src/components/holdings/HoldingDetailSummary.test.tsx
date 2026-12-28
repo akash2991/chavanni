@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { CurrencyContext } from "../../lib/currency";
 import type { components } from "../../api/schema";
 import { todayIst } from "../../lib/istDate";
 import { HoldingDetailSummary } from "./HoldingDetailSummary";
@@ -102,7 +101,7 @@ describe("HoldingDetailSummary", () => {
     expect(text).not.toMatch(/5,25,000|4,00,000|10,000/);
   });
 
-  it("shows a US holding in dollars or in rupees with the gain split, and masks it in privacy mode", () => {
+  it("shows dollar figures, FX/price dates, gain split, and masks them in privacy mode", () => {
     const usdDetail = {
       ...detail(null),
       holding: {
@@ -140,41 +139,48 @@ describe("HoldingDetailSummary", () => {
       },
     } as unknown as Detail;
 
-    const panel = (privacy: boolean, choice: "original" | "INR" = "original") => (
-      <CurrencyContext.Provider value={{ choice, usdRate: null }}>
-        <HoldingDetailSummary
-          detail={usdDetail}
-          privacy={privacy}
-          isSoldOut={false}
-          unmatchedSales={[]}
-          fmvMissingDetail={false}
-          taxClassRef={{ current: null }}
-          fmvRef={{ current: null }}
-          fmvEditSignal={0}
-          onSgbDetailsChanged={vi.fn(async () => {})}
-          onTaxClassChanged={vi.fn(async () => {})}
-          onFmvChanged={vi.fn(async () => {})}
-          onQuickAddTransaction={vi.fn()}
-        />
-      </CurrencyContext.Provider>
+    const { container, rerender } = render(
+      <HoldingDetailSummary
+        detail={usdDetail}
+        privacy={false}
+        isSoldOut={false}
+        unmatchedSales={[]}
+        fmvMissingDetail={false}
+        taxClassRef={{ current: null }}
+        fmvRef={{ current: null }}
+        fmvEditSignal={0}
+        onSgbDetailsChanged={vi.fn(async () => {})}
+        onTaxClassChanged={vi.fn(async () => {})}
+        onFmvChanged={vi.fn(async () => {})}
+        onQuickAddTransaction={vi.fn()}
+      />
     );
-    const { container, rerender } = render(panel(false));
     const text = container.textContent ?? "";
     expect(text).toContain("$2,325.58");
     expect(text).toContain("$1,800.00");
     expect(text).toContain("$232.56");
     expect(text).toContain("2026-06-15");
-    // Only the rate is in rupees.
-    expect(text.replace("₹86.00", "")).not.toContain("₹");
+    expect(text).toContain("Share price:");
+    expect(text).toContain("Rupee (FX):");
+    expect(text).toContain("45,200.00");
+    expect(text).toContain("4,800.00");
 
-    rerender(panel(false, "INR"));
-    const rupees = container.textContent ?? "";
-    expect(rupees).not.toContain("$");
-    expect(rupees).toContain("₹2,00,000.00");
-    expect(rupees).toContain("Share price: +₹45,200.00");
-    expect(rupees).toContain("Rupee (FX): +₹4,800.00");
-
-    rerender(panel(true));
+    rerender(
+      <HoldingDetailSummary
+        detail={usdDetail}
+        privacy={true}
+        isSoldOut={false}
+        unmatchedSales={[]}
+        fmvMissingDetail={false}
+        taxClassRef={{ current: null }}
+        fmvRef={{ current: null }}
+        fmvEditSignal={0}
+        onSgbDetailsChanged={vi.fn(async () => {})}
+        onTaxClassChanged={vi.fn(async () => {})}
+        onFmvChanged={vi.fn(async () => {})}
+        onQuickAddTransaction={vi.fn()}
+      />
+    );
     const masked = container.textContent ?? "";
     expect(masked).not.toContain("2,325.58");
     expect(masked).not.toContain("232.56");

@@ -182,7 +182,7 @@ const InboxReviewTab: React.FC<{
   reviewQueueVersion?: string;
   onMutated?: () => Promise<void> | void;
   onQueueStatus?: (pendingCount: number, version: string) => void;
-  /** Show a waiting file on Import & export, where its columns can be matched. */
+  /** Show a waiting file on the Import tab, where its columns can be matched. */
   onOpenInImport?: (file: File) => void;
   importBusy?: boolean;
 }> = ({

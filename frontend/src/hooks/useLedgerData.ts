@@ -53,8 +53,6 @@ type TabPayload =
       doubleCounts: PossibleDoubleCountDto[];
     }
   | { tab: "overlap"; data: LookThroughResponse }
-  // The Bank page loads its own data.
-  | { tab: "bank" }
   | {
       tab: "inbox";
       imports: ImportFileDto[];
@@ -78,7 +76,7 @@ interface CacheEntry {
 
 const MAX_CACHE_ENTRIES = 16;
 const MAX_CACHE_UNITS = 40000;
-const PREFETCH_BUCKETS = new Set<string>(["all", "mutual_funds", "india_stocks", "us_stocks"]);
+const PREFETCH_BUCKETS = new Set<string>(["all", "mutual_funds", "stocks", "etfs", "india_stocks", "us_stocks"]);
 
 function estimateUnits(value: unknown, depth = 0): number {
   if (value === null || typeof value !== "object") return 1;
@@ -174,7 +172,6 @@ async function fetchTabPayload(
       summary: sum,
     };
   }
-  if (targetTab === "bank") return { tab: "bank" };
   if (targetTab === "tax") {
     const bucketQs = bucket && bucket !== "all" ? `&bucket=${encodeURIComponent(bucket)}` : "";
     const incPromise = apiJson<IncomeResponse>(
@@ -255,6 +252,8 @@ export interface UseLedgerDataParams {
   selectedFy: string;
   setSelectedFy: (fy: string) => void;
   setBannerError: (message: string | null) => void;
+  /** The asset filters on screen, when they aren't the usual ones. */
+  buckets?: readonly { id: string }[];
 }
 
 /**
@@ -270,6 +269,7 @@ export function useLedgerData({
   selectedFy,
   setSelectedFy,
   setBannerError,
+  buckets = ASSET_BUCKETS,
 }: UseLedgerDataParams) {
   const dataMode: "real" | "sample" = auth?.data_mode === "sample" ? "sample" : "real";
   const [stateDataMode, setStateDataMode] = useState(dataMode);
@@ -296,7 +296,6 @@ export function useLedgerData({
   const [recoveryKeyStatus, setRecoveryKeyStatus] = useState<RecoveryKeyStatusDto | null>(null);
   const [secretNames, setSecretNames] = useState<string[]>([]);
   const [syncing, setSyncing] = useState(false);
-  const [syncFailed, setSyncFailed] = useState(false);
   const [prefetchAllowedByViewport, setPrefetchAllowedByViewport] = useState(() =>
     typeof document === "undefined" || typeof window === "undefined"
       ? true
@@ -423,8 +422,6 @@ export function useLedgerData({
         case "reconcile":
           setReconcileRows(payload.rows);
           setDoubleCounts(payload.doubleCounts);
-          break;
-        case "bank":
           break;
         case "overlap":
           setLookThrough(payload.data);
@@ -1179,7 +1176,6 @@ export function useLedgerData({
 
   const handleSyncAll = useCallback(async () => {
     setSyncing(true);
-    setSyncFailed(false);
     setBannerError(null);
     try {
       const res = await apiJson<{ failed_parts?: { label: string; error: string }[] }>(
@@ -1189,13 +1185,11 @@ export function useLedgerData({
       await refreshData();
       const failed = res?.failed_parts ?? [];
       if (failed.length > 0) {
-        setSyncFailed(true);
         setBannerError(
           `Some feeds couldn't be updated: ${failed.map((p) => `${p.label} (${p.error})`).join("; ")}. The others were synced.`
         );
       }
     } catch (e) {
-      setSyncFailed(true);
       setBannerError(e instanceof Error ? e.message : "Sync failed");
     } finally {
       setSyncing(false);
@@ -1241,7 +1235,6 @@ export function useLedgerData({
     setTabLoading(false);
     setTabErrorState(null);
     setSyncing(false);
-    setSyncFailed(false);
     setMeta(null);
     setOverview(null);
     setDataHealth(null);
@@ -1333,7 +1326,6 @@ export function useLedgerData({
           "holdings",
           "tax",
           "reconcile",
-          "bank",
           "overlap",
           "inbox",
           "settings",
@@ -1430,7 +1422,7 @@ export function useLedgerData({
           if (typeof idleFn === "function") yieldIdleId = idleFn(done, { timeout: 1000 });
           else yieldTimeoutId = window.setTimeout(done, 100);
         });
-      for (const b of ASSET_BUCKETS) {
+      for (const b of buckets) {
         if (!PREFETCH_BUCKETS.has(b.id)) continue;
         if (b.id === selectedBucket) continue;
         if (cancelled || controller.signal.aborted || prefetchPausedRef.current) break;
@@ -1586,7 +1578,6 @@ export function useLedgerData({
         shownHoldingsSummary = activePayload.summary;
         break;
       case "health":
-      case "bank":
         break;
       case "tax":
         shownIncome = activePayload.income;
@@ -1668,7 +1659,6 @@ export function useLedgerData({
     recoveryKeyStatus: shownRecoveryKeyStatus,
     secretNames: shownSecretNames,
     syncing,
-    syncFailed,
     tabLoading: modeChanged ? false : tabLoading,
     tabError,
     tabDataStaleForChoice,

@@ -3,7 +3,7 @@ import { Callout, IconButton } from "../ui";
 import { X } from "../ui/icons";
 
 /**
- * What an action did. It is first on its page but sticks to the top, so it can also be seen
+ * What an action did. It is first on its page but sticks below the top bar, so it can also be seen
  * after pressing a button far down the page.
  */
 export const ResultMessage: React.FC<{

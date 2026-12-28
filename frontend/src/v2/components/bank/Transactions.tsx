@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from "react";
 import type { components } from "../../../api/schema";
-import { Rupees } from "../../../components/bank/bankShared";
-import { LoadError } from "../../../components/common/LoadError";
+import { Rupees } from "./bankShared";
+import { LoadError } from "../LoadError";
 import { Button, Card, cx, Input, Select } from "../../../components/ui";
 import { ChevronDown } from "../../../components/ui/icons";
-import { useLoaded } from "../../../hooks/useLoaded";
+import { useLoaded } from "../../hooks/useLoaded";
 import { formatDayMonth } from "../../../lib/istDate";
 import { accountText, count, payeeText, type BankOverview } from "./bankText";
 import { PaymentDetail, type Explained, type PaymentActions } from "./PaymentDetail";

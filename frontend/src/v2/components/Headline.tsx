@@ -4,7 +4,7 @@ import { InfoTip } from "../../components/common/InfoTip";
 import { QualityBadge } from "../../components/common/QualityBadge";
 import { Money, ReturnBadge } from "../../components/money/Money";
 import { Button } from "../../components/ui";
-import type { ScopedReport } from "../../hooks/useScopedReport";
+import type { ScopedReport } from "../hooks/useScopedReport";
 import { formatDayMonth } from "../../lib/istDate";
 import { screenText } from "../../lib/privacy";
 import { CONTRIBUTIONS_CARD_ID, REALIZED_CARD_ID } from "./cards";

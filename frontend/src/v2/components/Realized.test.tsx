@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
-import { useScopedReport } from "../../hooks/useScopedReport";
+import { useScopedReport } from "../hooks/useScopedReport";
 import { Realized } from "./Realized";
 
 const figures = (gain: string | null, sale_value: string | null, cost: string | null, unknown = 0) => ({
