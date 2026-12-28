@@ -26,7 +26,9 @@ export const TaxIncomeView: React.FC<{
   themeKey: string;
   expandedIncomeKey: number | null;
   setExpandedIncomeKey: React.Dispatch<React.SetStateAction<number | null>>;
-}> = ({ income, privacy, themeKey, expandedIncomeKey, setExpandedIncomeKey }) => {
+  /** Shown below the totals, or alone without income. Its `key` keeps what was typed when that changes. */
+  announced: React.ReactElement;
+}> = ({ income, privacy, themeKey, expandedIncomeKey, setExpandedIncomeKey, announced }) => {
   const incomeChartOption = useMemo(
     () => (tokens: ReturnType<typeof import("../../charts/theme").readChartTokens>) => {
       const pts = income?.monthly_series || [];
@@ -100,7 +102,7 @@ export const TaxIncomeView: React.FC<{
     [income, privacy]
   );
 
-  if (!income) return null;
+  if (!income) return <div className="relative space-y-4">{announced}</div>;
     const exemptDivVal = Number(income.exempt_dividend ?? 0);
     const exemptVal = Number(income.exempt_interest ?? 0);
     const taxableUnknown =
@@ -194,6 +196,8 @@ export const TaxIncomeView: React.FC<{
             </div>
           </Card>
         </div>
+
+        {announced}
 
         <Card as="section" className="p-3.5 space-y-2" aria-label="Income breakdown">
           <div className="text-xs label-case tracking-wider font-semibold text-ink-muted">

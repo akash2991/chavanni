@@ -1894,6 +1894,7 @@ const AppRoot: React.FC = () => {
               onEditEvent={handleEditEvent}
               onSaveResidency={handleSaveResidency}
               onPricesSaved={refreshData}
+              sampleMode={dataMode === "sample"}
               onOpenTaxClass={(instrumentId) =>
                 leavePanel(() => {
                   setManualPanelOpen(false);

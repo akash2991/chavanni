@@ -65,4 +65,42 @@ describe("OverviewHero", () => {
     fireEvent.click(screen.getByRole("button", { name: "NVIDIA Corp" }));
     expect(onNavigate).toHaveBeenCalledWith("holdings", { instrumentId: 3 });
   });
+
+  it("keeps Net worth and 1D exact while compacting KPI strip figures with hover titles", () => {
+    const { container } = render(
+      <OverviewHero
+        data={
+          {
+            net_worth: "45490260",
+            day_change: "157326",
+            day_change_pct: "0.3",
+            total_invested: "35029667",
+            total_gain: "8976993",
+            total_gain_pct: "25.6",
+            twr_pct: "12.0",
+            benchmark_twr_pct: "10.0",
+            holdings_count: 10,
+            cost_unknown_count: 0,
+            unpriced_count: 0,
+            xirr_excluded_count: 0,
+          } as unknown as OverviewResponse
+        }
+        privacy={false}
+        syncing={false}
+        onNavigate={vi.fn()}
+        onSyncAll={vi.fn()}
+      />
+    );
+
+    const netWorth = screen.getByText("₹4,54,90,260");
+    expect(netWorth.getAttribute("title")).toBeNull();
+    const dayChange = screen.getByText("▲ +₹1,57,326 (+0.3%)");
+    expect(dayChange.getAttribute("title")).toBeNull();
+    const invested = screen.getByText("₹3.50 Cr");
+    expect(invested.getAttribute("title")).toBe("₹3,50,29,667");
+    const gainAmount = screen.getByText("▲ +₹89.77 L");
+    expect(screen.getByText("(+25.6%)")).toBeTruthy();
+    expect(gainAmount.parentElement?.getAttribute("title")).toBe("+₹89,76,993");
+    expect(container.querySelectorAll('[title*="₹"]').length).toBe(2);
+  });
 });

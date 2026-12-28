@@ -107,6 +107,7 @@ _TABLE_ORDER: dict[str, str] = {
     "nav_2018_01_31": "instrument_id",
     "mf_portfolio_holdings": "id",
     "dismissed_notes": "note_key",
+    "dismissed_dividends": "account_id, symbol, raw_purpose, announced_for",
     "app_settings": "key",
     "import_commits": "seq",
     "user_actions": "seq",
@@ -160,6 +161,10 @@ _TABLES: dict[str, tuple[str, tuple[str, ...]]] = {
         TABLE_COLUMNS["mf_portfolio_holdings.csv"],
     ),
     "dismissed_notes": ("dismissed_notes.csv", TABLE_COLUMNS["dismissed_notes.csv"]),
+    "dismissed_dividends": (
+        "dismissed_dividends.csv",
+        TABLE_COLUMNS["dismissed_dividends.csv"],
+    ),
     "app_settings": ("app_settings.csv", TABLE_COLUMNS["app_settings.csv"]),
     "import_commits": ("import_commits.csv", TABLE_COLUMNS["import_commits.csv"]),
     "user_actions": ("user_actions.csv", TABLE_COLUMNS["user_actions.csv"]),
@@ -676,6 +681,8 @@ def parse_ledger_export(raw_bytes: bytes) -> ExportArchive:
                 optional_files.add("fx_rates.csv")
             if schema_version_int < 13:
                 optional_files.add("tax_residency.csv")
+            if schema_version_int < 18:
+                optional_files.add("dismissed_dividends.csv")
             missing_files = sorted((ARCHIVE_FILES - optional_files) - names)
             if missing_files:
                 raise IngestionError(
@@ -1105,6 +1112,16 @@ def _convert_table(
                 "action": row["action"],
                 "until_date": d("until_date", nullable=True),
                 "updated_at": _need_timestamp(file, index, "updated_at", row["updated_at"]),
+            }
+        elif table == "dismissed_dividends":
+            announced_for = row["announced_for"]
+            _need_date(file, index, "announced_for", announced_for.removeprefix("record "))
+            rec = {
+                "account_id": i("account_id"),
+                "symbol": row["symbol"],
+                "raw_purpose": row["raw_purpose"],
+                "announced_for": announced_for,
+                "dismissed_at": _need_timestamp(file, index, "dismissed_at", row["dismissed_at"]),
             }
         elif table == "broker_recipes":
             from chavanni.core.ingest.recipes.schema import RecipeValidationError, parse_recipe_toml
@@ -1552,6 +1569,18 @@ def _validate_archive_references(tables: dict[str, list[dict[str, Any]]]) -> Non
                 "The ledger archive is damaged: a tax residency answer is repeated for one tax year."
             )
         answered_years.add(answered)
+    dismissed: set[tuple[Any, ...]] = set()
+    for row in tables["dismissed_dividends"]:
+        if row["account_id"] not in accounts:
+            raise IngestionError(
+                "The ledger archive is damaged: a dismissed dividend names an unknown account."
+            )
+        dividend = (row["account_id"], row["symbol"], row["raw_purpose"], row["announced_for"])
+        if dividend in dismissed:
+            raise IngestionError(
+                "The ledger archive is damaged: a dismissed dividend is repeated for one account."
+            )
+        dismissed.add(dividend)
     for acc in tables["accounts"]:
         if acc["owner_pan"] is not None and acc["owner_pan"] not in pans:
             raise IngestionError(
@@ -2255,6 +2284,7 @@ def _is_empty_database(conn: sqlite3.Connection) -> bool:
         ("column_mappings", ""),
         ("broker_recipes", ""),
         ("dismissed_notes", ""),
+        ("dismissed_dividends", ""),
         ("import_commits", ""),
         ("user_actions", ""),
         ("saved_records", ""),
@@ -2474,6 +2504,12 @@ def commit_ledger_export(
                 "dismissed_notes",
                 TABLE_COLUMNS["dismissed_notes.csv"],
                 tables["dismissed_notes"],
+            )
+            _insert_rows(
+                conn,
+                "dismissed_dividends",
+                TABLE_COLUMNS["dismissed_dividends.csv"],
+                tables["dismissed_dividends"],
             )
             archive_settings = [
                 row for row in tables["app_settings"] if row["key"] not in LOCAL_SETTING_KEYS

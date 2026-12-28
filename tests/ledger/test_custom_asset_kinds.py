@@ -684,7 +684,10 @@ def test_government_bonds_saved_as_gold_bonds_are_corrected_on_upgrade(tmp_path:
     assert ([r.gain for r in before.rows], before.incomplete_rows) == ([D("1000")], [])
     old_archive = export_ledger_archive(conn)
     for added_after_13 in (
-        "fund_expense_ratios", "dividend_announcements", "dividend_announcement_files"
+        "fund_expense_ratios",
+        "dividend_announcements",
+        "dividend_announcement_files",
+        "dismissed_dividends",
     ):
         conn.execute(f"DROP TABLE {added_after_13}")
     conn.execute("PRAGMA user_version = 13")

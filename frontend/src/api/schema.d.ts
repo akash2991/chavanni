@@ -2863,6 +2863,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dividend-announcements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Announced Dividends */
+        get: operations["get_announced_dividends_api_dividend_announcements_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dividend-announcements/record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Dividends */
+        post: operations["record_dividends_api_dividend_announcements_record_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dividend-announcements/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismiss Dividend */
+        post: operations["dismiss_dividend_api_dividend_announcements_dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dividend-announcements/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Dividend */
+        post: operations["restore_dividend_api_dividend_announcements_restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/instruments/search": {
         parameters: {
             query?: never;
@@ -4481,6 +4549,76 @@ export interface components {
             native_unrealized_gain?: string | null;
             /** Native Unrealized Gain Pct */
             native_unrealized_gain_pct?: string | null;
+        };
+        /** AnnouncedDividendDto */
+        AnnouncedDividendDto: {
+            /** Announcement Id */
+            announcement_id: number;
+            /** Account Id */
+            account_id: number;
+            /** Account Label */
+            account_label: string;
+            /** Pan Id */
+            pan_id: string | null;
+            /** Instrument Id */
+            instrument_id: number;
+            /** Instrument Name */
+            instrument_name: string;
+            /** Symbol */
+            symbol: string;
+            /**
+             * Ex Date
+             * @description Null when NSE gave only a record date.
+             */
+            ex_date: string | null;
+            /** Record Date */
+            record_date: string | null;
+            /**
+             * Raw Purpose
+             * @description NSE's own words.
+             */
+            raw_purpose: string;
+            /**
+             * Units
+             * @description Units held the day before the ex-date; null if unknown.
+             */
+            units: string | null;
+            /** Amount Per Share */
+            amount_per_share: string | null;
+            /** Gross Amount */
+            gross_amount: string | null;
+            /**
+             * Unknown Reason
+             * @description Why the units, amount per share or gross amount is null.
+             */
+            unknown_reason: string | null;
+            /**
+             * May Need Approval
+             * @description True when shareholders may still have to approve the dividend.
+             */
+            may_need_approval: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "recorded" | "possibly_recorded" | "not_recorded";
+            /** Dismissed */
+            dismissed: boolean;
+            /** Matches */
+            matches: components["schemas"]["MatchedDividendDto"][];
+        };
+        /** AnnouncedDividendRef */
+        AnnouncedDividendRef: {
+            /** Announcement Id */
+            announcement_id: number;
+            /** Account Id */
+            account_id: number;
+        };
+        /** AnnouncedDividendsResponse */
+        AnnouncedDividendsResponse: {
+            coverage: components["schemas"]["DividendCoverageDto"];
+            /** Rows */
+            rows: components["schemas"]["AnnouncedDividendDto"][];
         };
         /**
          * AppliedRecipeDto
@@ -8002,6 +8140,31 @@ export interface components {
              */
             skipped_before: boolean;
         };
+        /** DividendCoverageDto */
+        DividendCoverageDto: {
+            /**
+             * Starts On
+             * @description Date of the earliest NSE file read for dividends; null when none was read.
+             */
+            starts_on: string | null;
+            /** Last File On */
+            last_file_on: string | null;
+            /** Gaps */
+            gaps: components["schemas"]["DividendCoverageGapDto"][];
+        };
+        /** DividendCoverageGapDto */
+        DividendCoverageGapDto: {
+            /**
+             * After
+             * @description Date of the last NSE file read before the gap.
+             */
+            after: string;
+            /**
+             * Before
+             * @description Date of the first NSE file read after the gap.
+             */
+            before: string;
+        };
         /** DividendQuarterDto */
         DividendQuarterDto: {
             /** Quarter */
@@ -8945,6 +9108,35 @@ export interface components {
             trust_units_value: string | null;
             /** Stocks Count */
             stocks_count: number;
+            /**
+             * Top Holdings
+             * @description Top disclosed company holdings (up to 15) inside this fund or ETF.
+             */
+            top_holdings?: components["schemas"]["FundTopHoldingDto"][];
+            /**
+             * Sector Breakdown
+             * @description Disclosed share-sector mix inside this fund or ETF (% of fund value).
+             */
+            sector_breakdown?: components["schemas"]["BreakdownSliceDto"][];
+        };
+        /** FundTopHoldingDto */
+        FundTopHoldingDto: {
+            /** Isin */
+            isin: string | null;
+            /** Name */
+            name: string;
+            /** Sector */
+            sector: string;
+            /**
+             * Weight Pct
+             * @description Share of the fund's market value (1 decimal).
+             */
+            weight_pct: string;
+            /**
+             * Value
+             * @description Rupee stake in this company held through the fund (2 decimals).
+             */
+            value: string;
         };
         /** FundTypeDto */
         FundTypeDto: {
@@ -11852,6 +12044,17 @@ export interface components {
             /** Missing */
             missing: string[];
         };
+        /** MatchedDividendDto */
+        MatchedDividendDto: {
+            /** Event Id */
+            event_id: number;
+            /** Received On */
+            received_on: string;
+            /** Amount */
+            amount: string;
+            /** Account Id */
+            account_id: number;
+        };
         /** McpTokenCreateRequest */
         McpTokenCreateRequest: {
             /** Label */
@@ -14249,6 +14452,51 @@ export interface components {
              */
             outside_broker_hint?: string | null;
             quality: components["schemas"]["QualityDto"];
+        };
+        /** RecordAnnouncedDividendRow */
+        RecordAnnouncedDividendRow: {
+            /** Announcement Id */
+            announcement_id: number;
+            /** Account Id */
+            account_id: number;
+            /**
+             * Instrument Id
+             * @description The row's instrument_id as listed. If it has changed since, nothing is added.
+             */
+            instrument_id: number;
+            /**
+             * Received On
+             * @description Date the money arrived, YYYY-MM-DD.
+             */
+            received_on: string;
+            /**
+             * Gross Amount
+             * @description Amount before tax in rupees, plain decimal > 0.
+             */
+            gross_amount: string;
+            /**
+             * Confirmed Event Ids
+             * @description The row's possible matches that the user checked and says are other payments. A row that may be recorded already is added only when every one of its matches is here.
+             */
+            confirmed_event_ids?: number[];
+        };
+        /** RecordAnnouncedDividendsRequest */
+        RecordAnnouncedDividendsRequest: {
+            /**
+             * Save Key
+             * @description Random key for one attempt; repeating the same key and content returns the same answer and adds nothing.
+             */
+            save_key: string;
+            /** Rows */
+            rows: components["schemas"]["RecordAnnouncedDividendRow"][];
+        };
+        /** RecordAnnouncedDividendsResponse */
+        RecordAnnouncedDividendsResponse: {
+            /**
+             * Event Ids
+             * @description The new dividends, in the order of the rows sent.
+             */
+            event_ids: number[];
         };
         /** RecoveryKeyCreatedResponse */
         RecoveryKeyCreatedResponse: {
@@ -22692,6 +22940,132 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_announced_dividends_api_dividend_announcements_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnouncedDividendsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_dividends_api_dividend_announcements_record_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordAnnouncedDividendsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordAnnouncedDividendsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_dividend_api_dividend_announcements_dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnouncedDividendRef"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_dividend_api_dividend_announcements_restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnouncedDividendRef"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

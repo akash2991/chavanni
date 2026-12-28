@@ -91,7 +91,7 @@ export async function apiBlob(url: string): Promise<Blob> {
 }
 
 /** The response, or an error with the server's own message when it refuses. */
-async function apiResponse(url: string, init?: RequestInit): Promise<Response> {
+export async function apiResponse(url: string, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers);
   if (url.startsWith("/api/") && !headers.has("X-Chavanni-Data-Mode")) {
     headers.set("X-Chavanni-Data-Mode", currentDataMode);

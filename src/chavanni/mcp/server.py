@@ -2720,7 +2720,7 @@ def create_ext_read_service(
             staleness_days=staleness,
             replay=rep,
         )
-        payload = lookthrough_payload(lt)
+        payload = lookthrough_payload(lt, include_fund_details=False)
         payload["scope"] = mask_pan(eff_pan) if eff_pan else _family_scope(ledger)
         payload["underlying_stocks_total"] = len(lt.underlying_stocks)
         payload["underlying_stocks"] = payload["underlying_stocks"][:safe_top]

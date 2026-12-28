@@ -516,3 +516,237 @@ describe("OverlapRiskPage per-company source breakdown", () => {
     expect(screen.getByTestId("underlying-companies-cards").textContent).not.toMatch(/₹\d/);
   });
 });
+
+describe("OverlapRiskPage fund and ETF drill-down", () => {
+  const sampleFunds: LookThroughResponse["funds"] = [
+    {
+      instrument_id: 101,
+      name: "Alpha Flexi Cap Fund - Direct Growth",
+      isin: "INF000A09101",
+      kind: "mutual_fund",
+      asset_class: "equity",
+      asset_class_source: "amfi_category",
+      market_value: "100000.00",
+      status: "covered",
+      reason_code: null,
+      reason_label: null,
+      reason_detail: null,
+      disclosure_month: "2026-11",
+      disclosure_source: "amfi_disclosure",
+      listed_weight_pct: "100.0",
+      covered_value: "100000.00",
+      uncovered_value: "0.00",
+      share_weight_pct: "90.0",
+      not_in_shares_weight_pct: "10.0",
+      not_in_shares_value: "10000.00",
+      trust_units_weight_pct: "0.0",
+      trust_units_value: "0.00",
+      stocks_count: 18,
+      top_holdings: [
+        {
+          isin: "INE040A01034",
+          name: "HDFC Bank Ltd",
+          sector: "Financial Services",
+          weight_pct: "12.5",
+          value: "12500.00",
+        },
+        {
+          isin: "INE009A01021",
+          name: "Infosys Technologies Long Name Ltd",
+          sector: "Information Technology",
+          weight_pct: "8.0",
+          value: "8000.00",
+        },
+      ],
+      sector_breakdown: [
+        { label: "Financial Services", value: "55000.00", pct: "55.0" },
+        { label: "Information Technology", value: "35000.00", pct: "35.0" },
+      ],
+    },
+    {
+      instrument_id: 102,
+      name: "Beta Uncovered ETF",
+      isin: "INF000A09102",
+      kind: "etf",
+      asset_class: "equity",
+      asset_class_source: "amfi_category",
+      market_value: "25000.00",
+      status: "uncovered",
+      reason_code: "no_disclosure",
+      reason_label: "No portfolio disclosure",
+      reason_detail: "Monthly disclosure is missing.",
+      disclosure_month: null,
+      disclosure_source: null,
+      listed_weight_pct: null,
+      covered_value: "0.00",
+      uncovered_value: "25000.00",
+      share_weight_pct: null,
+      not_in_shares_weight_pct: null,
+      not_in_shares_value: null,
+      trust_units_weight_pct: null,
+      trust_units_value: null,
+      stocks_count: 0,
+      top_holdings: [],
+      sector_breakdown: [],
+    },
+  ];
+
+  it("expands and collapses a fund row via an accessible disclosure button and masks rupee amounts in privacy mode", () => {
+    const { rerender } = render(
+      <OverlapRiskPage data={lookThrough({ funds: sampleFunds })} privacy={false} themeKey="light" />
+    );
+
+    const toggle = screen.getByRole("button", { name: "Alpha Flexi Cap Fund - Direct Growth" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.getAttribute("aria-controls")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Beta Uncovered ETF" })).toBeNull();
+    expect(screen.queryByTestId("fund-drilldown")).toBeNull();
+
+    fireEvent.click(toggle);
+    const drilldown = screen.getByTestId("fund-drilldown");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(toggle.getAttribute("aria-controls")).toBe(drilldown.id);
+    expect(drilldown.textContent).toContain("Top 2 of 18");
+    expect(drilldown.textContent).toContain("HDFC Bank Ltd");
+    expect(drilldown.textContent).toContain("₹12,500.00");
+    expect(drilldown.textContent).toContain("(12.5%)");
+    expect(drilldown.textContent).toContain("Financial Services");
+    expect(drilldown.textContent).toContain("₹55,000.00");
+    expect(drilldown.textContent).toContain("(55.0%)");
+    expect(drilldown.textContent).toContain("Not in shares:");
+    expect(drilldown.textContent).toContain("₹10,000.00");
+
+    rerender(
+      <OverlapRiskPage data={lookThrough({ funds: sampleFunds })} privacy={true} themeKey="light" />
+    );
+    expect(
+      screen.getByRole("button", { name: "Alpha Flexi Cap Fund - Direct Growth" }).getAttribute("aria-expanded")
+    ).toBe("true");
+    const masked = screen.getByTestId("fund-drilldown");
+    expect(masked.textContent).not.toMatch(/₹\d/);
+    expect(masked.textContent).toContain("(12.5%)");
+    expect(masked.textContent).toContain("(55.0%)");
+
+    fireEvent.click(screen.getByRole("button", { name: "Alpha Flexi Cap Fund - Direct Growth" }));
+    expect(
+      screen.getByRole("button", { name: "Alpha Flexi Cap Fund - Direct Growth" }).getAttribute("aria-expanded")
+    ).toBe("false");
+    expect(screen.queryByTestId("fund-drilldown")).toBeNull();
+  });
+
+  it("renders wrapped top holdings, sector mix, and uncovered reasons in phone cards and masks amounts in privacy mode", () => {
+    const { rerender } = render(
+      <OverlapRiskPage data={lookThrough({ funds: sampleFunds })} privacy={false} themeKey="light" />
+    );
+
+    const cards = screen.getByTestId("fund-lookthrough-cards");
+    expect(cards.textContent).toContain("Alpha Flexi Cap Fund - Direct Growth");
+    expect(cards.textContent).toContain("HDFC Bank Ltd");
+    expect(cards.textContent).toContain("Infosys Technologies Long Name Ltd");
+    expect(cards.textContent).toContain("Financial Services");
+    expect(cards.textContent).toContain("₹12,500.00");
+    expect(cards.textContent).toContain("₹55,000.00");
+    expect(cards.textContent).toContain("Beta Uncovered ETF");
+    expect(cards.textContent).toContain("No portfolio disclosure");
+
+    const longHolding = screen.getByText("Infosys Technologies Long Name Ltd", {
+      selector: "[data-testid='fund-lookthrough-cards'] li span",
+    });
+    expect(longHolding.className).toContain("break-words");
+    expect(longHolding.className).not.toContain("truncate");
+
+    rerender(
+      <OverlapRiskPage data={lookThrough({ funds: sampleFunds })} privacy={true} themeKey="light" />
+    );
+    expect(screen.getByTestId("fund-lookthrough-cards").textContent).not.toMatch(/₹\d/);
+  });
+});
+
+describe("OverlapRiskPage compact formatting", () => {
+  it("compacts coverage headline, strip, and KPIs while keeping tables exact", () => {
+    const data = lookThrough({
+      total_value: "38369815.20",
+      covered_value: "35201215.20",
+      not_in_shares_value: "45230.40",
+      uncovered_value: "3168600.00",
+      coverage_pct: "91.7",
+      effective_stocks: "18.4",
+      top_10_concentration_pct: "54.2",
+      estimated_annual_commission_drag: "13536.00",
+      uncovered_holdings: [
+        {
+          instrument_id: 10,
+          name: "Sample Bond Fund",
+          isin: "INF000000010",
+          kind: "mutual_fund",
+          asset_class: "Debt",
+          value: "3168600.00",
+          reason_code: "not_equity",
+          reason_label: "Not equity",
+          reason_detail: null,
+          disclosure_month: null,
+        },
+      ],
+      underlying_stocks: [
+        {
+          isin: "INE000000001",
+          name: "Sample Bank Ltd",
+          sector: "Financial Services",
+          market_cap: "Large Cap",
+          direct_value: "1760000.00",
+          fund_value: "3625000.00",
+          direct_pct: "5.0",
+          fund_pct: "10.3",
+          total_pct: "15.3",
+          total_value: "5385000.00",
+          via_names: ["Sample Flexi Cap"],
+          no_isin: false,
+          note: null,
+        },
+      ],
+      plan_audit: [
+        {
+          ...fund(20, "regular", "1805000.00"),
+          scheme_name: "Sample Regular ELSS",
+          regular_ter: "1.80",
+          direct_ter: "1.05",
+          estimated_annual_drag: "13536.00",
+        },
+      ],
+    });
+
+    const { rerender } = render(
+      <OverlapRiskPage data={data} privacy={false} themeKey="light" />
+    );
+
+    const coveredEls = screen.getAllByText("₹3.52 Cr");
+    expect(coveredEls.length).toBe(3);
+    for (const el of coveredEls) {
+      expect(el.getAttribute("title")).toBe("₹3,52,01,215");
+    }
+
+    expect(screen.getByText("₹3.84 Cr").getAttribute("title")).toBe("₹3,83,69,815");
+    expect(screen.getByText("₹45,230").getAttribute("title")).toBeNull();
+    expect(screen.getByText("₹31.69 L").getAttribute("title")).toBe("₹31,68,600");
+    expect(screen.getAllByText("₹13,536").every((el) => el.getAttribute("title") === null)).toBe(
+      true
+    );
+
+    // Table rows and phone cards remain exact.
+    expect(screen.getAllByText("₹31,68,600.00").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("₹53,85,000").length).toBeGreaterThanOrEqual(1);
+    expect(
+      screen.getAllByText("₹18,05,000").every((el) => el.getAttribute("title") === null)
+    ).toBe(true);
+
+    // Annual extra cost >= ₹1 L compacts with an exact hover tooltip.
+    rerender(
+      <OverlapRiskPage
+        data={{ ...data, estimated_annual_commission_drag: "150000" }}
+        privacy={false}
+        themeKey="light"
+      />
+    );
+    expect(screen.getByText("₹1.50 L").getAttribute("title")).toBe("₹1,50,000");
+  });
+});

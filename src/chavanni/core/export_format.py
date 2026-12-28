@@ -222,6 +222,13 @@ TABLE_COLUMNS: dict[str, tuple[str, ...]] = {
         "source",
     ),
     "dismissed_notes.csv": ("note_key", "action", "until_date", "updated_at"),
+    "dismissed_dividends.csv": (
+        "account_id",
+        "symbol",
+        "raw_purpose",
+        "announced_for",
+        "dismissed_at",
+    ),
     "app_settings.csv": ("key", "value", "updated_at"),
     "import_commits.csv": (
         "seq",
@@ -270,6 +277,7 @@ EXPORTED_TABLES = frozenset(
         "nav_2018_01_31",
         "mf_portfolio_holdings",
         "dismissed_notes",
+        "dismissed_dividends",
         "app_settings",
         "import_commits",
         "user_actions",

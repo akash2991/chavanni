@@ -1,27 +1,8 @@
 import React from "react";
 import { compactUsd, convertAmount, useCurrency, usdRateText } from "../../v2/lib/currency";
+import { formatIndianNumber } from "../../lib/indianFormat";
 
-export function formatIndianNumber(
-  num: number,
-  options: { decimals?: number; compact?: boolean } = {}
-): string {
-  const decimals = options.decimals ?? 0;
-  const abs = Math.abs(num);
-
-  if (options.compact) {
-    if (abs >= 1e7) {
-      return `${(abs / 1e7).toFixed(2)} Cr`;
-    }
-    if (abs >= 1e5) {
-      return `${(abs / 1e5).toFixed(2)} L`;
-    }
-  }
-
-  return abs.toLocaleString("en-IN", {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  });
-}
+export { formatIndianNumber };
 
 export interface MoneyProps {
   value: string | number | null | undefined;
@@ -143,7 +124,7 @@ export const Money: React.FC<MoneyProps> = ({
   const places = converted && !isInr ? Math.max(decimals, 2) : decimals;
   const formatted = isInr
     ? formatIndianNumber(num, { decimals, compact })
-    : compact && currencyCode === "USD" && Math.abs(num) >= 10_000
+    : compact && converted && Math.abs(num) >= 10_000
       ? compactUsd(Math.abs(num))
       : Math.abs(num).toLocaleString("en-US", {
           minimumFractionDigits: places,
@@ -152,9 +133,14 @@ export const Money: React.FC<MoneyProps> = ({
   const conversionNote = converted
     ? `Approximate for past amounts: converted at today's rate, ${usdRateText(view.usdRate!)}`
     : undefined;
+  const isAbbreviated =
+    compact && isInr && (formatted.endsWith(" L") || formatted.endsWith(" Cr"));
+  const exactTitle = isAbbreviated
+    ? `${signPrefix}${symbol}${formatIndianNumber(num, { decimals, compact: false })}`
+    : undefined;
 
   return (
-    <span className={`${lineClass} ${toneClass} ${className}`} title={conversionNote}>
+    <span className={`${lineClass} ${toneClass} ${className}`} title={[exactTitle, conversionNote].filter(Boolean).join(" · ") || undefined}>
       {join(`${arrow}${signPrefix}${symbol}${formatted}`)}
     </span>
   );

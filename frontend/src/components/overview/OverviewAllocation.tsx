@@ -254,8 +254,8 @@ export const OverviewAllocation: React.FC<{
                         <span className="text-2xs label-case tracking-wider text-ink-muted font-semibold">
                           Total
                         </span>
-                        <span className="text-sm font-semibold text-ink">
-                          {data.net_worth !== null ? fmtCompactInr(Number(data.net_worth), privacy) : "—"}
+                        <span className="pointer-events-auto text-sm font-semibold text-ink">
+                          <Money value={data.net_worth} privacy={privacy} compact />
                         </span>
                       </div>
                     </div>
@@ -272,7 +272,7 @@ export const OverviewAllocation: React.FC<{
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             <span className="text-ink-muted font-mono-figure text-xs hidden min-[1520px]:inline">
-                              {fmtCompactInr(Number(s.value), privacy)}
+                              <Money value={s.value} privacy={privacy} compact />
                             </span>
                             <span className="font-semibold w-10 text-right">{s.pct}%</span>
                           </div>
@@ -414,7 +414,7 @@ export const OverviewAllocation: React.FC<{
                           </div>
                           <div className="flex items-center gap-3">
                             <span className="text-sm text-ink-muted font-mono-figure">
-                              {fmtCompactInr(Number(s.value), privacy)}
+                              <Money value={s.value} privacy={privacy} compact />
                             </span>
                             <span className="font-semibold w-12 text-right">{s.pct}%</span>
                           </div>
