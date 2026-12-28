@@ -23,7 +23,7 @@ const DATA = {
   as_of: "2026-12-28", scope_label: "Family", holdings_count: 3,
   net_worth: "400000.00", net_worth_quality: EXACT,
   day_change: null, day_change_pct: null, day_change_quality: EXACT, day_change_holdings_count: 0,
-  total_gain: "50000.00", total_gain_pct: "25.0", total_invested: "200000.00", gain_quality: EXACT,
+  total_gain: "50000.00", total_gain_pct: "25.0", total_invested: "200000.00", gain_cost: "200000.00", gain_quality: EXACT,
   xirr_pct: "11.2", xirr_annualised: true, xirr_excluded_count: 0, xirr_quality: EXACT,
   cost_unknown_count: 0, unpriced_count: 0, rate_missing_count: 0,
   twr_pct: null, benchmark_twr_pct: null, twr_series: [], monthly_cashflows: [],

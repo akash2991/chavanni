@@ -953,6 +953,12 @@ class OverviewResponse(BaseModel):
             "when no holding qualifies."
         )
     )
+    gain_cost: str | None = Field(
+        description=(
+            "The part of total_invested that total_gain is on. A property without a value of its own is "
+            "in total_invested only. None without a total_gain."
+        )
+    )
     total_gain_pct: str | None
     bonus_stripping_adjustment: str = Field(
         default="0.00",
