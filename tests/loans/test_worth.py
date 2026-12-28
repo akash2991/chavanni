@@ -6,6 +6,7 @@ import json
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -13,12 +14,13 @@ from fastapi.testclient import TestClient
 
 from chavanni.cli.main import main
 from chavanni.core.bank.choices_file import export_choices, read_choices, restore_choices
+from chavanni.core.bank.store import set_payee_rules
 from chavanni.core.clock import today_ist
 from chavanni.core.ledger.cache import LedgerCache
 from chavanni.core.ledger.engine import load_ledger
 from chavanni.core.loans.owed import LoanTerms
 from chavanni.core.loans.schema import loan_schema_version
-from chavanni.core.loans.store import save_loan
+from chavanni.core.loans.store import save_loan, set_payee
 from chavanni.mcp.server import restrict_ledger
 from tests.bank.world import ASHA, RAVI, World
 from tests.support.app import client_for, mcp_call
@@ -281,3 +283,72 @@ def test_editing_a_loan_keeps_the_numbers_the_page_hides(world: World, client: T
     res = client.put(f"/api/loans/{one}", headers=ORIGIN, json={**body, "note": shown, "emi": "4500"})
     assert res.status_code == 200, res.text
     assert tuple(world.conn.execute("SELECT note, emi FROM loans").fetchone()) == ("Account 123456789012", "4500.00")
+
+
+def test_a_loan_with_unknown_terms_changes_no_figure_until_its_statement_comes(
+    world: World, client: TestClient, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    before = client.get("/api/overview").json()
+    entry = {
+        "lender": "Sample Motors", "kind": "car", "amount": None, "start_date": BOUGHT.isoformat(),
+        "borrowers": [{"person": "Asha", "share": "100"}],
+    }
+
+    def load(one: dict[str, Any]) -> None:
+        file = tmp_path / "loans.json"
+        file.write_text(json.dumps({"loans": [one]}))
+        assert not main(["loans", "load", str(file), "--apply"])
+
+    load(entry)
+    assert client.get("/api/overview").json()["net_worth"] == before["net_worth"]
+    page = client.get("/api/loans").json()
+    [card] = page["loans"]
+    assert (card["amount"], card["owed"], card["owed_here"], card["how"], card["paid_pct"], page["loans_total"]) == (
+        None, None, None, "unknown", None, None,
+    )
+    assert "doesn't count" in card["explanation"]
+    [told] = mcp_call(client, "get_networth", {})["loans"]
+    assert (told["owed"], told["how"]) == (None, "unknown")
+    capsys.readouterr()
+    assert not main(["loans", "list"])
+    assert "Car loan from Sample Motors: not known, so not counted" in capsys.readouterr().out
+    saved = export_choices(world.conn)
+    assert saved["loans"][0]["amount"] is None
+
+    # Its statement says another start date: the same card, now counted.
+    load({**entry, "amount": "300000", "start_date": (BOUGHT + timedelta(days=2)).isoformat()})
+    [card] = client.get("/api/loans").json()["loans"]
+    assert (card["amount"], card["owed"]) == ("300000.00", "300000.00")
+    assert D(client.get("/api/overview").json()["net_worth"]) == D(before["net_worth"]) - 300000
+
+
+def test_loans_that_only_the_bank_shows(world: World, client: TestClient) -> None:
+    def paid(day: str, who: str, n: int, out: str = "", back: str = "") -> tuple[str, str, str, str, str]:
+        return (day, f"UPI-{who}-SAMPLE{n}@YBL-UTIB0000001-{500000000000 + n}-UPI", "", out, back)
+
+    world.bank([
+        paid("2025-04-02", "SAMPLE LENDER", 1, back="50000"), paid("2025-04-09", "SAMPLE LENDER", 2, out="50000"),
+        paid("2025-05-02", "OLD BANK", 3, out="4000"), paid("2025-06-02", "OLD BANK LOAN", 4, out="9000"),
+    ])
+    set_payee_rules(world.conn, "SAMPLE LENDER", {"in": "borrowed", "out": "loan_repayment"})
+    for payee in "OLD BANK", "OLD BANK LOAN":
+        set_payee_rules(world.conn, payee, {"out": "loan_repayment"})
+
+    def seen(pan: str = "") -> list[tuple[object, ...]]:
+        rows = client.get("/api/loans", params={"pan_id": world.ids[pan]} if pan else {}).json()["from_bank"]
+        return [(r["name"], r["borrowed"], r["repaid"], r["settled"], r["paid_pct"], r["count"]) for r in rows]
+
+    old, lender = ("OLD BANK", None, "13000.00", False, None, 2), ("SAMPLE LENDER", "50000.00", "50000.00", True, "100.0", 2)
+    assert seen() == seen("Asha") == [old, lender]
+    assert seen("Ravi") == []
+    # A payment that a saved loan counts isn't listed again.
+    saved = client.post(
+        "/api/loans", headers=ORIGIN,
+        json={
+            "lender": "Old Bank", "kind": "other", "start_date": "2025-01-01",
+            "borrowers": [{"pan_id": world.ids["Asha"], "share": "100"}],
+        },
+    ).json()["id"]
+    for payee in "OLD BANK", "OLD BANK LOAN":
+        set_payee(world.conn, saved, payee, True)
+    assert seen() == [lender]

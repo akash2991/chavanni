@@ -31,7 +31,7 @@ from chavanni.web.schemas import SqliteId
 
 router = APIRouter(tags=["bank"])
 
-Group = Literal["rent", "loan", "insurance", "bills", "subscriptions", "help", "other"]
+Group = Literal["rent", "loan", "insurance", "bills", "house_help", "subscriptions", "help", "other"]
 Every = Literal["monthly", "two_monthly", "quarterly", "half_yearly", "yearly", "irregular"]
 
 # The payments listed under one item; `payment_count` has all of them.

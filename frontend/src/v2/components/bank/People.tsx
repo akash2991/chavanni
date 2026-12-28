@@ -2,10 +2,12 @@ import React from "react";
 import { monthLabel, Rupees } from "./bankShared";
 import { Badge, Button, Card } from "../../../components/ui";
 import { formatDayMonth } from "../../../lib/istDate";
+import type { components } from "../../../api/schema";
 import { count, payeeText, type BankOverview } from "./bankText";
+import { PaidBar } from "../loans/PaidBar";
 import type { Decisions } from "./useDecisions";
 
-type Friend = BankOverview["friends"][number];
+type Friend = components["schemas"]["BankFriendDto"];
 type FamilyFlow = BankOverview["family"][number];
 type Missing = FamilyFlow["missing"][number];
 
@@ -20,19 +22,18 @@ const FriendRow: React.FC<{ friend: Friend; privacy: boolean; decisions: Decisio
         <div className="min-w-0">
           <div className="font-semibold break-words">{name}</div>
           <div className="text-sm text-ink-muted">
-            Paid <Rupees value={f.lent} privacy={privacy} whole /> · Got back{" "}
-            <Rupees value={f.returned} privacy={privacy} whole /> · Last on {formatDayMonth(f.last_day)}
-          </div>
-        </div>
-        <div className="shrink-0 text-right">
-          <div className="font-semibold tabular-nums">
-            <Rupees value={f.open_balance.replace("-", "")} privacy={privacy} whole />
-          </div>
-          <div className="text-xs text-ink-muted">
-            {open > 0 ? "They owe you" : open < 0 ? "You owe them" : "Settled"}
+            Lent <Rupees value={f.lent} privacy={privacy} whole /> · Last on {formatDayMonth(f.last_day)}
           </div>
         </div>
       </div>
+      <PaidBar
+        paidName="Got back"
+        paid={f.returned}
+        leftName={open > 0 ? "They owe you" : open < 0 ? "You owe them" : "Settled"}
+        left={f.open_balance.replace("-", "")}
+        pct={f.returned_pct}
+        privacy={privacy}
+      />
       <div className="flex flex-wrap items-center gap-2">
         {!f.confirmed && (
           <>
@@ -65,8 +66,8 @@ export const Friends: React.FC<{ friends: Friend[]; privacy: boolean; decisions:
   );
   return (
     <section className="min-w-0 space-y-2">
-      <h2 className="text-lg font-semibold tracking-tight">Friends and loans</h2>
-      <p className="text-sm text-ink-muted">Over all months and accounts. A suggestion counts only after you say yes.</p>
+      <h2 className="text-lg font-semibold tracking-tight">Lent to friends</h2>
+      <p className="text-sm text-ink-muted">A suggestion counts only after you say yes.</p>
       <Card>
         {open.length > 0 ? rows(open) : (
           <p className="px-4 py-3 text-sm text-ink-muted">

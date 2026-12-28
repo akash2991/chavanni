@@ -4,10 +4,13 @@ import { Money } from "../../components/money/Money";
 import { Button, Card } from "../../components/ui";
 import { FigureCard } from "../components/FigureCard";
 import { LoadError } from "../components/LoadError";
+import { DecisionNotice } from "../components/bank/DecisionNotice";
+import { Friends } from "../components/bank/People";
+import { useDecisions } from "../components/bank/useDecisions";
+import { BankLoanCard } from "../components/loans/BankLoanCard";
 import { LoanCard, type LoanTask } from "../components/loans/LoanCard";
 import { AmountForm, LoanForm } from "../components/loans/LoanForm";
 import { LoanPayments } from "../components/loans/LoanPayments";
-import { OwnersForm, PropertyCard } from "../components/loans/PropertyCard";
 import { loanTitle, type Loan, type Loans } from "../components/loans/loanText";
 import { useLoaded } from "../hooks/useLoaded";
 
@@ -28,10 +31,9 @@ export const LoansPage: React.FC<{
   panId: string;
   /** Something changed that other pages show too. */
   onChanged: () => void;
-  onAddProperty: () => void;
-}> = ({ privacy, panId, onChanged, onAddProperty }) => {
+}> = ({ privacy, panId, onChanged }) => {
   const [token, setToken] = useState(0);
-  const [open, setOpen] = useState<{ task: LoanTask | "add" | "owners" | "value"; id: number } | null>(null);
+  const [open, setOpen] = useState<{ task: LoanTask | "add"; id: number } | null>(null);
   const { data, failed, retry } = useLoaded<Loans>(
     `/api/loans${panId ? `?pan_id=${encodeURIComponent(panId)}` : ""}`,
     token
@@ -40,13 +42,13 @@ export const LoansPage: React.FC<{
     setToken((n) => n + 1);
     onChanged();
   };
+  const decisions = useDecisions(changed);
   const close = () => setOpen(null);
   const saved = () => {
     close();
     changed();
   };
   const loan = data?.loans.find((l) => l.id === open?.id);
-  const home = data?.properties.find((p) => p.instrument_id === open?.id);
   const totals = data?.loans_total;
   const closed = data?.loans.filter((l) => l.how === "closed") ?? [];
   const cards = (label: string, loans: Loan[]) => (
@@ -73,21 +75,16 @@ export const LoansPage: React.FC<{
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-semibold tracking-tight">Loans</h1>
-        {data && data.loans.length > 0 && add}
+        {data && data.loans.length + data.from_bank.length + data.friends.length > 0 && add}
       </div>
       {failed && <LoadError title="Loans couldn't be loaded" message={failed} onRetry={retry} />}
       {!data && !failed && <Card className="h-64 animate-pulse" aria-busy="true" />}
-      {data && data.loans.length === 0 && (
+      {data && data.loans.length + data.from_bank.length + data.friends.length === 0 && (
         <EmptyState
           title="No loans"
-          action={
-            <>
-              {add}
-              <Button onClick={onAddProperty}>Add a property</Button>
-            </>
-          }
+          action={add}
         >
-          Add what you owe, and net worth is shown after it. For a house, add the property first.
+          Add what you owe, and net worth is shown after it.
         </EmptyState>
       )}
       {data && totals && (
@@ -99,13 +96,13 @@ export const LoansPage: React.FC<{
         </div>
       )}
       {data && data.loans.length > closed.length && cards("Loans", data.loans.filter((l) => l.how !== "closed"))}
-      {data && data.properties.length > 0 && (
+      {data && data.from_bank.length > 0 && (
         <section className="space-y-2">
-          <h2 className="text-lg font-semibold tracking-tight">Property</h2>
-          <ul aria-label="Property" className={GRID}>
-            {data.properties.map((p) => (
-              <li key={p.instrument_id} className="min-w-0">
-                <PropertyCard home={p} privacy={privacy} onTask={(task) => setOpen({ task, id: p.instrument_id })} />
+          <h2 className="text-lg font-semibold tracking-tight">Seen in the bank</h2>
+          <ul aria-label="Seen in the bank" className={GRID}>
+            {data.from_bank.map((l) => (
+              <li key={`${l.owner_label}-${l.name}-${l.first_day}`} className="min-w-0">
+                <BankLoanCard loan={l} privacy={privacy} />
               </li>
             ))}
           </ul>
@@ -145,20 +142,8 @@ export const LoansPage: React.FC<{
           onChanged={changed}
         />
       )}
-      {home && open?.task === "value" && (
-        <AmountForm
-          title="What it is worth"
-          about={home.name}
-          amountLabel="Whole property (₹)"
-          url={`/api/loans/properties/${home.instrument_id}/value`}
-          body={(as_of, value) => ({ as_of, value })}
-          onClose={close}
-          onSaved={saved}
-        />
-      )}
-      {data && home && open?.task === "owners" && (
-        <OwnersForm home={home} people={data.people} onClose={close} onSaved={saved} />
-      )}
+      {data && data.friends.length > 0 && <Friends friends={data.friends} privacy={privacy} decisions={decisions} />}
+      <DecisionNotice decisions={decisions} />
     </div>
   );
 };

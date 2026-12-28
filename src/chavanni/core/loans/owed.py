@@ -33,6 +33,7 @@ WORKED_OUT = "worked_out"
 REPAID = "repaid"
 BORROWED = "borrowed"
 CLOSED = "closed"
+UNKNOWN = "unknown"
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,7 +44,7 @@ class LoanTerms:
     # The lender's `pan_id`, when a member of the family lent it.
     lender_id: str | None
     kind: str
-    amount: Decimal
+    amount: Decimal | None
     start: date
     # Each borrower's `pan_id` and share, in percent.
     borrowers: tuple[tuple[str, Decimal], ...]
@@ -90,7 +91,7 @@ class Loan:
         return sum((p.amount for p in self.payments if p.day <= day), ZERO)
 
     def owed(self, day: date) -> Owed | None:
-        """None before the loan began."""
+        """None before the loan began, or when neither the amount borrowed nor a balance is known."""
         t = self.terms
         if day < t.start:
             return None
@@ -101,6 +102,8 @@ class Loan:
             if on <= day:
                 # The lender's figure has that day's payment in it already.
                 since, base, how = on + timedelta(days=1), balance, STATEMENT
+        if base is None:
+            return None
         later = [p for p in self.payments if since <= p.day <= day]
         start = since if how == BORROWED else since - timedelta(days=1)
         if t.rate == 0:
@@ -175,7 +178,8 @@ def load_loans(conn: sqlite3.Connection, as_of: date) -> tuple[Loan, ...]:
         Loan(
             r["id"],
             LoanTerms(
-                lender=r["lender"], lender_id=r["lender_id"], kind=r["kind"], amount=Decimal(r["amount"]),
+                lender=r["lender"], lender_id=r["lender_id"], kind=r["kind"],
+                amount=None if r["amount"] is None else Decimal(r["amount"]),
                 start=date.fromisoformat(r["start_date"]), borrowers=tuple(borrowers[r["id"]]),
                 rate=None if r["rate"] is None else Decimal(r["rate"]), term_months=r["term_months"],
                 emi=None if r["emi"] is None else Decimal(r["emi"]), property_id=r["property_id"],
@@ -312,8 +316,10 @@ def _owed_on(ledger: Ledger, loan: Loan, day: date) -> Owed | None:
     return ledger.memo[key]
 
 
-def explain(loan: Loan, owed: Owed) -> str | None:
+def explain(loan: Loan, owed: Owed | None) -> str | None:
     """Why the amount is an estimate, in words for the person. None when it isn't one."""
+    if owed is None:
+        return "Not known until you add the loan statement, so net worth doesn't count this loan yet."
     left, on = owed.not_taken_off, f"{owed.as_of:%-d %b %Y}"
     payments = "1 payment" if left == 1 else f"{left} payments"
     verb = "isn't" if left == 1 else "aren't"

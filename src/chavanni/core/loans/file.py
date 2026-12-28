@@ -42,7 +42,8 @@ def export_loans(
             {
                 "lender": t.lender,
                 "family_lender": people.get(t.lender_id, {"id": t.lender_id}) if t.lender_id else None,
-                "kind": t.kind, "amount": f"{t.amount:.2f}", "start_date": t.start.isoformat(),
+                "kind": t.kind, "amount": None if t.amount is None else f"{t.amount:.2f}",
+                "start_date": t.start.isoformat(),
                 "borrowers": [
                     {"person": people.get(owner, {"id": owner}), "share": f"{share:f}"}
                     for owner, share in t.borrowers
@@ -89,7 +90,8 @@ def _terms(conn: sqlite3.Connection, e: Entry, find_person: FindPerson) -> LoanT
     return LoanTerms(
         lender=text_of(e, "lender"),
         lender_id=None if e.get("family_lender") is None else person(e["family_lender"]),
-        kind=text_of(e, "kind"), amount=number_of(e, "amount"), start=day_of(e, "start_date"),
+        kind=text_of(e, "kind"),
+        amount=None if e.get("amount") is None else number_of(e, "amount"), start=day_of(e, "start_date"),
         borrowers=tuple((person(b.get("person")), number_of(b, "share")) for b in entries_of(e, "borrowers")),
         rate=None if e.get("rate") is None else number_of(e, "rate"), term_months=months,
         emi=None if e.get("emi") is None else number_of(e, "emi"),
@@ -139,10 +141,7 @@ def load_loan(
     with write_tx(conn):
         ensure_loan_schema(conn)
         terms = _terms(conn, e, find_person)
-        found = conn.execute(
-            "SELECT id FROM loans WHERE lender = ? AND kind = ? AND start_date = ?",
-            (terms.lender, terms.kind, terms.start.isoformat()),
-        ).fetchone()
+        found = _saved(conn, terms)
         before = _state(conn, found[0]) if found else None
         loan_id = save_loan(conn, terms, found[0] if found else None)
         for b in entries_of(e, "balances"):
@@ -157,6 +156,18 @@ def load_loan(
                     # The rest of the loan is still right without it.
                     missed.append(str(exc))
         return before, _state(conn, loan_id), missed
+
+
+def _saved(conn: sqlite3.Connection, terms: LoanTerms) -> sqlite3.Row | None:
+    """The saved loan an entry is about. One saved without its amount is replaced also when its
+    statement says another start date."""
+    same = conn.execute(
+        "SELECT id, amount, start_date FROM loans WHERE lender = ? AND kind = ?", (terms.lender, terms.kind)
+    ).fetchall()
+    if exact := [r for r in same if r["start_date"] == terms.start.isoformat()]:
+        return exact[0]
+    unknown = [r for r in same if r["amount"] is None]
+    return unknown[0] if len(unknown) == 1 else None
 
 
 def _state(conn: sqlite3.Connection, loan_id: int) -> object:

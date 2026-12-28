@@ -1,4 +1,5 @@
-"""Save the demo family's made-up bank statements, and a flat with a bank loan and a family loan on it."""
+"""Save the demo family's made-up bank statements, a flat with a bank loan and a family loan on it, a car loan whose terms
+aren't known, and payments filed as borrowed and paid back."""
 
 from __future__ import annotations
 
@@ -11,7 +12,10 @@ import seed_bank
 
 from chavanni.cli.main import main as chavanni
 from chavanni.core.bank.periods import month_start
+from chavanni.core.bank.store import set_payee_rules
 from chavanni.core.clock import add_months, today_ist
+from chavanni.core.config import Config
+from chavanni.core.db.connect import connect_rw
 
 
 def day(months_ago: int, number: int) -> str:
@@ -44,8 +48,15 @@ def main() -> None:
                 "lender": "Kiran Rao", "kind": "family", "amount": "50000", "start_date": day(4, 2), "rate": "0",
                 "borrowers": [{"person": "Meera", "share": "100"}], "closed_on": day(4, 6),
             },
+            {
+                "lender": "Sample Motors", "kind": "car", "amount": None, "start_date": day(4, 3),
+                "borrowers": [{"person": "Aarav", "share": "100"}], "payees": ["UBER INDIA"],
+            },
         ],
     }
+    conn = connect_rw(Config.load().db_path)
+    set_payee_rules(conn, "ROHAN VERMA", {"out": "loan_repayment"})
+    conn.close()
     with tempfile.TemporaryDirectory() as folder:
         file = Path(folder) / "loans.json"
         file.write_text(json.dumps(data))

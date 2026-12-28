@@ -43,7 +43,7 @@ const overview = (more: object = {}) => ({
     { category: "needs_review", direction: "out", group: "spending", amount: "4500.00", count: 1, share: "100.0", change: "-600.00" },
     { category: "investments", direction: "out", group: "investments", amount: "3000.00", count: 1, share: null, change: "3000.00" },
   ],
-  friends: [],
+  loans_to_confirm: 0,
   family: [],
   review_count: 2,
   ...more,
@@ -314,6 +314,13 @@ describe("BankPage", () => {
     expect(screen.getByText("Balances add up")).toBeTruthy();
   });
 
+  it("points to Loans for what may be a loan to a friend", async () => {
+    serve({ "/api/bank/overview": overview({ loans_to_confirm: 2 }) });
+    show();
+    expect(await screen.findByText("2 payees may be a loan to a friend")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "See on Loans →" }).getAttribute("href")).toBe("#loans");
+  });
+
   it("says where to add statements when there are none", async () => {
     serve({ "/api/bank/overview": overview({ accounts: [] }) });
     show();
@@ -322,11 +329,7 @@ describe("BankPage", () => {
   });
 
   it("hides amounts, names, references and account digits in privacy mode", async () => {
-    const friend = {
-      name: "MEERA NAIR", lent: "900.00", returned: "0.00", open_balance: "900.00", last_day: "2025-04-03",
-      confirmed: true, why: "", txn_id: 9,
-    };
-    serve({ "/api/bank/overview": overview({ friends: [friend] }) });
+    serve();
     const { container } = show(true);
     await screen.findByText("Use it");
     fireEvent.click(screen.getByRole("button", { name: "2 payments, show" }));
@@ -342,7 +345,7 @@ describe("BankPage", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Name hidden.*Money out/ }));
     seen.push(said(container));
     for (const text of seen) {
-      expect(text).not.toMatch(/₹\d|KIRAN|MEERA|FUND HOUSE|dinner|1111|5000000000|\.xlsx/);
+      expect(text).not.toMatch(/₹\d|KIRAN|FUND HOUSE|dinner|1111|5000000000|\.xlsx/);
     }
   });
 

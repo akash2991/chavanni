@@ -66,6 +66,9 @@ def _list(conn: sqlite3.Connection, pan: str | None, *, as_json: bool) -> int:
         return 0
     for loan in found["loans"]:
         mark = " (estimated)" if loan["estimated"] else ""
+        if loan["owed"] is None:
+            print(f"{loan['loan']}: not known, so not counted")
+            continue
         what = f"lent {loan['lent']}" if loan["lender_here"] else f"owed {loan['owed']}"
         print(f"{loan['loan']}: {what} on {loan['as_of']}{mark}")
     if not found["loans"]:

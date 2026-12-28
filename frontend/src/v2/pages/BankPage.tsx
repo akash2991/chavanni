@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from "react";
 import { EmptyState } from "../../components/common/EmptyState";
 import { LoadError } from "../components/LoadError";
-import { Button, Card, cx, Tabs } from "../../components/ui";
+import { Button, buttonClass, Card, cx, Tabs } from "../../components/ui";
 import type { components } from "../../api/schema";
 import { useLoaded } from "../hooks/useLoaded";
 import { useRangedReport } from "../hooks/useRangedReport";
@@ -12,7 +12,7 @@ import { DecisionNotice } from "../components/bank/DecisionNotice";
 import { FindPayment } from "../components/bank/FindPayment";
 import { Categories, Months } from "../components/bank/Flows";
 import { FilesLink } from "../components/FilesLink";
-import { Family, Friends } from "../components/bank/People";
+import { Family } from "../components/bank/People";
 import { PeriodPicker } from "../components/bank/PeriodPicker";
 import { Review } from "../components/bank/Review";
 import { ToDo } from "../components/bank/ToDo";
@@ -162,10 +162,8 @@ export const BankPage: React.FC<BankPageProps> = ({
                   }}
                 />
                 <Review data={data} owner={owner} refreshToken={refreshToken} privacy={privacy} decisions={decisions} />
-                <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-                  <Friends friends={data.friends} privacy={privacy} decisions={decisions} />
-                  <Family flows={data.family} privacy={privacy} />
-                </div>
+                <Family flows={data.family} privacy={privacy} />
+                <a href="#loans" className={buttonClass("link", "sm")}>Loans, and money lent to friends →</a>
               </div>
             )}
             {view === "transactions" && (

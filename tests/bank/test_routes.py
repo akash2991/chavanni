@@ -118,10 +118,10 @@ def test_a_category_for_one_or_for_everything_from_a_payee(client: TestClient) -
     assert client.post("/api/bank/undo", json={"token": rule["undo"]}).status_code == 409
     decide(category=None)
     loan = client.post("/api/bank/loans", json={"txn_id": ids[0], "is_loan": True}).json()
-    friend = client.get("/api/bank/overview").json()["friends"][0]
+    friend = client.get("/api/loans").json()["friends"][0]
     assert (friend["confirmed"], friend["open_balance"]) == (True, "5000.00")
     client.post("/api/bank/undo", json={"token": loan["undo"]})
-    assert client.get("/api/bank/overview").json()["friends"] == []
+    assert client.get("/api/loans").json()["friends"] == []
     owner = client.get("/api/bank/overview").json()["owners"][1]["id"]
     member = decide(member=owner)
     assert one(client, category="family_transfer")["id"] == ids[0]

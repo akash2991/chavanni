@@ -217,6 +217,7 @@ def _friend_dto(f: FriendBalance) -> BankFriendDto:
         lent=_text(f.lent),
         returned=_text(f.returned),
         open_balance=_text(f.open_balance),
+        returned_pct=f"{min(f.returned / f.lent, Decimal(1)) * 100:.1f}" if f.lent else None,
         last_day=f.last_day.isoformat(),
         confirmed=f.confirmed,
         why=f.why,
@@ -327,9 +328,7 @@ def get_bank_overview(
             )
             for c in category_lines(summary, both)
         ],
-        friends=[
-            _friend_dto(f) for f in friend_balances(book) if not owner or ids & _account_ids(book, f)
-        ],
+        loans_to_confirm=sum(not f.confirmed for f in friend_dtos(book, owner)),
         family=_family_dtos(book, days, owner),
         review_count=sum(t.category == cat.NEEDS_REVIEW for t in mine),
     )
@@ -386,6 +385,12 @@ def get_bank_balance_trends(
 def _account_ids(book: BankBook, friend: FriendBalance) -> set[int]:
     wanted = set(friend.txn_ids)
     return {t.account.id for t in book.txns if t.id in wanted}
+
+
+def friend_dtos(book: BankBook, owner: str | None) -> list[BankFriendDto]:
+    """Those one person, or the family, lent to or may have."""
+    ids = {a.id for a in _accounts_of(book, owner)}
+    return [_friend_dto(f) for f in friend_balances(book) if not owner or ids & _account_ids(book, f)]
 
 
 def _comparison_dto(c: Comparison, both: tuple[BankSummary, ...]) -> BankComparisonDto:

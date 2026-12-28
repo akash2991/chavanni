@@ -1,5 +1,5 @@
 import { holdingName } from "../../../lib/holdingName";
-import React, { useEffect, useContext, useMemo, useRef, useState } from "react";
+import React, { lazy, Suspense, useEffect, useContext, useMemo, useRef, useState } from "react";
 import type { components } from "../../../../api/schema";
 import type { Shortfall } from "../../../../lib/api";
 import { eventFormValues, type EventEditPayload, type EventFormValues } from "../../../../lib/eventEdit";
@@ -20,6 +20,11 @@ import { HoldingDetailTransactions } from "./HoldingDetailTransactions";
 import { instrumentKindLabel } from "../../../../lib/labels";
 import { duplicateDisabledReason } from "../../../../lib/duplicateEvent";
 import { holdingFixIn, needsCostOrDate, type HoldingFix } from "../../../../lib/holdingsPanel";
+
+// Only a property needs it, so the first page doesn't load it.
+const PropertyDetail = lazy(() =>
+  import("../../../components/loans/PropertyDetail").then((m) => ({ default: m.PropertyDetail }))
+);
 
 type HoldingDetailResponse = components["schemas"]["HoldingDetailResponse"];
 type HoldingDto = components["schemas"]["HoldingDto"];
@@ -380,6 +385,18 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
               onEnterValue={() => onEnterValue(detail.holding, onlyAccount(detail))}
               onChanged={onTaxClassChanged}
             />
+          )}
+
+          {detail.holding.kind === "custom" && (
+            <Suspense fallback={null}>
+              <PropertyDetail
+                key={detail.holding.instrument_id}
+                instrumentId={detail.holding.instrument_id}
+                panId={selectedPan ?? ""}
+                privacy={privacy}
+                onChanged={onTaxClassChanged}
+              />
+            </Suspense>
           )}
 
           {detail.fixed_deposits?.map((deposit) => (

@@ -1,6 +1,6 @@
 import React from "react";
 import type { components } from "../../../api/schema";
-import { Button, Card } from "../../../components/ui";
+import { Button, buttonClass, Card } from "../../../components/ui";
 import { useLoaded } from "../../hooks/useLoaded";
 import { count, type BankOverview } from "./bankText";
 
@@ -41,6 +41,10 @@ export const ToDo: React.FC<{
       text: `${count(gaps, "account is", "accounts are")} missing statements`,
       action: "See which", open: onOpenAccounts,
     },
+    data.loans_to_confirm > 0 && {
+      text: `${count(data.loans_to_confirm, "payee", "payees")} may be a loan to a friend`,
+      action: "See on Loans", open: "#loans",
+    },
   ].filter((item) => item !== false);
   if (items.length === 0 && !matching.failed) return null;
   return (
@@ -55,9 +59,13 @@ export const ToDo: React.FC<{
                 className="flex flex-wrap items-center justify-between gap-x-4 border-b border-rule px-3 py-1.5 text-base last:border-b-0"
               >
                 <span className="min-w-0">{item.text}</span>
-                <Button variant="link" size="sm" onClick={item.open}>
-                  {item.action} →
-                </Button>
+                {typeof item.open === "string" ? (
+                  <a href={item.open} className={buttonClass("link", "sm")}>{item.action} →</a>
+                ) : (
+                  <Button variant="link" size="sm" onClick={item.open}>
+                    {item.action} →
+                  </Button>
+                )}
               </li>
             ))}
           </ul>

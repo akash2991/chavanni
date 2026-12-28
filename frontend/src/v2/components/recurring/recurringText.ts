@@ -12,8 +12,9 @@ export const GROUPS: { value: Group; label: string }[] = [
   { value: "loan", label: "Loan EMI" },
   { value: "insurance", label: "Insurance" },
   { value: "bills", label: "Bills & utilities" },
+  { value: "house_help", label: "House help" },
   { value: "subscriptions", label: "Subscriptions" },
-  { value: "help", label: "Help & regular people" },
+  { value: "help", label: "Regular people" },
   { value: "other", label: "Other" },
 ];
 export const groupLabel = (group: string) => GROUPS.find((g) => g.value === group)?.label ?? group;
