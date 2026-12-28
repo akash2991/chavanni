@@ -40,6 +40,9 @@ SCHWAB_BROKERAGE_PREFIX = "BROKERAGE-"
 _SCHWAB_ACCOUNT_RE = re.compile(
     rf"{SCHWAB_AWARDS_ACCOUNT}|{SCHWAB_BROKERAGE_PREFIX}[0-9]{{3}}", re.IGNORECASE
 )
+# The account E*TRADE's files import into.
+ETRADE_INSTITUTION = "E*TRADE"
+ETRADE_EXTERNAL_ID = "STOCK-PLAN"
 
 
 _INVISIBLE_EXACT = frozenset({0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x3164, 0xFFA0})
@@ -276,6 +279,12 @@ def manual_account_identity(
     ):
         # The same account that Schwab's own files import into.
         return "broker", SCHWAB_INSTITUTION, ext_acc.upper()
+    if not fixed_income_kind and (
+        institution.strip().casefold() == ETRADE_INSTITUTION.casefold()
+        and ext_acc.casefold() == ETRADE_EXTERNAL_ID.casefold()
+    ):
+        # The same account that E*TRADE's own files import into.
+        return "broker", ETRADE_INSTITUTION, ETRADE_EXTERNAL_ID
     acc_kind = "fixed_income" if fixed_income_kind else "demat"
     ext_acc = normalize_reported_account(acc_kind, ext_acc)
     return acc_kind, inst, ext_acc

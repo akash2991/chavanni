@@ -45,9 +45,9 @@ const GLOSSARY = {
       "1 / Σw² of true equity exposure. Five stocks holding 80% score low; higher is more diversified.",
   },
   SEBI_OVERLAP: {
-    term: "SEBI Feb-2026 Pairwise Overlap",
+    term: "Pairwise Overlap (Σ min(wA, wB))",
     explanation:
-      "Σ min(wA, wB) across shared equity stocks, excluding hedged/arbitrage positions. Above 40% is heavy overlap.",
+      "SEBI's Feb-2026 mutual-fund overlap formula — Σ min(wA, wB) across shared equity stocks, excluding hedged/arbitrage positions — applied to disclosed mutual funds and ETFs alike. 40% or more is heavy overlap.",
   },
   INTRADAY_SPECULATIVE: {
     term: "Speculative / intraday (not verified)",

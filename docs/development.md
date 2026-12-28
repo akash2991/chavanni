@@ -15,11 +15,9 @@ pnpm --dir frontend build
 
 ## Worktrees
 
-When running multiple branches or coding agents side by side, give each task its own worktree instead of sharing the main checkout:
+When running multiple branches or coding agents side by side, give each task its own worktree instead of sharing the main checkout. Use **T3 Code worktree isolation** if available (`t3_worktree_handoff`, `delegate_task(..., isolation="worktree")`, or `t3_thread_launch` with `workspaceStrategy`); otherwise create a worktree directly with `git worktree add` in your preferred location. Then use `scripts/worktree.sh` to sync dependencies and manage cleanup:
 
 ```bash
-./scripts/worktree.sh create feat/my-change          # branch off origin/main + parallel offline dep sync
-./scripts/worktree.sh pr 123 [--bootstrap]           # detached worktree for reviewing PR #123 (no dep install until --bootstrap)
 ./scripts/worktree.sh bootstrap [--build]            # sync .venv, apps/imap-cas/.venv and frontend/node_modules in parallel
 ./scripts/worktree.sh status                         # list worktrees, dirty state and installed deps
 ./scripts/worktree.sh clean [--apply] [--all-detached]  # preview (or with --apply, remove) clean merged worktrees
@@ -121,7 +119,7 @@ Findings are printed masked. Sample PANs, public hosts, and skipped files go in 
 
 GitHub Actions (`.github/workflows/ci.yml`) runs the parts of `scripts/check.sh` side by side, plus direct and Docker fresh-install checks, on every pull request and push to `main`. The full Python suite runs sharded in `TZ=UTC` (with speed tests run once unsharded); `TZ=Asia/Kolkata` runs the full suite on `main` and releases and the clock/core/feeds/MCP/web/column-mapping subset on pull requests, while Playwright shards run across both timezones. You can run one part locally with `./scripts/check.sh static`, `python`, `browser` or `docs`.
 
-A pull request that changes only `docs/`, top-level `.md` files (except `README.md` and `THIRD_PARTY_NOTICES.md`, which are build inputs), or the issue and PR templates runs just the `docs` part. Test-only pull requests whose changed files are all ignored by `.dockerignore` skip the redundant Docker image rebuild. `main` requires a single check, **CI passed**, which fails unless every job that should have run passed.
+A pull request that changes only `docs/`, top-level `.md` files (except `README.md` and `THIRD_PARTY_NOTICES.md`, which are build inputs), or the issue and PR templates runs just the `docs` part. Test-only pull requests whose changed files are all ignored by `.dockerignore` skip the redundant Docker image rebuild. `main` requires a single check, **CI passed**, which fails unless every job that should have run passed. **Author checklist** runs separately on outside contributors' pull requests and fails until they tick "I've tested this change myself" in the description.
 
 Pull requests also get GitHub's dependency review, which fails when one adds a package version with a known high or critical vulnerability.
 

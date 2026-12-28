@@ -639,7 +639,7 @@ def _mint_and_open_browser(cfg: Config, *, instance_id: str, url: str) -> bool:
 @contextlib.contextmanager
 def _exit_cleanly_on_sigterm() -> Iterator[None]:
     """Let `finally` blocks run when the desktop app stops us before the server handles signals."""
-    if threading.current_thread() is not threading.main_thread():
+    if threading.current_thread() is not threading.main_thread() or not hasattr(signal, "SIGTERM"):
         yield
         return
 

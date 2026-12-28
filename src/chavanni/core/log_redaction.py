@@ -729,7 +729,8 @@ def uvicorn_log_config(
         log_file.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(log_file, os.O_WRONLY | os.O_CREAT | os.O_APPEND, PRIVATE_FILE_MODE)
         try:
-            os.fchmod(fd, PRIVATE_FILE_MODE)
+            if hasattr(os, "fchmod"):
+                os.fchmod(fd, PRIVATE_FILE_MODE)
         finally:
             os.close(fd)
         handlers["chavanni_file"] = {

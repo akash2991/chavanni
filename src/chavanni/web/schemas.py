@@ -2660,6 +2660,14 @@ class TaxHarvestResponse(BaseModel):
     )
     quality: QualityDto
 
+class ExposureSourceDto(BaseModel):
+    source_kind: str = Field(description="direct or fund.")
+    instrument_id: int | None
+    name: str
+    value: str
+    pct_of_company: str
+
+
 class UnderlyingStockDto(BaseModel):
     isin: str | None
     name: str
@@ -2679,6 +2687,10 @@ class UnderlyingStockDto(BaseModel):
         description="True when a holding or disclosure row had no ISIN; it is never merged by name.",
     )
     note: str | None = Field(default=None, description="Plain note, for example a missing ISIN.")
+    sources: list[ExposureSourceDto] = Field(
+        default_factory=list,
+        description="Per-source value breakdown summing to total_value (direct holding and each fund/ETF).",
+    )
 
 
 class FundLookThroughDto(BaseModel):

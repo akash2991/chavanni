@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Fast, parallel-safe git worktree lifecycle for humans and coding agents.
+# Parallel-safe git worktree bootstrap & cleanup helper for humans and coding agents.
+#
+# Create worktrees via T3 Code isolation if available (`t3_worktree_handoff`,
+# `delegate_task(..., isolation="worktree")`, or `t3_thread_launch` with `workspaceStrategy`),
+# otherwise run `git worktree add` directly in your preferred location.
 #
 # Usage:
 #   scripts/worktree.sh bootstrap [--build]
-#   scripts/worktree.sh create <branch> [base] [--dir <path>] [--build] [--no-fetch]
-#   scripts/worktree.sh pr <number> [--dir <path>] [--bootstrap] [--build]
 #   scripts/worktree.sh status
 #   scripts/worktree.sh clean [--apply] [--dry-run] [--all-detached] [--include-at-base]
 #   scripts/worktree.sh remove <path-or-branch> [--force]
@@ -18,16 +20,14 @@ usage() {
   cat >&2 <<'EOF'
 Usage:
   scripts/worktree.sh bootstrap [--build]
-  scripts/worktree.sh create <branch> [base] [--dir <path>] [--build] [--no-fetch]
-  scripts/worktree.sh pr <number> [--dir <path>] [--bootstrap] [--build]
   scripts/worktree.sh status
   scripts/worktree.sh clean [--apply] [--dry-run] [--all-detached] [--include-at-base]
   scripts/worktree.sh remove <path-or-branch> [--force]
-EOF
-}
 
-sanitize_name() {
-  printf '%s' "$1" | tr '/: ' '---' | tr -cd 'A-Za-z0-9._-' | sed 's/^-*//; s/-*$//'
+Note: Create worktrees via T3 Code isolation if available (t3_worktree_handoff,
+delegate_task isolation="worktree", or t3_thread_launch with workspaceStrategy),
+otherwise run `git worktree add` directly in your preferred location.
+EOF
 }
 
 resolve_caller_path() {
@@ -40,37 +40,6 @@ resolve_caller_path() {
 
 canonical_existing_dir() {
   (cd "$1" && pwd -P)
-}
-
-main_worktree_root() {
-  local line
-  while IFS= read -r line; do
-    case "$line" in
-      "worktree "*)
-        printf '%s\n' "${line#worktree }"
-        return 0
-        ;;
-    esac
-  done < <(git -C "$ROOT_DIR" worktree list --porcelain)
-  printf '%s\n' "$ROOT_DIR"
-}
-
-default_worktree_dir() {
-  local label="$1"
-  local slug
-  slug="$(sanitize_name "$label")"
-  if [ -z "$slug" ]; then
-    slug="worktree"
-  fi
-  if [ -n "${CHAVANNI_WORKTREE_ROOT:-}" ]; then
-    printf '%s/%s\n' "${CHAVANNI_WORKTREE_ROOT%/}" "$slug"
-    return
-  fi
-  local main_root parent repo_name
-  main_root="$(main_worktree_root)"
-  parent="$(dirname "$main_root")"
-  repo_name="$(basename "$main_root")"
-  printf '%s/%s-wt-%s\n' "$parent" "$repo_name" "$slug"
 }
 
 run_offline_then_online() {
@@ -192,136 +161,6 @@ cmd_bootstrap() {
   done
   bootstrap_dir "$ROOT_DIR" "$do_build"
 }
-
-cmd_create() {
-  local branch="" base="" dir="" do_build=0 no_fetch=0
-  while [ "$#" -gt 0 ]; do
-    case "$1" in
-      --dir)
-        shift
-        [ "$#" -gt 0 ] || { echo "Missing value for --dir" >&2; exit 2; }
-        dir="$1"
-        ;;
-      --build) do_build=1 ;;
-      --no-fetch) no_fetch=1 ;;
-      -h|--help) usage; exit 0 ;;
-      -*) echo "Unknown option for create: $1" >&2; usage; exit 2 ;;
-      *)
-        if [ -z "$branch" ]; then
-          branch="$1"
-        elif [ -z "$base" ]; then
-          base="$1"
-        else
-          echo "Unexpected argument: $1" >&2; usage; exit 2
-        fi
-        ;;
-    esac
-    shift
-  done
-
-  if [ -z "$branch" ]; then
-    echo "ERROR: branch name is required." >&2
-    usage
-    exit 2
-  fi
-
-  if [ -z "$base" ]; then
-    if git -C "$ROOT_DIR" remote get-url origin >/dev/null 2>&1; then
-      if [ "$no_fetch" -eq 0 ]; then
-        git -C "$ROOT_DIR" fetch -q origin main
-      fi
-      base="origin/main"
-    else
-      base="main"
-    fi
-  fi
-
-  if [ -z "$dir" ]; then
-    dir="$(default_worktree_dir "$branch")"
-  else
-    dir="$(resolve_caller_path "$dir")"
-  fi
-  if [ -e "$dir" ]; then
-    echo "ERROR: target directory already exists: $dir" >&2
-    exit 1
-  fi
-  mkdir -p "$(dirname "$dir")"
-
-  if git -C "$ROOT_DIR" show-ref --verify --quiet "refs/heads/$branch"; then
-    git -C "$ROOT_DIR" worktree add -q "$dir" "$branch"
-  else
-    git -C "$ROOT_DIR" worktree add -q --no-track -b "$branch" "$dir" "$base"
-  fi
-
-  dir="$(canonical_existing_dir "$dir")"
-  bootstrap_dir "$dir" "$do_build"
-  printf '%s\n' "$dir"
-}
-
-cmd_pr() (
-  pr_num=""
-  dir=""
-  do_bootstrap=0
-  do_build=0
-  while [ "$#" -gt 0 ]; do
-    case "$1" in
-      --dir)
-        shift
-        [ "$#" -gt 0 ] || { echo "Missing value for --dir" >&2; exit 2; }
-        dir="$1"
-        ;;
-      --bootstrap) do_bootstrap=1 ;;
-      --build)
-        do_bootstrap=1
-        do_build=1
-        ;;
-      -h|--help) usage; exit 0 ;;
-      -*) echo "Unknown option for pr: $1" >&2; usage; exit 2 ;;
-      *)
-        if [ -z "$pr_num" ]; then
-          pr_num="$1"
-        else
-          echo "Unexpected argument: $1" >&2; usage; exit 2
-        fi
-        ;;
-    esac
-    shift
-  done
-
-  case "$pr_num" in
-    ''|*[!0-9]*) echo "ERROR: PR number must be an integer." >&2; exit 2 ;;
-  esac
-
-  if [ -z "$dir" ]; then
-    dir="$(default_worktree_dir "pr-$pr_num")"
-  else
-    dir="$(resolve_caller_path "$dir")"
-  fi
-  if [ -e "$dir" ]; then
-    echo "ERROR: target directory already exists: $dir" >&2
-    exit 1
-  fi
-  mkdir -p "$(dirname "$dir")"
-
-  # Fetch into a dedicated per-invocation ref so concurrent `pr` checkouts never race on FETCH_HEAD.
-  tmp_ref="refs/chavanni-pr-review/pr-${pr_num}-$$"
-  cleanup_ref() {
-    git -C "$ROOT_DIR" update-ref -d "$tmp_ref" 2>/dev/null || true
-  }
-  trap cleanup_ref EXIT
-
-  git -C "$ROOT_DIR" fetch -q origin "+refs/pull/${pr_num}/head:${tmp_ref}"
-  sha="$(git -C "$ROOT_DIR" rev-parse --verify "${tmp_ref}^{commit}")"
-  git -C "$ROOT_DIR" worktree add -q --detach "$dir" "$sha"
-  dir="$(canonical_existing_dir "$dir")"
-
-  if [ "$do_bootstrap" -eq 1 ]; then
-    bootstrap_dir "$dir" "$do_build"
-  else
-    echo "Checked out PR #$pr_num at $sha (dependencies not installed; inspect the diff first, then run ./scripts/worktree.sh bootstrap or pass --bootstrap)" >&2
-  fi
-  printf '%s\n' "$dir"
-)
 
 cmd_status() {
   local wt="" branch="" head="" detached=0
@@ -610,11 +449,13 @@ fi
 
 case "$SUBCMD" in
   bootstrap) cmd_bootstrap "$@" ;;
-  create) cmd_create "$@" ;;
-  pr) cmd_pr "$@" ;;
   status) cmd_status "$@" ;;
   clean) cmd_clean "$@" ;;
   remove) cmd_remove "$@" ;;
+  create|pr)
+    echo "ERROR: Create worktrees via T3 Code isolation if available (t3_worktree_handoff, delegate_task isolation=\"worktree\", or t3_thread_launch with workspaceStrategy), otherwise run \`git worktree add\` directly in your preferred location, then run ./scripts/worktree.sh bootstrap." >&2
+    exit 2
+    ;;
   -h|--help|"") usage; [ -n "$SUBCMD" ] && exit 0 || exit 2 ;;
   *) echo "Unknown command: $SUBCMD" >&2; usage; exit 2 ;;
 esac

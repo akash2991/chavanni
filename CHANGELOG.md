@@ -27,6 +27,8 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **EPF passbooks:** import EPFO member passbook PDFs in **Inbox**, for every job and year in any order. Contributions, interest and withdrawals are added with the employee and employer parts, and money moved between your member IDs is counted once (#4).
 - **How old your data is:** cards, holdings and bank accounts now say **Updated** with the last day their statements cover, and open to the files behind it. **Quality** lists every source, oldest first. A Zerodha tradebook now counts up to the end of its own period, not its last trade.
 - **EPF passbooks:** import EPFO member passbook PDFs in **Import & export**, for every job and year in any order. Contributions, interest and withdrawals are added with the employee and employer parts, and money moved between your member IDs is counted once (#4).
+- **Look-through ETF overlap and Top pairs view:** disclosed ETFs now appear alongside mutual funds in pairwise overlap (using the same Σ min(wA, wB) formula and ≥40% Summary warning), and you can switch between the full **Matrix** and a ranked **Top pairs** list, by [Kaarthik Rao Bekal Radhakrishna](https://github.com/karthikraobr) (#520).
+- **Look-through per-company source breakdown:** expand any underlying company to see the exact rupee amount and share held directly and through each fund or ETF, on desktop and phone, by [Kaarthik Rao Bekal Radhakrishna](https://github.com/karthikraobr) (#527).
 
 ### Changed
 - **Faster pages:** Chavanni now works out your figures when it starts and after each change, so **Summary** and the other pages usually open without waiting. A page you open again shows its figures at once while it checks for newer ones.
@@ -66,8 +68,9 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **KFintech CAS stamp duty:** a stamp duty row that the PDF prints again at the top of the next page is no longer counted twice. To correct an earlier import, choose **Read this file again**. By [Akash Agarwal](https://github.com/akash2991) (#501).
 - **Holdings:** after a split or bonus, **Enter price by hand** no longer starts with the adjusted price. Saving it unchanged used to divide the price again, by [AjanRaj](https://github.com/ajanraj) (#511).
 - **Corporate actions:** the preview of a split or bonus no longer shows notes about unrelated mergers, or another person's account in one person's view, by [AjanRaj](https://github.com/ajanraj) (#512).
+- **E\*TRADE imports:** universal CSV and `statement-v1` rows for `E*TRADE` / `STOCK-PLAN` now reuse the existing `broker` account instead of creating a duplicate `demat` account, by [Jatin Rungta](https://github.com/urdarinda) (#523).
 
-Other contributors: [Tejesh](https://github.com/tejavision) (#515), [Rakshith Nettar](https://github.com/RakshithNM) (#506)
+Other contributors: [Jatin](https://github.com/jatingodnani) (#519), [Tejesh](https://github.com/tejavision) (#515), [Rakshith Nettar](https://github.com/RakshithNM) (#506)
 
 ## [0.7.0] - 2026-12-27
 

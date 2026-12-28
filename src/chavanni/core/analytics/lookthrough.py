@@ -1,4 +1,4 @@
-"""VRO-grade Look-through portfolio analysis, SEBI Feb-2026 MF overlap, and Plan Audit.
+"""VRO-grade Look-through portfolio analysis, pairwise fund/ETF overlap, and Plan Audit.
 
 Issue #19 adds one look-through coverage base:
 - the base is every share, ETF and mutual fund holding in scope at market value (SGB, EPF, PPF,
@@ -24,7 +24,7 @@ from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal, localcontext
+from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal, localcontext
 
 from chavanni.core.config import DEFAULT_STALENESS_DAYS
 from chavanni.core.ledger.disclosure_rows import (
@@ -134,6 +134,15 @@ _HYBRID_WORDS = (
 
 
 @dataclass(frozen=True, slots=True)
+class ExposureSource:
+    source_kind: str  # "direct" | "fund"
+    instrument_id: int | None
+    name: str
+    value: Decimal
+    pct_of_company: Decimal
+
+
+@dataclass(frozen=True, slots=True)
 class UnderlyingExposure:
     isin: str | None
     name: str
@@ -148,6 +157,7 @@ class UnderlyingExposure:
     via_names: tuple[str, ...]
     no_isin: bool = False
     note: str | None = None
+    sources: tuple[ExposureSource, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -267,9 +277,9 @@ class _ExposureAcc:
     market_cap: str | None = None
     direct_value: Decimal = ZERO
     fund_value: Decimal = ZERO
-    via_names: set[str] = field(default_factory=set)
     no_isin: bool = False
     note: str | None = None
+    source_values: dict[tuple[str, int | None, str], Decimal] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -287,30 +297,44 @@ class _BaseAnalysis:
     unvalued: dict[int, QualityReason] = field(default_factory=dict)
 
 
-def overlap(
+def _share_weights(rows: list[MfHoldingRow]) -> dict[str, Decimal]:
+    """Sum disclosed equity-share weights by valid ISIN once per scheme."""
+    weights: dict[str, Decimal] = {}
+    for r in rows:
+        isin = _valid_isin(r.holding_isin)
+        if not isin or _classify_disclosure_row(r) != "share":
+            continue
+        prev = weights.get(isin)
+        weights[isin] = r.weight if prev is None else prev + r.weight
+    return weights
+
+
+def _overlap_from_weights(
+    wa: Mapping[str, Decimal],
+    wb: Mapping[str, Decimal],
+) -> tuple[Decimal, int]:
+    """Compute (overlap_pct, common_stock_count) from precomputed share weight maps."""
+    smaller, larger = (wa, wb) if len(wa) <= len(wb) else (wb, wa)
+    total = ZERO
+    common = 0
+    for isin, w in smaller.items():
+        other = larger.get(isin)
+        if other is not None:
+            total += min(w, other)
+            common += 1
+    return min(HUNDRED, total).quantize(Decimal("0.1")), common
+
+
+def overlap(  # noqa: V103 -- public look-through helper kept for direct callers and tests
     a: list[MfHoldingRow],
     b: list[MfHoldingRow],
 ) -> tuple[Decimal, int]:
-    """SEBI Feb-2026 mutual fund overlap formula: Σ min(wA_i, wB_i), company shares only."""
+    """SEBI Feb-2026 overlap formula: Σ min(wA_i, wB_i), company shares only (used for MFs and ETFs)."""
     with localcontext() as ctx:
         ctx.prec = 120
         ctx.Emax = 999_999_999
         ctx.Emin = -999_999_999
-        wa: dict[str, Decimal] = defaultdict(Decimal)
-        for r in a:
-            isin = _valid_isin(r.holding_isin)
-            if not isin or _classify_disclosure_row(r) != "share":
-                continue
-            wa[isin] += r.weight
-        wb: dict[str, Decimal] = defaultdict(Decimal)
-        for r in b:
-            isin = _valid_isin(r.holding_isin)
-            if not isin or _classify_disclosure_row(r) != "share":
-                continue
-            wb[isin] += r.weight
-        common = set(wa.keys()) & set(wb.keys())
-        total = sum((min(wa[k], wb[k]) for k in common), ZERO)
-        return min(HUNDRED, total).quantize(Decimal("0.1")), len(common)
+        return _overlap_from_weights(_share_weights(a), _share_weights(b))
 
 
 def effective_stocks(weights_fraction: list[Decimal]) -> Decimal | None:
@@ -580,22 +604,51 @@ def _disclosure_stale_limit(staleness_days: Mapping[str, int] | None) -> int:
 
 
 def _allocate_cents(value: Decimal, weights: list[Decimal]) -> list[Decimal]:
-    """Split a cent amount across weights; last slice keeps the rounding remainder."""
+    """Split a value across weights using the largest-remainder method in paise.
+
+    Preserves the exact total (including any sub-paisa residue on an unquantized `value`)
+    without piling rounding error onto the last slice: every non-negative weight gets a
+    non-negative share, zero weights stay zero, and negative weights (such as payables)
+    stay at or below zero.
+    """
     if not weights:
         return []
     if len(weights) == 1:
         return [value]
+    if value == ZERO:
+        return [ZERO] * len(weights)
+    if value < ZERO:
+        return [-x for x in _allocate_cents(-value, weights)]
     total_weight = sum(weights, ZERO)
     if total_weight <= ZERO:
         return [ZERO] * (len(weights) - 1) + [value]
-    out: list[Decimal] = []
-    allocated = ZERO
-    for w in weights[:-1]:
-        part = (value * w / total_weight).quantize(CENT, rounding=ROUND_HALF_UP)
-        out.append(part)
-        allocated += part
-    out.append(value - allocated)
-    return out
+    scaled = value * HUNDRED
+    value_cents = int(scaled.to_integral_value(rounding=ROUND_FLOOR))
+    exacts: list[Decimal] = []
+    floors: list[int] = []
+    remainders: list[tuple[Decimal, int]] = []
+    for idx, w in enumerate(weights):
+        exact = scaled * w / total_weight
+        floor_c = int(exact.to_integral_value(rounding=ROUND_FLOOR))
+        exacts.append(exact)
+        floors.append(floor_c)
+        remainders.append((exact - Decimal(floor_c), idx))
+    rem = value_cents - sum(floors)
+    if rem > 0:
+        for frac, idx in sorted(remainders, key=lambda item: (-item[0], item[1])):
+            if rem == 0 or frac <= ZERO:
+                break
+            floors[idx] += 1
+            rem -= 1
+    result = [Decimal(c) / HUNDRED for c in floors]
+    residue = value - sum(result, ZERO)
+    if residue != ZERO:
+        best_idx = max(
+            (idx for idx, w in enumerate(weights) if w > ZERO),
+            key=lambda idx: (exacts[idx] - Decimal(floors[idx]), -idx),
+        )
+        result[best_idx] += residue
+    return result
 
 
 def _make_uncovered(
@@ -695,7 +748,6 @@ def _analyze_base(
         market_cap: str | None,
         no_isin: bool = False,
         note: str | None = None,
-        via: str | None = None,
     ) -> _ExposureAcc:
         acc = exposures.get(key)
         if acc is None:
@@ -716,8 +768,6 @@ def _analyze_base(
                 acc.market_cap = _clean_meta(market_cap)
             if note and not acc.note:
                 acc.note = note
-        if via:
-            acc.via_names.add(via)
         return acc
 
     def _uncovered_full_fund(
@@ -836,6 +886,8 @@ def _analyze_base(
                     note=note,
                 )
                 acc.direct_value += value
+                src_key = ("direct", h.instrument_id, h.name)
+                acc.source_values[src_key] = acc.source_values.get(src_key, ZERO) + value
                 continue
 
             uncovered_value += value
@@ -1058,9 +1110,10 @@ def _analyze_base(
                     market_cap=row_obj.market_cap,
                     no_isin=bool(slot["no_isin"]),
                     note=slot["note"] if isinstance(slot["note"], str) else None,
-                    via=h.name,
                 )
                 acc.fund_value += contrib
+                src_key = ("fund", h.instrument_id, h.name)
+                acc.source_values[src_key] = acc.source_values.get(src_key, ZERO) + contrib
             elif kind_name == "trust":
                 trust_value_total += contrib
             else:
@@ -1253,17 +1306,18 @@ def _merge_analyses(analyses: list[_BaseAnalysis]) -> _BaseAnalysis:
                     market_cap=acc.market_cap,
                     direct_value=acc.direct_value,
                     fund_value=acc.fund_value,
-                    via_names=set(acc.via_names),
                     no_isin=acc.no_isin,
                     note=acc.note,
+                    source_values=dict(acc.source_values),
                 )
             else:
                 prev.direct_value += acc.direct_value
                 prev.fund_value += acc.fund_value
-                prev.via_names.update(acc.via_names)
                 prev.sector = prev.sector or acc.sector
                 prev.market_cap = prev.market_cap or acc.market_cap
                 prev.note = prev.note or acc.note
+                for skey, sval in acc.source_values.items():
+                    prev.source_values[skey] = prev.source_values.get(skey, ZERO) + sval
     return _BaseAnalysis(
         total_value=total_value,
         covered_value=covered_value,
@@ -1506,6 +1560,21 @@ def _compute_look_through(
     company_total = sum((val for _, val in exposure_values), ZERO)
     underlying: list[UnderlyingExposure] = []
     for acc, total_val in exposure_values:
+        # `exposure_values` filters `total_val > ZERO`; keep every non-zero source (including any
+        # negative offset) so `sum(s.value) == total_val` and every `pct_of_company` divides by that total.
+        sources = tuple(
+            ExposureSource(
+                source_kind=skind,
+                instrument_id=inst_id,
+                name=sname,
+                value=sval,
+                pct_of_company=_pct(sval / total_val * HUNDRED),
+            )
+            for (skind, inst_id, sname), sval in sorted(
+                ((k, v) for k, v in acc.source_values.items() if v != ZERO),
+                key=lambda kv: (-kv[1], kv[0][0], kv[0][2], kv[0][1] or 0),
+            )
+        )
         underlying.append(
             UnderlyingExposure(
                 isin=acc.isin,
@@ -1524,9 +1593,10 @@ def _compute_look_through(
                 total_pct=_pct(total_val / company_total * HUNDRED)
                 if company_total > ZERO
                 else Decimal("0.0"),
-                via_names=tuple(sorted(acc.via_names)),
+                via_names=tuple(sorted({s.name for s in sources if s.source_kind == "fund"})),
                 no_isin=acc.no_isin,
                 note=acc.note,
+                sources=sources,
             )
         )
     underlying.sort(key=lambda u: (-u.total_value, u.isin or "", u.name))
@@ -1579,30 +1649,36 @@ def _compute_look_through(
     total_cost = ZERO if all_direct else (sum(costs, ZERO) if costs else None)
     ratio_dates = [p.ter_date for p in plan_audit if p.ter_date is not None]
 
-    # 4. Pairwise MF overlap matrix (opened mutual funds with listed company shares).
-    covered_mf = [
+    # 4. Pairwise fund/ETF overlap matrix (opened mutual funds and ETFs with listed company shares).
+    covered_schemes = [
         f
         for f in base.funds
-        if f.kind == "mutual_fund"
+        if f.kind in ("mutual_fund", "etf")
         and f.status in ("covered", "partial")
         and f.disclosure_month is not None
         and (f.share_weight_pct or ZERO) > ZERO
     ]
-    mf_latest_rows = {
-        f.instrument_id: _latest_month_rows(
-            ledger.mf_holdings.get(f.instrument_id, []), as_of=ledger.as_of
-        )
-        for f in covered_mf
-    }
-    overlap_matrix: list[OverlapCell] = []
-    for i in range(len(covered_mf)):
-        a = covered_mf[i]
-        for j in range(len(covered_mf)):
-            b = covered_mf[j]
-            pct, cnt = overlap(
-                mf_latest_rows[a.instrument_id],
-                mf_latest_rows[b.instrument_id],
+    scheme_weights = [
+        _share_weights(
+            _latest_month_rows(
+                ledger.mf_holdings.get(f.instrument_id, []), as_of=ledger.as_of
             )
+        )
+        for f in covered_schemes
+    ]
+    pair_results: dict[tuple[int, int], tuple[Decimal, int]] = {}
+    for i in range(len(covered_schemes)):
+        wa = scheme_weights[i]
+        pair_results[(i, i)] = (
+            min(HUNDRED, sum(wa.values(), ZERO)).quantize(Decimal("0.1")),
+            len(wa),
+        )
+        for j in range(i + 1, len(covered_schemes)):
+            pair_results[(i, j)] = _overlap_from_weights(wa, scheme_weights[j])
+    overlap_matrix: list[OverlapCell] = []
+    for i, a in enumerate(covered_schemes):
+        for j, b in enumerate(covered_schemes):
+            pct, cnt = pair_results[(i, j) if i <= j else (j, i)]
             overlap_matrix.append(
                 OverlapCell(
                     scheme_a_id=a.instrument_id,
@@ -1697,6 +1773,16 @@ def lookthrough_payload(lt: LookThroughReport) -> dict[str, object]:
                 "via_names": list(u.via_names),
                 "no_isin": u.no_isin,
                 "note": u.note,
+                "sources": [
+                    {
+                        "source_kind": s.source_kind,
+                        "instrument_id": s.instrument_id,
+                        "name": s.name,
+                        "value": f"{to_paisa(s.value):.2f}",
+                        "pct_of_company": _pct_text(s.pct_of_company),
+                    }
+                    for s in u.sources
+                ],
             }
             for u in lt.underlying_stocks
         ],

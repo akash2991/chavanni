@@ -1,0 +1,25 @@
+name: PR checklist
+
+# Separate from ci.yml so that ticking the box doesn't rerun the whole suite.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  checklist:
+    name: Author checklist
+    if: github.event.pull_request.user.login != github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check that the author has tested the change
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          # The second wording is the template's old box, still in pull requests opened before it changed.
+          if ! grep -qiE "^- \[x\] I've (tested this change myself|read every change and can explain it)" <<<"$BODY"; then
+            echo "::error::Test your change yourself, then tick \"I've tested this change myself\" in the PR description. If the line is missing, copy it from .github/pull_request_template.md."
+            exit 1
+          fi

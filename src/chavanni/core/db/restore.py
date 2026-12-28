@@ -37,7 +37,6 @@ Restore steps
 
 from __future__ import annotations
 
-import fcntl
 import os
 import re
 import shutil
@@ -63,6 +62,7 @@ from chavanni.core.db.backup import (
 )
 from chavanni.core.db.connect import SCHEMA_VERSION, connect_rw, read_schema_version
 from chavanni.core.db.migrate import MigrationError, migrate
+from chavanni.core.file_lock import lock_file, unlock_file
 from chavanni.core.permissions import (
     ensure_private_dir,
     open_private_lock_file,
@@ -111,7 +111,7 @@ def _restore_mutex(config: Config) -> Iterator[None]:
     mutex_fh = open_private_lock_file(config.locks_dir / RESTORE_MUTEX_FILENAME, "a")
     try:
         try:
-            fcntl.flock(mutex_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock_file(mutex_fh.fileno(), exclusive=True, blocking=False)
         except BlockingIOError as exc:
             raise DatabaseInUseError(
                 "Another backup restore is already in progress. Wait for it to finish, then try "
@@ -120,7 +120,7 @@ def _restore_mutex(config: Config) -> Iterator[None]:
         try:
             yield
         finally:
-            fcntl.flock(mutex_fh.fileno(), fcntl.LOCK_UN)
+            unlock_file(mutex_fh.fileno())
     finally:
         mutex_fh.close()
 
@@ -162,13 +162,15 @@ class DatabaseAccessLock:
                         "first. Run the command again; that happens automatically at the start."
                     )
                 fd = self._fh.fileno()
+                if os.name == "nt":
+                    unlock_file(fd)
                 try:
-                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    lock_file(fd, exclusive=True, blocking=False)
                 except BlockingIOError as exc:
                     # On Linux/macOS a failed LOCK_SH -> LOCK_EX conversion can drop the shared
-                    # lock; re-acquire LOCK_SH while still holding restore.lock so no other
-                    # restore can slip in.
-                    fcntl.flock(fd, fcntl.LOCK_SH)
+                    # lock (and on Windows we unlocked first); re-acquire shared while still
+                    # holding restore.lock so no other restore can slip in.
+                    lock_file(fd, exclusive=False, blocking=True)
                     raise DatabaseInUseError(
                         "The database is in use by another Chavanni process (web server, "
                         "scheduler, MCP server, or a running command such as `run`, `import` or "
@@ -179,7 +181,9 @@ class DatabaseAccessLock:
                     yield
                 finally:
                     try:
-                        fcntl.flock(fd, fcntl.LOCK_SH)
+                        if os.name == "nt":
+                            unlock_file(fd)
+                        lock_file(fd, exclusive=False, blocking=True)
                     finally:
                         self._exclusive = False
 
@@ -222,7 +226,7 @@ def database_access_lock(
         fh = open_private_lock_file(config.locks_dir / LOCK_FILENAME, "a")
         stack.callback(fh.close)
         try:
-            fcntl.flock(fh.fileno(), (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+            lock_file(fh.fileno(), exclusive=exclusive, blocking=False)
         except BlockingIOError as exc:
             if exclusive:
                 raise DatabaseInUseError(
@@ -242,7 +246,7 @@ def database_access_lock(
                 )
             yield DatabaseAccessLock(config, fh, exclusive=exclusive)
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            unlock_file(fh.fileno())
 
 
 def _sidecar(path: Path, suffix: str) -> Path:

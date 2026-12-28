@@ -2666,7 +2666,7 @@ def create_ext_read_service(
         top_n: int = 25,
         min_overlap_pct: float = 25.0,
     ) -> dict[str, Any]:
-        """Compute look-through coverage, exposures, SEBI Feb-2026 overlap, allocations and plan audit."""
+        """Compute look-through coverage, exposures, pairwise fund/ETF overlap (SEBI Σ min(wA, wB)), allocations and plan audit."""
         eff_date = _parse_as_of(as_of)
         safe_top = _clamp_limit(top_n, maximum=100)
         try:

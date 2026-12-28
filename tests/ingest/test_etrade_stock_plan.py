@@ -2282,3 +2282,47 @@ def test_a_sale_before_23_july_2024_asks_for_nothing_but_the_work(plan: _StockPl
     [missing] = plan.pack("2024-25").missing
     assert missing.what_to_enter == "Work this sale out by hand; the note says why."
     assert "needs" not in (missing.detail or "") and "employer" not in (missing.detail or "")
+
+
+@pytest.mark.parametrize(
+    ("institution", "account"),
+    [("E*TRADE", "STOCK-PLAN"), ("e*trade", "stock-plan")],
+)
+def test_manual_account_identity_matches_etrade_stock_plan_broker_account(
+    institution: str, account: str
+) -> None:
+    from chavanni.core.ingest.accounts import manual_account_identity
+
+    assert manual_account_identity(
+        pan=PAN_A,
+        account=account,
+        inst_kind="equity",
+        institution=institution,
+    ) == ("broker", "E*TRADE", "STOCK-PLAN")
+
+
+@pytest.mark.parametrize("gl_first", [True, False])
+def test_chavanni_csv_reuses_etrade_stock_plan_broker_account(
+    plan: _StockPlan, gl_first: bool
+) -> None:
+    """Universal CSV / statement-v1 rows for E*TRADE STOCK-PLAN share the parser's broker account."""
+    csv_bytes = (
+        "account,institution,pan,kind,ticker,name,event_type,trade_date,quantity,price,currency\n"
+        f"STOCK-PLAN,E*TRADE,{PAN_A},equity,ACME,ACME,RSU_VEST,2021-01-15,100,80,USD\n"
+    ).encode()
+    if gl_first:
+        plan.gains_and_losses(("01/15/2021", 40))
+        plan._import(csv_bytes, "vests.csv")
+    else:
+        plan._import(csv_bytes, "vests.csv")
+        plan.gains_and_losses(("01/15/2021", 40))
+    accounts = plan.conn.execute(
+        "SELECT kind, institution, external_id FROM accounts WHERE status = 'active'"
+    ).fetchall()
+    assert [(a["kind"], a["institution"], a["external_id"]) for a in accounts] == [
+        ("broker", "E*TRADE", "STOCK-PLAN")
+    ]
+    rep = replay_lots(plan.ledger())
+    assert rep.unmatched_disposals == []
+    held = {h.name: h.units for h in compute_holdings(plan.ledger(), replay=rep)}
+    assert held == {"ACME": Decimal("60")}

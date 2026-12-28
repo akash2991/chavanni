@@ -419,7 +419,7 @@ def compute_risk_notes(
             )
         )
 
-    # 5. High pairwise MF overlap (>40%)
+    # 5. High pairwise fund/ETF overlap (>=40%)
     high_overlap = [
         c
         for c in lt.overlap_matrix
@@ -427,6 +427,20 @@ def compute_risk_notes(
     ]
     if high_overlap:
         top = max(high_overlap, key=lambda c: c.overlap_pct)
+        fund_kinds = {f.instrument_id: f.kind for f in getattr(lt, "funds", ()) or ()}
+
+        def _scheme_kind(sid: int) -> str | None:
+            if sid in fund_kinds:
+                return fund_kinds[sid]
+            inst = ledger.instruments.get(sid)
+            return inst.kind if inst is not None else None
+
+        has_etf = _scheme_kind(top.scheme_a_id) == "etf" or _scheme_kind(top.scheme_b_id) == "etf"
+        overlap_title = (
+            f"High fund/ETF overlap ({top.overlap_pct:.1f}%)"
+            if has_etf
+            else f"High fund overlap ({top.overlap_pct:.1f}%)"
+        )
         # Key: count + digest of every high-overlap pair's scheme ids and a 10-point band of its
         # overlap. The common-stock count and exact percentage are left out so monthly disclosures
         # inside the same band keep a dismissed alert hidden; a new pair or higher band changes
@@ -441,10 +455,10 @@ def compute_risk_notes(
             RiskNote(
                 note_key=f"overlap:high:{len(overlap_parts)}:{_fingerprint(overlap_parts)}",
                 severity="warning",
-                title=f"High fund overlap ({top.overlap_pct:.1f}%)",
+                title=overlap_title,
                 body=f"{top.scheme_a_name} and {top.scheme_b_name} share {top.common_stocks} stocks.",
                 link_path="/overlap",
-                link_label="Open Overlap Matrix",
+                link_label="Inspect overlap",
             )
         )
 

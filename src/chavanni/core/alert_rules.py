@@ -7,7 +7,6 @@ read-only ledger snapshot, then commit results in a short write transaction.
 from __future__ import annotations
 
 import calendar
-import fcntl
 import json
 import logging
 import re
@@ -38,6 +37,7 @@ from chavanni.core.clock import to_ist_date, today_ist
 from chavanni.core.config import Config
 from chavanni.core.db.connect import connect_ro, write_tx
 from chavanni.core.feeds.nps import NPS_NAV_SOURCE
+from chavanni.core.file_lock import lock_file, unlock_file
 from chavanni.core.jobs import latest_feed_data_date, latest_feed_run
 from chavanni.core.ledger.engine import (
     compute_holdings,
@@ -896,7 +896,7 @@ def evaluate_alert_rules(
     if not already_locked:
         ensure_private_dir(config.locks_dir)
         lock_fh = open_private_lock_file(config.locks_dir / "evaluate-alerts.lock", "w")
-        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+        lock_file(lock_fh.fileno(), exclusive=True, blocking=True)
 
     try:
         eval_today = today or today_ist()
@@ -1019,6 +1019,6 @@ def evaluate_alert_rules(
     finally:
         if lock_fh is not None:
             try:
-                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+                unlock_file(lock_fh.fileno())
             finally:
                 lock_fh.close()

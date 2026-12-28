@@ -311,11 +311,82 @@ jobs:
             docker compose run --rm -T --no-deps web chavanni restore "/second-backup/daily/$COPY"
           docker compose run --rm -T --no-deps web chavanni pans | grep "Restored from the folder"
 
+  windows-smoke:
+    name: Windows smoke tests
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          frontend: "true"
+      - run: pnpm --dir frontend build
+      - run: uv run pytest tests/core/test_file_lock.py
+      - run: uv run chavanni --help
+      - name: Start/health/stop smoke test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:CHAVANNI_DATA_DIR = Join-Path $env:RUNNER_TEMP "chavanni-win-data"
+          $env:CHAVANNI_CONFIG_DIR = Join-Path $env:RUNNER_TEMP "chavanni-win-config"
+          @'
+          import signal
+          import subprocess
+          import sys
+          import time
+          import urllib.error
+          import urllib.request
+
+          def health_ok() -> bool:
+              req = urllib.request.Request(
+                  "http://127.0.0.1:18765/api/health",
+                  headers={"Host": "chavanni.localhost:18765"},
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=2) as resp:
+                      return resp.status == 200
+              except (urllib.error.URLError, TimeoutError, OSError):
+                  return False
+
+          proc = subprocess.Popen(
+              [sys.executable, "-m", "chavanni", "start", "--no-browser", "--port", "18765"],
+              creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+          )
+          try:
+              for _ in range(45):
+                  if health_ok():
+                      break
+                  if proc.poll() is not None:
+                      raise SystemExit(f"chavanni exited early with code {proc.returncode}")
+                  time.sleep(1)
+              else:
+                  raise SystemExit("Chavanni did not become healthy on Windows within 45s")
+
+              if hasattr(signal, "CTRL_BREAK_EVENT"):
+                  proc.send_signal(signal.CTRL_BREAK_EVENT)
+              else:
+                  proc.terminate()
+              proc.wait(timeout=15)
+
+              for _ in range(10):
+                  if not health_ok():
+                      break
+                  time.sleep(0.5)
+              else:
+                  raise SystemExit("Chavanni /api/health is still reachable after shutdown")
+          finally:
+              if proc.poll() is None:
+                  proc.kill()
+                  proc.wait(timeout=10)
+          '@ | .\.venv\Scripts\python.exe -
+
   # The only check `main` requires. It always runs, because GitHub counts a skipped check as passed.
   ci-passed:
     name: CI passed
     if: always()
-    needs: [changes, docs, dependencies, static, python, browser, fresh-install-docker]
+    needs: [changes, docs, dependencies, static, python, browser, fresh-install-docker, windows-smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -335,11 +406,13 @@ jobs:
                   $docker == "false"
                   and .docs.result == "success"
                   and ."fresh-install-docker".result == "skipped"
+                  and ."windows-smoke".result == "skipped"
                 else
                   .static.result == "success"
                   and .dependencies.result == (if $event == "pull_request" then "success" else "skipped" end)
                   and .python.result == "success"
                   and .browser.result == "success"
+                  and ."windows-smoke".result == "success"
                   and (if $docker == "true" then ."fresh-install-docker".result == "success" else ."fresh-install-docker".result == "skipped" end)
                 end
               )

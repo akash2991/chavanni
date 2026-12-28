@@ -84,7 +84,8 @@ def _write_cache_atomic(cache_path: Path, payload: dict[str, Any]) -> None:
     encoded = (json.dumps(payload, separators=(",", ":"), sort_keys=True) + "\n").encode("utf-8")
     try:
         try:
-            os.fchmod(fd, PRIVATE_FILE_MODE)
+            if hasattr(os, "fchmod"):
+                os.fchmod(fd, PRIVATE_FILE_MODE)
             view = memoryview(encoded)
             written = 0
             while written < len(encoded):

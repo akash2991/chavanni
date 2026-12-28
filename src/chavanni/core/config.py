@@ -20,6 +20,26 @@ class ConfigError(ValueError):
     """Raised when the configuration environment or config.toml is invalid or unreadable."""
 
 
+def _default_data_dir(*, windows: bool | None = None) -> Path:
+    is_win = (os.name == "nt") if windows is None else windows
+    if is_win:
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        if local_app_data and local_app_data.strip():
+            return Path(local_app_data) / "Chavanni"
+        return Path.home() / "AppData" / "Local" / "Chavanni"
+    return Path.home() / ".local" / "share" / "chavanni"
+
+
+def _default_config_dir(*, windows: bool | None = None) -> Path:
+    is_win = (os.name == "nt") if windows is None else windows
+    if is_win:
+        app_data = os.environ.get("APPDATA")
+        if app_data and app_data.strip():
+            return Path(app_data) / "Chavanni"
+        return Path.home() / "AppData" / "Roaming" / "Chavanni"
+    return Path.home() / ".config" / "chavanni"
+
+
 def _env_dir(name: str, default: Path) -> Path:
     """Read a directory variable; an explicitly set but empty value is an error, not a fallback."""
     raw = os.environ.get(name)
@@ -222,12 +242,12 @@ class Config:
         resolved_data = (
             Path(data_dir).expanduser()
             if data_dir is not None
-            else _env_dir("CHAVANNI_DATA_DIR", Path.home() / ".local" / "share" / "chavanni")
+            else _env_dir("CHAVANNI_DATA_DIR", _default_data_dir())
         )
         resolved_config = (
             Path(config_dir).expanduser()
             if config_dir is not None
-            else _env_dir("CHAVANNI_CONFIG_DIR", Path.home() / ".config" / "chavanni")
+            else _env_dir("CHAVANNI_CONFIG_DIR", _default_config_dir())
         )
         return cls(
             data_dir=resolved_data,

@@ -198,53 +198,20 @@ def test_worktree_clean_is_preview_by_default_and_protects_active_worktrees(tmp_
     assert repo.exists()
 
 
-def test_worktree_create_and_pr_handle_relative_dirs_and_safe_pr_checkout(tmp_path: Path) -> None:
-    origin = tmp_path / "origin.git"
-    _git(tmp_path, "init", "-q", "--bare", str(origin))
-
+def test_worktree_rejects_create_and_pr_in_favor_of_t3_or_git_worktree(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path)
-    _git(repo, "remote", "add", "origin", str(origin))
-    _git(repo, "push", "-q", "-u", "origin", "main")
-
-    # Publish a synthetic PR ref on origin.
-    _git(repo, "checkout", "-q", "-b", "pr-branch")
-    (repo / "pr_change.txt").write_text("from pr\n", encoding="utf-8")
-    _git(repo, "add", "pr_change.txt")
-    _git(repo, "commit", "-qm", "pr commit")
-    pr_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
-    _git(repo, "push", "-q", "origin", "HEAD:refs/pull/42/head")
-    _git(repo, "checkout", "-q", "main")
-
     wt_script = repo / "scripts" / "worktree.sh"
-    caller_dir = tmp_path / "caller"
-    caller_dir.mkdir()
 
-    # Relative --dir must resolve against caller's CWD, not the repo root.
-    created = subprocess.run(
-        ["bash", str(wt_script), "create", "feat/rel-test", "--dir", "./rel-wt"],
-        cwd=caller_dir,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    expected_wt = (caller_dir / "rel-wt").resolve()
-    assert Path(created.stdout.strip()) == expected_wt
-    assert expected_wt.is_dir()
-
-    # `pr` checks out the exact PR commit without running bootstrap by default and cleans its temp ref.
-    pr_res = subprocess.run(
-        ["bash", str(wt_script), "pr", "42", "--dir", "./pr-42"],
-        cwd=caller_dir,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    expected_pr = (caller_dir / "pr-42").resolve()
-    assert Path(pr_res.stdout.strip()) == expected_pr
-    assert _git(expected_pr, "rev-parse", "HEAD").stdout.strip() == pr_sha
-    assert "dependencies not installed" in pr_res.stderr
-    refs = _git(repo, "for-each-ref", "refs/chavanni-pr-review").stdout.strip()
-    assert refs == ""
+    for args in (["create", "feat/rel-test"], ["pr", "42"]):
+        res = subprocess.run(
+            ["bash", str(wt_script), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res.returncode == 2
+        assert "T3 Code" in res.stderr
+        assert "git worktree add" in res.stderr
 
 
 def test_throwaway_script_isolates_env_disables_scheduler_and_cleans_up(tmp_path: Path) -> None:

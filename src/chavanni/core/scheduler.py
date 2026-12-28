@@ -972,7 +972,8 @@ def run_scheduler_loop(
         def _handle_sig(_signum: int, _frame: object) -> None:
             ev.set()
 
-        signal.signal(signal.SIGTERM, _handle_sig)
+        if hasattr(signal, "SIGTERM"):
+            signal.signal(signal.SIGTERM, _handle_sig)
         signal.signal(signal.SIGINT, _handle_sig)
 
     from chavanni.core.jobs import clear_interrupted_job_runs

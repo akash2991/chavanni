@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import errno
-import fcntl
 import hashlib
 import http.client
 import json
@@ -20,6 +19,7 @@ from pathlib import Path
 from typing import IO, Any, Literal
 
 from chavanni.core.config import Config
+from chavanni.core.file_lock import lock_file, unlock_file
 from chavanni.core.permissions import (
     PRIVATE_FILE_MODE,
     ensure_private_dir,
@@ -45,7 +45,7 @@ class WebProcessLock:
         ensure_private_dir(cfg.locks_dir)
         fh = open_private_lock_file(cfg.locks_dir / WEB_LOCK_FILENAME, "a")
         try:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock_file(fh.fileno(), exclusive=True, blocking=False)
         except BlockingIOError:
             fh.close()
             return None
@@ -60,7 +60,7 @@ class WebProcessLock:
             return
         self._fh = None
         try:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            unlock_file(fh.fileno())
         except OSError:
             pass
         finally:
@@ -379,7 +379,10 @@ def claim_runtime_session(
             "Runtime record %s was claimed by another Chavanni instance; shutting down.",
             rt_path,
         )
-        os.kill(os.getpid(), signal.SIGTERM)
+        if os.name == "nt":
+            signal.raise_signal(signal.SIGINT)
+        else:
+            os.kill(os.getpid(), signal.SIGTERM)
 
     heartbeat = RuntimeHeartbeat(
         cfg,

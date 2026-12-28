@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import hashlib
 import json
 import logging
@@ -42,6 +41,7 @@ from chavanni.core.extensions.wasm_runner import (
     WasmSandboxError,
     run_wasm_plugin,
 )
+from chavanni.core.file_lock import lock_file, unlock_file
 from chavanni.core.ledger.cache import ledger_fingerprint
 from chavanni.core.log_redaction import redact_text
 from chavanni.core.permissions import ensure_private_dir, open_private_lock_file
@@ -322,7 +322,7 @@ def _acquire_plugin_lock(config: Config) -> Iterator[None]:
         deadline = time.monotonic() + PLUGIN_LOCK_WAIT_SECONDS
         while True:
             try:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                lock_file(fh.fileno(), exclusive=True, blocking=False)
                 break
             except BlockingIOError as exc:
                 if time.monotonic() >= deadline:
@@ -334,7 +334,7 @@ def _acquire_plugin_lock(config: Config) -> Iterator[None]:
         try:
             yield
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            unlock_file(fh.fileno())
     finally:
         fh.close()
 

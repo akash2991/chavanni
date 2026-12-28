@@ -47,7 +47,13 @@ log = logging.getLogger(__name__)
 
 
 def restrict_process_umask() -> int:
-    """Make everything this process creates private to the user. Returns the previous umask."""
+    """Make everything this process creates private to the user. Returns the previous umask.
+
+    On Windows, NTFS ACLs under `%LOCALAPPDATA%` / `%APPDATA%` already restrict access to the
+    current user, so this is a no-op returning 0.
+    """
+    if os.name == "nt":
+        return 0
     return os.umask(PRIVATE_UMASK)
 
 
@@ -79,6 +85,8 @@ def open_private_lock_file(path: Path, mode: str = "a") -> IO[str]:
 
 
 def _tighten_fd(fd: int, path: Path) -> None:
+    if os.name == "nt":
+        return
     st = os.fstat(fd)
     mode = stat.S_IMODE(st.st_mode)
     if mode & _GROUP_OTHER:
@@ -109,8 +117,11 @@ def _require_owner(st: os.stat_result, path: Path) -> None:
 def _tighten(path: Path) -> None:
     """Clear the group and other bits of `path`, leaving the owner's bits alone.
 
+    On Windows, POSIX permission bits are ignored in favor of NTFS ACLs, so this is a no-op.
     Raises OSError if that is needed but not possible, including for a path owned by someone else.
     """
+    if os.name == "nt":
+        return
     st = path.stat()
     current = stat.S_IMODE(st.st_mode)
     if current & _GROUP_OTHER:

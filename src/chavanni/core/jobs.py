@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import json
 import logging
 import sqlite3
@@ -41,6 +40,7 @@ from chavanni.core.feeds.mf_portfolios import (
 )
 from chavanni.core.feeds.nps import sync_nps_nav
 from chavanni.core.feeds.nse_bhavcopy import sync_nse_bhavcopy
+from chavanni.core.file_lock import lock_file, unlock_file
 from chavanni.core.installation import installation_id
 from chavanni.core.log_redaction import redact_text
 from chavanni.core.permissions import ensure_private_dir, open_private_lock_file
@@ -928,11 +928,11 @@ def running_jobs(config: Config) -> list[str]:
             continue
         try:
             try:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                lock_file(fh.fileno(), exclusive=True, blocking=False)
             except BlockingIOError:
                 active.append(job_name)
                 continue
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            unlock_file(fh.fileno())
         finally:
             fh.close()
     return active
@@ -954,7 +954,7 @@ def clear_interrupted_job_runs(conn: sqlite3.Connection, config: Config) -> int:
         fh = open_private_lock_file(config.locks_dir / f"{job_name}.lock", "w")
         try:
             try:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                lock_file(fh.fileno(), exclusive=True, blocking=False)
             except BlockingIOError:
                 continue
             try:
@@ -971,7 +971,7 @@ def clear_interrupted_job_runs(conn: sqlite3.Connection, config: Config) -> int:
                     )
                     cleared += cur.rowcount
             finally:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+                unlock_file(fh.fileno())
         finally:
             fh.close()
     return cleared
@@ -989,11 +989,13 @@ def _execute_locked_job(
     config.ensure_dirs()
     lock_path: Path = config.locks_dir / f"{job_name}.lock"
     lock_fh = open_private_lock_file(lock_path, "w")
+    locked = False
     try:
         try:
-            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock_file(lock_fh.fileno(), exclusive=True, blocking=False)
         except BlockingIOError as exc:
             raise JobAlreadyRunning(f"Job '{job_name}' is already running.") from exc
+        locked = True
 
         conn = connect_rw(config.db_path)
         started_at = datetime.now(UTC).isoformat()
@@ -1067,8 +1069,11 @@ def _execute_locked_job(
         finally:
             conn.close()
     finally:
-        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
-        lock_fh.close()
+        try:
+            if locked:
+                unlock_file(lock_fh.fileno())
+        finally:
+            lock_fh.close()
 
 
 def run_job(config: Config, job_name: str) -> JobResult:

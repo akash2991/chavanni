@@ -9,7 +9,11 @@ from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
-from chavanni.core.ingest.accounts import account_key
+from chavanni.core.ingest.accounts import (
+    ETRADE_EXTERNAL_ID,
+    ETRADE_INSTITUTION,
+    account_key,
+)
 from chavanni.core.ingest.file_guidance import (
     XLSX_MAX_UNPACKED_BYTES,
     etrade_by_benefit_type_error,
@@ -46,8 +50,6 @@ ETRADE_SOURCE_KINDS = frozenset(
 )
 
 ETRADE_ACCOUNT_KIND = "broker"
-ETRADE_INSTITUTION = "E*TRADE"
-ETRADE_EXTERNAL_ID = "STOCK-PLAN"
 ETRADE_ACCOUNT_KEY = account_key(ETRADE_ACCOUNT_KIND, ETRADE_INSTITUTION, ETRADE_EXTERNAL_ID)
 
 _DIVIDEND_REC_PAY_RE = re.compile(

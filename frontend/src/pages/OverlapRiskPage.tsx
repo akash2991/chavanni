@@ -136,7 +136,7 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
             Look-through
           </h1>
           <p className="text-base text-ink-muted">
-            Direct shares plus ETF and fund disclosures under SEBI Feb-2026 overlap rules.
+            Direct shares plus disclosed fund and ETF holdings, with pairwise overlap using SEBI&apos;s Σ min(wA, wB) formula.
           </p>
         </div>
         <EmptyState
@@ -146,8 +146,8 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
           <p>
             Once you hold shares, ETFs or mutual funds, this page will show which companies they
             really hold, how much of your portfolio is covered by fund disclosures, the pairwise
-            overlap between your funds, sector and market-cap mix, and Regular vs Direct plan fee
-            drag.
+            overlap between your funds and ETFs, sector and market-cap mix, and Regular vs Direct
+            plan fee drag.
           </p>
           <p className="mt-2">
             Import a statement or add a holding, then sync fund disclosures from Settings → Sync &amp; Backups.
@@ -164,7 +164,7 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
           Look-through
         </h1>
         <p className="text-base text-ink-muted">
-          Direct shares plus ETF and fund disclosures under SEBI Feb-2026 overlap rules.
+          Direct shares plus disclosed fund and ETF holdings, with pairwise overlap using SEBI&apos;s Σ min(wA, wB) formula.
         </p>
       </div>
 

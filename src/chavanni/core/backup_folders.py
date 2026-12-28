@@ -10,7 +10,6 @@ of the other installation are left untouched.
 
 from __future__ import annotations
 
-import fcntl
 import json
 import logging
 import os
@@ -22,6 +21,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from chavanni.core.file_lock import lock_file
 from chavanni.core.install_kind import is_in_docker, restore_command
 from chavanni.core.installation import installation_id
 from chavanni.core.permissions import (
@@ -75,7 +75,7 @@ def no_backup_running(config: Config) -> Iterator[None]:
     fh = open_private_lock_file(config.locks_dir / "backup.lock", "w")
     try:
         try:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock_file(fh.fileno(), exclusive=True, blocking=False)
         except BlockingIOError as exc:
             raise BackupBusyError("A backup is running. Try again when it has finished.") from exc
         yield
