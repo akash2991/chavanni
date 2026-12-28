@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -28,7 +28,8 @@ from chavanni.core.analytics.returns import (
     twr_and_series,
 )
 from chavanni.core.analytics.risk_notes import compute_risk_notes
-from chavanni.core.bank.money import BANK_LABEL, bank_total_on
+from chavanni.core.analytics.summary import thinned
+from chavanni.core.bank.money import BANK_LABEL, BankMoney, bank_total_on
 from chavanni.core.clock import add_months
 from chavanni.core.config import Config
 from chavanni.core.jobs import latest_feed_check, latest_feed_data_date
@@ -257,6 +258,23 @@ def period_start(period: str, today: date) -> date:
     if period == "CY":
         return date(today.year, 1, 1)
     return date(2000, 1, 1)
+
+
+def _bank_only_series(accounts: Sequence[BankMoney], start: date, today: date) -> list[TwrPointData]:
+    """Net worth over time of someone with money in a bank and no holding ever. Nothing is invested."""
+    known = [b.days[0] for b in accounts if b.days and b.days[0] <= today]
+    if not known:
+        return []
+    first = max(start, min(known))
+    days = thinned([first + timedelta(days=n) for n in range((today - first).days + 1)], _MAX_CHART_POINTS)
+    return [
+        TwrPointData(
+            as_of=day.isoformat(), portfolio_value=value, invested="0.00", twr_pct=None, benchmark_pct=None,
+            bank_value=value,
+        )
+        for day in days
+        if (value := _s(bank_total_on(accounts, day)))
+    ]
 
 
 def format_inr_lead(val: Decimal) -> str:
@@ -1045,7 +1063,8 @@ def compute_overview(
                 bank_value=_s(bank_total_on(bank.accounts, p.as_of)),
             )
             for p in twr_res.points
-        ],
+        ]
+        or _bank_only_series(bank.accounts, start_d, today),
         recent_events=recent,
         risk_notes=list(notes),
         holdings_count=len(holdings_list),
