@@ -9,7 +9,7 @@ import {
   type AppServer,
 } from "../fixtures";
 import { HOLDING } from "../../testData";
-import { choose, openAddForm, openHoldings } from "../uiChecks";
+import { choose, openAddForm, openHoldings, openDetails } from "../uiChecks";
 
 let server: AppServer;
 
@@ -99,9 +99,7 @@ test("at 390px the holding Transactions delete button stays in view without side
   await page.setViewportSize({ width: 390, height: 844 });
   await openApp(page, "/holdings");
   await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
-  await page
-    .getByRole("button", { name: `View details for ${HOLDING.name}` })
-    .click();
+  await openDetails(page, HOLDING.name);
   const panel = page.getByRole("complementary", { name: HOLDING.name });
   await expect(panel).toBeVisible();
   const table = panel.locator('table:has(thead th:has-text("Action"))').first();
@@ -174,9 +172,7 @@ for (const width of [360, 390]) {
     });
     await openApp(page, "/holdings");
     await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
-    await page
-      .getByRole("button", { name: `View details for ${HOLDING.name}` })
-      .click();
+    await openDetails(page, HOLDING.name);
     const panel = page.getByRole("complementary", { name: HOLDING.name });
     await expect(panel).toBeVisible();
     const table = panel.locator("table.cv-transactions-table").first();
@@ -227,7 +223,7 @@ for (const width of [390, 1280]) test(`Transactions fit at ${width}px for every 
   expect(holdings.length).toBeGreaterThanOrEqual(5);
   for (const h of holdings) {
     if (width < 1024) {
-      await page.getByRole("button", { name: `View details for ${h.name}` }).first().click();
+      await openDetails(page, h.name);
     } else {
       const row = page
         .locator("table.cv-ledger-table tbody tr[tabindex]")

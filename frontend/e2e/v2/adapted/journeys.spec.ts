@@ -32,7 +32,9 @@ async function selectPan(page: Page, label: string): Promise<void> {
 
 /** The cell of one row under the given column header, so a figure from another column can't pass. */
 async function cell(row: Locator, header: RegExp): Promise<Locator> {
-  const headers = await row.locator("xpath=ancestor::table").getByRole("columnheader").allTextContents();
+  const heads = row.locator("xpath=ancestor::table").getByRole("columnheader");
+  await expect(heads.first()).toBeVisible();
+  const headers = await heads.allTextContents();
   const index = headers.findIndex((text) => header.test(text));
   if (index < 0) throw new Error(`Column ${header} was not found in ${headers.join(" | ")}`);
   return row.getByRole("cell").nth(index);
@@ -54,14 +56,14 @@ async function chartNumbers(scope: Locator): Promise<string[]> {
 }
 
 function metricCard(page: Page, label: string) {
-  return page.getByText(label, { exact: true }).locator("..");
+  return page.getByRole("region", { name: "Returns" }).getByText(label, { exact: true }).locator("xpath=../..");
 }
 
 async function expectOverview(page: Page, units: number): Promise<void> {
   const value = holdingValue(units);
   const cost = holdingCost(units);
   await expect(page.locator("main h1").first()).toContainText(inr(value));
-  await expect(metricCard(page, "Money put in")).toContainText(inr(cost));
+  await expect(metricCard(page, "Gain on what you hold")).toContainText(inr(cost));
   await expect(metricCard(page, "Gain on what you hold")).toContainText(`+${inr(value - cost)}`);
 }
 
@@ -112,7 +114,7 @@ test("import preview and commit update Holdings and Overview without reloading",
   await primaryNav(page).getByRole("button", { name: "Holdings" }).click();
   await expectHoldingRow(page, HOLDING.initialUnits);
   await primaryNav(page).getByRole("button", { name: "Summary" }).click();
-  await expect(metricCard(page, "Money put in")).toContainText(
+  await expect(metricCard(page, "Gain on what you hold")).toContainText(
     inr(holdingCost(HOLDING.initialUnits))
   );
 
@@ -453,7 +455,7 @@ test("shows the tax worksheet for one PAN and switches to another", async ({
 test.describe("phone width", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("shows Overview net worth and Invested Capital at phone width", async ({
+  test("shows Overview net worth and what was paid at phone width", async ({
     page,
     appServer,
   }) => {
@@ -464,14 +466,12 @@ test.describe("phone width", () => {
     const expectedInvested = holdingCost(HOLDING.initialUnits);
     await expect(page.locator("main h1").first()).toContainText(inr(expectedNetWorth));
     await expect(page.locator("main h1").first()).not.toContainText(inr(expectedNetWorth * 2));
-    const investedCard = metricCard(page, "Money put in");
+    const investedCard = metricCard(page, "Gain on what you hold");
     await expect(investedCard).toBeVisible();
     await expect(investedCard).toContainText(inr(expectedInvested));
     await expect(investedCard).not.toContainText(inr(expectedInvested * 2));
     await expect(page.getByRole("navigation", { name: "Mobile navigation" })).toBeVisible();
-    await expect(
-      page.locator('[role="img"][aria-label*="Chart comparing portfolio performance"] svg')
-    ).toBeVisible();
+    await expect(page.locator('[role="img"][aria-label*="hart"] svg').first()).toBeVisible();
   });
 });
 
@@ -482,7 +482,7 @@ test("privacy mode hides amounts on Overview, Holdings and the holding panel", a
   await signInWithCreateSession(appServer, page.context());
   await page.goto(appServer.url);
   await selectPan(page, panLabel(HOLDING.pan));
-  await expect(metricCard(page, "Money put in")).toContainText(
+  await expect(metricCard(page, "Gain on what you hold")).toContainText(
     inr(holdingCost(HOLDING.initialUnits))
   );
 
@@ -945,7 +945,7 @@ test("prefetches a bucket on hover and keyboard focus", async ({ page, appServer
   await expect.poll(() => requestsFor("nps"), { timeout: 5000 }).toBeGreaterThan(0);
   const beforeNpsClick = requestsFor("nps");
   await bucketGroup.getByRole("button", { name: "NPS", exact: true }).click();
-  await expect(page.getByText("No holdings yet")).toBeVisible();
+  await expect(page.getByText("No NPS yet")).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "Showing" })).toHaveCount(0);
   await page.waitForTimeout(200);
   expect(requestsFor("nps")).toBe(beforeNpsClick);
@@ -955,7 +955,7 @@ test("prefetches a bucket on hover and keyboard focus", async ({ page, appServer
   await expect.poll(() => requestsFor("fixed"), { timeout: 5000 }).toBeGreaterThan(0);
   const beforeFixedClick = requestsFor("fixed");
   await fixed.click();
-  await expect(page.getByText("No holdings yet")).toBeVisible();
+  await expect(page.getByText("No Fixed yet")).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "Showing" })).toHaveCount(0);
   await page.waitForTimeout(200);
   expect(requestsFor("fixed")).toBe(beforeFixedClick);

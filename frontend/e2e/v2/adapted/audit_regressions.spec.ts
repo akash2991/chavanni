@@ -241,6 +241,7 @@ test("events without traded units show a dash everywhere and edit without unit f
   const notKnownNotice = page.getByText(/does not mark it as known/);
 
   await openSignedIn(server, page);
+  await page.getByRole("region", { name: "More" }).getByRole("button", { name: "More" }).click();
   const recent = page
     .locator("section")
     .filter({ has: page.getByRole("heading", { name: "Recent activity" }) });

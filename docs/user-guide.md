@@ -92,7 +92,7 @@ Upload them together, in any order. The files name no account, so each new uploa
 - **Positions** — cards with the value, gain, cost and XIRR of what's in view, then a card for each asset type (press its name to go to its holdings, or **Show as table**). A type's XIRR also counts what you sold from it. Below are the holdings by asset type, each type with its own columns and subtotal. Fixed deposits show principal, rate, maturity date and the interest you have recorded.
   - A holding several people have is one row for the family. Press **2 people** under its name for each person's units, average cost, invested, value, gain and XIRR. If these lines don't add up to the row, Chavanni says by how much.
   - The day of the prices is above each table; a row shows its own only when it is older.
-  - **Show original screen** brings back Chavanni's original Holdings, always in rupees.
+  - **Show original screen** switches to Chavanni's original screens (see [Summary](#summary-and-look-through)).
 - **Open lots** — FIFO lots with acquisition date, units, cost, and holding term.
 - **Ledger events** — every transaction, edit, and reversal in the append-only ledger.
 
@@ -157,7 +157,7 @@ A year is **Closed** when it has nothing to look at and no statement missing. Li
 
 ### Units
 
-This view compares statement balances with the replayed ledger at the statement date. Rows that differ come first; open one for its figures. Some can't be compared, for example two demats with different dates or missing purchases. **Show original screen** switches to Chavanni's original table. Before any statements exist it shows a neutral "Nothing checked yet". A note appears when a broker marked as settling in a demat that isn't in Chavanni holds units that your only demat's statement may already include.
+This view compares statement balances with the replayed ledger at the statement date. Rows that differ come first; open one for its figures. Some can't be compared, for example two demats with different dates or missing purchases. **Show original screen** switches to Chavanni's original screens. Before any statements exist it shows a neutral "Nothing checked yet". A note appears when a broker marked as settling in a demat that isn't in Chavanni holds units that your only demat's statement may already include.
 
 ### Source files
 
@@ -201,7 +201,7 @@ Bank data is in the same database, so its backups include it; the ledger CSV exp
   - A HUF's account is on the HUF's own line. Once you link a HUF to its PAN, it follows that PAN.
   - Bank money has no asset type, so the section shows only under **All**.
 - **Attention**, in the sidebar (on a phone, under **More**), has two lists for the person and asset filter you chose. **Needs my attention** has missing prices, rates and costs, old prices and statements, units that don't match a statement, an incomplete US wallet, bank payments without a match or a category, bank accounts with missing statements or balances that don't add up, and fixed deposits due within 90 days. Each links to where you fix it, and the number in the sidebar counts them. **Worth knowing** has notes such as a large holding, Regular plans or tax-free gains left this year; dismiss one, or snooze it for 14 days. Items waiting in the **Inbox** are only linked, as the Inbox has its own count.
-- **Show original screen**, at the top of Summary and in **Quick jump**, switches to Chavanni's original Summary, and **Show new screen** switches back. Your browser remembers the choice. The original always shows rupees.
+- **Show original screen**, at the top of Summary and in **Quick jump**, switches the whole app, sidebar included, to Chavanni's original screens, and **Show new screens**, at the top there, switches back. Your browser remembers the choice. The original screens always show rupees, count dollar cash at US brokers in net worth, and leave trades made there out of the monthly cashflows.
 - **Original Summary:** net worth, invested capital, unrealized P&L, **Portfolio TWR** against **Nifty 50 TRI** (shown as percentage points), **XIRR · your money**, asset/market-cap mix, and freshness notes. Proactive notes flag look-through coverage, Regular-plan funds, tax-harvesting room, and lots approaching long-term treatment; snoozed notes reappear if the issue changes or grows.
 - **Profit on what you sold** and **Money put in**, at the top of Summary, give the totals; **Details** opens the full card under **More**.
   - **Realized profit** is the lifetime figure, with this financial year's under it.

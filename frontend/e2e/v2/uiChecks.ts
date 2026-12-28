@@ -59,3 +59,16 @@ export async function openHoldings(page: Page): Promise<void> {
   await page.evaluate(() => (window.location.hash = "#holdings"));
   await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
 }
+
+/** On a phone a holding is one short row, and its Details button shows once the row is open. */
+export async function openRow(page: Page, name: string): Promise<void> {
+  const phone = page.getByRole("article", { name });
+  await expect(phone.or(page.getByRole("row", { name: new RegExp(name) })).first()).toBeVisible();
+  if (await phone.isVisible()) await phone.getByRole("button", { expanded: false }).first().click();
+}
+
+/** Opens a holding's panel. */
+export async function openDetails(page: Page, name: string): Promise<void> {
+  await openRow(page, name);
+  await page.getByRole("button", { name: `View details for ${name}` }).first().click();
+}

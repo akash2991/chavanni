@@ -7,7 +7,7 @@ import {
   test,
   type AppServer,
 } from "../fixtures";
-import { addOverflowFailures, choose } from "../uiChecks";
+import { addOverflowFailures, choose, openDetails } from "../uiChecks";
 
 let server: AppServer;
 
@@ -32,9 +32,7 @@ async function openApp(page: Page, path: string): Promise<void> {
 test("the corporate action button names the whole form", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openApp(page, "/holdings");
-  await page
-    .getByRole("button", { name: "View details for HDFC Bank Ltd" })
-    .click();
+  await openDetails(page, "HDFC Bank Ltd");
   const panel = page.getByRole("complementary", { name: "HDFC Bank Ltd" });
   await expect(panel).toBeVisible();
   await expect(panel.getByRole("button", { name: "Add corporate action" })).toBeVisible();
@@ -48,9 +46,7 @@ test("the corporate action button names the whole form", async ({ page }) => {
 test("the HDFC Bank panel summary gain fits inside its box at 390px", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openApp(page, "/holdings");
-  await page
-    .getByRole("button", { name: "View details for HDFC Bank Ltd" })
-    .click();
+  await openDetails(page, "HDFC Bank Ltd");
   const panel = page.getByRole("complementary", { name: "HDFC Bank Ltd" });
   await expect(panel).toBeVisible();
   const summary = panel.locator("div.grid.grid-cols-2").filter({ hasText: "Unrealized P&L" }).first();

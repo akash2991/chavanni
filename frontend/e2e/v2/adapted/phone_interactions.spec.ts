@@ -8,7 +8,7 @@ import {
   type AppServer,
 } from "../fixtures";
 import { HOLDING, PAN_AND_CONFLICT_CSV } from "../../testData";
-import { addAxeFailures, addOverflowFailures, choose, closeThemePicker, openAddForm, openFiles, openThemePicker, optionNames } from "../uiChecks";
+import { addAxeFailures, addOverflowFailures, choose, closeThemePicker, openAddForm, openFiles, openThemePicker, optionNames, openDetails, openRow } from "../uiChecks";
 
 let server: AppServer;
 
@@ -168,16 +168,14 @@ test("Show as table works on the income chart, Overview and holding panel", asyn
   await expect(page.getByRole("region", { name: "Returns" })).toBeVisible();
   const perfChart = page
     .locator("section.cv-card")
-    .filter({ hasText: "Time-Weighted Return vs Nifty 50 TRI" })
+    .filter({ hasText: "Net worth over time" })
     .first();
   await perfChart.getByRole("button", { name: "Show as table" }).click();
   await expect(perfChart.getByRole("columnheader", { name: "Date" })).toBeVisible();
   await expect(perfChart.locator("tbody tr").first()).toBeVisible();
 
   await page.goto(`${server.url}/holdings`);
-  await page
-    .getByRole("button", { name: `View details for ${HOLDING.name}` })
-    .click();
+  await openDetails(page, HOLDING.name);
   const panel = page.getByRole("complementary", { name: HOLDING.name });
   await expect(panel).toBeVisible();
   const priceChart = panel.locator("section.cv-card").filter({ hasText: "Price / NAV history" }).first();
@@ -194,6 +192,7 @@ test("keyboard focus stays in panels and dialogs, Escape closes and returns focu
   await page.setViewportSize({ width: 390, height: 844 });
   await openApp(page, "/holdings");
   await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+  await openRow(page, HOLDING.name);
   const detailsButton = page
     .getByRole("button", { name: `View details for ${HOLDING.name}` })
     .first();
@@ -551,9 +550,7 @@ test("open panels, dialogs, menus, popups and forms fit and pass axe", async ({ 
     await expect(p.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
     await ensureTheme(p, theme);
     // Holding panel and its corporate-action form.
-    await p
-      .getByRole("button", { name: `View details for ${HOLDING.name}` })
-      .click();
+    await openDetails(p, HOLDING.name);
     const panel = p.getByRole("complementary", { name: HOLDING.name });
     await expect(panel).toBeVisible();
     await check(`holding panel ${theme}`);
@@ -759,6 +756,7 @@ test("Esc on a phone closes a panel even when pressed right after opening it", a
   await page.setViewportSize({ width: 390, height: 844 });
   await openApp(page, "/holdings");
   await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+  await openRow(page, HOLDING.name);
   const details = page
     .getByRole("button", { name: `View details for ${HOLDING.name}` })
     .first();
@@ -827,6 +825,7 @@ test("command palette over an open panel keeps Tab inside and Escape closes one 
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 390, height: 844 });
   await openApp(page, "/holdings");
+  await openRow(page, HOLDING.name);
   const details = page
     .getByRole("button", { name: `View details for ${HOLDING.name}` })
     .first();

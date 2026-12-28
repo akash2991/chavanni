@@ -25,6 +25,7 @@ Chavanni is a local-first Indian portfolio and tax workbench for a multi-PAN hou
 | [Design language](design-language.md) | Principles, number formatting, layout, states, copy, and accessibility |
 | [AMFI fund class decisions](amfi-fund-class-decisions.md) | Evidence and decisions behind mutual-fund tax classification |
 | [Development](development.md) | Setup, throwaway data, checks, test policy, privacy scan, CI, and releases |
+| [Our own screens](our-screens.md) | How this fork's screens stay apart from upstream's, and how to pull upstream |
 
 ## Extending Chavanni
 

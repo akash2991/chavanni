@@ -26,7 +26,7 @@ Rules for coding agents. Each rule lives in one file, so follow the links and do
 | --- | --- |
 | Ledger, imports, storage, security | [Architecture](docs/architecture.md) |
 | Tax | [Tax rules](docs/tax-rules.md) |
-| UI | [Design system](docs/design-system.md), [Design language](docs/design-language.md) |
+| UI | [Our own screens](docs/our-screens.md), [Design system](docs/design-system.md), [Design language](docs/design-language.md) |
 | Extensions, REST, MCP | [Extending](docs/extending/README.md), [CLI & MCP](docs/cli-and-mcp.md) |
 | Feeds and network requests | [What leaves your machine](docs/operations.md#what-leaves-your-machine) |
 
