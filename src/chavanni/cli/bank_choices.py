@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sqlite3
 import sys
 from pathlib import Path
@@ -17,7 +16,7 @@ from chavanni.core.bank.choices_file import (
     read_choices,
     restore_choices,
 )
-from chavanni.core.permissions import PRIVATE_FILE_MODE
+from chavanni.core.permissions import write_private_file
 
 
 def add_parser(sub: argparse._SubParsersAction) -> None:
@@ -45,16 +44,7 @@ def _export(path: Path, conn: sqlite3.Connection, *, overwrite: bool) -> int:
         print(f"Error: {path} is already there. Add --overwrite to replace it.", file=sys.stderr)
         return 1
     data = export_choices(conn)
-    # Written beside it first, so a full disk can't leave half a file in place of a good one.
-    part = path.with_name(f".{path.name}.part")
-    part.unlink(missing_ok=True)
-    try:
-        opened = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, PRIVATE_FILE_MODE)
-        with os.fdopen(opened, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=1)
-        part.replace(path)
-    finally:
-        part.unlink(missing_ok=True)
+    write_private_file(path, json.dumps(data, ensure_ascii=False, indent=1).encode())
     print(f"Saved to {path}:")
     for kind, count in count_entries(data).items():
         print(f"    {LABELS[kind]}: {count}")

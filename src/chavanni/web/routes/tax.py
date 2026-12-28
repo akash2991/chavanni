@@ -13,8 +13,14 @@ from fastapi import (
 )
 from fastapi.responses import PlainTextResponse, Response
 
-from chavanni.core.analytics.income import compute_income, export_income_csv
+from chavanni.core.analytics.income import compute_income
 from chavanni.core.clock import current_fy_label
+from chavanni.core.export_files import (
+    foreign_assets_for,
+    income_file,
+    schedule_112a_file,
+    tax_pack_file,
+)
 from chavanni.core.feeds.lookups import per_holding_lookups_enabled
 from chavanni.core.jobs import run_us_price_history_job
 from chavanni.core.ledger.cache import LedgerCache
@@ -68,8 +74,6 @@ from chavanni.core.tax.foreign import (
     other_method_payload,
 )
 from chavanni.core.tax.foreign_assets import (
-    ForeignAssetsWorksheet,
-    foreign_assets_worksheet,
     foreign_tax_worksheet,
     foreign_worksheets_payload,
 )
@@ -80,7 +84,6 @@ from chavanni.core.tax.gains import (
     SPECULATIVE_NOTE,
     SPECULATIVE_RULE_REF,
     SPECULATIVE_RULE_STATUS,
-    export_schedule_112a_csv,
     gain_section_totals_display,
     gains_unknown_figures,
     harvest_decimal_text,
@@ -88,7 +91,7 @@ from chavanni.core.tax.gains import (
     realized_gains,
     tax_harvesting,
 )
-from chavanni.core.tax.pack import build_tax_pack, missing_items
+from chavanni.core.tax.pack import missing_items
 from chavanni.core.tax.residency import set_tax_residency
 from chavanni.core.tax.rules import (
     RULES_DISCLAIMER,
@@ -100,10 +103,8 @@ from chavanni.web.auth import (
 )
 from chavanni.web.presenters import (
     _event_dto,
-    _pan_file_part,
     _quality_dto,
     _s,
-    _safe_filename_part,
     _scope_pan,
     _staleness_limits,
     _validate_fy_param,
@@ -535,17 +536,6 @@ def _foreign_tax_dto(status: ForeignTaxStatus | None) -> ForeignTaxDto | None:
     return ForeignTaxDto(residency=status.residency, disclaimer=status.disclaimer)
 
 
-def _foreign_assets(cache: LedgerCache, fy: str, pan: str) -> ForeignAssetsWorksheet | None:
-    book, native = cache.get_with_native()
-    if native is None:
-        return None
-    return cache.derived(
-        book,
-        ("foreign_assets", fy, pan),
-        lambda: foreign_assets_worksheet(book, native, fy, pan, cache.replay(book)),
-    )
-
-
 @router.get(
     "/api/tax/foreign-worksheets", response_model=ForeignWorksheetsResponse, tags=["tax"]
 )
@@ -566,7 +556,7 @@ def get_foreign_worksheets(
     response.headers["Cache-Control"] = "no-store"
     return ForeignWorksheetsResponse.model_validate(
         foreign_worksheets_payload(
-            clean_fy, _foreign_assets(ledger_cache, clean_fy, pan), foreign_tax_worksheet(income)
+            clean_fy, foreign_assets_for(ledger_cache, clean_fy, pan), foreign_tax_worksheet(income)
         )
     )
 
@@ -582,7 +572,7 @@ def fetch_missing_foreign_prices(
     require_full_session(request, conn, cfg)
     pan = _scope_pan(conn, body.pan_id, required=True)
     fy = _validate_fy_param(body.fy)
-    sheet = _foreign_assets(get_ledger_cache(request), fy, pan)
+    sheet = foreign_assets_for(get_ledger_cache(request), fy, pan)
     if sheet is None or not sheet.price_instrument_ids:
         return MissingPricesResponse(asked=0, prices_saved=0, message=None)
     if not per_holding_lookups_enabled(conn):
@@ -670,7 +660,7 @@ def get_gains(
         unknown_figures = gains_unknown_figures(
             full_rep, gains_quality_state=gains_q.state, tax_quality_state=tax_q.state
         )
-        foreign_assets = _foreign_assets(ledger_cache, clean_fy, pan)
+        foreign_assets = foreign_assets_for(ledger_cache, clean_fy, pan)
         pack_missing = missing_items(
             ledger,
             full_rep,
@@ -926,19 +916,13 @@ def get_schedule_112a_csv(
     require_full_session(request, conn, cfg)
     pan = _scope_pan(conn, pan_id, required=True)
     clean_fy = _validate_fy_param(fy)
-    ledger = ledger_cache.get()
-    rep = realized_gains(ledger, clean_fy, pan, replay=ledger_cache.replay(ledger))
-    csv_text = export_schedule_112a_csv(rep)
-    safe_pan = _pan_file_part(conn, pan)
-    safe_fy = _safe_filename_part(clean_fy)
-    sample_part = "sample_" if cfg.sample_mode else ""
+    file = schedule_112a_file(conn, ledger_cache, clean_fy, pan, sample=cfg.sample_mode)
     return PlainTextResponse(
-        content=csv_text,
+        content=file.content,
         media_type="text/csv",
         headers={
-            "Content-Disposition": f'attachment; filename="schedule_112a_{sample_part}{safe_pan}_{safe_fy}.csv"',
-            # Sales left out of the totals because a cost or purchase date is unknown.
-            "X-Chavanni-Excluded-Sales": str(rep.excluded_sales_count),
+            "Content-Disposition": f'attachment; filename="{file.name}"',
+            "X-Chavanni-Excluded-Sales": str(file.excluded_sales),
         },
     )
 
@@ -956,23 +940,14 @@ def get_tax_pack(
     require_full_session(request, conn, cfg)
     pan = _scope_pan(conn, pan_id, required=True)
     clean_fy = _validate_fy_param(fy)
-    ledger = ledger_cache.get()
-    replay = ledger_cache.replay(ledger)
-    gains = realized_gains(ledger, clean_fy, pan, replay=replay)
-    income = compute_income(ledger, clean_fy, pan=pan, replay=replay)
-    result = build_tax_pack(
-        ledger=ledger,
-        gains=gains,
-        income=income,
-        foreign_assets=_foreign_assets(ledger_cache, clean_fy, pan),
-    )
+    file = tax_pack_file(ledger_cache, clean_fy, pan)
     return Response(
-        content=result.zip_bytes,
+        content=file.content,
         media_type="application/zip",
         headers={
-            "Content-Disposition": f'attachment; filename="{result.filename}"',
+            "Content-Disposition": f'attachment; filename="{file.name}"',
             "Cache-Control": "no-store",
-            "X-Chavanni-Pack-Status": "complete" if result.complete else f"incomplete:{result.missing_count}",
+            "X-Chavanni-Pack-Status": f"incomplete:{file.missing}" if file.missing else "complete",
         },
     )
 
@@ -1254,17 +1229,9 @@ def get_income_csv(
     require_full_session(request, conn, cfg)
     pan = _scope_pan(conn, pan_id)
     clean_fy = _validate_fy_param(fy)
-    ledger = ledger_cache.get()
-    rep = compute_income(
-        ledger, clean_fy, pan=pan or None, replay=ledger_cache.replay(ledger)
-    )
-    safe_pan = _pan_file_part(conn, pan or None)
-    safe_fy = _safe_filename_part(clean_fy)
-    sample_part = "sample_" if cfg.sample_mode else ""
+    file = income_file(conn, ledger_cache, clean_fy, pan, sample=cfg.sample_mode)
     return PlainTextResponse(
-        content=export_income_csv(rep),
+        content=file.content,
         media_type="text/csv",
-        headers={
-            "Content-Disposition": f'attachment; filename="income_{sample_part}{safe_pan}_{safe_fy}.csv"'
-        },
+        headers={"Content-Disposition": f'attachment; filename="{file.name}"'},
     )

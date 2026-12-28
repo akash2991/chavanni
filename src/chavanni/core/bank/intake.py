@@ -1,6 +1,6 @@
 """The one way in for a statement file, whoever hands it over.
 
-The Bank page, the import script and anything that fetches files later (such as a mailbox) use
+The Bank page, `chavanni bank-statements import` and anything that fetches files later (such as a mailbox) use
 the same three steps: `read_file`, `check` and `save`. So a file is always read by the same limited
 reader, proved by the same balances, and compared with the rows already saved. `save` also keeps the
 file itself in `imports/`, as a ledger import does, so the rows can be checked against it later.
@@ -27,6 +27,9 @@ from chavanni.core.config import Config
 from chavanni.core.statement_files import store_statement
 
 Statement = BankStatement | BrokerFunds
+
+MAX_FILE_BYTES = 20 * 1024 * 1024
+TOO_LARGE = "This file is larger than 20 MB."
 
 # (is it this kind of file, read it). The bank reader is last: it explains why nothing fits.
 READERS: tuple[tuple[Callable[[Grid], bool], Callable[[Grid], Statement]], ...] = (

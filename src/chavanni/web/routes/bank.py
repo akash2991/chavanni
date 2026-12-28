@@ -138,7 +138,6 @@ from chavanni.web.schemas import SqliteId
 router = APIRouter(tags=["bank"])
 
 _MAX_FILES = 20
-_MAX_FILE_BYTES = 20 * 1024 * 1024
 _PREVIEW_LIFETIME = timedelta(minutes=30)
 _MAX_PREVIEWS = 64
 _MAX_ITEMS = 500
@@ -902,9 +901,9 @@ def _preview_file(
     conn: sqlite3.Connection, raw: bytes, filename: str, db_path: str
 ) -> BankImportFileDto:
     shown = mask_pans_in_filename(filename)
-    if len(raw) > _MAX_FILE_BYTES:
+    if len(raw) > intake.MAX_FILE_BYTES:
         return BankImportFileDto(
-            file_name=shown, token=None, kind=None, problems=["This file is larger than 20 MB."]
+            file_name=shown, token=None, kind=None, problems=[intake.TOO_LARGE]
         )
     try:
         parsed = intake.read_file(raw)
@@ -946,7 +945,7 @@ def preview_bank_import(
     return BankImportPreviewResponse(
         files=[
             _preview_file(
-                conn, f.file.read(_MAX_FILE_BYTES + 1), f.filename or "statement", str(cfg.db_path)
+                conn, f.file.read(intake.MAX_FILE_BYTES + 1), f.filename or "statement", str(cfg.db_path)
             )
             for f in files
         ]

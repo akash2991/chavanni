@@ -26,6 +26,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **US wallet:** **Summary** now shows the dollar cash at your US broker, worked out from your saved deposits and withdrawals, trades and dividends, with a dated statement. It counts toward net worth and replaces cash you entered by hand at that broker.
 - **EPF passbooks:** import EPFO member passbook PDFs in **Inbox**, for every job and year in any order. Contributions, interest and withdrawals are added with the employee and employer parts, and money moved between your member IDs is counted once (#4).
 - **How old your data is:** cards, holdings and bank accounts now say **Updated** with the last day their statements cover, and open to the files behind it. **Quality** lists every source, oldest first. A Zerodha tradebook now counts up to the end of its own period, not its last trade.
+- **Commands for bank statements and exports:** `chavanni bank-statements import` and `chavanni export` do from a script or an agent on your computer what the **Import & export** page does.
 - **EPF passbooks:** import EPFO member passbook PDFs in **Import & export**, for every job and year in any order. Contributions, interest and withdrawals are added with the employee and employer parts, and money moved between your member IDs is counted once (#4).
 
 ### Changed
