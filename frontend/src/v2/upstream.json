@@ -58,6 +58,10 @@
     "frontend/src/lib/eventEdit.ts": 7,
     "frontend/src/lib/manualEntry.ts": 5,
     "frontend/src/lib/sourceLabels.ts": 1,
-    "frontend/src/main.tsx": 2
+    "frontend/src/main.tsx": 2,
+    "frontend/src/systems/glaze/styles.css": 1,
+    "frontend/src/systems/lime/styles.css": 1,
+    "frontend/src/systems/quartz/styles.css": 1,
+    "frontend/src/systems/sodium/styles.css": 1
   }
 }

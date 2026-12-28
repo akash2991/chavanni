@@ -14,6 +14,7 @@
 @source "../../charts";
 @source "../../design-system";
 @source "../../lib";
+@source "../../v2";
 @source not "../../**/*.test.tsx";
 
 @custom-variant dark (&:where(:is(:is([data-theme="dark"], [data-theme="dark"] *, .dark *):not(.quartz[data-theme="light"], .quartz[data-theme="light"] *), [data-surface="ink"], [data-surface="ink"] *, [data-surface="inverse"], [data-surface="inverse"] *):not(:is(.quartz[data-theme="dark"], :is([data-theme="dark"], .dark) .quartz:not([data-theme="light"]), [data-surface="ink"]) :is([data-surface="inverse"], [data-surface="inverse"] *))));
