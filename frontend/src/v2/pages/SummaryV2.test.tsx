@@ -252,7 +252,6 @@ describe("SummaryV2", () => {
     await screen.findByRole("table", { name: "Made-up Metals, by person" });
     byAsset();
     expect(screen.queryByRole("table", { name: "Made-up Metals, by person" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Show as table: What you own" }));
     expect(screen.getByRole("table", { name: "By asset type" }).textContent).toContain("Made-up Gold");
     unmount();
     render(<SummaryV2 {...props()} />);
@@ -288,8 +287,37 @@ describe("SummaryV2", () => {
     expect(await screen.findByRole("table", { name: "Made-up Metals, by person" })).toBeTruthy();
     rerender(<SummaryV2 {...props({ privacy: true })} />);
     expect(document.body.textContent).not.toMatch(/[₹$]\s?\d/);
-    fireEvent.click(metals);
+    fireEvent.click(screen.getByRole("img", { name: /^Ring chart/ }).querySelector("circle")!);
     expect(screen.queryByRole("table", { name: "Made-up Metals, by person" })).toBeNull();
+  });
+
+  it("has a bar for every type, with its gain, what is wrong with it, and the total", async () => {
+    const rows = [
+      { label: "Property", market_value: "390000.00", pct: "97.5", unrealized_gain: null, unrealized_gain_pct: null, quality: EXACT },
+      { label: "Silver", market_value: "9200.00", pct: "2.3", unrealized_gain: "-9200.00", unrealized_gain_pct: "-50.0", quality: OLD },
+      { label: "US wallet", market_value: "800.00", pct: "0.2", unrealized_gain: null, unrealized_gain_pct: null, quality: EXACT },
+    ];
+    render(<SummaryV2 {...props({ data: { ...DATA, investment_rows: rows } as unknown as Overview })} />);
+    const table = await screen.findByRole("table", { name: "By investment type" });
+    const row = (name: RegExp) => within(table).getByRole("row", { name });
+    expect(row(/^Property/).textContent).toMatch(/₹3,90,000.*97\.5%.*—/);
+    expect(row(/^Silver/).textContent).toContain("▼ −₹9,200 (−50.0%)");
+    expect(row(/^Total/).textContent).toMatch(/₹4,00,000.*▲ \+₹50,000 \(\+25\.0%\)/);
+    expect(within(table).getAllByRole("button", { name: /^Explain/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["Explain Silver: Old bank balance"]);
+    // The smallest part keeps room to be pressed, and pointing works both ways.
+    const ring = screen.getByRole("img", { name: /^Ring chart/ });
+    const slices = [...ring.querySelectorAll("circle")];
+    expect(parseFloat(slices[2].getAttribute("stroke-dasharray")!)).toBeGreaterThan(0.5);
+    fireEvent.pointerEnter(row(/^Silver/));
+    expect(slices.map((c) => c.getAttribute("opacity"))).toEqual(["0.35", "1", "0.35"]);
+    fireEvent.pointerEnter(slices[0]);
+    expect(row(/^Property/).className).toContain("bg-surface-hover");
+    // Anywhere on the row opens it, but not its warning.
+    fireEvent.click(within(table).getByRole("button", { name: /^Explain Silver/ }));
+    expect(screen.getByRole("table", { name: "By investment type" })).toBe(table);
+    fireEvent.click(within(row(/^US wallet/)).getByText("0.2%"));
+    expect(screen.queryByRole("table", { name: "By investment type" })).toBeNull();
+    expect(document.activeElement?.textContent).toBe("US wallet");
   });
 
   const cashOpened = async (choice: "original" | "INR" | "USD") => {

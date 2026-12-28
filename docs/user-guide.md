@@ -297,7 +297,9 @@ See [Tax rules](tax-rules.md) and [Tax examples](tax-examples.md).
 
 - **Which version was filed:** the computation with the same total income, tax and refund as the acknowledgment. Without an acknowledgment, the computation's figures are taken as filed and the year says **Acknowledgment missing** until you import it. If several computations differ and the next year's doesn't tell which was filed, or it names a return that isn't here, it adds **version not known**. A year with neither paper says **Not known if filed**.
 - **Regime:** old or new, as printed on the computation of that version. An acknowledgment doesn't say which, so without a computation it shows "—". A short note says when the computation may not be what was filed, or when another one uses the other regime.
-- **Taxable income:** income after deductions, which the return calls "Total income".
+- **Year on year:** a bar chart of total income, taxable income and tax. For the family it stacks one of them by person. A year that isn't known is a gap.
+- **By person or by year:** choose what each table is for. **Family (All PANs)** has the choice.
+- **Total income** is before deductions, from the tax computation, without exempt income. **Taxable income** is after them, and is what the return itself calls "Total income".
 - **At filing:** the refund, the extra tax paid with the return, or what was still to pay. An acknowledgment is made after that payment, so the extra tax is its taxes paid less the tax deducted (TDS and TCS) and advance tax on the computation. Open the year for the steps, and for the bank payment when one has exactly that amount within a week of filing. "—" says which paper is missing.
 - **Side by side:** open a year to see the tax department's figure, the return's, and Chavanni's own from investments and bank statements. **Return is lower** marks income the department lists that the return has less of. Chavanni gives a reason only when another figure explains the amount; ask your CA about the rest.
 - **Doesn't add up:** each document is added up again as it is read, and a line that doesn't come to what is printed is named with its page.

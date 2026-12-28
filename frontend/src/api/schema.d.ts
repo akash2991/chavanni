@@ -16295,6 +16295,16 @@ export interface components {
             /** Notes */
             notes: string[];
             /**
+             * Income Steps
+             * @description From total to taxable income; empty when a part isn't known or they don't lead there.
+             */
+            income_steps: components["schemas"]["TaxReturnLineDto"][];
+            /**
+             * Exempt Income
+             * @description Exempt under section 10, which isn't in the total income.
+             */
+            exempt_income: string | null;
+            /**
              * Filing Steps
              * @description From the year's tax to what was settled at filing; empty when a part isn't known.
              */
@@ -16369,6 +16379,16 @@ export interface components {
              * @description What to know before relying on `regime`, or why it is missing.
              */
             regime_note: string | null;
+            /**
+             * Total Income
+             * @description Before deductions, from the tax computation; without exempt income.
+             */
+            total_income: string | null;
+            /**
+             * Total Income Note
+             * @description Why it isn't known, or may not be what was filed.
+             */
+            total_income_note: string | null;
             /**
              * Taxable Income
              * @description After deductions. A return calls it “Total income”.

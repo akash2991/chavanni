@@ -330,6 +330,8 @@ def test_the_api_lists_years_and_opens_one(world: World) -> None:
         assert huf["years"][0]["not_adding_up"] == 1
         answer = client.get(f"/api/tax-returns/{row['id']}")
         detail = answer.json()
+        assert (row["total_income"], row["total_income_note"], detail["exempt_income"]) == ("1031500.00", None, "50000.00")
+        assert [s["amount"] for s in detail["income_steps"]] == ["1031500.00", "159000.00", "872500.00"]
         assert [s["amount"] for s in detail["filing_steps"]] == ["83200.00", "89200.00", "0.00", "6000.00"]
         assert (detail["computation_paid"], detail["paid_in_bank_on"]) == (None, None)
         assert ASHA not in answer.text and HUF_PAN not in answer.text

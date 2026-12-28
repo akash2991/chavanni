@@ -16,7 +16,7 @@ import type { EventEditPayload } from "../../../lib/eventEdit";
 import { maskPanText, panById } from "../../../lib/pan";
 import { isHufPan } from "../../lib/pan";
 import { qualityBrief } from "../../../lib/quality";
-import { TaxReturns, useTaxReturns } from "../../components/TaxReturns";
+import { GroupReturns, TaxReturns, useTaxReturns } from "../../components/TaxReturns";
 import { plainTaxNote } from "../../../lib/tax";
 import { FilesLink } from "../../components/FilesLink";
 
@@ -189,6 +189,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
               ]}
             />
           </div>
+          {tab === "returns" && <GroupReturns returns={returns} year={returnsYear === ALL_YEARS ? "" : returnsYear} />}
         </div>
 
       </div>

@@ -15,7 +15,7 @@ from decimal import Decimal
 from chavanni.core.bank.book import Txn
 from chavanni.core.bank.categories import NEEDS_REVIEW
 from chavanni.core.tax_docs.model import ZERO, TaxDocument
-from chavanni.core.tax_docs.returns import TaxYear
+from chavanni.core.tax_docs.returns import Step, TaxYear
 
 REFUND = "refund"
 PAID = "paid"
@@ -28,12 +28,6 @@ _LEAST = Decimal(10)
 # How far from the day of filing a bank payment can be.
 _NEAR = timedelta(days=7)
 _LAST_STEP = {REFUND: "Refund", PAID: "Extra tax paid", TO_PAY: "To pay", NOTHING: "Nothing due"}
-
-
-@dataclass(frozen=True, slots=True)
-class Step:
-    label: str
-    amount: Decimal
 
 
 @dataclass(slots=True)

@@ -74,7 +74,7 @@ test("tax returns show the regime and its note on a phone without scrolling side
   const year = {
     id: 1, financial_year: "2024-25", assessment_year: "2025-26", status: "no_computation", filed_on: "2025-07-20",
     revised: false, form: "ITR-2", regime: "new", regime_note: "Worked out from the tax, as the papers don't say.",
-    taxable_income: "1872500.00", tax: "183200.00", at_filing: { outcome: "refund", amount: "16000.00", reason: null },
+    total_income: "1987600.00", total_income_note: null, taxable_income: "1872500.00", tax: "183200.00", at_filing: { outcome: "refund", amount: "16000.00", reason: null },
     held: ["ITR acknowledgment", "TIS"], missing: ["AIS", "Form 26AS"], lower_lines: 1, not_adding_up: 0,
   };
   await page.route("**/api/tax-returns", (route) =>
@@ -96,22 +96,22 @@ test("tax returns show the regime and its note on a phone without scrolling side
 test("every person's tax returns have their columns at the same places, long notes too", async ({ page }) => {
   const year = {
     id: 1, financial_year: "2024-25", assessment_year: "2025-26", status: "matched", filed_on: "2025-07-20", revised: false,
-    form: "ITR-1", regime: "new", regime_note: null, taxable_income: "72500.00", tax: "0.00",
+    form: "ITR-1", regime: "new", regime_note: null, total_income: "81100.00", total_income_note: null, taxable_income: "72500.00", tax: "0.00",
     at_filing: { outcome: "nothing", amount: "0.00", reason: null }, held: ["TIS"], missing: [], lower_lines: 0, not_adding_up: 0,
   };
   const long = {
     ...year, id: 2, status: "differs", revised: true, regime_note: "Another computation here uses the other regime.",
-    taxable_income: "98765432.00", tax: "34567890.00", at_filing: { outcome: "paid", amount: "1234560.00", reason: null },
+    total_income: "99876543.00", taxable_income: "98765432.00", tax: "34567890.00", at_filing: { outcome: "paid", amount: "1234560.00", reason: null },
     held: ["Tax computation", "ITR acknowledgment", "Form 26AS", "AIS", "TIS"], lower_lines: 3,
   };
   const unknown = {
-    ...year, id: 3, status: "no_computation", financial_year: "2023-24",
+    ...year, id: 3, status: "no_computation", financial_year: "2023-24", total_income: null, total_income_note: "Needs the tax computation.",
     at_filing: { outcome: "not_known", amount: null, reason: "Needs the tax computation. The acknowledgment doesn't say how much was deducted before filing." },
   };
   await page.route("**/api/tax-returns", (route) => route.fulfill({ json: { owners: [
     { pan_id: null, label: "Sample One", years: [year] }, { pan_id: null, label: "Sample Two", years: [long, unknown] },
   ] } }));
-  for (const width of [1024, 1440]) {
+  for (const width of [1024, 1500]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`${server.url}/#tax`);
     await page.getByRole("tab", { name: "Tax returns" }).click();
