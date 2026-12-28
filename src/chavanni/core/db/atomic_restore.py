@@ -298,7 +298,8 @@ def _create_bundle(
     on another drive.
     """
     temp_dir.mkdir(mode=PRIVATE_DIR_MODE, parents=False, exist_ok=False)
-    os.chmod(temp_dir, PRIVATE_DIR_MODE)
+    if os.name != "nt":
+        os.chmod(temp_dir, PRIVATE_DIR_MODE)
     verified = True
     live = config.db_path
     if live.exists():

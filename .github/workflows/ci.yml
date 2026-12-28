@@ -323,7 +323,7 @@ jobs:
         with:
           frontend: "true"
       - run: pnpm --dir frontend build
-      - run: uv run pytest tests/core/test_file_lock.py
+      - run: uv run pytest tests/core/test_file_lock.py tests/core/test_windows_backup_restore.py
       - run: uv run chavanni --help
       - name: Start/health/stop smoke test
         shell: pwsh
