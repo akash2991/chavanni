@@ -17,7 +17,8 @@ import {
 import { panOptionLabel } from "../../lib/pan";
 import { EMPLOYER_VALUE_HELP, EMPLOYER_VALUE_LABEL } from "../../lib/tax";
 import { ASSET_TYPES, assetType, type AssetType } from "../../v2/lib/assetTypes";
-import { takesTds, TDS_HELP, TDS_LABEL } from "../../v2/lib/tds";
+import { TdsField } from "../../v2/components/TdsField";
+import { takesTds } from "../../v2/lib/tds";
 import { monthOf } from "../../lib/monthly";
 import { formatDayMonth, todayIst } from "../../lib/istDate";
 import { X } from "../ui/icons";
@@ -677,17 +678,7 @@ export const ManualEventFields: React.FC<{
           </div>
         )}
 
-        {takesTds(mForm.kind, mForm.event_type) && (
-          <Field label={TDS_LABEL} description={TDS_HELP}>
-            <Input
-              inputMode="decimal"
-              value={mForm.tds}
-              onChange={(e) => setMForm({ ...mForm, tds: e.target.value })}
-              placeholder="Optional"
-            />
-          </Field>
-        )}
-
+        <TdsField kind={mForm.kind} eventType={mForm.event_type} value={mForm.tds} onChange={(tds) => setMForm({ ...mForm, tds })} />
         {mForm.event_type === "DIVIDEND" &&
           (!isInr ||
             Boolean(

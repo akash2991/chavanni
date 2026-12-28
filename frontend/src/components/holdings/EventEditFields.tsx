@@ -4,7 +4,7 @@ import { eventTypeLabel } from "../../lib/labels";
 import { editEventTypesForKind } from "../../lib/manualAccounts";
 import { currencySymbol, manualFieldPlan } from "../../lib/manualEntry";
 import { EMPLOYER_VALUE_HELP, EMPLOYER_VALUE_LABEL } from "../../lib/tax";
-import { takesTds, TDS_HELP, TDS_LABEL } from "../../v2/lib/tds";
+import { TdsField } from "../../v2/components/TdsField";
 import { Field, Input, Select } from "../ui";
 
 /** Shared transaction-edit form fields used by both the holding detail panel and the events table. */
@@ -105,18 +105,7 @@ export const EventEditFields: React.FC<{
           />
         </Field>
       )}
-      {takesTds(kind, draft.event_type) && (
-        <Field label={TDS_LABEL} description={TDS_HELP}>
-          <Input
-            size="sm"
-            type="text"
-            inputMode="decimal"
-            placeholder="Optional"
-            value={draft.tds ?? ""}
-            onChange={(e) => setDraft({ ...draft, tds: e.target.value })}
-          />
-        </Field>
-      )}
+      <TdsField size="sm" kind={kind} eventType={draft.event_type} value={draft.tds} onChange={(tds) => setDraft({ ...draft, tds })} />
       {draft.event_type === "DIVIDEND" &&
         (cleanCurrency !== "INR" ||
           Boolean(
