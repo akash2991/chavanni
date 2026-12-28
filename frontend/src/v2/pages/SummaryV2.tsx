@@ -9,6 +9,7 @@ import { useLoaded } from "../hooks/useLoaded";
 import { useScopedReport } from "../hooks/useScopedReport";
 import { ASSET_BUCKETS, METAL_BUCKETS } from "../lib/buckets";
 import type { OverviewPageProps as OriginalProps } from "../../pages/OverviewPage";
+import type { OverviewNavigate } from "../lib/navigate";
 import { AssetTypes } from "../components/AssetTypes";
 import { CashflowChart, NetWorthChart, RealizedChart } from "../components/Charts";
 import { NetWorthCard, Returns } from "../components/Headline";
@@ -31,7 +32,8 @@ type RealizedProfitResponse = components["schemas"]["RealizedProfitResponse"];
 type LiquidsResponse = components["schemas"]["LiquidsResponse"];
 type SummaryV2Response = components["schemas"]["SummaryV2Response"];
 
-export interface SummaryV2Props extends Omit<OriginalProps, "onOpenManual" | "onSyncAll" | "syncing"> {
+export interface SummaryV2Props extends Omit<OriginalProps, "onOpenManual" | "onSyncAll" | "syncing" | "onNavigate"> {
+  onNavigate: OverviewNavigate;
   panId: string;
   bucket: string;
   onSelectBucket: (bucket: string) => void;
