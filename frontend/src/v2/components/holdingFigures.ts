@@ -1,6 +1,6 @@
 import type { components } from "../../api/schema";
 import { showsNative, type CurrencyView } from "../lib/currency";
-import { holdingTotals, type HoldingsTotals } from "../../lib/holdingsTotals";
+import { holdingTotals, type HoldingsTotals, type HoldingTotalsInput } from "../../lib/holdingsTotals";
 
 export type Holding = components["schemas"]["HoldingDto"];
 export type Person = components["schemas"]["HoldingPersonDto"];
@@ -59,14 +59,23 @@ function totalsCurrency(rows: readonly Holding[], view: CurrencyView): string {
   return first && others.length === 0 && showsNative(first, view) ? first : "INR";
 }
 
+/**
+ * The server leaves a gain out where value less cost isn't one: a flat still at the price paid would
+ * show its stamp duty as a loss. The total then covers the others.
+ */
+function totalsOf(rows: readonly HoldingTotalsInput[]): HoldingsTotals {
+  const { gain, gainPct } = holdingTotals(rows.filter((r) => r.unrealized_gain !== null));
+  return { ...holdingTotals(rows), gain, gainPct };
+}
+
 export function rowTotals(
   rows: readonly Holding[],
   view: CurrencyView
 ): HoldingsTotals & { currency: string } {
   const currency = totalsCurrency(rows, view);
-  if (currency === "INR") return { ...holdingTotals(rows), currency };
+  if (currency === "INR") return { ...totalsOf(rows), currency };
   return {
-    ...holdingTotals(
+    ...totalsOf(
       rows.map((h) => ({
         cost_basis: h.native_cost_basis ?? null,
         market_value: h.native_market_value ?? null,

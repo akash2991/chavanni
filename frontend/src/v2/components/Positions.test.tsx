@@ -174,6 +174,19 @@ describe("Positions", () => {
     ]);
   });
 
+  it("keeps a flat that isn't valued yet out of the gain, and in the value and the cost", async () => {
+    const flat = holding({ instrument_id: 4, name: "Sample Flat", kind: "custom", cost_basis: "6300.00", market_value: "6000.00" });
+    const property = { ...GROUPS[1], id: "property", label: "Property", rows: [row(4, [])] };
+    await show({ holdings: [FUND, flat], groups: [GROUPS[1], property] });
+    const totals = within(screen.getByRole("region", { name: "Totals" }));
+    expect(totals.getByRole("group", { name: "Value" }).textContent).toContain("₹10,500");
+    expect(totals.getByRole("group", { name: "Invested" }).textContent).toContain("₹11,300");
+    const gain = totals.getByRole("group", { name: "Gain, not sold yet" }).textContent;
+    expect(gain).toContain("−₹500");
+    expect(gain).toContain("−10.0%");
+    expect(card("Property").textContent).not.toContain("300");
+  });
+
   it("has no card per asset type when there is only one", async () => {
     await show({ holdings: [US], groups: [US_GROUP] });
     expect(screen.queryByRole("heading", { name: "By asset type" })).toBeNull();
