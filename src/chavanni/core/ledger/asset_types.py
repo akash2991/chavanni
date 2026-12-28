@@ -16,15 +16,18 @@ PMS = "pms"
 ASSET_TYPE_LABELS = {PROPERTY: "Property", ESOP: "ESOPs", PMS: "PMS"}
 
 
-def asset_type_of(kind: str, metadata: Mapping[str, object]) -> str | None:
-    saved = metadata.get(ASSET_TYPE_KEY)
+def asset_type_of(kind: str, metadata: object) -> str | None:
+    """None too for saved metadata that isn't an object."""
+    saved = metadata.get(ASSET_TYPE_KEY) if isinstance(metadata, Mapping) else None
     return saved if kind == "custom" and isinstance(saved, str) and saved in ASSET_TYPE_LABELS else None
 
 
 def manager_of(kind: str, metadata: Mapping[str, object]) -> str | None:
     """The company that runs a PMS account. None when nobody has named it."""
+    if asset_type_of(kind, metadata) != PMS:
+        return None
     saved = metadata.get(MANAGER_KEY)
-    return saved if asset_type_of(kind, metadata) == PMS and isinstance(saved, str) and saved else None
+    return saved if isinstance(saved, str) and saved else None
 
 
 def clean_asset_type(raw: str | None, kind: str) -> str | None:
