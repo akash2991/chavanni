@@ -1,8 +1,8 @@
 import React, { useState } from "react";
 import type { components } from "../../api/schema";
 import { Money } from "../../components/money/Money";
-import { Badge, Button, Callout, Card, Select } from "../../components/ui";
-import { useLoaded } from "../hooks/useLoaded";
+import { Badge, Button, Callout, Card } from "../../components/ui";
+import { type ScopedReport, useLoaded } from "../hooks/useLoaded";
 import { formatDayMonth } from "../../lib/istDate";
 import { maskPanText } from "../../lib/pan";
 import { FamilyRent } from "./FamilyRent";
@@ -13,15 +13,32 @@ type TaxReturnsResponse = components["schemas"]["TaxReturnsResponse"];
 type Owner = components["schemas"]["TaxReturnOwnerDto"];
 type Row = components["schemas"]["TaxReturnRowDto"];
 
-const ALL_YEARS = "all";
+export interface TaxReturnList {
+  loaded: ScopedReport<TaxReturnsResponse>;
+  owners: Owner[];
+  /** Financial years with a paper of these people. */
+  years: string[];
+}
 
-const RefundOrPayable: React.FC<{ row: Row; privacy: boolean }> = ({ row, privacy }) => {
-  if (row.refund !== null) return <Money value={row.refund} privacy={privacy} keepCurrency />;
-  if (row.payable === null) return <>—</>;
+/** The tax papers of one person by `pan_id`, or of the family (""), with its HUFs without a PAN here. */
+export function useTaxReturns(panId: string, shown: boolean): TaxReturnList {
+  const loaded = useLoaded<TaxReturnsResponse>(shown ? "/api/tax-returns" : null, null);
+  const owners = (loaded.data?.owners ?? []).filter((o) => !panId || o.pan_id === panId);
+  return { loaded, owners, years: owners.flatMap((o) => o.years.map((y) => y.financial_year)) };
+}
+
+const AT_FILING: Record<Row["at_filing"]["outcome"], string> = {
+  refund: "refund", paid: "extra tax paid", to_pay: "to pay", nothing: "Nothing due", not_known: "",
+};
+
+/** What filing the return settled: a refund, extra tax, or nothing. */
+const AtFiling: React.FC<{ row: Row; privacy: boolean }> = ({ row, privacy }) => {
+  const { outcome, amount, reason } = row.at_filing;
+  if (outcome === "nothing") return <>{AT_FILING.nothing}</>;
   return (
     <>
-      <Money value={row.payable} privacy={privacy} keepCurrency />
-      <div className="text-xs text-ink-muted">to pay</div>
+      {outcome === "not_known" ? "—" : <Money value={amount} privacy={privacy} keepCurrency />}{" "}
+      <div className="text-xs whitespace-normal text-ink-muted">{reason ?? AT_FILING[outcome]}</div>
     </>
   );
 };
@@ -67,20 +84,26 @@ const YearCard: React.FC<{ row: Row; label: string; privacy: boolean; onOpen: (i
       {row.regime_note && <span className="text-ink-muted"> · {row.regime_note}</span>}
     </p>
     <dl className="grid grid-cols-3 gap-x-3">
-      <Fact name="Total income">
-        <Money value={row.total_income} privacy={privacy} keepCurrency />
+      <Fact name="Taxable income">
+        <Money value={row.taxable_income} privacy={privacy} keepCurrency />
       </Fact>
       <Fact name="Tax">
         <Money value={row.tax} privacy={privacy} keepCurrency />
       </Fact>
-      <Fact name="Refund">
-        <RefundOrPayable row={row} privacy={privacy} />
+      <Fact name="At filing">
+        <AtFiling row={row} privacy={privacy} />
       </Fact>
     </dl>
     <div className="text-xs text-ink-muted">{filedText(row)}</div>
     <Documents row={row} />
   </li>
 );
+
+/** Fixed widths, so that every person's table has its columns at the same places. */
+const COLUMNS = [
+  ["Year", "cv-sticky-col w-[10%]"], ["Return", "w-[19%]"], ["Regime", "w-[14%]"], ["Taxable income", "num w-[12%]"],
+  ["Tax", "num w-[10%]"], ["At filing", "num w-[12%]"], ["Documents", "w-[23%]"],
+] as const;
 
 const OwnerYears: React.FC<{ owner: Owner; privacy: boolean; onOpen: (id: number) => void }> = ({
   owner,
@@ -100,16 +123,10 @@ const OwnerYears: React.FC<{ owner: Owner; privacy: boolean; onOpen: (id: number
         ))}
       </ul>
       <div className="hidden overflow-x-auto md:block" tabIndex={0} role="region" aria-label={`Tax returns of ${label}, table`}>
-        <table className="cv-ledger-table" aria-label={`Tax returns of ${label}`}>
+        <table className="cv-ledger-table min-w-[960px] table-fixed" aria-label={`Tax returns of ${label}`}>
           <thead>
             <tr>
-              <th className="cv-sticky-col">Year</th>
-              <th>Return</th>
-              <th>Regime</th>
-              <th className="num">Total income</th>
-              <th className="num">Tax</th>
-              <th className="num">Refund</th>
-              <th>Documents</th>
+              {COLUMNS.map(([name, look]) => <th key={name} className={look}>{name}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -118,26 +135,26 @@ const OwnerYears: React.FC<{ owner: Owner; privacy: boolean; onOpen: (id: number
                 <td className="cv-sticky-col whitespace-nowrap">
                   <OpenYear row={row} label={label} onOpen={onOpen} />
                 </td>
-                <td className="min-w-[180px]">
+                <td>
                   <ListBadge row={row} />
                   <div className="text-xs text-ink-muted">{filedText(row) || "—"}</div>
                 </td>
-                <td className="min-w-[110px]">
+                <td>
                   {regimeName(row)}
                   {row.regime_note && (
-                    <div className="max-w-[180px] text-xs whitespace-normal text-ink-muted">{row.regime_note}</div>
+                    <div className="text-xs whitespace-normal text-ink-muted">{row.regime_note}</div>
                   )}
                 </td>
                 <td className="num">
-                  <Money value={row.total_income} privacy={privacy} keepCurrency />
+                  <Money value={row.taxable_income} privacy={privacy} keepCurrency />
                 </td>
                 <td className="num">
                   <Money value={row.tax} privacy={privacy} keepCurrency />
                 </td>
                 <td className="num">
-                  <RefundOrPayable row={row} privacy={privacy} />
+                  <AtFiling row={row} privacy={privacy} />
                 </td>
-                <td className="min-w-[220px] text-sm">
+                <td className="text-sm">
                   <Documents row={row} />
                 </td>
               </tr>
@@ -151,21 +168,20 @@ const OwnerYears: React.FC<{ owner: Owner; privacy: boolean; onOpen: (id: number
 
 /** What was filed for each person and year, from the tax papers imported, and what is missing. */
 export const TaxReturns: React.FC<{
-  /** `pan_id` of one person; "" for the family, which also shows HUFs without a PAN here. */
+  returns: TaxReturnList;
+  /** `pan_id` of one person; "" for the family. */
   panId: string;
+  /** One financial year; "" for all. */
+  year: string;
   privacy: boolean;
-}> = ({ panId, privacy }) => {
-  const { data, failed, retry } = useLoaded<TaxReturnsResponse>("/api/tax-returns", null);
-  const [openId, setOpenId] = useState<number | null>(null);
-  const [chosenYear, setYear] = useState(ALL_YEARS);
-  const owners = (data?.owners ?? []).filter((o) => !panId || o.pan_id === panId);
-  const years = [...new Set(owners.flatMap((o) => o.years.map((y) => y.financial_year)))].sort().reverse();
-  // The choice is kept while another person, without a return for that year, is on screen.
-  const year = years.includes(chosenYear) ? chosenYear : ALL_YEARS;
+}> = ({ returns: { loaded, owners }, panId, year, privacy }) => {
+  const { data, failed, retry } = loaded;
+  // A year that was opened closes when another one, or another person, is chosen above.
+  const [opened, setOpened] = useState<{ id: number; year: string } | null>(null);
+  const open = opened?.year === year && owners.some((o) => o.years.some((y) => y.id === opened.id)) ? opened.id : null;
   const listed = owners
-    .map((o) => ({ ...o, years: o.years.filter((y) => year === ALL_YEARS || y.financial_year === year) }))
-    .filter((o) => year === ALL_YEARS || o.years.length > 0);
-  const open = owners.some((o) => o.years.some((y) => y.id === openId)) ? openId : null;
+    .map((o) => ({ ...o, years: o.years.filter((y) => !year || y.financial_year === year) }))
+    .filter((o) => o.years.length > 0);
 
   return (
     <div className="space-y-3">
@@ -191,33 +207,23 @@ export const TaxReturns: React.FC<{
       )}
       {open !== null ? (
         <>
-          <Button size="sm" variant="ghost" onClick={() => setOpenId(null)}>
-            All years
+          <Button size="sm" variant="ghost" onClick={() => setOpened(null)}>
+            Back to all returns
           </Button>
           <TaxReturnYear key={open} id={open} privacy={privacy} />
         </>
       ) : (
         <>
-          {years.length > 1 && (
-            <div className="w-52">
-              <Select
-                label="Financial Year"
-                value={year}
-                onValueChange={setYear}
-                options={[
-                  { value: ALL_YEARS, label: "All years" },
-                  ...years.map((fy) => ({ value: fy, label: `FY ${fy} (Apr–Mar)` })),
-                ]}
-              />
-            </div>
+          {data && <FamilyRent key={panId} owner={panId} year={year} privacy={privacy} />}
+          {owners.length > 0 && listed.length === 0 && (
+            <p className="text-ink-muted">No tax papers here for FY {year}.</p>
           )}
-          {data && <FamilyRent key={panId} owner={panId} year={year === ALL_YEARS ? "" : year} privacy={privacy} />}
           {listed.map((owner) => (
             <OwnerYears
               key={owner.pan_id ?? owner.label}
               owner={owner}
               privacy={privacy}
-              onOpen={setOpenId}
+              onOpen={(id) => setOpened({ id, year })}
             />
           ))}
         </>

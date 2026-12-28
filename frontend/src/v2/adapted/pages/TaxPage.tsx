@@ -16,7 +16,7 @@ import type { EventEditPayload } from "../../../lib/eventEdit";
 import { maskPanText, panById } from "../../../lib/pan";
 import { isHufPan } from "../../lib/pan";
 import { qualityBrief } from "../../../lib/quality";
-import { TaxReturns } from "../../components/TaxReturns";
+import { TaxReturns, useTaxReturns } from "../../components/TaxReturns";
 import { plainTaxNote } from "../../../lib/tax";
 import { FilesLink } from "../../components/FilesLink";
 
@@ -25,6 +25,9 @@ type GainsResponse = components["schemas"]["GainsResponse"];
 type TaxHarvestResponse = components["schemas"]["TaxHarvestResponse"];
 type IncomeResponse = components["schemas"]["IncomeResponse"];
 type TaxLabelsResponse = components["schemas"]["TaxLabelsResponse"];
+
+/** Tax returns can be listed for every year at once; the other tabs are always for one. */
+const ALL_YEARS = "all";
 
 const ExemptionOrderStatus: React.FC<{
   gains: GainsResponse;
@@ -96,6 +99,15 @@ export const TaxPage: React.FC<TaxPageProps> = ({
   const hasForeign = !!selectedPan && !!gains?.foreign_worksheets;
   // The choice is kept while another person or year without foreign shares is on screen.
   const tab = chosenTab === "foreign" && !hasForeign ? "realized" : chosenTab;
+  const returns = useTaxReturns(selectedPan, tab === "returns");
+  const [returnsFy, setReturnsFy] = useState(ALL_YEARS);
+  const fyChoices = tab === "returns" ? [...new Set([...availableFys, ...returns.years])].sort().reverse() : availableFys;
+  // The choice is kept while a person without papers for that year is on screen.
+  const returnsYear = fyChoices.includes(returnsFy) ? returnsFy : ALL_YEARS;
+  const chooseFy = (fy: string) => {
+    setReturnsFy(fy);
+    if (availableFys.includes(fy)) onSelectFy(fy);
+  };
   const showsGains = tab === "realized" || tab === "harvest";
   const [costEntryKey, setCostEntryKey] = useState<string | null>(null);
   const [costEntryBusy, setCostEntryBusy] = useState(false);
@@ -166,16 +178,17 @@ export const TaxPage: React.FC<TaxPageProps> = ({
               <span className="font-mono-figure">Family Scope</span>
             )}
           </span>
-          {tab !== "returns" && (
-            <div className="w-52">
-              <Select
-                label="Financial Year"
-                value={selectedFy}
-                onValueChange={onSelectFy}
-                options={availableFys.map((fy) => ({ value: fy, label: `FY ${fy} (Apr–Mar)` }))}
-              />
-            </div>
-          )}
+          <div className="w-52">
+            <Select
+              label="Financial Year"
+              value={tab === "returns" ? returnsYear : selectedFy}
+              onValueChange={chooseFy}
+              options={[
+                ...(tab === "returns" ? [{ value: ALL_YEARS, label: "All years" }] : []),
+                ...fyChoices.map((fy) => ({ value: fy, label: `FY ${fy}` })),
+              ]}
+            />
+          </div>
         </div>
 
       </div>
@@ -506,7 +519,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
         />
       )}
 
-      {tab === "returns" && <TaxReturns panId={selectedPan} privacy={privacy} />}
+      {tab === "returns" && <TaxReturns returns={returns} panId={selectedPan} year={returnsYear === ALL_YEARS ? "" : returnsYear} privacy={privacy} />}
 
       {tab === "foreign" && gains && (
         <ForeignAssetsTab

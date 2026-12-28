@@ -1,7 +1,8 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { components } from "../../../api/schema";
+import { pickOption } from "../../../test/select";
 import { TaxPage } from "./TaxPage";
 
 type GainsResponse = components["schemas"]["GainsResponse"];
@@ -58,7 +59,8 @@ function renderPage(
   changed: Partial<GainsResponse> = {},
   privacy = false,
   onSaveResidency = vi.fn().mockResolvedValue(undefined),
-  pan = "ABCDE1234F"
+  pan = "ABCDE1234F",
+  onSelectFy = vi.fn()
 ) {
   const gains = { ...gainsWithExemptionOrder(shown), ...changed };
   if (pack) {
@@ -74,7 +76,7 @@ function renderPage(
       onSelectPan={vi.fn()}
       availableFys={[FY]}
       selectedFy={FY}
-      onSelectFy={vi.fn()}
+      onSelectFy={onSelectFy}
       gains={gains}
       harvest={null}
       income={null}
@@ -249,5 +251,45 @@ describe("a HUF's tax", () => {
     // The 4th letter of a HUF's PAN is H.
     renderPage(false, undefined, {}, false, undefined, "ABCDE1234F".replace("D", "H"));
     expect(screen.getByText("HUF tax isn't supported")).toBeTruthy();
+  });
+});
+
+describe("TaxPage financial year", () => {
+  const choices = async () => {
+    fireEvent.click(screen.getByRole("combobox", { name: "Financial Year" }));
+    const names = (await screen.findAllByRole("option")).map((o) => o.textContent);
+    fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
+    return names;
+  };
+
+  it("is one choice for all tabs, with every year and years without trades only for tax returns", async () => {
+    const row = {
+      id: 1, financial_year: "2019-20", assessment_year: "2020-21", status: "assumed", filed_on: null, revised: false,
+      form: null, regime: "old", regime_note: null, taxable_income: "500000.00", tax: "0.00",
+      at_filing: { outcome: "nothing", amount: "0.00", reason: null }, held: [], missing: [], lower_lines: 0, not_adding_up: 0,
+    };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(
+      url.includes("family-rent") ? { years: [], people: [], rules: [] } : { owners: [{ pan_id: "p1", label: "Asha", years: [row] }] }
+    ))));
+    const onSelectFy = vi.fn();
+    renderPage(false, undefined, {}, false, undefined, "ABCDE1234F", onSelectFy);
+    expect(await choices()).toEqual([`FY ${FY}`]);
+    fireEvent.click(screen.getByRole("tab", { name: "Tax returns" }));
+    await screen.findByRole("table", { name: "Tax returns of Asha" });
+    expect(screen.getByRole("combobox", { name: "Financial Year" }).textContent).toContain("All years");
+    expect(await choices()).toEqual(["All years", ...[`FY ${FY}`, "FY 2019-20"].sort().reverse()]);
+    const pick = async (name: string) => pickOption(screen.getByRole("combobox", { name: "Financial Year" }), name);
+    // A year only the returns have stays here.
+    await pick("FY 2019-20");
+    expect(onSelectFy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("tab", { name: /Realized gains/ }));
+    expect(screen.getByRole("combobox", { name: "Financial Year" }).textContent).toContain(FY);
+    fireEvent.click(screen.getByRole("tab", { name: "Tax returns" }));
+    await screen.findByRole("table", { name: "Tax returns of Asha" });
+    expect(screen.getByRole("combobox", { name: "Financial Year" }).textContent).toContain("2019-20");
+    await pick(`FY ${FY}`);
+    expect(onSelectFy).toHaveBeenCalledWith(FY);
+    expect(screen.getByText(`No tax papers here for FY ${FY}.`)).toBeTruthy();
+    vi.unstubAllGlobals();
   });
 });

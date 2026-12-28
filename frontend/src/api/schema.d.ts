@@ -15988,6 +15988,25 @@ export interface components {
             download: string;
         };
         /**
+         * TaxAtFilingDto
+         * @description How the tax deducted and paid in advance was settled when the return was filed.
+         */
+        TaxAtFilingDto: {
+            /**
+             * Outcome
+             * @description `paid`: extra tax was paid. `to_pay`: it was due, and nothing here shows that it was paid.
+             * @enum {string}
+             */
+            outcome: "refund" | "paid" | "to_pay" | "nothing" | "not_known";
+            /** Amount */
+            amount: string | null;
+            /**
+             * Reason
+             * @description Why it isn't known.
+             */
+            reason: string | null;
+        };
+        /**
          * TaxClassChoiceRequest
          * @description A fund's tax class for sales in each of the two periods of the s.50AA definition.
          */
@@ -16264,6 +16283,21 @@ export interface components {
             disagreements: string[];
             /** Notes */
             notes: string[];
+            /**
+             * Filing Steps
+             * @description From the year's tax to what was settled at filing; empty when a part isn't known.
+             */
+            filing_steps: components["schemas"]["TaxReturnLineDto"][];
+            /**
+             * Computation Paid
+             * @description What the computation has as paid at filing, when the acknowledgment tells something else.
+             */
+            computation_paid: string | null;
+            /**
+             * Paid In Bank On
+             * @description The day of a bank payment of exactly the extra tax, near the day of filing.
+             */
+            paid_in_bank_on: string | null;
             /** Lines */
             lines: components["schemas"]["TaxComparisonLineDto"][];
             /** Return Lines */
@@ -16324,14 +16358,14 @@ export interface components {
              * @description What to know before relying on `regime`, or why it is missing.
              */
             regime_note: string | null;
-            /** Total Income */
-            total_income: string | null;
+            /**
+             * Taxable Income
+             * @description After deductions. A return calls it “Total income”.
+             */
+            taxable_income: string | null;
             /** Tax */
             tax: string | null;
-            /** Refund */
-            refund: string | null;
-            /** Payable */
-            payable: string | null;
+            at_filing: components["schemas"]["TaxAtFilingDto"];
             /** Held */
             held: string[];
             /** Missing */
