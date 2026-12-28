@@ -24,8 +24,10 @@ Data commands default to real data and print `Data source: real data (...)`; pas
 | `chavanni source-files repair [--from <folder>] [--apply]` | Save originals that older imports didn't keep, found in the folder by content, and the row number of each bank row. The file of saved US broker deposits is found by its name and must have every one of them in it. Says what it would do unless `--apply` is given; a row that differs from its file is left alone. |
 | `chavanni source-files dates [--apply]` | How old your data is: the last day each statement or export covers, oldest first. `--apply` first keeps the days stated in saved originals that older imports left out. |
 | `chavanni source-files set-date <file> <YYYY-MM-DD>` | Say up to which day an imported file goes, when neither the file nor its name says it. The file is recognised by its content. No figure changes. |
-| `chavanni bank-choices export <file> [--overwrite]` | Save what you decided about bank payments (categories, payee rules, investment links, loan answers, family names, HUF PANs) to one JSON file. It has payees and amounts in plain text. |
+| `chavanni bank-choices export <file> [--overwrite]` | Save what you decided about bank payments (categories, payee rules, investment links, loan answers, family names, HUF PANs) and your loans to one JSON file. It has payees and amounts in plain text. |
 | `chavanni bank-choices restore <file> [--apply]` | Put them back after a rebuild. Payments are found by bank, last four digits, date, amount, balance and reference. Says what it would do unless `--apply` is given; names every entry that fits nothing, and then exits with 1. |
+| `chavanni loans list [--person <person>] [--json]` | What is owed on each loan, and net worth before and after loans. Read-only. |
+| `chavanni loans load <file> [--apply]` | Add or change loans, with balances and repayments, from a JSON file ([format](#loans-file)). Says what it would save unless `--apply` is given; names what didn't fit, and then exits with 1. |
 | `chavanni tax-documents import <folder> [--apply]` | Read every Form 26AS, AIS, TIS, ITR acknowledgment and tax computation in the folder. Says what it would save, and which documents don't add up; saves only with `--apply` |
 | `chavanni bank-statements import <file or folder>... [--owner <person>] [--names <file>] [--apply] [--json]` | Read bank and Zerodha funds statements, oldest first, with the same checks as the **Bank & tax papers** tab. Says what it would save unless `--apply` is given; exits with 1 if a file has a problem, though the others are still saved. `--owner` says whose Zerodha account it is; `--names` is a JSON file of spellings a bank prints, such as `{"ASHA SHRMA": "Asha"}`. `--json` adds each file's totals and balances. |
 | `chavanni export <what> <file or folder> [--person <person>] [--fy 2025-26] [--overwrite] [--json]` | Save `transactions`, `archive`, `income`, `schedule-112a` or `tax-pack`: the same files as the **Export** tab. `schedule-112a` and `tax-pack` need `--person`, a name or id from `chavanni pans`. Without `--fy`, it's this financial year. The files have personal data in plain text; only you can read them. |
@@ -70,6 +72,46 @@ curl http://127.0.0.1:8765/api/bank/import/preview \
 
 Over HTTPS the cookie is `__Host-chavanni_session`. The session skips the review step and can read and change everything, so sign it out in **Settings** when the job is done, and never give it to an agent that sends data elsewhere.
 
+
+### Loans file
+
+```json
+{
+  "loans": [
+    {
+      "lender": "Sample Bank",
+      "kind": "home",
+      "amount": "5000000",
+      "start_date": "2026-06-10",
+      "borrowers": [
+        { "person": "Asha", "share": "60" },
+        { "person": "Ravi", "share": "40" }
+      ],
+      "property": "Sample Flat",
+      "emi": "43000",
+      "payees": ["EMI 000000123"],
+      "balances": [{ "as_of": "2026-09-30", "balance": "4950000" }]
+    },
+    {
+      "lender": "Ravi",
+      "family_lender": "Ravi",
+      "kind": "family",
+      "amount": "100000",
+      "start_date": "2026-06-01",
+      "rate": "0",
+      "borrowers": [{ "person": "Asha", "share": "100" }],
+      "payments": [{ "date": "2026-07-05", "amount": "20000" }]
+    }
+  ]
+}
+```
+
+- Only `lender`, `kind` (`home`, `car`, `family` or `other`), `amount`, `start_date` and `borrowers` are needed. Shares add up to 100, and amounts go in quotes.
+- `rate` is percent a year. Use `"0"` for a loan without interest, and leave it out if you don't know it. `term_months`, `emi`, `note` and `closed_on` are optional too.
+- `property` is the name of a property you already added in Chavanni. Name a `family_lender` when a member of the family lent the money: the loan then cancels out in the family's net worth.
+- `payees` link every payment a borrower makes to that payee: the payee as **Bank** names it, or `EMI` and the loan's number when the bank prints only that. `payments` link single ones; add `bank`, `last4` or `balance` when more than one has that date and amount. `not_payments` leaves payments out.
+- A loan is known by its lender, kind and start date. Loading it again replaces its other fields, and adds balances, payees and payments to those saved.
+
 ## MCP server
 
 ### Read tools (strictly read-only, require `read` permission)
@@ -79,7 +121,7 @@ Chavanni exposes 15 strictly read-only tools backed by `connect_ro` (`?mode=ro` 
 | Tool | Returns |
 | --- | --- |
 | `list_pans` | Labels, masked PANs, and opaque `pan_id`s visible to the token |
-| `get_overview` | Net worth with bank balances (`bank`, with dates and which are old), invested, gains, TWR and XIRR, which leave bank money out; TWR covers history to `as_of` and reports `twr_period_start`, `twr_period_end`, `twr_period_note` |
+| `get_overview` | Net worth with bank balances (`bank`, with dates and which are old) and after loans (`total_assets`, `loans_owed`, `loans`), invested, gains, TWR and XIRR, which leave bank money out; TWR covers history to `as_of` and reports `twr_period_start`, `twr_period_end`, `twr_period_note` |
 | `get_data_health` | Feed and data quality issues, and how old the data is (`data_age`): the last day covered by each source, holding, person and bank account |
 | `get_holdings` | Current holdings with quality flags |
 | `get_unmatched_sales` | Sales needing cost, date, price, or earlier purchase |
@@ -190,7 +232,7 @@ Connected apps share the same Bearer tokens (`Authorization: Bearer chv_...`), P
 
 ### Read endpoints (`read` permission, `connect_ro` only)
 
-Every MCP read tool has a 1:1 REST mirror. `bucket` takes the app's asset filters: `all`, `mutual_funds`, `india_stocks` (Indian shares and ETFs), `us_stocks` (US shares and ETFs), `etfs` (the ETFs of both), `rsus` (shares with an RSU vest), `esops`, `nps`, `epf`, `ppf`, `fixed` (deposits, bonds, cash and other assets), `metals`, `gold`, `silver` or `property`. They can overlap: a gold ETF is under `india_stocks`, `etfs`, `metals` and `gold`. A fund holding both metals is only under `metals`. The older `stocks` (shares in any currency), `equity` (shares and ETFs in any currency) and `fixed_gold` (everything except shares, ETFs, mutual funds and NPS) still work.
+Every MCP read tool has a 1:1 REST mirror. `bucket` takes the app's asset filters: `all`, `mutual_funds`, `india_stocks` (Indian shares and ETFs), `us_stocks` (US shares and ETFs), `etfs` (the ETFs of both), `rsus` (shares with an RSU vest), `esops`, `pms`, `nps`, `epf`, `ppf`, `fixed` (deposits, bonds, cash and other assets), `metals`, `gold`, `silver` or `property`. They can overlap: a gold ETF is under `india_stocks`, `etfs`, `metals` and `gold`. A fund holding both metals is only under `metals`. The older `stocks` (shares in any currency), `equity` (shares and ETFs in any currency) and `fixed_gold` (everything except shares, ETFs, mutual funds and NPS) still work.
 
 - `GET /api/ext/pans`
 - `GET /api/ext/overview` (`pan_id`, `bucket`, `as_of`)

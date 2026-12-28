@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { YEAR } from "../testRange";
 import { UsWallet } from "./UsWallet";
 
 const wallet = (more: object = {}) => ({
@@ -52,6 +53,9 @@ const STATEMENT = {
     entry({ kind: "buy", name: "Sample Co", money_out: "301.50", fees: "1.50", balance: "198.50" }),
   ],
   total_count: 12,
+  range: YEAR,
+  opening: "20.00",
+  parts: wallet(),
 };
 
 function serve(wallets: object, statement: object = STATEMENT) {
@@ -91,8 +95,10 @@ describe("UsWallet", () => {
     const mock = serve(list([wallet()]));
     render(card());
     fireEvent.click(await screen.findByRole("button", { name: /^Asha/ }));
-    expect(screen.getByText("Deposited").parentElement?.textContent).toContain("+ $500.00");
+    expect((await screen.findByText("Deposited")).parentElement?.textContent).toContain("+ $500.00");
     expect(screen.queryByText("Withdrawn")).toBeNull();
+    expect(screen.getByText("Balance before").parentElement?.textContent).toContain("$20.00");
+    expect(screen.getByText("28 Dec 2025 to 28 Dec 2026")).toBeTruthy();
     const table = screen.getByRole("table", { name: "US wallet statement, Asha" });
     const buy = await within(table).findByRole("row", { name: /Bought Sample Co/ });
     expect(within(buy).getAllByRole("cell").map((c) => c.textContent)).toEqual([
@@ -103,6 +109,9 @@ describe("UsWallet", () => {
     await waitFor(() => expect(String(mock.mock.lastCall?.[0])).toContain("offset=10"));
     expect(screen.getByText("11–12 of 12")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Older" }) as HTMLButtonElement).disabled).toBe(true);
+    // Another range starts from its newest entry.
+    fireEvent.click(screen.getByRole("button", { name: "ALL" }));
+    await waitFor(() => expect(String(mock.mock.lastCall?.[0])).toMatch(/offset=0&period=ALL$/));
   });
 
   it("hides every amount in privacy mode", async () => {

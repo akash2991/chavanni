@@ -4,7 +4,10 @@ import { Money, ReturnBadge } from "../../components/money/Money";
 import { Button } from "../../components/ui";
 import { useLoaded } from "../hooks/useLoaded";
 import { formatDayMonth } from "../../lib/istDate";
+import { rupeeText, type CurrencyView } from "../lib/currency";
 import { digitsHidden } from "./bank/bankText";
+import { Fact } from "./FigureCard";
+import { OneMark, type Note } from "./OneMark";
 
 type Overview = components["schemas"]["OverviewResponse"];
 type Notes = components["schemas"]["NetWorthNotesResponse"];
@@ -81,7 +84,43 @@ const Details: React.FC<{ data: Overview; panId: string; privacy: boolean }> = (
   );
 };
 
-/** What net worth has besides holdings, and which of it is from old statements. */
+/** Assets and loans, which net worth is the difference of. Nothing without a loan. */
+export const AfterLoans: React.FC<{ data: Overview; privacy: boolean }> = ({ data, privacy }) =>
+  data.loans ? (
+    <dl className="flex flex-wrap gap-x-6 gap-y-1 text-base font-semibold">
+      <Fact name="Assets">
+        <Money value={data.total_assets} privacy={privacy} />
+      </Fact>
+      {Number(data.loans.owed) > 0 && (
+        <Fact name="Loans">
+          −<Money value={data.loans.owed} privacy={privacy} />
+        </Fact>
+      )}
+      {Number(data.loans.lent) > 0 && (
+        <Fact name="Lent to family">
+          +<Money value={data.loans.lent} privacy={privacy} />
+        </Fact>
+      )}
+    </dl>
+  ) : null;
+
+/** What net worth has besides holdings, for the headline's mark. Its quality names old balances. */
+export function besidesHoldings(data: Overview, privacy: boolean, view: CurrencyView): Note[] {
+  const { bank, us_wallet_value: wallet } = data;
+  const money = (value: string) => rupeeText(value, privacy, view);
+  return [
+    bank && {
+      label: "Bank accounts",
+      note: `${bank.value === null ? "Their balance isn't known" : `${money(bank.value)} is in them`}. Gain and returns leave it out.`,
+    },
+    wallet && {
+      label: "Cash at US brokers",
+      note: `${money(wallet)}. Gain and returns leave it out.`,
+    },
+  ].filter((n): n is Note => Boolean(n));
+}
+
+/** The accounts and the US cash inside net worth, one by one. */
 export const NetWorthParts: React.FC<{ data: Overview; panId: string; privacy: boolean }> = ({
   data,
   panId,
@@ -92,22 +131,6 @@ export const NetWorthParts: React.FC<{ data: Overview; panId: string; privacy: b
   if (!bank && !wallet) return null;
   return (
     <div className="space-y-1">
-      {bank && (
-        <p className="text-sm text-ink-muted">
-          Includes <Money value={bank.value} privacy={privacy} /> in bank accounts, which gain and returns
-          leave out
-        </p>
-      )}
-      {bank?.old_value && (
-        <p className="text-sm text-warning">
-          Includes <Money value={bank.old_value} privacy={privacy} /> from old bank statements
-        </p>
-      )}
-      {wallet && (
-        <p className="text-sm text-ink-muted">
-          Includes <Money value={wallet} privacy={privacy} /> of cash at US brokers
-        </p>
-      )}
       <Button variant="link" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? "Hide the parts" : "Show the parts"}
       </Button>
@@ -118,21 +141,30 @@ export const NetWorthParts: React.FC<{ data: Overview; panId: string; privacy: b
 
 /** Under the chart: where it steps, or stands still, because of the statements there are. */
 export const BankOnChart: React.FC<{ bank: Overview["bank"]; privacy: boolean }> = ({ bank, privacy }) => {
-  if (!bank) return null;
+  if (!bank || bank.starts.length + bank.gaps.length === 0) return null;
+  const starts = bank.starts.map((s) => `${formatDayMonth(s.day)}, ${digitsHidden(s.accounts.join(" and "), privacy)}`);
+  const gaps = bank.gaps.map(
+    (g) => `${digitsHidden(g.account, privacy)}, ${formatDayMonth(g.start)} to ${formatDayMonth(g.end)}`
+  );
   return (
-    <>
-      {bank.starts.length > 0 && (
-        <p className="text-sm text-ink-muted">
-          A dot marks where a bank account&apos;s statements begin. The step there is money that was already
-          yours, not a gain: {bank.starts.map((s) => `${formatDayMonth(s.day)}, ${digitsHidden(s.accounts.join(" and "), privacy)}`).join("; ")}.
-        </p>
-      )}
-      {bank.gaps.length > 0 && (
-        <p className="text-sm text-warning">
-          Without a statement the last balance stays:{" "}
-          {bank.gaps.map((g) => `${digitsHidden(g.account, privacy)}, ${formatDayMonth(g.start)} to ${formatDayMonth(g.end)}`).join("; ")}.
-        </p>
-      )}
-    </>
+    <p className="flex items-center gap-1 text-sm text-ink-muted">
+      {[starts.length > 0 && "Bank accounts added", gaps.length > 0 && "Bank statements missing"]
+        .filter(Boolean)
+        .join(" · ")}
+      <OneMark
+        subject="bank money in this chart"
+        privacy={privacy}
+        notes={[
+          starts.length > 0 && {
+            label: "Dots",
+            note: `They mark where a bank account's statements begin. The step there is money that was already yours, not a gain: ${starts.join("; ")}.`,
+          },
+          gaps.length > 0 && {
+            label: "Missing statements",
+            note: `Without a statement the last balance stays: ${gaps.join("; ")}.`,
+          },
+        ]}
+      />
+    </p>
   );
 };

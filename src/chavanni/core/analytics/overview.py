@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -15,53 +15,40 @@ from chavanni.core.analytics.bank_worth import (
     bank_reasons,
     shares_with_bank,
 )
+from chavanni.core.analytics.cashflows import MonthlyCashflowData, monthly_cashflows
 from chavanni.core.analytics.loan_worth import loan_reasons
 from chavanni.core.analytics.lookthrough import (
     compute_look_through,
     equity_market_cap_eligibility,
 )
 from chavanni.core.analytics.returns import (
-    INFLOW_TYPES,
-    OUTFLOW_TYPES,
     day_change_summary,
-    dividend_cash_received,
-    family_gift_match,
-    gift_cashflow_outside,
-    internal_return_event_ids,
     merge_twr_period_exclusions,
-    own_moves_with_uncounted_money,
     portfolio_totals,
     returns_left_out,
     twr_and_series,
 )
 from chavanni.core.analytics.risk_notes import compute_risk_notes
-from chavanni.core.bank.money import BANK_LABEL, bank_total_on
-from chavanni.core.broker_deposits import BrokerDeposit, BrokerDepositsError, load_broker_deposits
+from chavanni.core.analytics.summary import thinned
+from chavanni.core.bank.money import BANK_LABEL, BankMoney, bank_total_on
+from chavanni.core.clock import add_months
 from chavanni.core.config import Config
 from chavanni.core.jobs import latest_feed_check, latest_feed_data_date
 from chavanni.core.ledger.engine import (
-    CASH_LEDGER_KINDS,
     compute_holdings,
     compute_reconcile,
-    event_facts,
     foreign_holding_breakdowns,
     has_scope_events,
     replay_lots,
     scheme_class_on,
-    statement_balance_adds_nothing,
 )
 from chavanni.core.ledger.models import (
     HUNDRED,
-    US_MONEY_BUCKETS,
     ZERO,
     ForeignHoldingBreakdown,
     HoldingSummary,
-    Instrument,
     Ledger,
-    LedgerEvent,
     ReplayResult,
-    classify_asset_label,
-    normalize_currency,
 )
 from chavanni.core.ledger.quality import (
     COST_UNKNOWN,
@@ -82,21 +69,13 @@ from chavanni.core.ledger.quality import (
     split_date_left_out_note,
 )
 from chavanni.core.ledger.us_wallet import us_wallet_reasons
-from chavanni.core.loans.owed import LoanTotals, loan_totals, loans_in_scope
+from chavanni.core.loans.owed import LoanPart, LoanTotals, loan_totals, loans_in_scope
 from chavanni.core.log_redaction import redact_text
 from chavanni.core.pans import pan_ids
 from chavanni.core.rounding import to_paisa
 from chavanni.core.settings import effective_staleness_days, source_staleness_limit
 
 _MAX_CHART_POINTS = 400
-
-# Money that these move stays at the broker, so it is no money in or out for a person whose own bank
-# transfers are saved. Vests and transfers bring in or take out something other than that money.
-_BROKER_MONEY_TYPES = frozenset({"BUY", "OPENING_LOT", "SELL", "REDEMPTION", "DIVIDEND", "INTEREST"})
-
-US_FLOWS_FROM_DEPOSITS = "deposits"
-US_FLOWS_LEFT_OUT = "left_out"
-US_FLOWS_UNKNOWN = "unknown"
 
 
 @dataclass(slots=True)
@@ -130,17 +109,6 @@ class AllocationRowData:
     native_market_value: str | None = None
     native_unrealized_gain: str | None = None
     native_unrealized_gain_pct: str | None = None
-
-
-@dataclass(slots=True)
-class MonthlyCashflowData:
-    month_key: str
-    label: str
-    inflow: str
-    outflow: str
-    net: str
-    unclear: bool = False
-    note: str | None = None
 
 
 @dataclass(slots=True)
@@ -278,6 +246,7 @@ def bucket_label(bucket: str) -> str:
         "ppf": "PPF",
         "rsus": "RSUs",
         "esops": "ESOPs",
+        "pms": "PMS",
         "fixed_gold": "Fixed & Gold",
     }.get(bucket, bucket.replace("_", " ").title())
 
@@ -297,6 +266,27 @@ def period_start(period: str, today: date) -> date:
     if period == "CY":
         return date(today.year, 1, 1)
     return date(2000, 1, 1)
+
+
+def _bank_only_series(
+    ledger: Ledger, accounts: Sequence[BankMoney], loans: Sequence[LoanPart], start: date, today: date
+) -> list[TwrPointData]:
+    """Net worth over time of someone with money in a bank and no holding ever. Nothing is invested."""
+    known = [b.days[0] for b in accounts if b.days and b.days[0] <= today]
+    if not known:
+        return []
+    first = max(start, min(known))
+    days = thinned([first + timedelta(days=n) for n in range((today - first).days + 1)], _MAX_CHART_POINTS)
+    return [
+        TwrPointData(
+            as_of=day.isoformat(), portfolio_value=_s(value - (off.net if off is not None else ZERO)),
+            invested="0.00", twr_pct=None, benchmark_pct=None, bank_value=_s(value),
+            loans_value=_s(off.net if off is not None else None),
+        )
+        for day in days
+        if (value := bank_total_on(accounts, day)) is not None
+        for off in (loan_totals(ledger, loans, day),)
+    ]
 
 
 def format_inr_lead(val: Decimal) -> str:
@@ -377,16 +367,6 @@ def _map_overview_holding(
         native_unrealized_gain_pct=(
             _s(native.native_unrealized_gain_pct, 1) if native is not None else None
         ),
-    )
-
-
-def _moves_broker_money(ev: LedgerEvent, inst: Instrument) -> bool:
-    """A trade or payout in dollars, or any row of a holding that stands for the broker's cash."""
-    if normalize_currency(inst.currency) == "INR":
-        return False
-    return ev.event_type in _BROKER_MONEY_TYPES or (
-        classify_asset_label(inst.effective_kind, "other", name=inst.name, currency=inst.currency)
-        == "Cash"
     )
 
 
@@ -1031,139 +1011,9 @@ def compute_overview(
         key=lambda h: h.unrealized_gain_pct or ZERO,
     )[:5]
 
-    # Last 12 calendar months external inflows vs outflows
-    month_keys: list[tuple[int, int, str, str]] = []
-    y0, m0 = today.year, today.month
-    for offset in range(11, -1, -1):
-        total_m = (y0 * 12 + (m0 - 1)) - offset
-        yy, mm0 = divmod(total_m, 12)
-        mm = mm0 + 1
-        m_date = date(yy, mm, 1)
-        month_keys.append((yy, mm, m_date.strftime("%Y-%m"), m_date.strftime("%b %y")))
-    cf_map: dict[str, dict[str, Decimal]] = {
-        mk: {"in": ZERO, "out": ZERO} for _, _, mk, _ in month_keys
-    }
-    first_month_start = date(month_keys[0][0], month_keys[0][1], 1)
-    from chavanni.core.labels import join_notes as _join_notes
-    from chavanni.core.ledger.engine import acquisition_date
-
-    internal_ids = internal_return_event_ids(
-        ledger, today, pan=pan, bucket=bucket
-    ) - own_moves_with_uncounted_money(ledger, today)
-    gift_match = family_gift_match(ledger, today) if pan is None else None
-    gift_inside = gift_match.inside_units if gift_match is not None else {}
-    gift_unclear = gift_match.unclear_event_ids if gift_match is not None else frozenset()
-    deposits: tuple[BrokerDeposit, ...] = ()
-    deposit_errors: tuple[str, ...] = ()
-    try:
-        deposits = load_broker_deposits(conn)
-    except BrokerDepositsError as exc:
-        deposit_errors = exc.problems
-    pan_of = {info.pan_id: info.pan for info in ledger.pans.values()}
-    deposits = tuple(d for d in deposits if pan is None or pan_of.get(d.owner_id) == pan)
-    depositors = {pan_of.get(d.owner_id) for d in deposits}
-    us_left_out = False
-    unclear_months: set[str] = set()
-    fx_unclear_months: set[str] = set()
-    for ev in ledger.events:
-        if ev.id in internal_ids or statement_balance_adds_nothing(ev):
-            continue
-        acc = ledger.accounts.get(ev.account_id)
-        if acc is None or acc.status == "superseded":
-            continue
-        if pan and acc.owner_pan != pan:
-            continue
-        inst = ledger.instruments[ev.instrument_id]
-        if not inst.matches_bucket(bucket):
-            continue
-        # With a damaged list nobody knows whose trades the deposits stand for, so all are left out.
-        if (
-            acc.owner_pan is not None
-            and (deposit_errors or acc.owner_pan in depositors)
-            and _moves_broker_money(ev, inst)
-        ):
-            us_left_out = us_left_out or first_month_start <= ev.trade_date <= today
-            continue
-        if ev.id in gift_unclear:
-            mk_unclear = f"{ev.trade_date.year:04d}-{ev.trade_date.month:02d}"
-            if mk_unclear in cf_map:
-                unclear_months.add(mk_unclear)
-            continue
-        if getattr(ev, "fx_missing_date", None) is not None and (
-            ev.event_type in INFLOW_TYPES
-            or ev.event_type in OUTFLOW_TYPES
-            or (ev.event_type == "INTEREST" and inst.kind not in CASH_LEDGER_KINDS)
-        ):
-            flow_date_fx = acquisition_date(ev) if ev.event_type in INFLOW_TYPES else ev.trade_date
-            mk_fx = f"{flow_date_fx.year:04d}-{flow_date_fx.month:02d}"
-            if mk_fx in cf_map:
-                fx_unclear_months.add(mk_fx)
-            continue
-        inflow_details = event_facts(ledger, ev) if ev.event_type in INFLOW_TYPES else None
-        if inflow_details is not None:
-            if not (inflow_details.cost_known and inflow_details.acquired_known):
-                # Unknown cost, or cost entered without its purchase date: not money put in.
-                continue
-            flow_date = acquisition_date(ev)
-        else:
-            flow_date = ev.trade_date
-        if flow_date < first_month_start or flow_date > today:
-            continue
-        mk = f"{flow_date.year:04d}-{flow_date.month:02d}"
-        if mk not in cf_map:
-            continue
-        inside = gift_inside.get(ev.id, ZERO)
-        if inside > ZERO and inside >= abs(ev.quantity):
-            continue
-        if ev.event_type in INFLOW_TYPES:
-            amount = ev.amount + ev.fees
-            cf_map[mk]["in"] += (
-                gift_cashflow_outside(amount, ev, inside) if inside > ZERO else amount
-            )
-        elif ev.event_type in OUTFLOW_TYPES:
-            amount = dividend_cash_received(ev)
-            cf_map[mk]["out"] += (
-                gift_cashflow_outside(amount, ev, inside) if inside > ZERO else amount
-            )
-        elif ev.event_type == "INTEREST" and inst.kind not in CASH_LEDGER_KINDS and ev.amount > ZERO:
-            cf_map[mk]["out"] += max(ZERO, ev.amount - ev.fees)
-
-    us_basis: str | None = None
-    if deposit_errors:
-        us_basis = US_FLOWS_UNKNOWN if bucket in US_MONEY_BUCKETS or us_left_out else None
-    elif bucket not in US_MONEY_BUCKETS:
-        # A deposit can't be split between narrower asset types.
-        us_basis = US_FLOWS_LEFT_OUT if us_left_out else None
-    elif deposits:
-        us_basis = US_FLOWS_FROM_DEPOSITS
-        for d in deposits:
-            mk = f"{d.paid_on.year:04d}-{d.paid_on.month:02d}"
-            if mk in cf_map:
-                cf_map[mk]["out" if d.is_withdrawal else "in"] += to_paisa(d.amount_inr)
-
-    monthly_cfs = [
-        MonthlyCashflowData(
-            month_key=mk,
-            label=lbl,
-            inflow=_s(cf_map[mk]["in"]) or "0.00",
-            outflow=_s(cf_map[mk]["out"]) or "0.00",
-            net=_s(cf_map[mk]["in"] - cf_map[mk]["out"]) or "0.00",
-            unclear=(mk in unclear_months or mk in fx_unclear_months),
-            note=_join_notes(
-                (
-                    "Transfers between family members in this month could not be matched; their amounts are left out."
-                    if mk in unclear_months
-                    else None
-                ),
-                (
-                    "An exchange rate is missing for a foreign transaction in this month; its amount is left out."
-                    if mk in fx_unclear_months
-                    else None
-                ),
-            ),
-        )
-        for _, _, mk, lbl in month_keys
-    ]
+    flows = monthly_cashflows(
+        ledger, conn, pan=pan, bucket=bucket, start=add_months(today.replace(day=1), -11), today=today
+    )
 
     asset_mix_slices = [
         BreakdownSliceData(label=s.label, value=_s(s.value) or "0.00", pct=f"{s.pct:.1f}")
@@ -1236,7 +1086,8 @@ def compute_overview(
             )
             for p in twr_res.points
             for off in (loan_totals(ledger, loan_parts, p.as_of),)
-        ],
+        ]
+        or _bank_only_series(ledger, bank.accounts, loan_parts, start_d, today),
         recent_events=recent,
         risk_notes=list(notes),
         holdings_count=len(holdings_list),
@@ -1255,9 +1106,9 @@ def compute_overview(
         top_holdings=top_holdings,
         top_gainers=[_map_overview_holding(h, tot_mv_h, foreign_map, ledger) for h in gainers],
         top_losers=[_map_overview_holding(h, tot_mv_h, foreign_map, ledger) for h in losers],
-        monthly_cashflows=monthly_cfs,
-        us_cashflow_basis=us_basis,
-        us_cashflow_errors=list(deposit_errors) if us_basis == US_FLOWS_UNKNOWN else [],
+        monthly_cashflows=flows.months,
+        us_cashflow_basis=flows.us_basis,
+        us_cashflow_errors=flows.us_errors,
         cost_unknown_count=totals.cost_unknown_count,
         cost_unknown_value=_s(totals.cost_unknown_value) if totals.cost_unknown_count else None,
         fd_snapshot_value=_s(totals.fd_snapshot_value),

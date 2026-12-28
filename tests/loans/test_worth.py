@@ -253,3 +253,21 @@ def test_a_shared_view_hides_the_other_borrower(world: World, client: TestClient
     (seen,) = restrict_ledger(ledger, [ASHA]).loans
     assert (seen.terms.lender, seen.terms.lender_id) == ("a family member", None)
     assert replace(seen.terms, lender="", lender_id=None).borrowers == ((world.ids["Asha"], D(100)),)
+
+
+def test_someone_with_only_a_bank_account_and_a_loan(world: World) -> None:
+    client = client_for(world.cfg, world.conn)
+    day = (BOUGHT + timedelta(days=9)).isoformat()
+    world.bank([(day, "Interest", "", "", "500")], who="Ravi", start=BOUGHT.isoformat(), end=today_ist().isoformat())
+    began = BOUGHT + timedelta(days=20)
+    ravi = [{"pan_id": world.ids["Ravi"], "share": "100"}]
+    save(client, loan(world, amount="4000", start_date=began.isoformat(), borrowers=ravi))
+    found = overview(client, world.ids["Ravi"])
+    assert (found["total_assets"], found["net_worth"]) == ("10500.00", "6500.00")
+    for p in found["twr_series"]:
+        assert D(p["portfolio_value"]) == D(p["bank_value"]) - (4000 if p["as_of"] >= began.isoformat() else 0)
+    assert found["twr_series"][-1]["portfolio_value"] == "6500.00"
+    # Asha has nothing here but what she owes.
+    save(client, loan(world, lender="Other Bank", amount="1000", borrowers=[{"pan_id": world.ids["Asha"], "share": "100"}]))
+    asha = overview(client, world.ids["Asha"])
+    assert (asha["total_assets"], asha["net_worth"], asha["loans"]["owed"]) == ("0.00", "-1000.00", "1000.00")

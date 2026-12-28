@@ -46,7 +46,7 @@
     "frontend/src/components/common/InfoTip.tsx": 4,
     "frontend/src/components/holdings/EventEditFields.tsx": 13,
     "frontend/src/components/holdings/FixedDepositDetails.tsx": 1,
-    "frontend/src/components/holdings/ManualEventFields.tsx": 32,
+    "frontend/src/components/holdings/ManualEventFields.tsx": 29,
     "frontend/src/components/holdings/ManualEventPanel.tsx": 15,
     "frontend/src/components/inbox/InboxPreviewItem.tsx": 5,
     "frontend/src/components/inbox/InboxReviewTab.tsx": 5,
@@ -55,7 +55,7 @@
     "frontend/src/lib/api.ts": 6,
     "frontend/src/lib/duplicateEvent.ts": 1,
     "frontend/src/lib/eventEdit.ts": 7,
-    "frontend/src/lib/manualEntry.ts": 6,
+    "frontend/src/lib/manualEntry.ts": 5,
     "frontend/src/lib/sourceLabels.ts": 1,
     "frontend/src/main.tsx": 2
   }

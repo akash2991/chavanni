@@ -3,7 +3,9 @@ import { EmptyState } from "../../components/common/EmptyState";
 import { LoadError } from "../components/LoadError";
 import { Button, Callout, Card, cx, IconButton, Tabs } from "../../components/ui";
 import { X } from "../../components/ui/icons";
+import type { components } from "../../api/schema";
 import { useLoaded } from "../hooks/useLoaded";
+import { useRangedReport } from "../hooks/useRangedReport";
 import { AccountBalances, Accounts } from "../components/bank/Accounts";
 import { DataAgeProvider } from "../components/UpdatedOn";
 import { count, dayRange, type BankOverview } from "../components/bank/bankText";
@@ -18,6 +20,8 @@ import { TotalNotes, Totals } from "../components/bank/Totals";
 import { NO_FILTERS, Transactions } from "../components/bank/Transactions";
 import { useDecisions } from "../components/bank/useDecisions";
 
+type BankMonths = components["schemas"]["BankMonthsResponse"];
+type BalanceTrends = components["schemas"]["BankBalanceTrendsResponse"];
 type View = "overview" | "transactions" | "accounts";
 
 export interface BankPageProps {
@@ -46,6 +50,10 @@ export const BankPage: React.FC<BankPageProps> = ({
   const qs = new URLSearchParams({ period });
   if (owner) qs.set("owner", owner);
   const { data: loaded, failed, retry } = useLoaded<BankOverview>(`/api/bank/overview?${qs}`, refreshToken);
+  // Neither follows the page's period: one is where a month is chosen from, the other a balance's past.
+  const ofOwner = owner ? `?owner=${encodeURIComponent(owner)}` : "";
+  const months = useRangedReport<BankMonths>("bank_months", `/api/bank/months${ofOwner}`, refreshToken);
+  const lines = useRangedReport<BalanceTrends>("bank_balances", `/api/bank/balance-trends${ofOwner}`, refreshToken);
   const [last, setLast] = useState<{ owner: string; data: BankOverview } | null>(null);
   if (loaded && loaded !== last?.data) setLast({ owner, data: loaded });
   // Another period loads over the old figures, dimmed; another person's figures never stay.
@@ -105,6 +113,11 @@ export const BankPage: React.FC<BankPageProps> = ({
                 <p role="status" className="text-base font-semibold">
                   {data.period.start && data.period.end ? dayRange(data.period.start, data.period.end) : "All statements"}
                 </p>
+                {view === "overview" && (
+                  <p className="text-sm text-ink-muted">
+                    For the totals, categories and family transfers. Months and account lines have their own dates.
+                  </p>
+                )}
               </div>
             )}
             {view === "overview" && (
@@ -112,15 +125,13 @@ export const BankPage: React.FC<BankPageProps> = ({
                 <div className="space-y-2">
                   <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
                     <Totals data={data} privacy={privacy} />
-                    {data.months.length > 0 && (
-                      <Months
-                        key={owner}
-                        data={data}
-                        selected={month}
-                        privacy={privacy}
-                        onSelect={(next) => setPeriod(`month:${next}`)}
-                      />
-                    )}
+                    <Months
+                      key={owner}
+                      report={months}
+                      selected={month}
+                      privacy={privacy}
+                      onSelect={(next) => setPeriod(`month:${next}`)}
+                    />
                   </div>
                   <TotalNotes data={data} privacy={privacy} />
                 </div>
@@ -133,6 +144,7 @@ export const BankPage: React.FC<BankPageProps> = ({
                 />
                 <AccountBalances
                   data={data}
+                  lines={lines}
                   owner={owner}
                   privacy={privacy}
                   onOpen={(id) => {
@@ -176,7 +188,7 @@ export const BankPage: React.FC<BankPageProps> = ({
               </>
             )}
             {view === "accounts" && (
-              <Accounts data={data} owner={owner} privacy={privacy} />
+              <Accounts data={data} lines={lines} owner={owner} privacy={privacy} />
             )}
           </div>
         </DataAgeProvider>

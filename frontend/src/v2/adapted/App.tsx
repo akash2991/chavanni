@@ -18,6 +18,7 @@ import { useCurrencyChoice } from "../hooks/useCurrencyChoice";
 import { useAuthStatus } from "../../hooks/useAuthStatus";
 import { HufPanNote } from "../components/bank/HufPanNote";
 import { useBankScope } from "../hooks/useBankScope";
+import { usePanelRange } from "../hooks/usePanelRange";
 import { useHoldingDetail } from "../../hooks/useHoldingDetail";
 import { useLedgerData } from "../../hooks/useLedgerData";
 import { useTheme } from "../../theme/store";
@@ -78,6 +79,7 @@ const HoldingsV2 = lazyPage(() => import("../pages/HoldingsV2").then((m) => ({ d
 const ReconcileV2 = lazyPage(() => import("../pages/ReconcileV2").then((m) => ({ default: m.ReconcileV2 })));
 const Units = lazyPage(() => import("../components/reconcile/Units").then((m) => ({ default: m.Units })));
 const BankPage = lazyPage(() => import("../pages/BankPage").then((m) => ({ default: m.BankPage })));
+const LoansPage = lazyPage(() => import("../pages/LoansPage").then((m) => ({ default: m.LoansPage })));
 const AttentionPage = lazyPage(() =>
   import("../pages/AttentionPage").then((m) => ({ default: m.AttentionPage }))
 );
@@ -111,6 +113,7 @@ function loadPageFile(tab: NavTab) {
     files: FilesPage,
     reconcile: ReconcileV2,
     bank: BankPage,
+    loans: LoansPage,
     overlap: OverlapRiskPage,
     settings: SettingsPage,
   };
@@ -136,6 +139,7 @@ const TAB_LOADING_LABELS: Record<NavTab, string> = {
   files: "Loading Import & export…",
   reconcile: "Comparing ledger balances against statements…",
   bank: "Loading bank transactions…",
+  loans: "Loading loans…",
   overlap: "Computing fund overlap & look-through exposure…",
   settings: "Loading settings & access configuration…",
 };
@@ -229,6 +233,7 @@ const NAV_TABS: readonly NavTab[] = [
   "files",
   "reconcile",
   "bank",
+  "loans",
   "overlap",
   "settings",
 ];
@@ -359,7 +364,7 @@ const AppRoot: React.FC = () => {
   // Apply the URL's opaque scope after loading the PAN list.
   const pendingPanRefFromUrl = useRef<string | null>(INITIAL_URL_STATE.panRef);
   const [selectedBucket, setSelectedBucket] = useState("all");
-  const [selectedPeriod, setSelectedPeriod] = useState("1Y");
+  const [selectedPeriod, setSelectedPeriod] = usePanelRange("net_worth");
   const [selectedFy, setSelectedFy] = useState("");
   const [selectedInstrumentId, setSelectedInstrumentId] = useState<number | null>(() => {
     if (typeof window === "undefined") return null;
@@ -463,9 +468,10 @@ const AppRoot: React.FC = () => {
   }, [dataMode]);
 
   // Import & export works with the Inbox's data, the files imported so far; Attention with Summary's.
-  // The Bank page loads its own.
+  // Bank and Loans load their own.
+  const loadsItself = tab === "bank" || tab === "loans";
   const dataTab =
-    tab === "files" || tab === "bank" ? "inbox" : tab === "attention" ? "overview" : tab;
+    tab === "files" || loadsItself ? "inbox" : tab === "attention" ? "overview" : tab;
   const { syncFailed, setLedgerError, runSync } = useSyncOutcome(setBannerError);
   const {
     meta,
@@ -521,7 +527,7 @@ const AppRoot: React.FC = () => {
     buckets: ASSET_BUCKETS,
   });
   const handleSyncAll = useCallback(() => runSync(syncAll), [runSync, syncAll]);
-  const tabReady = tab === "bank" || loadedTabs[dataTab];
+  const tabReady = loadsItself || loadedTabs[dataTab];
   // The session can end while the app is open: signed out from another browser, or expired. `auth`
   // stays as it was, so the pages and drafts stay; this is what the sign-in screen works with.
   const [sessionEnded, setSessionEnded] = useState<{
@@ -928,6 +934,7 @@ const AppRoot: React.FC = () => {
           i: "inbox",
           r: "reconcile",
           b: "bank",
+          n: "loans",
           l: "overlap",
           e: "files",
           s: "settings",
@@ -1037,6 +1044,7 @@ const AppRoot: React.FC = () => {
       files: "files",
       reconcile: "reconcile",
       bank: "bank",
+      loans: "loans",
       overlap: "overlap",
       settings: "settings",
     };
@@ -1588,8 +1596,8 @@ const AppRoot: React.FC = () => {
           }
         })
       }
-      // On Import & export a person is chosen, but no asset type.
-      extraOwners={bankScope.extraOwners ?? (tab === "files" ? [] : undefined)}
+      // On Import & export and Loans a person is chosen, but no asset type.
+      extraOwners={bankScope.extraOwners ?? (tab === "files" || tab === "loans" ? [] : undefined)}
       pans={pans}
       selectedPan={bankScope.owner}
       onSelectPan={(pan) => leavePanel(() => bankScope.selectOwner(pan))}
@@ -1669,7 +1677,7 @@ const AppRoot: React.FC = () => {
             )
           ) : (
             <>
-          {tab !== "bank" && tabDataStaleForChoice && tabError ? (
+          {!loadsItself && tabDataStaleForChoice && tabError ? (
             <PageErrorCard message={tabError} onRetry={() => void refreshData()} />
           ) : null}
           {tabDataStaleForChoice && !tabError && (
@@ -1771,8 +1779,7 @@ const AppRoot: React.FC = () => {
               pluginsRefresh={pluginsRefresh}
               privacy={privacy}
               themeKey={themeKey}
-              selectedPeriod={selectedPeriod}
-              onSelectPeriod={setSelectedPeriod}
+              range={{ period: selectedPeriod, setPeriod: setSelectedPeriod }}
               sampleMode={dataMode === "sample"}
               launchMode={auth.launch_mode ?? "web"}
               onOpenBackups={() => {
@@ -1918,6 +1925,12 @@ const AppRoot: React.FC = () => {
                   setTab("reconcile");
                 }}
               />
+            </KeepsCurrency>
+          )}
+
+          {tab === "loans" && (
+            <KeepsCurrency note="Loans are always in rupees.">
+              <LoansPage privacy={privacy} panId={selectedPan} />
             </KeepsCurrency>
           )}
 

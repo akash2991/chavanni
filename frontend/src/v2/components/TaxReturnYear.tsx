@@ -31,6 +31,13 @@ export const FiledBadge: React.FC<{ row: Row }> = ({ row }) => (
   <Badge tone={STATUS[row.status].tone}>{STATUS[row.status].label}</Badge>
 );
 
+/** The badge in the list of years, whose Documents column already names a missing acknowledgment. */
+export const ListBadge: React.FC<{ row: Row }> = ({ row }) => {
+  if (row.status === "assumed" || row.status === "named") return null;
+  if (row.status === "which_not_known") return <Badge tone="warning">Version not known</Badge>;
+  return <FiledBadge row={row} />;
+};
+
 const NO_FIGURE: Record<Figure["state"], { text: string; why: string }> = {
   listed: { text: "—", why: "The document has this line without an amount" },
   not_listed: { text: "Not listed", why: "The document is here and doesn't have this" },

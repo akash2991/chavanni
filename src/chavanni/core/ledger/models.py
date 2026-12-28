@@ -11,7 +11,7 @@ from fractions import Fraction
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from chavanni.core.ledger.asset_types import ASSET_TYPE_LABELS, ESOP, PROPERTY, asset_type_of
+from chavanni.core.ledger.asset_types import ASSET_TYPE_LABELS, ESOP, PMS, PROPERTY, asset_type_of
 from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND
 from chavanni.core.ledger.disclosure_rows import is_government_security_isin
 from chavanni.core.ledger.metals import BOTH, GOLD, SILVER, metal_held
@@ -500,7 +500,7 @@ class Instrument:
 
     @property
     def asset_type(self) -> str | None:
-        """Property or ESOP, when the owner of a custom asset says so."""
+        """Property, ESOP or PMS, when the owner of a custom asset says so."""
         return asset_type_of(self.effective_kind, self.metadata)
 
     @property
@@ -567,8 +567,8 @@ class Instrument:
         the ETFs of both. Older links and API clients still send `stocks` (shares in any currency)
         and `equity` (shares and ETFs in any currency).
 
-        `metals` is every gold and silver holding. `epf`, `ppf`, `property` and `esops` are those, and
-        `fixed` what is left of the older `fixed_gold`. `rsus` is every share with an RSU vest, bought
+        `metals` is every gold and silver holding. `epf`, `ppf`, `property`, `esops` and `pms` are those,
+        and `fixed` what is left of the older `fixed_gold`. `rsus` is every share with an RSU vest, bought
         shares of the same company included. A metal fund or ETF, and a share under `rsus`, is also
         under its own kind, so the filters can overlap.
         """
@@ -600,6 +600,8 @@ class Instrument:
             return self.asset_type == PROPERTY
         if bucket == "esops":
             return self.asset_type == ESOP
+        if bucket == "pms":
+            return self.asset_type == PMS
         if bucket == "rsus":
             return self.has_rsu_vest
         if bucket == "fixed_gold":

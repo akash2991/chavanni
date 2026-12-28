@@ -7,6 +7,7 @@ import dataclasses
 import json
 import re
 import sqlite3
+from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
@@ -19,6 +20,7 @@ from fastapi import (
 
 from chavanni.core.account_labels import account_label as format_account_label
 from chavanni.core.analytics.data_health import backup_state_stamp, build_data_health
+from chavanni.core.analytics.date_range import date_range
 from chavanni.core.analytics.overview import compute_overview, freshness_chips
 from chavanni.core.analytics.returns import (
     portfolio_totals,
@@ -79,6 +81,7 @@ from chavanni.core.ledger.models import (
     ZERO,
     Ledger,
     LedgerEvent,
+    PricePoint,
     effective_instrument_kind,
 )
 from chavanni.core.ledger.mutations import (
@@ -161,6 +164,7 @@ from chavanni.web.routes.common import (
     DbDep,
     get_config,
     get_ledger_cache,
+    range_dto,
     schedule_price_refresh_if_needed,
     table_stamp,
 )
@@ -448,6 +452,10 @@ def build_overview(
         key_check=key_fn,
     )
     resp = overview_response(data, ledger, replay=ledger_cache.replay(ledger))
+    resp.range = range_dto(
+        date_range(period.upper(), today),
+        date.fromisoformat(data.twr_series[0].as_of) if data.twr_series else None,
+    )
     if pan is None and bucket == "all":
         from chavanni.core.extensions.plugins import (
             load_overview_plugin_cards,
@@ -742,6 +750,34 @@ def get_unmatched_sales(
     )
 
 
+def price_points(ledger: Ledger, points: Iterable[PricePoint]) -> list[PricePointDto]:
+    """Prices for a chart, in rupees and in the price's own currency. One without a rate is left out."""
+    out: list[PricePointDto] = []
+    for p in points:
+        # Per share as shares are today, so a split or bonus doesn't look like a crash.
+        px_val = price_per_share_today(ledger, p)
+        if px_val is None:
+            continue
+        p_ccy = (p.currency or "INR").strip().upper() or "INR"
+        native_val: Decimal | None = None
+        if p_ccy != "INR":
+            fx = ledger.fx_store.lookup(p_ccy, p.as_of) if ledger.fx_store is not None else None
+            if fx is None:
+                continue
+            native_val = px_val
+            px_val *= fx.rate
+        out.append(
+            PricePointDto(
+                as_of=p.as_of.isoformat(),
+                price=_s(px_val) or "0.00",
+                native_price=_s(native_val),
+                source=p.source,
+                sgb_price_estimated=p.sgb_price_estimated,
+            )
+        )
+    return out
+
+
 @router.get("/api/holdings/{instrument_id}", response_model=HoldingDetailResponse, tags=["portfolio"])
 def get_holding_detail(
     instrument_id: SqliteId,
@@ -873,33 +909,7 @@ def get_holding_detail(
                 continue
             evs_out.append(_event_dto(ledger, ev, replay=rep))
 
-        px_hist: list[PricePointDto] = []
-        for p in ledger.prices_by_inst.get(instrument_id, [])[-120:]:
-            # Per share as shares are today, so a split or bonus doesn't look like a crash.
-            px_val = price_per_share_today(ledger, p)
-            if px_val is None:
-                continue
-            p_ccy = (p.currency or "INR").strip().upper() or "INR"
-            native_val: Decimal | None = None
-            if p_ccy != "INR":
-                fx = (
-                    ledger.fx_store.lookup(p_ccy, p.as_of)
-                    if ledger.fx_store is not None
-                    else None
-                )
-                if fx is None:
-                    continue
-                native_val = px_val
-                px_val *= fx.rate
-            px_hist.append(
-                PricePointDto(
-                    as_of=p.as_of.isoformat(),
-                    price=_s(px_val) or "0.00",
-                    native_price=_s(native_val),
-                    source=p.source,
-                    sgb_price_estimated=p.sgb_price_estimated,
-                )
-            )
+        px_hist = price_points(ledger, ledger.prices_by_inst.get(instrument_id, [])[-120:])
         cas = _corporate_action_dtos(
             conn,
             ledger,

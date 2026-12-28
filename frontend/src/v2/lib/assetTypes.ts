@@ -1,12 +1,27 @@
 /** Custom assets with an asset filter of their own. The server keeps the same ids. */
 export const ASSET_TYPES = [
-  { id: "property", label: "Property" },
-  { id: "esop", label: "ESOP" },
+  { id: "property", label: "Property", example: "e.g. Plot in Pune", note: "" },
+  {
+    id: "esop",
+    label: "ESOP",
+    example: "e.g. Example Ltd ESOP",
+    note: "Add only options that have vested, at what they are worth after the exercise price. Tax on ESOPs isn't worked out here.",
+  },
+  {
+    id: "pms",
+    label: "PMS",
+    example: "e.g. Example PMS",
+    note: "Add each payment to the manager as a buy of 1 unit, then a valuation of all the units whenever you get a new value.",
+  },
 ] as const;
 export type AssetType = (typeof ASSET_TYPES)[number]["id"];
 
+export const PMS_CONTENTS = "What's inside isn't known until its statement is added.";
+
+export const assetType = (id: string) => ASSET_TYPES.find((t) => t.id === id);
+
 /** The form's asset kinds are the server's, and the types a custom asset can have. */
 export function kindAndType(choice: string): { kind: string; asset_type: "" | AssetType } {
-  const type = ASSET_TYPES.find((t) => t.id === choice);
+  const type = assetType(choice);
   return type ? { kind: "custom", asset_type: type.id } : { kind: choice, asset_type: "" };
 }

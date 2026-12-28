@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Query, Request
 
+from chavanni.core.analytics.date_range import date_range
 from chavanni.core.analytics.realized import (
     PeriodTotals,
     RealizedGroup,
@@ -19,7 +20,7 @@ from chavanni.core.ledger.models import ZERO, Ledger
 from chavanni.core.log_redaction import redact_text
 from chavanni.web.auth import require_full_session
 from chavanni.web.presenters import _s, _scope_pan
-from chavanni.web.routes.common import DbDep, get_config, get_ledger_cache
+from chavanni.web.routes.common import DbDep, PeriodQuery, get_config, get_ledger_cache, range_dto
 from chavanni.web.routes.contributions import _in_family_order, _owner_fields
 from chavanni.web.schemas import (
     RealizedFiguresDto,
@@ -110,13 +111,15 @@ def get_realized_profit(
     conn: DbDep,
     pan_id: str | None = Query(default=None),
     bucket: str = Query(default="all"),
+    period: PeriodQuery = "ALL",
 ) -> RealizedProfitResponse:
     """What sales made or lost, by asset class, person, holding and Indian financial year."""
     cfg = get_config(request)
     ledger_cache = get_ledger_cache(request)
     require_full_session(request, conn, cfg)
     pan = _scope_pan(conn, pan_id)
-    ledger, native_ledger = ledger_cache.get_with_native(today_ist())
+    days = date_range(period, today_ist())
+    ledger, native_ledger = ledger_cache.get_with_native(days.end)
 
     def build() -> RealizedProfitResponse:
         report = realized_profit(
@@ -126,8 +129,11 @@ def get_realized_profit(
             native_replay=ledger_cache.replay(native_ledger) if native_ledger else None,
             pan=pan,
             bucket=bucket,
+            days=days,
         )
         return RealizedProfitResponse(
+            range=range_dto(days, report.data_from),
+            partial_fy=report.partial_fy,
             fys=report.fys,
             current_fy=current_fy_label(),
             classes=[_group_dto(ledger, g) for g in report.classes],
@@ -136,4 +142,4 @@ def get_realized_profit(
             stt_inr=_s(report.stt) if report.stt > ZERO else None,
         )
 
-    return ledger_cache.derived(ledger, ("realized", pan, bucket), build)
+    return ledger_cache.derived(ledger, ("realized", pan, bucket, days), build)

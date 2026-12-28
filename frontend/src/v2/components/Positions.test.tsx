@@ -61,7 +61,7 @@ const RAVI = part("Ravi Sample", {
 });
 
 const row = (id: number, people: Person[], over = {}) => ({
-  instrument_id: id, has_units: true, units: "10.00000000", deposit: null, people, gaps: {}, ...over,
+  instrument_id: id, has_units: true, units: "10.00000000", deposit: null, manager: null, people, gaps: {}, ...over,
 });
 const TERMS = { rate_pct: "7.1", maturity_date: "2030-01-31", principal: "10000.00", interest: "355.50" };
 const XIRR = { pct: "12.5", annualised: true, multi_root_warning: false, left_out_count: 0 };
@@ -225,6 +225,22 @@ describe("Positions", () => {
     );
     expect(deposit.slice(2)).toEqual(["₹10,000", "7.1%", "31 Jan 2030", "₹356", "₹10,356"]);
     expect(subtotal).toEqual(["Subtotal", "6.9%", "₹10,000", "", "", "₹356", "₹10,356"]);
+  });
+
+  it("shows a PMS with its owner, manager and the day its value was entered for", async () => {
+    const account = holding({
+      instrument_id: 7, name: "Sample PMS", kind: "custom", cost_basis: "5000000.00", market_value: "5500000.00",
+      unrealized_gain: "500000.00", unrealized_gain_pct: "10.0", price_date: "2026-03-31", xirr_pct: "8.0", xirr_annualised: true,
+    });
+    const group = {
+      ...US_GROUP, id: "pms", label: "PMS", prices_as_of: "2026-03-31",
+      rows: [row(7, [part("Asha Sample", {})], { manager: "Sample Managers" })],
+    };
+    await show({ holdings: [account], groups: [group] });
+    const line = within(table("PMS")).getByRole("row", { name: /^Sample PMS/ });
+    expect(line.textContent).toContain("Asha · Managed by Sample Managers");
+    expect(cells(line).slice(2)).toEqual(["₹50,00,000", "31 Mar", "₹55,00,000", "▲ +₹5,00,000 +10.0%", expect.stringContaining("8.0%")]);
+    expect(screen.getByText(/What's inside isn't known until its statement is added/)).toBeTruthy();
   });
 
   it("shows — for an unknown cost and leaves it out of the subtotal", async () => {

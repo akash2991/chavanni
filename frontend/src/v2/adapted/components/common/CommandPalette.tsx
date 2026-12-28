@@ -21,7 +21,7 @@ import {
   Users,
   X,
 } from "../../../../components/ui/icons";
-import { Landmark } from "../../../components/icons";
+import { HandCoins, Landmark } from "../../../components/icons";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { panOptionLabel } from "../../../../lib/pan";
 import { useFocusTrap } from "../../../../hooks/useFocusTrap";
@@ -185,6 +185,7 @@ const SHORTCUTS_LIST: Array<{ keys: string[]; label: string }> = [
   { keys: ["g", "e"], label: "Go to Import & export" },
   { keys: ["g", "r"], label: "Go to Reconcile" },
   { keys: ["g", "b"], label: "Go to Bank" },
+  { keys: ["g", "n"], label: "Go to Loans" },
   { keys: ["g", "l"], label: "Go to Look-through" },
   { keys: ["g", "s"], label: "Go to Settings" },
 ];
@@ -339,6 +340,15 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         shortcut: "g b",
         icon: Landmark,
         onSelect: () => onNavigate("/bank"),
+      },
+      {
+        id: "nav-loans",
+        section: "Navigate",
+        label: "Loans",
+        sub: "What you owe, EMIs and home equity",
+        shortcut: "g n",
+        icon: HandCoins,
+        onSelect: () => onNavigate("/loans"),
       },
       {
         id: "nav-overlap",

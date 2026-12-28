@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 
+from chavanni.core.analytics.date_range import DateRange
 from chavanni.core.clock import indian_fy
 from chavanni.core.ledger.models import (
     ZERO,
@@ -140,6 +141,11 @@ class RealizedReport:
     holdings: list[RealizedHolding]
     # Securities transaction tax recorded on the counted sales; it is in no other figure.
     stt: Decimal
+    # The day of the first sale, also one before the days asked for.
+    data_from: date | None = None
+    # The financial year that the first day asked for falls inside of, when it has a sale: only
+    # its later part is counted.
+    partial_fy: str | None = None
 
 
 def _asset_class(inst: Instrument) -> str:
@@ -270,8 +276,11 @@ def realized_profit(
     native_replay: ReplayResult | None = None,
     pan: str | None = None,
     bucket: str | None = None,
+    days: DateRange | None = None,
 ) -> RealizedReport:
     """Every sale in scope, summed by asset class, person, holding and Indian financial year.
+
+    With `days`, only the sales on them.
 
     `native_ledger` and its replay add the dollar figures of foreign holdings, which can be known
     where the rupee ones aren't (a missing exchange rate).
@@ -291,6 +300,9 @@ def realized_profit(
         )
 
     found = _sales_in(ledger, replay, wanted)
+    data_from = min((s.sold_on for s in found.values()), default=None)
+    if days is not None:
+        found = {event_id: s for event_id, s in found.items() if days.has(s.sold_on)}
     native = (
         _sales_in(native_ledger, native_replay, foreign_and_wanted)
         if native_ledger is not None and native_replay is not None
@@ -315,10 +327,13 @@ def realized_profit(
         for event_id, s in found.items()
     ]
     sales.sort(key=lambda s: (s.sold_on, s.event_id), reverse=True)
+    years = {s.fy for s in sales}
+    start = days.start if days is not None else None
+    cut = indian_fy(start) if start and (start.month, start.day) != (4, 1) else None
     by_class = _grouped(sales, lambda s: _asset_class(ledger.instruments[s.instrument_id]))
     by_holding = _grouped(sales, lambda s: (s.instrument_id, s.owner_pan))
     return RealizedReport(
-        fys=sorted({s.fy for s in sales}, reverse=True),
+        fys=sorted(years, reverse=True),
         classes=[
             _group(key, label, by_class[key]) for key, label in ASSET_CLASSES.items() if key in by_class
         ],
@@ -333,4 +348,6 @@ def realized_profit(
             for (instrument_id, owner), rows in by_holding.items()
         ],
         stt=to_paisa(sum((s.stt for s in found.values()), ZERO)),
+        data_from=data_from,
+        partial_fy=cut if cut in years and data_from and start and data_from < start else None,
     )

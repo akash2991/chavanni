@@ -12,7 +12,7 @@ import {
   Settings,
   Upload,
 } from "../../../../components/ui/icons";
-import { Landmark } from "../../../components/icons";
+import { HandCoins, Landmark } from "../../../components/icons";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ASSET_BUCKETS, METAL_BUCKETS, topBucket, type AssetBucket } from "../../../lib/buckets";
 import { panOptionLabel } from "../../../../lib/pan";
@@ -39,6 +39,7 @@ export type NavTab =
   | "files"
   | "reconcile"
   | "bank"
+  | "loans"
   | "overlap"
   | "settings";
 
@@ -102,6 +103,7 @@ const NAV_GROUPS: Array<{
       { id: "overview", label: "Summary", shortLabel: "Summary", icon: LayoutDashboard },
       { id: "attention", label: "Attention", shortLabel: "Attention", icon: CircleAlert },
       { id: "holdings", label: "Holdings", shortLabel: "Holdings", icon: Layers },
+      { id: "loans", label: "Loans", shortLabel: "Loans", icon: HandCoins },
       { id: "health", label: "Quality", shortLabel: "Quality", icon: Activity },
       { id: "overlap", label: "Look-through", shortLabel: "Look", icon: PieChart },
     ],
@@ -357,7 +359,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   );
 
   const mobilePrimaryTabs: NavTab[] = ["overview", "holdings", "health", "tax", "inbox"];
-  const mobileMoreTabs: NavTab[] = ["attention", "files", "reconcile", "bank", "overlap", "settings"];
+  const mobileMoreTabs: NavTab[] = ["attention", "files", "reconcile", "bank", "loans", "overlap", "settings"];
 
   return (
     <div

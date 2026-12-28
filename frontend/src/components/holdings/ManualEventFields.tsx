@@ -16,7 +16,7 @@ import {
 } from "../../lib/manualEntry";
 import { panOptionLabel } from "../../lib/pan";
 import { EMPLOYER_VALUE_HELP, EMPLOYER_VALUE_LABEL } from "../../lib/tax";
-import { ASSET_TYPES, type AssetType } from "../../v2/lib/assetTypes";
+import { ASSET_TYPES, assetType, type AssetType } from "../../v2/lib/assetTypes";
 import { takesTds, TDS_HELP, TDS_LABEL } from "../../v2/lib/tds";
 import { monthOf } from "../../lib/monthly";
 import { formatDayMonth, todayIst } from "../../lib/istDate";
@@ -236,11 +236,8 @@ export const ManualEventFields: React.FC<{
             placeholder={instrumentNamePlaceholder(mForm.asset_type || mForm.kind)}
           />
         </Field>
-        {mForm.asset_type === "esop" && (
-          <p className="text-sm text-ink-muted">
-            Add only options that have vested, at what they are worth after the exercise price. Tax on ESOPs
-            isn&apos;t worked out here.
-          </p>
+        {assetType(mForm.asset_type)?.note && (
+          <p className="text-sm text-ink-muted">{assetType(mForm.asset_type)?.note}</p>
         )}
 
         {mForm.kind === "fixed_deposit" && !lockedDeposit && (

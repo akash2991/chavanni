@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import type { components } from "../../api/schema";
-import type { ScopedReport } from "../hooks/useScopedReport";
+import type { RangedReport } from "../hooks/useRangedReport";
 import { formatDayMonth } from "../../lib/istDate";
 import type { OverviewNavigate } from "../lib/navigate";
 import { unitsText } from "../../lib/units";
@@ -8,6 +8,8 @@ import { Money } from "../../components/money/Money";
 import { Button, Callout, Card, SegmentedControl, Select } from "../../components/ui";
 import { ChevronDown, ChevronRight } from "../../components/ui/icons";
 import { REALIZED_CARD_ID } from "./cards";
+import { fyLabel } from "./FlowCharts";
+import { PanelRange, rangeText } from "./PanelRange";
 import { RealizedMoney } from "./RealizedMoney";
 
 type RealizedProfitResponse = components["schemas"]["RealizedProfitResponse"];
@@ -22,7 +24,9 @@ const FIGURES = [
 ] as const;
 type Figure = (typeof FIGURES)[number]["value"];
 
-const LIFETIME = "lifetime";
+// The whole range chosen. The API names it so, as without a range it is every sale.
+const WHOLE = "lifetime";
+const wholeLabel = (data: RealizedProfitResponse) => (data.range.start === null ? "Lifetime" : "Whole period");
 const SALE_TYPES: Record<string, string> = {
   REDEMPTION: "Redemption",
   SWITCH_OUT: "Switch out",
@@ -30,7 +34,7 @@ const SALE_TYPES: Record<string, string> = {
 };
 
 const periodOf = (row: Row, period: string): Period | undefined =>
-  period === LIFETIME ? row.lifetime : row.by_fy[period];
+  period === WHOLE ? row.lifetime : row.by_fy[period];
 
 const PeriodCell: React.FC<{ row: Row; period: string; figure: Figure; privacy: boolean }> = ({
   row,
@@ -72,7 +76,7 @@ const HoldingRows: React.FC<{
   const { row } = holding;
   const totals = periodOf(row, period);
   if (!totals) return null;
-  const sales = holding.sales.filter((s) => period === LIFETIME || s.fy === period);
+  const sales = holding.sales.filter((s) => period === WHOLE || s.fy === period);
   return (
     <tbody>
       <tr>
@@ -124,23 +128,28 @@ const HoldingRows: React.FC<{
   );
 };
 
-/** The profit figures a person looks for first: lifetime, this year, then each asset class. */
+/** The profit figures a person looks for first: all of it, this year, then each asset class. */
 const Headline: React.FC<{ data: RealizedProfitResponse; total: Row; privacy: boolean }> = ({
   data,
   total,
   privacy,
 }) => {
   const figures = [
-    { key: LIFETIME, label: "Lifetime", row: total, period: total.lifetime },
-    {
-      key: "this-year",
-      label: `This year (FY ${data.current_fy})`,
-      row: total,
-      period: total.by_fy[data.current_fy],
-    },
+    { key: WHOLE, label: wholeLabel(data), row: total, period: total.lifetime },
+    // Without it when the range starts inside this year: it would be the same figure again.
+    ...(data.range.start === null || data.range.start < `${data.current_fy.slice(0, 4)}-04-01`
+      ? [
+          {
+            key: "this-year",
+            label: `This year (FY ${data.current_fy})`,
+            row: total,
+            period: total.by_fy[data.current_fy],
+          },
+        ]
+      : []),
     ...(data.classes.length > 1 ? data.classes : []).map((group) => ({
       key: group.key,
-      label: `${group.label}, lifetime`,
+      label: data.range.start === null ? `${group.label}, lifetime` : group.label,
       row: group.row,
       period: group.row.lifetime,
     })),
@@ -153,7 +162,7 @@ const Headline: React.FC<{ data: RealizedProfitResponse; total: Row; privacy: bo
       {figures.map(({ key, label, row, period }) => (
         <div key={key}>
           <dt className="text-sm text-ink-muted">{label}</dt>
-          <dd className={`font-semibold tabular-nums ${key === LIFETIME ? "text-2xl" : "text-lg"}`}>
+          <dd className={`font-semibold tabular-nums ${key === WHOLE ? "text-2xl" : "text-lg"}`}>
             {period ? (
               <RealizedMoney period={period} currency={row.native_currency} privacy={privacy} />
             ) : (
@@ -168,7 +177,7 @@ const Headline: React.FC<{ data: RealizedProfitResponse; total: Row; privacy: bo
 
 /** What sales made or lost before tax, by asset class and year, down to each sale. */
 export const Realized: React.FC<{
-  report: ScopedReport<RealizedProfitResponse>;
+  report: RangedReport<RealizedProfitResponse>;
   privacy: boolean;
   onNavigate: OverviewNavigate;
 }> = ({ report, privacy, onNavigate }) => {
@@ -176,14 +185,14 @@ export const Realized: React.FC<{
   const [figure, setFigure] = useState<Figure>("gain");
   const [byPerson, setByPerson] = useState(false);
   const [showSales, setShowSales] = useState(false);
-  const [chosenPeriod, setChosenPeriod] = useState(LIFETIME);
+  const [chosenPeriod, setChosenPeriod] = useState(WHOLE);
 
   const total = data?.total;
-  if (!failed && !total) return null;
+  if (data && data.range.data_from === null) return null;
 
-  const periods = [LIFETIME, ...(data?.fys ?? [])];
-  const period = periods.includes(chosenPeriod) ? chosenPeriod : LIFETIME;
-  const periodLabel = (p: string) => (p === LIFETIME ? "Lifetime" : `FY ${p}`);
+  const periods = [WHOLE, ...(data?.fys ?? [])];
+  const period = periods.includes(chosenPeriod) ? chosenPeriod : WHOLE;
+  const periodLabel = (p: string) => (!data ? p : p === WHOLE ? wholeLabel(data) : fyLabel(p, data));
   const severalPeople = (total?.members.length ?? 0) > 1;
   const unknown = total?.row.lifetime.inr.unknown_count ?? 0;
   const cells = (row: Row) =>
@@ -200,7 +209,17 @@ export const Realized: React.FC<{
 
   return (
     <section id={REALIZED_CARD_ID} tabIndex={-1} className="space-y-2 outline-none">
-      <h2 className="text-lg font-semibold tracking-tight">Realized profit and loss</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold tracking-tight">Realized profit and loss</h2>
+        <PanelRange of="Realized profit and loss" range={report} />
+      </div>
+      {data && <p className="text-sm text-ink-muted">{rangeText(data.range)}</p>}
+      {!data && !failed && (
+        <p role="status" className="text-sm text-ink-muted">
+          Loading…
+        </p>
+      )}
+      {data && !total && <p className="text-sm text-ink-muted">Nothing was sold in this period.</p>}
       {failed && (
         <Callout
           tone="error"

@@ -59,11 +59,13 @@ export const ShareRing: React.FC<{
 };
 
 /** The shape of a value over time, on a strong card. Its scale is its own, so it has no numbers. */
-export const TrendLine: React.FC<{ label: string; points: { as_of: string; value: string }[] }> = ({
-  label,
-  points,
-}) => {
-  if (points.length < 2) return <p className="h-9 text-xs text-brand-ink-muted">No past values yet</p>;
+export const TrendLine: React.FC<{
+  label: string;
+  points: { as_of: string; value: string }[];
+  /** What to say without a line. */
+  none: string;
+}> = ({ label, points, none }) => {
+  if (points.length < 2) return <p className="h-9 text-xs text-brand-ink-muted">{none}</p>;
   const days = points.map((p) => Date.parse(p.as_of));
   const values = points.map((p) => Number(p.value));
   const low = Math.min(...values);

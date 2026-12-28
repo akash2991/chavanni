@@ -13,6 +13,8 @@ export const FigureCard: React.FC<{
   title?: React.ReactNode;
   tip?: React.ReactNode;
   action?: React.ReactNode;
+  /** The panel's date range, at the end of its header. */
+  control?: React.ReactNode;
   figure?: React.ReactNode;
   strong?: boolean;
   /** A small drawing under the figure of a strong card. */
@@ -20,7 +22,7 @@ export const FigureCard: React.FC<{
   footer?: React.ReactNode;
   className?: string;
   children?: React.ReactNode;
-}> = ({ label, title, tip, action, figure, strong = false, drawing, footer, className = "", children }) => {
+}> = ({ label, title, tip, action, control, figure, strong = false, drawing, footer, className = "", children }) => {
   const head = (
     <div className={`flex flex-wrap items-center gap-x-2 text-sm ${strong ? "" : "min-h-7 text-ink-muted"}`}>
       <span className="flex min-w-0 items-center gap-1 font-semibold">
@@ -28,6 +30,7 @@ export const FigureCard: React.FC<{
         {tip}
       </span>
       {action}
+      {control && <span className="ml-auto flex min-w-0 max-w-full">{control}</span>}
     </div>
   );
   return (
@@ -63,19 +66,27 @@ export const Fact: React.FC<{ name: string; children: React.ReactNode }> = ({ na
 export const CardsOrTable: React.FC<{
   title: string;
   note?: React.ReactNode;
+  /** Shown with the cards only, when it changes nothing in the table. */
+  control?: React.ReactNode;
+  /** What the range covers, or another note on the cards alone. */
+  cardsNote?: React.ReactNode;
   table: React.ReactNode;
   children: React.ReactNode;
-}> = ({ title, note, table, children }) => {
+}> = ({ title, note, control, cardsNote, table, children }) => {
   const [asTable, setAsTable] = useState(false);
   const other = asTable ? "Show as cards" : "Show as table";
   return (
     <section className="min-w-0 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
-        <Button size="sm" aria-label={`${other}: ${title}`} onClick={() => setAsTable((v) => !v)}>
-          {other}
-        </Button>
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+          {!asTable && control}
+          <Button size="sm" aria-label={`${other}: ${title}`} onClick={() => setAsTable((v) => !v)}>
+            {other}
+          </Button>
+        </div>
       </div>
+      {!asTable && cardsNote && <p className="text-sm text-ink-muted">{cardsNote}</p>}
       {asTable ? table : children}
       {note && <p className="text-sm text-ink-muted">{note}</p>}
     </section>

@@ -5,6 +5,7 @@ import { Money } from "../../components/money/Money";
 import { Badge, Button, Card } from "../../components/ui";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight } from "../../components/ui/icons";
 import { useCurrency } from "../lib/currency";
+import { PMS_CONTENTS } from "../lib/assetTypes";
 import { holdingName } from "../lib/holdingName";
 import { formatDayMonth } from "../../lib/istDate";
 import { instrumentKindLabel } from "../../lib/labels";
@@ -92,6 +93,7 @@ const Title: React.FC<
         <span className="font-mono-code">{code(row, privacy)}</span>
         {h.sub_category ? ` · ${h.sub_category}` : ""}
         {owner && ` · ${owner}`}
+        {row.manager && ` · Managed by ${row.manager}`}
       </div>
       <UpdatedOn of="holdings" id={h.instrument_id} subject={holdingName(h)} />
       {sales.length > 0 && (
@@ -315,7 +317,7 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
         <h2 id={groupTitleId(group.id)} tabIndex={-1} className="text-lg font-semibold tracking-tight">
           {group.label} <span className="text-sm font-normal text-ink-muted">({rows.length})</span>
         </h2>
-        {group.prices_as_of && (
+        {group.prices_as_of && group.id !== "pms" && (
           <span className="text-sm text-ink-muted">
             {hasNavs(group.id) ? "NAVs" : "Prices"} of {formatDayMonth(group.prices_as_of)}
           </span>
@@ -441,6 +443,11 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
         </Card>
       </div>
       {note && <p className="text-sm text-ink-muted">{note}</p>}
+      {group.id === "pms" && (
+        <p className="text-sm text-ink-muted">
+          {PMS_CONTENTS} Its value is the last one entered: open it to enter a new one.
+        </p>
+      )}
     </section>
   );
 };

@@ -1,12 +1,16 @@
-import React, { useState } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
+import type { components } from "../../../api/schema";
+import type { RangedReport } from "../../hooks/useRangedReport";
+import { LoadError } from "../LoadError";
+import { PanelRange, type DateRange } from "../PanelRange";
 import { monthLabel, Rupees } from "./bankShared";
-import { Button, Card, cx, IconButton } from "../../../components/ui";
-import { ChevronRight } from "../../../components/ui/icons";
+import { Button, Card, cx } from "../../../components/ui";
 import { chartSwatches, fmtCompactInr } from "../../../lib/overview";
 import { ShareBar, ShareRing } from "../drawings";
 import { count, digitsHidden, shortMonth, type BankOverview } from "./bankText";
 import { Change } from "./Totals";
 
+type BankMonths = components["schemas"]["BankMonthsResponse"];
 type Line = BankOverview["by_category"][number];
 
 export type OpenCategory = (category: string, direction: "in" | "out") => void;
@@ -117,8 +121,12 @@ export const Categories: React.FC<{ data: BankOverview; privacy: boolean; onOpen
   );
 };
 
-const SHOWN = 12;
-const STEP = 6;
+/** "Dec 2025 to Dec 2026, whole months": a bar is never part of a month. */
+function monthsText({ start, end, data_from: from }: DateRange): string {
+  const [first, last] = [(start ?? from ?? end).slice(0, 7), end.slice(0, 7)];
+  const later = from !== null && from.slice(0, 7) > first ? ` · data starts ${monthLabel(from.slice(0, 7))}` : "";
+  return `${monthLabel(first)} to ${monthLabel(last)}, whole months${later}`;
+}
 
 const Key: React.FC = () => (
   <span className="flex items-center gap-3 text-sm text-ink-muted">
@@ -131,7 +139,7 @@ const Key: React.FC = () => (
   </span>
 );
 
-const MonthTable: React.FC<{ months: BankOverview["months"]; privacy: boolean }> = ({ months, privacy }) => (
+const MonthTable: React.FC<{ months: BankMonths["months"]; privacy: boolean }> = ({ months, privacy }) => (
   <div className="max-h-72 overflow-auto" tabIndex={0} role="region" aria-label="Money in and out by month, as a table">
     <table className="cv-ledger-table" aria-label="Money in and out by month">
       <thead>
@@ -154,92 +162,99 @@ const MonthTable: React.FC<{ months: BankOverview["months"]; privacy: boolean }>
   </div>
 );
 
-/** Bars for each month; pressing one shows that month. Phones show six at a time. */
+/** Bars for each month of the range; pressing one shows that month. Long ranges scroll sideways. */
 export const Months: React.FC<{
-  data: BankOverview;
+  report: RangedReport<BankMonths>;
   /** The month shown now, or "". */
   selected: string;
   privacy: boolean;
   onSelect: (month: string) => void;
-}> = ({ data, selected, privacy, onSelect }) => {
-  const { months } = data;
-  const at = months.findIndex((m) => m.month === selected);
+}> = ({ report, selected, privacy, onSelect }) => {
+  const { data, failed, retry, loading } = report;
+  const months = data?.months ?? [];
   const [asTable, setAsTable] = useState(false);
-  const [moved, setMoved] = useState<number | null>(null);
-  const end = moved ?? (at < 0 ? months.length : Math.min(months.length, Math.max(at + 3, STEP)));
-  const shown = months.slice(Math.max(0, end - SHOWN), end);
-  const top = Math.max(1, ...shown.flatMap((m) => [Number(m.income), Number(m.spending)]));
+  const bars = useRef<HTMLUListElement>(null);
+  // Newest first in view, or the month chosen when it is further back.
+  useLayoutEffect(() => {
+    const list = bars.current;
+    if (!list) return;
+    list.scrollLeft = list.scrollWidth;
+    const chosen = list.querySelector<HTMLElement>('[data-chosen="true"]');
+    if (chosen && chosen.offsetLeft < list.scrollLeft) list.scrollLeft = chosen.offsetLeft;
+  }, [data, asTable]);
+  if (failed) return <LoadError title="Months couldn't be loaded" message={failed} onRetry={retry} />;
+  const top = Math.max(1, ...months.flatMap((m) => [Number(m.income), Number(m.spending)]));
   const height = (value: string | null) => ({ height: `${(Math.max(0, Number(value)) / top) * 100}%` });
   const other = asTable ? "Show as chart" : "Show as table";
   return (
-    <Card as="section" className="flex min-w-0 flex-col gap-3 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold tracking-tight">Money in and out, by month</h2>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <Key />
-          {!asTable && months.length > STEP && (
-            <span className="flex">
-              <IconButton label="Earlier months" size="sm" disabled={end <= STEP} onClick={() => setMoved(Math.max(STEP, end - STEP))}>
-                <ChevronRight className="rotate-180" />
-              </IconButton>
-              <IconButton label="Later months" size="sm" disabled={end >= months.length} onClick={() => setMoved(Math.min(months.length, end + STEP))}>
-                <ChevronRight />
-              </IconButton>
-            </span>
-          )}
+    <Card as="section" className="flex min-w-0 flex-col gap-3 p-4" aria-busy={loading}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="text-base font-semibold tracking-tight">Money in and out, by month</h2>
+          {data && <p className="text-xs text-ink-muted">{monthsText(data.range)}</p>}
+        </div>
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+          <PanelRange of="Money in and out, by month" range={report} />
           <Button size="sm" aria-label={`${other}: money in and out by month`} onClick={() => setAsTable(!asTable)}>
             {other}
           </Button>
         </div>
       </div>
-      {asTable ? (
+      {!data ? (
+        <p role="status" className="text-sm text-ink-muted">Loading…</p>
+      ) : months.length === 0 ? (
+        <p className="text-sm text-ink-muted">No statement covers these months.</p>
+      ) : asTable ? (
         <MonthTable months={months} privacy={privacy} />
       ) : (
-        <div className="relative flex flex-1 flex-col pl-14">
-          {/* The scale: the tallest bar shown, half of it and nothing, level with the bars. */}
-          <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-7 top-2 text-xs text-ink-muted">
-            {[1, 0.5, 0].map((part) => (
-              <div key={part} className="absolute right-0 left-14 border-t border-dashed border-rule" style={{ bottom: `${part * 100}%` }}>
-                <span className="absolute right-full -translate-y-1/2 pr-2 whitespace-nowrap">{fmtCompactInr(top * part, privacy)}</span>
-              </div>
-            ))}
-          </div>
-          <ul className="relative flex min-h-48 flex-1 gap-1">
-            {shown.map((m, i) => (
-              <li key={m.month} className={cx("min-w-0 flex-1", i < shown.length - STEP && "hidden sm:block")}>
-                <button
-                  type="button"
-                  aria-pressed={m.month === selected}
-                  onClick={() => onSelect(m.month)}
-                  className={cx(
-                    "motion-colors flex size-full flex-col rounded-item pt-2 text-center hover:bg-surface-hover",
-                    m.month === selected && "bg-accent-soft"
-                  )}
-                >
-                  <span aria-hidden className="flex flex-1 items-end justify-center gap-0.5">
-                    <span className="w-1/3 max-w-6 rounded-t-sm bg-gain" style={height(m.income)} />
-                    <span className="w-1/3 max-w-6 rounded-t-sm bg-loss" style={height(m.spending)} />
-                  </span>
-                  <span
+        <>
+          <Key />
+          <div className="relative flex flex-1 flex-col pl-14">
+            {/* The scale: the tallest bar, half of it and nothing, level with the bars. */}
+            <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-7 top-2 text-xs text-ink-muted">
+              {[1, 0.5, 0].map((part) => (
+                <div key={part} className="absolute right-0 left-14 border-t border-dashed border-rule" style={{ bottom: `${part * 100}%` }}>
+                  <span className="absolute right-full -translate-y-1/2 pr-2 whitespace-nowrap">{fmtCompactInr(top * part, privacy)}</span>
+                </div>
+              ))}
+            </div>
+            <ul ref={bars} className="relative flex min-h-48 flex-1 gap-1 overflow-x-auto">
+              {months.map((m) => (
+                <li key={m.month} data-chosen={m.month === selected} className="min-w-8 flex-1 sm:min-w-11">
+                  <button
+                    type="button"
+                    aria-pressed={m.month === selected}
+                    onClick={() => onSelect(m.month)}
                     className={cx(
-                      "flex h-7 items-center justify-center text-xs whitespace-nowrap",
-                      m.month === selected && "font-semibold"
+                      "motion-colors flex size-full flex-col rounded-item pt-2 text-center hover:bg-surface-hover",
+                      m.month === selected && "bg-accent-soft"
                     )}
                   >
-                    <span aria-hidden>{shortMonth(m.month)}<span className="max-sm:hidden">&nbsp;{m.month.slice(2, 4)}</span>{m.missing.length > 0 && "*"}</span>
-                    <span className="sr-only">
-                      {monthLabel(m.month)}: in <Rupees value={m.income} privacy={privacy} whole />, out{" "}
-                      <Rupees value={m.spending} privacy={privacy} whole />
-                      {m.missing.length > 0 && `, no full statement for ${digitsHidden(m.missing.join(", "), privacy)}`}
+                    <span aria-hidden className="flex flex-1 items-end justify-center gap-0.5">
+                      <span className="w-1/3 max-w-6 rounded-t-sm bg-gain" style={height(m.income)} />
+                      <span className="w-1/3 max-w-6 rounded-t-sm bg-loss" style={height(m.spending)} />
                     </span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
+                    <span
+                      className={cx(
+                        "flex h-7 items-center justify-center text-xs whitespace-nowrap",
+                        m.month === selected && "font-semibold"
+                      )}
+                    >
+                      <span aria-hidden>{shortMonth(m.month)}<span className="max-sm:hidden">&nbsp;{m.month.slice(2, 4)}</span>{m.missing.length > 0 && "*"}</span>
+                      <span className="sr-only">
+                        {monthLabel(m.month)}: in <Rupees value={m.income} privacy={privacy} whole />, out{" "}
+                        <Rupees value={m.spending} privacy={privacy} whole />
+                        {m.missing.length > 0 && `, no full statement for ${digitsHidden(m.missing.join(", "), privacy)}`}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </>
       )}
-      {(asTable ? months : shown).some((m) => m.missing.length > 0) && (
+      {months.some((m) => m.missing.length > 0) && (
         <p className="text-xs text-ink-muted">* A statement is missing, so the month may be too low.</p>
       )}
     </Card>

@@ -4,10 +4,11 @@ import { LoadError } from "./LoadError";
 import { DualMoney } from "./money/DualMoney";
 import { Money } from "../../components/money/Money";
 import { Badge, Card } from "../../components/ui";
-import type { ScopedReport } from "../hooks/useScopedReport";
+import type { ScopedReport } from "../hooks/useLoaded";
 import { formatDayMonth } from "../../lib/istDate";
 import { CardsOrTable, FigureCard } from "./FigureCard";
 import { digitsHidden } from "./bank/bankText";
+import { OneMark } from "./OneMark";
 import { UpdatedOn } from "./UpdatedOn";
 
 type Response = components["schemas"]["LiquidsResponse"];
@@ -167,21 +168,29 @@ const LiquidsTable: React.FC<{ data: Response; privacy: boolean }> = ({ data, pr
 /** What to know before relying on the total. */
 const Notes: React.FC<{ data: Response; privacy: boolean }> = ({ data, privacy }) => (
   <>
-    {data.old_count > 0 && data.oldest && (
-      <p className="text-sm text-ink-muted">
-        Includes {data.old_count} old bank {data.old_count === 1 ? "balance" : "balances"}, the oldest from{" "}
-        {formatDayMonth(data.oldest)}.
+    {data.old_count + data.missing.length > 0 && (
+      <p className="flex items-center gap-1 text-sm text-warning">
+        {[
+          data.missing.length > 0 && "Incomplete",
+          data.old_count > 0 && `${data.old_count} old ${data.old_count === 1 ? "balance" : "balances"}`,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+        <OneMark
+          subject="total liquids"
+          privacy={privacy}
+          notes={[
+            data.old_count > 0 && data.oldest && {
+              label: "Old bank balances",
+              note: `It includes ${data.old_count}, the oldest from ${formatDayMonth(data.oldest)}.`,
+            },
+            data.missing.length > 0 && {
+              label: "Not included",
+              note: `${data.missing.map((m) => digitsHidden(m, privacy)).join("; ")}.`,
+            },
+          ]}
+        />
       </p>
-    )}
-    {data.missing.length > 0 && (
-      <div className="text-sm text-warning">
-        Not included:
-        <ul className="list-disc pl-4">
-          {data.missing.map((m) => (
-            <li key={m}>{digitsHidden(m, privacy)}</li>
-          ))}
-        </ul>
-      </div>
     )}
   </>
 );

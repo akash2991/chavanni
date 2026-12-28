@@ -7,7 +7,7 @@ import { DualMoney } from "./money/DualMoney";
 import { Money } from "../../components/money/Money";
 import { Button, Card } from "../../components/ui";
 import { useCurrency } from "../lib/currency";
-import type { ScopedReport } from "../hooks/useScopedReport";
+import type { ScopedReport } from "../hooks/useLoaded";
 import { chartSwatches } from "../../lib/overview";
 import type { OverviewNavigate } from "../lib/navigate";
 import { fmtCompactInr } from "../lib/compact";
@@ -17,6 +17,9 @@ import { CardsOrTable, FigureCard } from "./FigureCard";
 import { UpdatedOn } from "./UpdatedOn";
 
 type OverviewResponse = components["schemas"]["OverviewResponse"];
+
+/** What the types add up to: net worth before loans. */
+const assetsOf = (data: OverviewResponse) => (data.loans ? (data.total_assets ?? null) : data.net_worth);
 type Row = components["schemas"]["AllocationRowDto"];
 
 const swatch = (i: number) => chartSwatches[i % chartSwatches.length];
@@ -155,14 +158,14 @@ export const AssetTypes: React.FC<AssetTypesProps> = ({
             onPick={(label) => (label === opened ? setOpened(null) : setOpened(label))}
             parts={rows.map((row) => ({ label: row.label, pct: Math.max(0, Number(row.pct ?? 0)) }))}
           >
-            <span className="max-w-32 text-xs text-ink-muted">{shown ? shown.label : "Net worth"}</span>
+            <span className="max-w-32 text-xs text-ink-muted">{shown ? shown.label : data.loans ? "Assets" : "Net worth"}</span>
             <span className="text-lg font-semibold tabular-nums">
               {shown ? (
                 <Amount row={shown} privacy={privacy} />
-              ) : data.net_worth === null ? (
+              ) : assetsOf(data) === null ? (
                 "—"
               ) : (
-                fmtCompactInr(Number(data.net_worth), privacy, view)
+                fmtCompactInr(Number(assetsOf(data)), privacy, view)
               )}
             </span>
             {shown && <span className="text-sm tabular-nums text-ink-muted">{share(shown)}</span>}
@@ -266,7 +269,7 @@ const AssetTypeTable: React.FC<{
           <tr>
             <td>Total</td>
             <td className="num">
-              <Money value={data.net_worth} privacy={privacy} />
+              <Money value={assetsOf(data)} privacy={privacy} />
             </td>
             <td className="num hidden sm:table-cell" />
             <td className="num hidden sm:table-cell">

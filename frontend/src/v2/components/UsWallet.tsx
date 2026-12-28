@@ -1,8 +1,11 @@
 import React, { useState } from "react";
 import type { components } from "../../api/schema";
 import { useLoaded } from "../hooks/useLoaded";
+import { usePanelRange } from "../hooks/usePanelRange";
+import type { RangeChoice } from "../hooks/useRangedReport";
 import { formatDayMonth } from "../../lib/istDate";
 import { LoadError } from "./LoadError";
+import { PanelRange, rangeText } from "./PanelRange";
 import { DualMoney, FxRateNote } from "./money/DualMoney";
 import { Money } from "../../components/money/Money";
 import { Badge, Button, Callout, Card } from "../../components/ui";
@@ -65,26 +68,52 @@ const EntryRow: React.FC<{ entry: Entry; privacy: boolean }> = ({ entry, privacy
   );
 };
 
-const WalletStatement: React.FC<{ wallet: Wallet; refreshToken: unknown; privacy: boolean }> = ({
+/** What moved a wallet in the range chosen: the sums, and each entry. */
+const WalletStatement: React.FC<{
+  wallet: Wallet;
+  range: RangeChoice;
+  refreshToken: unknown;
+  privacy: boolean;
+}> = ({
   wallet,
+  range,
   refreshToken,
   privacy,
 }) => {
-  const [offset, setOffset] = useState(0);
+  const [page, setPage] = useState({ period: range.period, offset: 0 });
+  // Another range starts again from its newest entry.
+  const offset = page.period === range.period ? page.offset : 0;
+  const move = (by: number) => setPage({ period: range.period, offset: offset + by });
   const qs = new URLSearchParams({
     pan_id: wallet.pan_id ?? "",
     instrument_id: String(wallet.instrument_id),
     limit: String(PAGE_SIZE),
     offset: String(offset),
+    period: range.period,
   });
   const { data, failed, retry } = useLoaded<Statement>(`/api/us-wallet/statement?${qs}`, refreshToken);
   const label = `US wallet statement, ${wallet.label}`;
-  const total = data?.total_count ?? wallet.entry_count;
+  // Kept while another page loads, so the sums above it don't flicker.
+  const [sums, setSums] = useState<Statement | null>(null);
+  if (data && data !== sums) setSums(data);
+  const shown = data ?? sums;
+  const total = shown?.total_count ?? wallet.entry_count;
   if (failed) {
     return <LoadError title="The statement couldn't be loaded" message={failed} onRetry={retry} />;
   }
   return (
-    <div>
+    <div className="space-y-3">
+      <div className="space-y-1 px-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-base font-semibold">What moved the balance</h3>
+          <PanelRange of={`US wallet, ${wallet.label}`} range={range} />
+        </div>
+        {shown && <p className="text-sm text-ink-muted">{rangeText(shown.range)}</p>}
+      </div>
+      {shown && <Parts of={shown} privacy={privacy} />}
+      {shown?.total_count === 0 ? (
+        <p className="px-3 text-sm text-ink-muted">Nothing moved in this period.</p>
+      ) : (
       <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`${label} table`}>
         <table
           className="cv-ledger-table max-sm:[&_:is(td,th)]:px-1.5!"
@@ -107,15 +136,16 @@ const WalletStatement: React.FC<{ wallet: Wallet; refreshToken: unknown; privacy
           </tbody>
         </table>
       </div>
+      )}
       {total > PAGE_SIZE && (
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm text-ink-muted">
-          <Button size="sm" disabled={offset === 0} onClick={() => setOffset((n) => n - PAGE_SIZE)}>
+          <Button size="sm" disabled={offset === 0} onClick={() => move(-PAGE_SIZE)}>
             Newer
           </Button>
           <Button
             size="sm"
             disabled={offset + PAGE_SIZE >= total}
-            onClick={() => setOffset((n) => n + PAGE_SIZE)}
+            onClick={() => move(PAGE_SIZE)}
           >
             Older
           </Button>
@@ -128,7 +158,7 @@ const WalletStatement: React.FC<{ wallet: Wallet; refreshToken: unknown; privacy
   );
 };
 
-const Parts: React.FC<{ wallet: Wallet; privacy: boolean }> = ({ wallet, privacy }) => {
+const Parts: React.FC<{ of: Statement; privacy: boolean }> = ({ of: { opening, parts: wallet }, privacy }) => {
   const parts: [string, string, "+" | "−"][] = [
     ["Deposited", wallet.deposited, "+"],
     ["Sold", wallet.sold, "+"],
@@ -140,6 +170,14 @@ const Parts: React.FC<{ wallet: Wallet; privacy: boolean }> = ({ wallet, privacy
   ];
   return (
     <dl className="grid grid-cols-2 gap-x-4 gap-y-2 px-3 text-sm sm:grid-cols-4">
+      {opening !== null && (
+        <div>
+          <dt className="text-ink-muted">Balance before</dt>
+          <dd className="font-semibold">
+            <Dollars value={opening} privacy={privacy} />
+          </dd>
+        </div>
+      )}
       {parts
         .filter(([, value]) => Number(value) !== 0)
         .map(([name, value, sign]) => (
@@ -165,9 +203,10 @@ const Parts: React.FC<{ wallet: Wallet; privacy: boolean }> = ({ wallet, privacy
 const WalletRow: React.FC<{
   wallet: Wallet;
   startOpen: boolean;
+  range: RangeChoice;
   refreshToken: unknown;
   privacy: boolean;
-}> = ({ wallet, startOpen, refreshToken, privacy }) => {
+}> = ({ wallet, startOpen, range, refreshToken, privacy }) => {
   const [open, setOpen] = useState(startOpen);
   return (
     <li className="border-t border-rule first:border-t-0">
@@ -210,9 +249,8 @@ const WalletRow: React.FC<{
         </p>
       ))}
       {open && (
-        <div className="space-y-3 pb-2">
-          <Parts wallet={wallet} privacy={privacy} />
-          <WalletStatement wallet={wallet} refreshToken={refreshToken} privacy={privacy} />
+        <div className="pb-2">
+          <WalletStatement wallet={wallet} range={range} refreshToken={refreshToken} privacy={privacy} />
         </div>
       )}
     </li>
@@ -229,6 +267,8 @@ export const UsWallet: React.FC<{
   /** Only the wallets behind this holding, already open. */
   instrumentId?: number;
 }> = ({ panId, bucket, refreshToken, privacy, instrumentId }) => {
+  // One choice for every wallet opened here.
+  const [period, setPeriod] = usePanelRange("us_wallet");
   const qs = new URLSearchParams({ bucket });
   if (panId) qs.set("pan_id", panId);
   const { data, failed, retry } = useLoaded<Wallets>(`/api/us-wallet?${qs}`, refreshToken);
@@ -261,6 +301,7 @@ export const UsWallet: React.FC<{
                 key={`${w.pan_id}-${w.instrument_id}`}
                 wallet={w}
                 startOpen={instrumentId !== undefined && wallets.length === 1}
+                range={{ period, setPeriod }}
                 refreshToken={refreshToken}
                 privacy={privacy}
               />
