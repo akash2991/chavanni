@@ -14134,7 +14134,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "matched" | "named" | "differs" | "no_computation" | "not_known";
+            status: "matched" | "named" | "differs" | "no_computation" | "assumed" | "which_not_known" | "not_known";
             /** Filed On */
             filed_on: string | null;
             /** Revised */

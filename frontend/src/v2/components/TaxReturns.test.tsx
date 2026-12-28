@@ -111,9 +111,21 @@ describe("TaxReturns", () => {
     expect(papers).toContain("1 income line is lower in the return");
     expect(screen.getByText("PAN not in Chavanni")).toBeTruthy();
     expect(within(huf).getByText("Not known if filed")).toBeTruthy();
+    expect(screen.queryByText(/Acknowledgment missing/)).toBeNull();
     const phone = screen.getByRole("list", { name: "Tax returns of Ravi HUF, by year" });
     expect(phone.textContent).toContain("Regime: — · The computation doesn't say.");
     expect(screen.getByText(/isn't tax advice/)).toBeTruthy();
+  });
+
+  it.each([
+    ["assumed", "Acknowledgment missing"],
+    ["named", "Acknowledgment missing"],
+    ["which_not_known", "Acknowledgment missing, version not known"],
+  ] as const)("says that the acknowledgment is missing (%s)", async (status, label) => {
+    answer({ owners: [{ ...LIST.owners[0], years: [{ ...ROW, status }] }] });
+    render(<TaxReturns panId="" privacy={false} />);
+    const table = await screen.findByRole("table", { name: "Tax returns of Asha" });
+    expect(within(table).getByText(label)).toBeTruthy();
   });
 
   it("shows only the chosen person", async () => {

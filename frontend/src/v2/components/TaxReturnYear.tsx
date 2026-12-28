@@ -16,9 +16,11 @@ type TaxDocument = components["schemas"]["TaxDocumentDto"];
 
 const STATUS: Record<Row["status"], { label: string; tone: Tone }> = {
   matched: { label: "Filed", tone: "gain" },
-  named: { label: "Filed, no acknowledgment held", tone: "neutral" },
+  named: { label: "Acknowledgment missing", tone: "warning" },
   differs: { label: "Filed, computation differs", tone: "warning" },
   no_computation: { label: "Filed, no computation held", tone: "neutral" },
+  assumed: { label: "Acknowledgment missing", tone: "warning" },
+  which_not_known: { label: "Acknowledgment missing, version not known", tone: "warning" },
   not_known: { label: "Not known if filed", tone: "warning" },
 };
 
@@ -193,9 +195,19 @@ export const TaxReturnYear: React.FC<{ id: number; privacy: boolean }> = ({ id, 
           acknowledgment, and the lines below from the newest computation.
         </Callout>
       )}
+      {(row.status === "assumed" || row.status === "named") && (
+        <Callout tone="warning" title="Acknowledgment missing">
+          The computation&apos;s figures are taken as filed.
+        </Callout>
+      )}
+      {row.status === "which_not_known" && (
+        <Callout tone="warning" title="Acknowledgment missing, and it isn't known which version was filed">
+          The figures are from a computation that may not be the filed one. The ITR acknowledgment settles it.
+        </Callout>
+      )}
       {row.status === "not_known" && (
         <Callout tone="warning" title="Nothing here says this return was filed">
-          Add the ITR acknowledgment to be sure which figures were filed.
+          Add the ITR acknowledgment or the tax computation.
         </Callout>
       )}
       {data.notes.length > 0 && (

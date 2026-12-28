@@ -21,7 +21,9 @@ MATCHED = "matched"  # An acknowledgment has the same income, tax and refund.
 NAMED = "named"  # No acknowledgment, but a computation gives this return's number or day.
 DIFFERS = "differs"  # The acknowledgment has other figures than every computation held.
 NO_COMPUTATION = "no_computation"  # Only the acknowledgment is held.
-NOT_KNOWN = "not_known"  # Nothing held says which version, or whether any, was filed.
+ASSUMED = "assumed"  # No acknowledgment, and only one set of figures: taken as filed.
+WHICH_NOT_KNOWN = "which_not_known"  # No acknowledgment, and it may be another version.
+NOT_KNOWN = "not_known"  # No acknowledgment and no computation.
 
 _ROUNDING = Decimal(10)
 # Section 115BAC, the new regime, began with assessment year 2021-22.
@@ -73,7 +75,7 @@ class TaxYear:
             return "Another computation here uses the other regime."
         if self.status == DIFFERS:
             return "From a computation that isn't quite what was filed."
-        if self.status == NOT_KNOWN:
+        if self.status == WHICH_NOT_KNOWN:
             return "From a computation that may not be what was filed."
         return None
 
@@ -113,6 +115,12 @@ def _settle(year: TaxYear, following: list[SavedDocument]) -> None:
         return
     if papers:
         _settle_by_mentions(year, papers, following)
+        if year.status == NOT_KNOWN:
+            shown = year.computation
+            other = any(
+                p is not shown and shown and disagreements(shown.doc, p.doc) for p in papers
+            )
+            year.status = WHICH_NOT_KNOWN if other else ASSUMED
 
 
 def _settle_by_acknowledgment(
@@ -167,6 +175,7 @@ def _settle_by_mentions(
         year.computation, year.status = by_number[-1], NAMED
     elif number and any(p.doc.ack_number not in (None, number) for p in papers):
         # A later return than the one these computations name.
+        year.status = WHICH_NOT_KNOWN
         if revised:
             year.computation, year.status = revised[-1], NAMED
         year.notes.append("Its number isn't the first return's, so the return was revised.")

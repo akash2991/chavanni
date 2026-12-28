@@ -109,15 +109,37 @@ def test_without_an_acknowledgment_the_next_years_paper_tells(world: World) -> N
     )
     assert save(world, original)[0].status == "named"
     # Both held, and nothing says the revised one went in.
-    assert save(world, revised)[0].status == "not_known"
+    assert save(world, revised)[0].status == "which_not_known"
     later = files.computation(ASHA, NAME, year="2026-2027", header=[files.year_before(*SECOND)])
     year = save(world, later)[1]
     assert (year.status, year.filed_on) == ("named", date(2025, 12, 20))
     assert year.computation and year.computation.doc.revised
 
 
-def test_a_lone_computation_is_not_taken_as_filed(world: World) -> None:
-    assert save(world, files.computation(ASHA, NAME))[0].status == "not_known"
+def test_a_lone_computation_is_taken_as_filed_until_the_acknowledgment_is_here(world: World) -> None:
+    year = save(world, files.computation(ASHA, NAME))[0]
+    assert (year.status, year.regime_note()) == ("assumed", None)
+    assert "itr_v" in year.missing()
+    year = save(world, files.acknowledgment(ASHA, NAME))[0]
+    assert year.status == "matched" and "itr_v" not in year.missing()
+
+
+def test_a_reprint_with_the_same_figures_is_taken_as_filed(world: World) -> None:
+    again = files.computation(ASHA, NAME, printed="25.07.2025")
+    assert save(world, files.computation(ASHA, NAME), again)[0].status == "assumed"
+
+
+def test_a_computation_the_return_replaced_is_not_taken_as_filed(world: World) -> None:
+    original = files.computation(ASHA, NAME, header=[files.filed(*FIRST)])
+    later = files.computation(ASHA, NAME, year="2026-2027", header=[files.year_before(*SECOND)])
+    year = save(world, original, later)[1]
+    assert year.status == "which_not_known"
+    assert year.regime_note() == "From a computation that may not be what was filed."
+
+
+def test_without_return_papers_nothing_says_it_was_filed(world: World) -> None:
+    year = save(world, files.tis(ASHA, NAME, dividend="2,500", rent="2,40,000"))[0]
+    assert year.status == "not_known"
 
 
 NEW_REGIME = " [As per Section 115BAC (New Tax Regime)]"
@@ -146,7 +168,7 @@ def test_the_regime_says_when_it_is_not_sure_or_not_known(world: World) -> None:
     ensure_tax_docs_schema(world.conn)
     new = files.computation(ASHA, NAME, provisions=NEW_REGIME)
     filed = files.acknowledgment(ASHA, NAME, income="8,77,500")
-    assert note(new) == ("new", "From a computation that may not be what was filed.")
+    assert note(new) == ("new", "")
     assert note(new, filed) == ("new", "From a computation that isn't quite what was filed.")
     assert note(filed) == (None, "Needs the tax computation. The acknowledgment doesn't say.")
     assert note(files.computation(ASHA, NAME, provisions="")) == (

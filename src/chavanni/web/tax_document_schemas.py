@@ -7,7 +7,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-FiledStatus = Literal["matched", "named", "differs", "no_computation", "not_known"]
+FiledStatus = Literal[
+    "matched", "named", "differs", "no_computation", "assumed", "which_not_known", "not_known"
+]
 FigureState = Literal["listed", "not_listed", "no_paper", "not_reported"]
 
 
