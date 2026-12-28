@@ -33,7 +33,7 @@ NEVER = frozenset({
     cat.FAMILY, cat.REVERSED, cat.INVESTMENTS, cat.PROPERTY, cat.LENT, "tax", "cash", "card_payment", "bank_charges",
 })
 # Paid now and then to the same shops. They repeat only when the amount does too.
-CASUAL = frozenset({"food", "shopping", "transport", "travel", "medical", "gifts"})
+CASUAL = frozenset({"food", "shopping", "transport", "car", "travel", "medical", "gifts"})
 
 # A payment that failed is made again within this many days, sometimes with a small charge on top.
 RETRY_DAYS = 10

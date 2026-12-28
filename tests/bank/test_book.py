@@ -81,6 +81,8 @@ def test_account_numbers_are_not_saved(world: World) -> None:
     ("text", "out", "into", "category"),
     [
         (upi("UBER INDIA", "500000000001"), "150", "", "transport"),
+        (upi("MG MOTOR INDIA", "500000000001"), "5000", "", "car"),
+        (upi("CARGO MOTORS KUTCH P", "500000000001"), "3937", "", "car"),
         (upi("CITY HOSPITAL", "500000000001"), "5000", "", "medical"),
         (upi("NETFLIX", "500000000001"), "649", "", "entertainment"),
         (upi("SOMEBODY", "500000000001"), "999.99", "", "miscellaneous"),
