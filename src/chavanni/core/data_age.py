@@ -27,6 +27,7 @@ from decimal import Decimal
 from itertools import islice
 from typing import Any
 
+from chavanni.core.analytics.fund_types import fund_type
 from chavanni.core.analytics.holdings_split import holding_group
 from chavanni.core.analytics.summary import asset_label
 from chavanni.core.bank.broker_funds import load_broker_funds
@@ -457,6 +458,7 @@ def build_data_age(
     limits: Mapping[str, int],
     *,
     pan: str | None = None,
+    bucket: str | None = None,
     everyone: bool = False,
 ) -> DataAge:
     """The age of `holdings`, and of the bank accounts of `pan` or of everybody.
@@ -504,7 +506,9 @@ def build_data_age(
     for instrument_id, parts in rests_on.items():
         places = {at[s] for s in parts}
         out.holdings[instrument_id] = sorted(places)
-        groups[holding_group(ledger, wanted[instrument_id])] |= places
+        groups[holding_group(ledger, wanted[instrument_id], bucket)] |= places
+        if kind := fund_type(ledger, instrument_id):
+            groups[f"fund_type:{kind}"] |= places
         types[asset_label(ledger, wanted[instrument_id])] |= places
         for s in parts:
             if s.owner_id:

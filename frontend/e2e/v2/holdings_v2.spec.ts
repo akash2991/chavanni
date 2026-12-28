@@ -31,6 +31,25 @@ test("our Holdings works on a phone and a desktop, and gives way to the original
   await expectFiguresLineUp(page.getByRole("table", { name: "By asset type" }), ["Share", "Gain", "XIRR"]);
   await expectPrivacyHidesAmounts(page);
 
+  // Under the MFs filter, one card and one table follow the chosen fund type.
+  await page.getByRole("group", { name: "Asset type filter" }).getByRole("button", { name: "MFs" }).click();
+  await expect(page.getByRole("heading", { name: "By asset type" })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "All mutual funds" })).toBeVisible();
+  const types = page.getByRole("group", { name: "Fund type" });
+  await types.getByRole("button", { name: /^All/ }).focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect(types.getByRole("button", { name: /^Index/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { name: "Mutual funds: Index (1)" })).toBeVisible();
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(page.getByRole("group", { name: "Index", exact: true })).toContainText("% of mutual funds");
+    await addOverflowFailures(page, `Index funds at ${width}`, failures);
+    await addAxeFailures(page, `Index funds at ${width}`, failures);
+  }
+  expect(failures).toEqual([]);
+  await expectPrivacyHidesAmounts(page);
+
   await page.getByRole("tab", { name: /^Open lots/ }).click();
   await expect(page.getByRole("tab", { name: /^Open lots/ })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("button", { name: "Show original screen" }).click();

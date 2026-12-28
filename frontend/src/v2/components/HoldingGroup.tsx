@@ -22,7 +22,7 @@ import {
   type CellContext,
   type ColumnId,
 } from "./holdingColumns";
-import { groupTitleId, rowTotals, shortNames, sumKnown, type Group, type Row } from "./holdingFigures";
+import { groupTitleId, rowTotals, shortNames, sumKnown, type FundType, type Group, type Row } from "./holdingFigures";
 
 import { UpdatedOn } from "./UpdatedOn";
 
@@ -37,6 +37,10 @@ interface HoldingGroupProps {
   group: Group;
   /** Already searched, filtered and sorted. */
   rows: Row[];
+  /** The fund type these rows are limited to. */
+  only?: FundType | null;
+  /** Under the heading, above the rows. */
+  choice?: React.ReactNode;
   totalValue: number | null;
   /** The rate named at the top of the page. */
   pageRate: string | null;
@@ -91,7 +95,7 @@ const Title: React.FC<
       {h.full_name && <div className="text-xs text-ink-muted">{h.full_name}</div>}
       <div className="text-xs text-ink-muted">
         <span className="font-mono-code">{code(row, privacy)}</span>
-        {h.sub_category ? ` · ${h.sub_category}` : ""}
+        {(row.fundType?.label ?? h.sub_category) ? ` · ${row.fundType?.label ?? h.sub_category}` : ""}
         {owner && ` · ${owner}`}
         {row.manager && ` · Managed by ${row.manager}`}
       </div>
@@ -262,7 +266,8 @@ const PhoneHolding: React.FC<
 
 /** One asset type: a table on a wide screen, cards on a phone, and its subtotal. */
 export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
-  const { group, rows, totalValue, privacy, sort, onSort, openIds, onToggle, onSelectInstrument } = props;
+  const { group, rows, only, choice, totalValue, privacy, sort, onSort, openIds, onToggle, onSelectInstrument } = props;
+  const subtotalName = only ? `Subtotal: ${only.label}` : "Subtotal";
   const view = useCurrency();
   const columns = columnsOf(group.id);
   const totals = rowTotals(rows.map((r) => r.holding), view);
@@ -315,7 +320,8 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
     <section aria-label={group.label} className="space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <h2 id={groupTitleId(group.id)} tabIndex={-1} className="text-lg font-semibold tracking-tight">
-          {group.label} <span className="text-sm font-normal text-ink-muted">({rows.length})</span>
+          {group.label}
+          {only && `: ${only.label}`} <span className="text-sm font-normal text-ink-muted">({rows.length})</span>
         </h2>
         {group.prices_as_of && group.id !== "pms" && (
           <span className="text-sm text-ink-muted">
@@ -324,7 +330,10 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
         )}
       </div>
 
-      <Card className="hidden overflow-x-auto md:block" tabIndex={0} role="region" aria-label={`${group.label} table`}>
+      {choice}
+      {rows.length === 0 && <p className="text-base text-ink-muted">No {only?.label} funds match.</p>}
+
+      <Card className={`hidden overflow-x-auto ${rows.length > 0 ? "md:block" : ""}`} tabIndex={0} role="region" aria-label={`${group.label} table`}>
         <table className="cv-ledger-table" aria-label={group.label}>
           <thead>
             <tr>
@@ -407,7 +416,7 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
           </tbody>
           <tfoot>
             <tr>
-              <td>Subtotal</td>
+              <td>{subtotalName}</td>
               {columns.map((column) => (
                 <td key={column} className="num">
                   {subtotal(column, true)}
@@ -418,7 +427,7 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
         </table>
       </Card>
 
-      <div className="space-y-2 md:hidden" data-testid="holding-cards">
+      <div className={rows.length > 0 ? "space-y-2 md:hidden" : "hidden"} data-testid="holding-cards">
         <Card className="divide-y divide-rule">
           {rows.map((row) => (
             <PhoneHolding key={row.holding.instrument_id} row={row} {...props}>
@@ -438,7 +447,7 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
           ))}
         </Card>
         <Card className="space-y-1 bg-surface-sunken p-3">
-          <div className="text-sm font-semibold">{group.label}: subtotal</div>
+          <div className="text-sm font-semibold">{group.label}: {only && `${only.label}, `}subtotal</div>
           <Fields columns={columns} group={group} render={(c) => subtotal(c, false)} />
         </Card>
       </div>

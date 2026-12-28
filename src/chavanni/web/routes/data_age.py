@@ -47,7 +47,7 @@ class DataAgeResponse(BaseModel):
     as_of: str
     sources: list[DataSourceDto] = Field(description="Those without a day first, then oldest first.")
     holdings: dict[str, DataAgeDto] = Field(description="By instrument ID.")
-    groups: dict[str, DataAgeDto] = Field(description="By `group_id` on Holdings.")
+    groups: dict[str, DataAgeDto] = Field(description="By group `id` on Holdings, and by `fund_type:<id>` for a fund type.")
     asset_types: dict[str, DataAgeDto] = Field(description="By label in `allocation_rows`.")
     people: dict[str, DataAgeDto] = Field(description="By `pan_id`. Holdings only; bank accounts have their own dates.")
     bank_accounts: dict[str, DataAgeDto] = Field(description="By bank account ID.")
@@ -70,7 +70,7 @@ def get_data_age(
     def build() -> DataAge:
         return build_data_age(
             conn, ledger, cache.replay(ledger), _scope_holdings(cache, ledger, pan, bucket),
-            limits, pan=pan, everyone=True,
+            limits, pan=pan, bucket=bucket, everyone=True,
         )
 
     def key() -> tuple[object, ...]:

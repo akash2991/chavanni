@@ -5,9 +5,13 @@ import { holdingTotals, type HoldingsTotals } from "../../lib/holdingsTotals";
 export type Holding = components["schemas"]["HoldingDto"];
 export type Person = components["schemas"]["HoldingPersonDto"];
 export type Deposit = components["schemas"]["DepositFiguresDto"];
+export type FundType = components["schemas"]["FundTypeDto"];
 export type Xirr = components["schemas"]["ReturnDto"];
 /** `xirr` is null for holdings the server hasn't grouped yet. */
 export type Group = Omit<components["schemas"]["HoldingGroupDto"], "xirr"> & { xirr: Xirr | null };
+/** The fund type that is on. `ALL_FUNDS` shows every fund. */
+export const ALL_FUNDS = "all";
+export const FUNDS_GROUP = "mutual_funds";
 export const groupTitleId = (groupId: string) => `holdings-${groupId}`;
 
 /** A holding with what `/api/holdings-v2` adds to it. */
@@ -19,6 +23,8 @@ export interface Row {
   gaps: Record<string, string>;
   /** Who runs a PMS account. */
   manager?: string | null;
+  /** What kind of mutual fund it is; null for anything else. */
+  fundType?: FundType | null;
 }
 
 /** The amounts a holding and one person's part of it both have. */

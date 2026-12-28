@@ -493,7 +493,7 @@ class Instrument:
         return ek == "etf" or (ek == "equity" and foreign and company_share_answer(self.metadata) is False)
 
     @property
-    def _official_name(self) -> str | None:
+    def official_name(self) -> str | None:
         """AMFI's own scheme name, which the price feed saves beside the imported one."""
         official = self.metadata.get("amfi_name") if isinstance(self.metadata, dict) else None
         return official if isinstance(official, str) and official.strip() else None
@@ -511,7 +511,7 @@ class Instrument:
         return metal_held(
             kind=self._bucket_kind,
             name=self.name,
-            official_name=self._official_name,
+            official_name=self.official_name,
             category=self.category,
             sub_category=self.sub_category,
             ticker=self.ticker,
@@ -547,7 +547,7 @@ class Instrument:
         """The scheme's own name, when `display_name` is only a symbol."""
         if self.display_name == self.name:
             return None
-        return re.sub(r"\s*-\s*Direct Plan\b.*", "", self._official_name or "") or self.name
+        return re.sub(r"\s*-\s*Direct Plan\b.*", "", self.official_name or "") or self.name
 
     @property
     def bucket(self) -> str:

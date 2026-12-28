@@ -16,7 +16,7 @@ type Totals = ReturnType<typeof rowTotals>;
 type HoldingsSummary = components["schemas"]["HoldingsSummaryResponse"];
 type GroupRows = { group: Group; rows: Row[] };
 
-const moneyIn = (totals: Totals, privacy: boolean) => ({
+export const moneyIn = (totals: Totals, privacy: boolean) => ({
   currency: totals.currency,
   decimals: totals.currency === "INR" ? 0 : 2,
   privacy,
@@ -128,6 +128,52 @@ const GroupName: React.FC<{ group: Group; at: number }> = ({ group, at }) => (
   </span>
 );
 
+const Gain: React.FC<{ totals: Totals; privacy: boolean; inColumn?: boolean }> = ({
+  totals,
+  privacy,
+  inColumn = false,
+}) => (
+  <Money
+    value={totals.gain}
+    pct={totals.gainPct}
+    signed
+    showArrow
+    inColumn={inColumn}
+    wrapPct={!inColumn}
+    {...moneyIn(totals, privacy)}
+  />
+);
+
+/** The plain part of a type's card: its gain, return, how many holdings and how old the data is. */
+export const TypeFigures: React.FC<{
+  totals: Totals;
+  xirr: Xirr | null;
+  count: number;
+  /** Its key in the `groups` of `/api/data-age`. */
+  ageId: string;
+  subject: string;
+  privacy: boolean;
+}> = ({ totals, xirr, count, ageId, subject, privacy }) => (
+  <>
+    <dl className="flex flex-wrap justify-between gap-x-4 gap-y-1 pt-1 text-sm">
+      <Fact name="Gain">
+        <Gain totals={totals} privacy={privacy} />
+      </Fact>
+      <Fact name="XIRR">
+        <Rate xirr={xirr} />
+      </Fact>
+    </dl>
+    <p className="text-xs text-ink-muted">
+      {count} {count === 1 ? "holding" : "holdings"}
+      {xirr && xirr.left_out_count > 0 && `, ${xirr.left_out_count} not in XIRR`}
+    </p>
+    <UpdatedOn of="groups" id={ageId} subject={subject} />
+    {xirr?.multi_root_warning && (
+      <p className="text-xs text-warning">More than one XIRR fits, so don&apos;t rely on it</p>
+    )}
+  </>
+);
+
 /** A card for each asset type, in the order of the tables below. */
 export const GroupCards: React.FC<{ groups: GroupRows[]; totalValue: number | null; privacy: boolean }> = ({
   groups,
@@ -146,17 +192,6 @@ export const GroupCards: React.FC<{ groups: GroupRows[]; totalValue: number | nu
     };
   });
   const shareText = (share: number | null) => (share === null ? "—" : `${share.toFixed(1)}%`);
-  const gain = (totals: Totals, inColumn: boolean) => (
-    <Money
-      value={totals.gain}
-      pct={totals.gainPct}
-      signed
-      showArrow
-      inColumn={inColumn}
-      wrapPct={!inColumn}
-      {...moneyIn(totals, privacy)}
-    />
-  );
   return (
     <CardsOrTable
       title="By asset type"
@@ -183,7 +218,7 @@ export const GroupCards: React.FC<{ groups: GroupRows[]; totalValue: number | nu
                     <Money value={totals.netWorth} {...moneyIn(totals, privacy)} />
                   </td>
                   <td className="num">{shareText(share)}</td>
-                  <td className="num">{gain(totals, true)}</td>
+                  <td className="num"><Gain totals={totals} privacy={privacy} inColumn /></td>
                   <td className="num">
                     <Rate xirr={group.xirr} inColumn />
                   </td>
@@ -209,20 +244,14 @@ export const GroupCards: React.FC<{ groups: GroupRows[]; totalValue: number | nu
               }
             >
               {share !== null && <ShareBar pct={share} className={chartSwatches[i % chartSwatches.length]} />}
-              <dl className="flex flex-wrap justify-between gap-x-4 gap-y-1 pt-1 text-sm">
-                <Fact name="Gain">{gain(totals, false)}</Fact>
-                <Fact name="XIRR">
-                  <Rate xirr={group.xirr} />
-                </Fact>
-              </dl>
-              <p className="text-xs text-ink-muted">
-                {count} {count === 1 ? "holding" : "holdings"}
-                {group.xirr && group.xirr.left_out_count > 0 && `, ${group.xirr.left_out_count} not in XIRR`}
-              </p>
-              <UpdatedOn of="groups" id={group.id} subject={group.label} />
-              {group.xirr?.multi_root_warning && (
-                <p className="text-xs text-warning">More than one XIRR fits, so don&apos;t rely on it</p>
-              )}
+              <TypeFigures
+                totals={totals}
+                xirr={group.xirr}
+                count={count}
+                ageId={group.id}
+                subject={group.label}
+                privacy={privacy}
+              />
             </FigureCard>
           </li>
         ))}

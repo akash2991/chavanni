@@ -7,6 +7,8 @@ from decimal import Decimal
 
 from chavanni.core.ledger.models import HUNDRED, ZERO, HoldingSummary, Ledger, classify_asset_label
 
+LIQUID_FUNDS_LABEL = "Liquid & Money Market MFs"
+DEBT_FUNDS_LABEL = "Debt MFs"
 # A metal fund is also under Mutual funds or ETFs, which can happen to be narrower.
 _METAL_FILTERS = {"Gold": "gold", "Silver": "silver", "Gold & Silver": "metals"}
 

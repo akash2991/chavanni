@@ -6,13 +6,11 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from chavanni.core.analytics.summary import asset_label
+from chavanni.core.analytics.summary import LIQUID_FUNDS_LABEL, asset_label
 from chavanni.core.bank.balances import BankBalance
 from chavanni.core.bank.money import bank_total
 from chavanni.core.ledger.models import ZERO, HoldingSummary, Ledger
 from chavanni.core.rounding import to_paisa
-
-LIQUID_FUNDS_LABEL = "Liquid & Money Market MFs"
 
 
 @dataclass(frozen=True, slots=True)

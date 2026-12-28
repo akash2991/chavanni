@@ -1,8 +1,9 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
 import { CurrencyContext, type CurrencyView } from "../lib/currency";
-import type { Group, Holding, Person } from "./holdingFigures";
+import type { FundType, Group, Holding, Person } from "./holdingFigures";
 import { Positions } from "./Positions";
 
 const EXACT = { state: "exact", label: "Exact", reasons: [] };
@@ -61,7 +62,7 @@ const RAVI = part("Ravi Sample", {
 });
 
 const row = (id: number, people: Person[], over = {}) => ({
-  instrument_id: id, has_units: true, units: "10.00000000", deposit: null, manager: null, people, gaps: {}, ...over,
+  instrument_id: id, has_units: true, units: "10.00000000", deposit: null, manager: null, fund_type: null, people, gaps: {}, ...over,
 });
 const TERMS = { rate_pct: "7.1", maturity_date: "2030-01-31", principal: "10000.00", interest: "355.50" };
 const XIRR = { pct: "12.5", annualised: true, multi_root_warning: false, left_out_count: 0 };
@@ -83,27 +84,34 @@ const onSelect = vi.fn();
 async function show(
   options: {
     holdings?: Holding[]; groups?: Group[]; view?: CurrencyView; privacy?: boolean; panId?: string;
+    types?: FundType[]; bucket?: string;
   } = {}
 ) {
   const { holdings = [US, FUND, DEPOSIT], groups = GROUPS, view = VIEWS.original } = options;
-  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ groups, xirr: { ...XIRR, pct: "9.9", left_out_count: 1 } }))));
-  const result = render(
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ groups, fund_types: options.types ?? [], xirr: { ...XIRR, pct: "9.9", left_out_count: 1 } }))));
+  const Page = () => {
+    const [fundType, setFundType] = useState("all");
+    return (
     <CurrencyContext.Provider value={view}>
       <Positions
         holdings={holdings}
         unmatchedSales={[]}
         panId={options.panId ?? ""}
-        bucket="all"
+        bucket={options.bucket ?? "all"}
         privacy={options.privacy ?? false}
         summary={null as components["schemas"]["HoldingsSummaryResponse"] | null}
         ownerByAccount={new Map()}
         filter="all"
         onFilter={vi.fn()}
+        fundType={fundType}
+        onFundType={setFundType}
         selectedInstrumentId={null}
         onSelectInstrument={onSelect}
       />
     </CurrencyContext.Provider>
-  );
+    );
+  };
+  const result = render(<Page />);
   await screen.findByRole("table", { name: groups[0].label });
   return result;
 }
@@ -297,5 +305,77 @@ describe("Positions", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Search holdings" }), { target: { value: "flexi" } });
     expect(screen.queryByRole("table", { name: "US stocks & ETFs" })).toBeNull();
     expect(screen.getByText("1 of 3 shown")).toBeTruthy();
+  });
+
+  describe("with several types of fund", () => {
+    const fund = (id: number, name: string, value: string, gain: string) =>
+      holding({
+        instrument_id: id, name, kind: "mutual_fund", market_value: value, unrealized_gain: gain,
+        cost_basis: String(Number(value) - Number(gain)),
+      });
+    const INDEX = fund(11, "Sample Nifty Fund", "6000.00", "1000.00");
+    const INDEX_TWO = fund(12, "Sample Next Fund", "1500.00", "-500.00");
+    const GOLD = fund(13, "Sample Gold Fund", "2500.00", "500.00");
+    const types: FundType[] = [
+      { id: "index", label: "Index", count: 2, xirr: { ...XIRR, pct: "7.7" } },
+      { id: "gold_silver", label: "Gold & silver", count: 1, xirr: { ...XIRR, pct: "21.0" } },
+    ];
+    const fundRows = [
+      row(11, [], { fund_type: "index" }), row(12, [], { fund_type: "index" }), row(13, [], { fund_type: "gold_silver" }),
+    ];
+    const funds = { ...GROUPS[1], rows: fundRows };
+    const options = { holdings: [INDEX, INDEX_TWO, GOLD], groups: [funds], types, bucket: "mutual_funds" };
+    const choice = (name: string) =>
+      within(screen.getByRole("group", { name: "Fund type" })).getByRole("button", { name });
+
+    it("has one card for all funds, which follows the chosen type", async () => {
+      await show(options);
+      expect(screen.queryByRole("heading", { name: "By asset type" })).toBeNull();
+      const all = card("All mutual funds").textContent;
+      for (const text of ["₹10,000", "+₹1,000", "−3.0% p.a.", "3 holdings"]) expect(all).toContain(text);
+      expect(all).not.toContain("100.0%");
+      expect(choice("All 3").getAttribute("aria-pressed")).toBe("true");
+      fireEvent.click(choice("Index 2"));
+      const index = card("Index").textContent;
+      for (const text of ["₹7,500", "75.0% of mutual funds", "+₹500", "+7.7% p.a.", "2 holdings"]) {
+        expect(index).toContain(text);
+      }
+      expect(screen.getByRole("heading", { name: "Mutual funds: Index (2)" })).toBeTruthy();
+      expect(screen.getByText("2 of 3 shown")).toBeTruthy();
+      const subtotal = cells(within(table("Mutual funds")).getByRole("row", { name: /^Subtotal/ }));
+      expect(subtotal[0]).toBe("Subtotal: Index");
+      expect(subtotal).toContain("₹7,500");
+      expect(within(table("Mutual funds")).queryByText("Sample Gold Fund")).toBeNull();
+      fireEvent.click(choice("All 3"));
+      expect(within(table("Mutual funds")).getByText("Sample Gold Fund")).toBeTruthy();
+    });
+
+    it("keeps the choice in reach when a search matches nothing of that type", async () => {
+      await show(options);
+      fireEvent.click(choice("Index 2"));
+      fireEvent.change(screen.getByRole("textbox", { name: "Search holdings" }), { target: { value: "gold" } });
+      expect(screen.getByText("No Index funds match.")).toBeTruthy();
+      expect(card("Index").textContent).toContain("₹7,500");
+      fireEvent.click(choice("All 3"));
+      expect(within(table("Mutual funds")).getByText("Sample Gold Fund")).toBeTruthy();
+    });
+
+    it("says where gold funds are when they have a group of their own", async () => {
+      const metals = { ...US_GROUP, id: "metals", label: "Gold & silver", rows: [fundRows[2]] };
+      const other = row(2, [], { fund_type: "elss" });
+      await show({
+        holdings: [INDEX, FUND, GOLD],
+        groups: [{ ...funds, rows: [fundRows[0], other] }, metals],
+        types: [types[0], { ...types[0], id: "elss", label: "ELSS (tax saver)", count: 1 }, types[1]],
+      });
+      expect(within(screen.getByRole("group", { name: "Fund type" })).queryByRole("button", { name: /Gold/ })).toBeNull();
+      expect(screen.getByText("1 more fund is under Gold & silver")).toBeTruthy();
+      expect(screen.queryByRole("group", { name: "All mutual funds" })).toBeNull();
+    });
+
+    it("has no choice when only one type is held", async () => {
+      await show({ ...options, holdings: [INDEX], groups: [{ ...funds, rows: [fundRows[0]] }], types: [types[0]] });
+      expect(screen.queryByRole("group", { name: "Fund type" })).toBeNull();
+    });
   });
 });
