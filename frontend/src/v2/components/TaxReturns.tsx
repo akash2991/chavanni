@@ -1,16 +1,18 @@
 import React, { useState } from "react";
 import type { components } from "../../api/schema";
 import { Money } from "../../components/money/Money";
-import { Badge, Button, Callout, Card } from "../../components/ui";
+import { Badge, Button, Callout, Card, Select } from "../../components/ui";
 import { useLoaded } from "../hooks/useLoaded";
 import { formatDayMonth } from "../../lib/istDate";
 import { maskPanText } from "../../lib/pan";
 import { Fact } from "./FigureCard";
-import { FiledBadge, regimeName, TaxReturnYear } from "./TaxReturnYear";
+import { ListBadge, regimeName, TaxReturnYear } from "./TaxReturnYear";
 
 type TaxReturnsResponse = components["schemas"]["TaxReturnsResponse"];
 type Owner = components["schemas"]["TaxReturnOwnerDto"];
 type Row = components["schemas"]["TaxReturnRowDto"];
+
+const ALL_YEARS = "all";
 
 const RefundOrPayable: React.FC<{ row: Row; privacy: boolean }> = ({ row, privacy }) => {
   if (row.refund !== null) return <Money value={row.refund} privacy={privacy} keepCurrency />;
@@ -57,7 +59,7 @@ const YearCard: React.FC<{ row: Row; label: string; privacy: boolean; onOpen: (i
   <li className="space-y-1.5 border-t border-rule px-3 py-2.5 text-sm first:border-t-0">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <OpenYear row={row} label={label} onOpen={onOpen} />
-      <FiledBadge row={row} />
+      <ListBadge row={row} />
     </div>
     <p>
       Regime: <strong>{regimeName(row)}</strong>
@@ -116,8 +118,8 @@ const OwnerYears: React.FC<{ owner: Owner; privacy: boolean; onOpen: (id: number
                   <OpenYear row={row} label={label} onOpen={onOpen} />
                 </td>
                 <td className="min-w-[180px]">
-                  <FiledBadge row={row} />
-                  <div className="text-xs text-ink-muted">{filedText(row)}</div>
+                  <ListBadge row={row} />
+                  <div className="text-xs text-ink-muted">{filedText(row) || "—"}</div>
                 </td>
                 <td className="min-w-[110px]">
                   {regimeName(row)}
@@ -154,7 +156,14 @@ export const TaxReturns: React.FC<{
 }> = ({ panId, privacy }) => {
   const { data, failed, retry } = useLoaded<TaxReturnsResponse>("/api/tax-returns", null);
   const [openId, setOpenId] = useState<number | null>(null);
+  const [chosenYear, setYear] = useState(ALL_YEARS);
   const owners = (data?.owners ?? []).filter((o) => !panId || o.pan_id === panId);
+  const years = [...new Set(owners.flatMap((o) => o.years.map((y) => y.financial_year)))].sort().reverse();
+  // The choice is kept while another person, without a return for that year, is on screen.
+  const year = years.includes(chosenYear) ? chosenYear : ALL_YEARS;
+  const listed = owners
+    .map((o) => ({ ...o, years: o.years.filter((y) => year === ALL_YEARS || y.financial_year === year) }))
+    .filter((o) => year === ALL_YEARS || o.years.length > 0);
   const open = owners.some((o) => o.years.some((y) => y.id === openId)) ? openId : null;
 
   return (
@@ -187,14 +196,29 @@ export const TaxReturns: React.FC<{
           <TaxReturnYear key={open} id={open} privacy={privacy} />
         </>
       ) : (
-        owners.map((owner) => (
-          <OwnerYears
-            key={owner.pan_id ?? owner.label}
-            owner={owner}
-            privacy={privacy}
-            onOpen={setOpenId}
-          />
-        ))
+        <>
+          {years.length > 1 && (
+            <div className="w-52">
+              <Select
+                label="Financial Year"
+                value={year}
+                onValueChange={setYear}
+                options={[
+                  { value: ALL_YEARS, label: "All years" },
+                  ...years.map((fy) => ({ value: fy, label: `FY ${fy} (Apr–Mar)` })),
+                ]}
+              />
+            </div>
+          )}
+          {listed.map((owner) => (
+            <OwnerYears
+              key={owner.pan_id ?? owner.label}
+              owner={owner}
+              privacy={privacy}
+              onOpen={setOpenId}
+            />
+          ))}
+        </>
       )}
       <p className="text-sm text-ink-muted">
         This compares documents. It isn&apos;t tax advice: ask your CA about any difference.
