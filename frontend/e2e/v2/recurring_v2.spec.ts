@@ -23,7 +23,7 @@ test("it fits a phone and a desktop, and passes the accessibility checks", async
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`${server.url}/recurring`);
       await expect(page.getByRole("heading", { name: "Must pay" })).toBeVisible();
-      await page.getByRole("button", { name: /^Show details: Sample Landlord/ }).click();
+      await page.getByRole("button", { name: /^Details: Sample Landlord/ }).click();
       await addOverflowFailures(page, what, failures);
       await addAxeFailures(page, what, failures);
     }
@@ -33,11 +33,11 @@ test("it fits a phone and a desktop, and passes the accessibility checks", async
 
 test("an EMI to an own account is counted with the keyboard, and undone", async ({ page }) => {
   await page.goto(`${server.url}/recurring`);
-  const yes = page.getByRole("button", { name: /^Count To Aarav.* as Loan EMI/ });
+  const yes = page.getByRole("button", { name: /^Yes, count it: To Aarav.* as Loan EMI/ });
   await yes.focus();
   await page.keyboard.press("Enter");
   await expect(yes).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /^Show details: To Aarav/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Details: To Aarav/ })).toBeVisible();
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(yes).toBeVisible();
 });

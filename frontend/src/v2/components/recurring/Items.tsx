@@ -51,9 +51,11 @@ const Dates: React.FC<{ item: RecurringItem; privacy: boolean }> = ({ item, priv
       </p>
     )}
     {item.standing === "missed" && (
-      <Badge tone="warning">
-        Expected{item.next_expected && ` ${formatDayMonth(item.next_expected)}`}, not seen
-      </Badge>
+      <p>
+        <Badge tone="warning">
+          Expected{item.next_expected && ` ${formatDayMonth(item.next_expected)}`}, not seen
+        </Badge>
+      </p>
     )}
     {item.standing === "no_statement" && (
       <p className="text-sm text-warning">
@@ -84,7 +86,7 @@ const ItemCard: React.FC<{ item: RecurringItem; privacy: boolean; decisions: Dec
     >
       <Dates item={item} privacy={privacy} />
       {children}
-      <Button variant="link" size="sm" aria-expanded={open} aria-label={`${open ? "Hide" : "Show"} details: ${name}`} onClick={() => setOpen(!open)}>
+      <Button variant="link" size="sm" aria-expanded={open} aria-label={`${open ? "Hide details" : "Details"}: ${name}`} onClick={() => setOpen(!open)}>
         {open ? "Hide details" : "Details"}
       </Button>
       {open && (
@@ -137,7 +139,7 @@ export const Maybe: React.FC<{ items: RecurringItem[]; privacy: boolean; decisio
               <Button
                 size="sm"
                 disabled={decisions.busy}
-                aria-label={`Count ${itemName(i, privacy)} as ${groupLabel(i.group)}, ${per(i.every)}`}
+                aria-label={`Yes, count it: ${itemName(i, privacy)} as ${groupLabel(i.group)}, ${per(i.every)}`}
                 onClick={() =>
                   void decisions.answerRecurring(
                     { txn_id: i.id, kind: i.group, every: i.every }, `Counted under ${groupLabel(i.group)}.`
@@ -150,7 +152,7 @@ export const Maybe: React.FC<{ items: RecurringItem[]; privacy: boolean; decisio
                 size="sm"
                 variant="ghost"
                 disabled={decisions.busy}
-                aria-label={`${itemName(i, privacy)} isn't recurring`}
+                aria-label={`No, not recurring: ${itemName(i, privacy)}`}
                 onClick={() =>
                   void decisions.answerRecurring(
                     { txn_id: i.id, kind: "not_recurring" }, "Not counted as recurring."

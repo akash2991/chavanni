@@ -57,7 +57,7 @@ _BRANDS = (
     (_re(r"STAR ?HEALT"), "Star Health"),
     (_re(r"NIVA ?BUPA"), "Niva Bupa"),
     (_re(r"CARE ?HEALTH"), "Care Health"),
-    (_re(r"\bLIC\b|LICPGI|LIC[ ._]?BILL|\bLIC_|LIFEINCORP|\bLIFE INS"), "LIC"),
+    (_re(r"\bLIC\b|LICPGI|LIC[ ._]?BILL|\bLIC_|LIFEINCORP|\bLIFE INS\w* CORP|(?:^|[-/*])LIFE INS"), "LIC"),
 )
 _SERVICES = (
     (_re(r"AIRTEL|\bBHARTI AIR"), "Airtel"),

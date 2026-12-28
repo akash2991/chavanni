@@ -294,6 +294,9 @@ def _of_payee(paid: list[Paid], book: BankBook, today: date) -> list[_Series]:
     if who.is_grocer(paid[-1]):
         often = _often(paid, group, book, today)
         return [often or _Series(paid, group, _NO, None)]
+    if group == who.BILLS and len(paid) >= 3 and not _steady(paid) and (every := _every([p.txn.posted for p in paid])):
+        # One bill whose amount changes. Months that happen to cost the same aren't another one.
+        return [_Series(paid, group, _SURE, every)]
     low, high = _LIMITS.get(group, _USUAL_LIMITS)
     recent = [p for p in paid if (paid[-1].txn.posted - p.txn.posted).days <= YEARLY.days]
     crowded = group in (who.HELP, who.OTHER) and len(recent) > 2 * len(_by_month(recent))

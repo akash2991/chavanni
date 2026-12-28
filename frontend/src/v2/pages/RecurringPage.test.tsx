@@ -76,7 +76,7 @@ describe("RecurringPage", () => {
   it("counts an offered payment when told to", async () => {
     serve(report({ maybe: [item({ id: 9, name: "To Asha", group: "loan", why: "own_account" })] }));
     show();
-    fireEvent.click(await screen.findByRole("button", { name: /^Count To Asha as Loan EMI/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Yes, count it: To Asha as Loan EMI/ }));
     await waitFor(() => expect(sent).toEqual([
       { url: "/api/bank/recurring", body: { txn_id: 9, kind: "loan", every: "monthly" } },
     ]));
@@ -86,7 +86,7 @@ describe("RecurringPage", () => {
   it("hides amounts, payees and account digits in privacy mode", async () => {
     serve(report());
     const { container } = show(true);
-    const details = await screen.findByRole("button", { name: /^Show details/ });
+    const details = await screen.findByRole("button", { name: /^Details/ });
     fireEvent.click(details);
     expect(within(container).queryByText(/Landlord|30,000|1111/)).toBeNull();
     expect(container.innerHTML).not.toMatch(/Landlord|1111/);

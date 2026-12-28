@@ -116,6 +116,13 @@ def test_a_bill_that_changes_costs_its_average(world: World) -> None:
     assert item.amount == item.average
 
 
+def test_a_changing_bill_is_one_item_even_when_some_months_cost_the_same(world: World) -> None:
+    amounts = ["1200", "1570", "1940"] * 4
+    bank(world, [out(f"{m}-12", upi("BESCOM", i), a) for i, (m, a) in enumerate(zip(months(1, 12), amounts, strict=True))])
+    item = only(found(world).items)
+    assert (item.every.key, item.average, len(item.payments)) == ("monthly", Decimal(1570), 12)
+
+
 def test_what_is_not_an_expense_is_never_recurring(world: World) -> None:
     rows = []
     for i, m in enumerate(months(1, 12)):

@@ -56,11 +56,15 @@ def meera(months: list[str]) -> list[Row]:
         rows.append(out(f"{m}-09", f"WDL TFR UPI/DR/{600000000000 + i}/SAMPLE FLOWERS/UTIB/sampleflowers@ybl/UPI", 1500))
         if i < MONTHS - 2:
             rows.append(out(f"{m}-04", f"WDL TFR UPI/DR/{610000000000 + i}/AIRTEL/UTIB/airtel@ybl/UPI", 999))
-    return rows
+    return sorted(rows, key=lambda r: r[0])
+
+
+def so_far(rows: list[Row]) -> list[Row]:
+    return [r for r in rows if r[0] <= today_ist().isoformat()]
 
 
 def main() -> None:
-    months = [f"{add_months(month_start(today_ist()), n - MONTHS):%Y-%m}" for n in range(MONTHS)]
+    months = [f"{add_months(month_start(today_ist()), n - MONTHS):%Y-%m}" for n in range(MONTHS + 1)]
     start, end = f"{months[0]}-01", today_ist().isoformat()
     cfg = Config.load()
     conn = connect_rw(cfg.db_path)
@@ -69,8 +73,8 @@ def main() -> None:
         conn.execute("UPDATE pans SET label = 'Aarav' WHERE pan = 'ABCDE1234F'")
         conn.execute("UPDATE pans SET label = 'Meera' WHERE pan = 'FGHIJ5678K'")
         files: list[tuple[str, Cells]] = [
-            ("aarav-year.xlsx", hdfc_cells(aarav(months), opening="900000", start=start, end=end, holder="MR AARAV SAMPLE")),
-            ("meera-year.xlsx", sbi_cells(meera(months), opening="90000", start=start, end=end, holder="MRS MEERA SAMPLE")),
+            ("aarav-year.xlsx", hdfc_cells(so_far(aarav(months)), opening="900000", start=start, end=end, holder="MR AARAV SAMPLE")),
+            ("meera-year.xlsx", sbi_cells(so_far(meera(months)), opening="90000", start=start, end=end, holder="MRS MEERA SAMPLE")),
         ]
         for name, cells in files:
             raw = xlsx(cells)
