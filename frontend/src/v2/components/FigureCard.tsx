@@ -51,6 +51,14 @@ export const FigureCard: React.FC<{
   );
 };
 
+/** A short word above its figure, for the plain part of a card. */
+export const Fact: React.FC<{ name: string; children: React.ReactNode }> = ({ name, children }) => (
+  <div className="min-w-0">
+    <dt className="text-xs text-ink-muted">{name}</dt>
+    <dd className="tabular-nums">{children}</dd>
+  </div>
+);
+
 /** A section that is drawn as cards, with every figure one press away as a table. */
 export const CardsOrTable: React.FC<{
   title: string;

@@ -64,14 +64,16 @@ const row = (id: number, people: Person[], over = {}) => ({
   instrument_id: id, has_units: true, units: "10.00000000", deposit: null, people, gaps: {}, ...over,
 });
 const TERMS = { rate_pct: "7.1", maturity_date: "2030-01-31", principal: "10000.00", interest: "355.50" };
+const XIRR = { pct: "12.5", annualised: true, multi_root_warning: false, left_out_count: 0 };
 const US_GROUP: Group = {
+  xirr: XIRR,
   id: "us_stocks", label: "US stocks & ETFs", prices_as_of: "2026-12-24", rows: [row(1, [ASHA, RAVI])],
 };
 const GROUPS: Group[] = [
   US_GROUP,
-  { id: "mutual_funds", label: "Mutual funds", prices_as_of: "2026-12-24", rows: [row(2, [part("Asha Sample", {})])] },
+  { xirr: { ...XIRR, pct: "-3.0" }, id: "mutual_funds", label: "Mutual funds", prices_as_of: "2026-12-24", rows: [row(2, [part("Asha Sample", {})])] },
   {
-    id: "fixed_deposits", label: "Fixed deposits", prices_as_of: null,
+    xirr: { ...XIRR, pct: null, left_out_count: 1 }, id: "fixed_deposits", label: "Fixed deposits", prices_as_of: null,
     rows: [row(3, [part("Ravi Sample", { deposit: TERMS })], { has_units: false, deposit: TERMS })],
   },
 ];
@@ -84,7 +86,7 @@ async function show(
   } = {}
 ) {
   const { holdings = [US, FUND, DEPOSIT], groups = GROUPS, view = VIEWS.original } = options;
-  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ groups }))));
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ groups, xirr: { ...XIRR, pct: "9.9", left_out_count: 1 } }))));
   const result = render(
     <CurrencyContext.Provider value={view}>
       <Positions
@@ -107,6 +109,7 @@ async function show(
 }
 
 const table = (name: string) => screen.getByRole("table", { name });
+const card = (name: string) => screen.getByRole("group", { name });
 const headings = (name: string) =>
   within(table(name)).getAllByRole("columnheader").map((h) => h.textContent);
 const cells = (el: HTMLElement) => within(el).getAllByRole("cell").map((c) => c.textContent);
@@ -140,6 +143,29 @@ describe("Positions", () => {
     }
   });
 
+  it("has a card per asset type, with the server's return, that goes to its holdings", async () => {
+    await show();
+    expect(card("XIRR").textContent).toContain("+9.9% p.a.");
+    expect(card("XIRR").textContent).toContain("1 holding left out");
+    const us = card("US stocks & ETFs");
+    for (const text of ["$1,500.00", "90.1%", "+$500.00", "+12.5% p.a.", "1 holding"]) {
+      expect(us.textContent).toContain(text);
+    }
+    expect(card("Fixed deposits").textContent).toContain("XIRR—");
+    expect(card("Fixed deposits").textContent).toContain("1 not in XIRR");
+    fireEvent.click(within(us).getByRole("button", { name: /go to its holdings/ }));
+    expect(document.activeElement?.textContent).toBe("US stocks & ETFs (1)");
+    fireEvent.click(screen.getByRole("button", { name: "Show as table: By asset type" }));
+    expect(cells(within(table("By asset type")).getByRole("row", { name: /^Mutual funds/ }))).toEqual([
+      "Mutual funds", "₹4,500", "3.0%", "▼ −₹500 −10.0%", "▼ −3.0% p.a.",
+    ]);
+  });
+
+  it("has no card per asset type when there is only one", async () => {
+    await show({ holdings: [US], groups: [US_GROUP] });
+    expect(screen.queryByRole("heading", { name: "By asset type" })).toBeNull();
+  });
+
   it("names a single holder without a button, and nobody when one person is chosen", async () => {
     await show();
     const funds = table("Mutual funds");
@@ -168,7 +194,7 @@ describe("Positions", () => {
     expect(us.textContent).toContain(value);
     expect(us.textContent).toContain(pct);
     expect(us.textContent).not.toMatch(never);
-    expect(container.querySelector("dl")?.textContent).toContain(`Value${total}`);
+    expect(card("Value").textContent).toContain(total);
     // The rate and its date are said once, not on every row.
     expect(container.textContent!.split("$1 = ₹90.00")).toHaveLength(2);
     if (choice === "USD") expect(table("Mutual funds").textContent).not.toContain("₹");
@@ -176,7 +202,7 @@ describe("Positions", () => {
 
   it("totals one foreign currency in that currency", async () => {
     const { container } = await show({ holdings: [US], groups: [US_GROUP] });
-    expect(container.querySelector("dl")?.textContent).toContain("Value$1,500.00");
+    expect(card("Value").textContent).toContain("$1,500.00");
     expect(container.textContent).not.toContain("₹");
   });
 

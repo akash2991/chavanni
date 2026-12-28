@@ -4,7 +4,7 @@ import { LoadError } from "../../components/common/LoadError";
 import { Button, Callout, Card, cx, IconButton, Tabs } from "../../components/ui";
 import { X } from "../../components/ui/icons";
 import { useLoaded } from "../../hooks/useLoaded";
-import { Accounts } from "../components/bank/Accounts";
+import { AccountBalances, Accounts } from "../components/bank/Accounts";
 import { count, dayRange, type BankOverview } from "../components/bank/bankText";
 import { FindPayment } from "../components/bank/FindPayment";
 import { Categories, Months } from "../components/bank/Flows";
@@ -12,7 +12,8 @@ import { ImportStatements } from "../components/bank/ImportStatements";
 import { Family, Friends } from "../components/bank/People";
 import { PeriodPicker } from "../components/bank/PeriodPicker";
 import { Review } from "../components/bank/Review";
-import { Totals } from "../components/bank/Totals";
+import { ToDo } from "../components/bank/ToDo";
+import { TotalNotes, Totals } from "../components/bank/Totals";
 import { NO_FILTERS, Transactions } from "../components/bank/Transactions";
 import { useDecisions } from "../components/bank/useDecisions";
 
@@ -123,7 +124,38 @@ export const BankPage: React.FC<BankPageProps> = ({
             )}
             {view === "overview" && (
               <div className={cx("space-y-6", !loaded && !failed && "opacity-60")} aria-busy={!loaded && !failed}>
-                <Totals data={data} privacy={privacy} />
+                <div className="space-y-2">
+                  <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+                    <Totals data={data} privacy={privacy} />
+                    {data.months.length > 0 && (
+                      <Months
+                        key={owner}
+                        data={data}
+                        selected={month}
+                        privacy={privacy}
+                        onSelect={(next) => setPeriod(`month:${next}`)}
+                      />
+                    )}
+                  </div>
+                  <TotalNotes data={data} privacy={privacy} />
+                </div>
+                <ToDo
+                  data={data}
+                  owner={owner}
+                  refreshToken={refreshToken}
+                  onOpenReconcile={onOpenReconcile}
+                  onOpenAccounts={() => setView("accounts")}
+                />
+                <AccountBalances
+                  data={data}
+                  owner={owner}
+                  privacy={privacy}
+                  onOpen={(id) => {
+                    setFilters({ ...NO_FILTERS, accountId: String(id) });
+                    setPeriod("all");
+                    setView("transactions");
+                  }}
+                />
                 <Categories
                   data={data}
                   privacy={privacy}
@@ -132,15 +164,6 @@ export const BankPage: React.FC<BankPageProps> = ({
                     setView("transactions");
                   }}
                 />
-                {data.months.length > 0 && (
-                  <Months
-                    key={owner}
-                    data={data}
-                    selected={month}
-                    privacy={privacy}
-                    onSelect={(next) => setPeriod(`month:${next}`)}
-                  />
-                )}
                 <Review data={data} owner={owner} refreshToken={refreshToken} privacy={privacy} decisions={decisions} />
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
                   <Friends friends={data.friends} privacy={privacy} decisions={decisions} />

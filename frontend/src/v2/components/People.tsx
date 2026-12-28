@@ -4,7 +4,7 @@ import { QualityBadge } from "../../components/common/QualityBadge";
 import { Money, ReturnBadge } from "../../components/money/Money";
 import { Button, Card } from "../../components/ui";
 import { TrendLine } from "./drawings";
-import { CardsOrTable, FigureCard } from "./FigureCard";
+import { CardsOrTable, Fact, FigureCard } from "./FigureCard";
 
 type Person = components["schemas"]["SummaryPersonDto"];
 
@@ -63,16 +63,12 @@ const PersonCard: React.FC<{ person: Person; privacy: boolean; onOpen: () => voi
       />
     </div>
     <dl className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm">
-      <div>
-        <dt className="text-xs text-ink-muted">XIRR</dt>
-        <dd>
-          <Xirr person={person} />
-        </dd>
-      </div>
-      <div>
-        <dt className="text-xs text-ink-muted">Share</dt>
-        <dd className="font-semibold tabular-nums">{share(person)}</dd>
-      </div>
+      <Fact name="XIRR">
+        <Xirr person={person} />
+      </Fact>
+      <Fact name="Share">
+        <span className="font-semibold">{share(person)}</span>
+      </Fact>
     </dl>
     <QualityBadge quality={person.net_worth_quality} subject={`${person.label}'s net worth`} compact />
   </FigureCard>

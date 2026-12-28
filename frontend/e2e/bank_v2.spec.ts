@@ -29,7 +29,10 @@ test("every tab fits a phone and a desktop, and passes the accessibility checks"
       await page.goto(`${server.url}/bank`);
       await expect(page.getByRole("heading", { name: "Where the money went" })).toBeVisible();
       await expect(page.getByText(/left without a category/)).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Needs attention" })).toBeVisible();
       await check("Overview");
+      await page.getByRole("button", { name: "Show as table: money in and out by month" }).click();
+      await check("Months as a table");
       await page.getByRole("tab", { name: "Transactions" }).click();
       await page.getByRole("button", { name: /SWIGGY/ }).first().click();
       await expect(page.getByText(/aarav-bank\.xlsx, row \d+/)).toBeVisible();

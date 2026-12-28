@@ -20,7 +20,7 @@ import {
   type CellContext,
   type ColumnId,
 } from "./holdingColumns";
-import { rowTotals, shortNames, sumKnown, type Group, type Row } from "./holdingFigures";
+import { groupTitleId, rowTotals, shortNames, sumKnown, type Group, type Row } from "./holdingFigures";
 
 type UnmatchedSale = components["schemas"]["UnmatchedSaleDto"];
 
@@ -219,7 +219,7 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
   return (
     <section aria-label={group.label} className="space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 id={groupTitleId(group.id)} tabIndex={-1} className="scroll-mt-28 text-lg font-semibold tracking-tight">
           {group.label} <span className="text-sm font-normal text-ink-muted">({rows.length})</span>
         </h2>
         {group.prices_as_of && (

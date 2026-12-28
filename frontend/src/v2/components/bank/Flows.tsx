@@ -2,7 +2,9 @@ import React, { useState } from "react";
 import { monthLabel, Rupees } from "../../../components/bank/bankShared";
 import { Button, Card, cx, IconButton } from "../../../components/ui";
 import { ChevronRight } from "../../../components/ui/icons";
-import { count, digitsHidden, type BankOverview } from "./bankText";
+import { chartSwatches, fmtCompactInr } from "../../../lib/overview";
+import { ShareBar, ShareRing } from "../drawings";
+import { count, digitsHidden, shortMonth, type BankOverview } from "./bankText";
 import { Change } from "./Totals";
 
 type Line = BankOverview["by_category"][number];
@@ -12,12 +14,13 @@ export type OpenCategory = (category: string, direction: "in" | "out") => void;
 const Lines: React.FC<{
   rows: Line[];
   labels: Map<string, string>;
-  bar: string;
+  /** The colour of each bar, by its place in the list. */
+  bar: (at: number) => string;
   privacy: boolean;
   onOpen: OpenCategory;
 }> = ({ rows, labels, bar, privacy, onOpen }) => (
   <ul>
-    {rows.map((row) => (
+    {rows.map((row, i) => (
       <li key={row.category + row.direction} className="py-1">
         <div className="flex items-start justify-between gap-3">
           <Button
@@ -45,14 +48,28 @@ const Lines: React.FC<{
           </div>
         </div>
         {row.share !== null && (
-          <div aria-hidden className="h-1.5 overflow-hidden rounded-full bg-surface-track">
-            <div className={cx("h-full", bar)} style={{ width: `${row.share}%` }} />
-          </div>
+          <ShareBar pct={Number(row.share)} className={bar(i)} />
         )}
       </li>
     ))}
   </ul>
 );
+
+// The ring has a colour each for nine categories; the smallest share the last one.
+const LAST = chartSwatches.length - 1;
+const ringColour = (at: number) => chartSwatches[Math.min(at, LAST)];
+
+/** The largest categories as they are, and the rest as one part. */
+function ringParts(rows: Line[], labels: Map<string, string>) {
+  const parts = rows
+    .filter((r) => r.share !== null)
+    .map((r) => ({ label: labels.get(r.category) ?? r.category, pct: Math.max(0, Number(r.share)) }));
+  if (parts.length <= LAST + 1) return parts;
+  return [
+    ...parts.slice(0, LAST),
+    { label: "The rest", pct: Math.round(parts.slice(LAST).reduce((sum, p) => sum + p.pct, 0) * 10) / 10 },
+  ];
+}
 
 /** Spending and income by category, with investments apart. Shares and changes come from the server. */
 export const Categories: React.FC<{ data: BankOverview; privacy: boolean; onOpen: OpenCategory }> = ({
@@ -60,7 +77,8 @@ export const Categories: React.FC<{ data: BankOverview; privacy: boolean; onOpen
 }) => {
   const labels = new Map(data.categories.map((c) => [c.key, c.label]));
   const of = (group: Line["group"]) => data.by_category.filter((c) => c.group === group);
-  const list = (rows: Line[], bar: string) =>
+  const spending = of("spending");
+  const list = (rows: Line[], bar: (at: number) => string) =>
     rows.length > 0 ? (
       <Lines rows={rows} labels={labels} bar={bar} privacy={privacy} onOpen={onOpen} />
     ) : (
@@ -70,16 +88,29 @@ export const Categories: React.FC<{ data: BankOverview; privacy: boolean; onOpen
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
       <section className="min-w-0 space-y-2 lg:col-span-3">
         <h2 className="text-lg font-semibold tracking-tight">Where the money went</h2>
-        <Card className="px-4 py-3">{list(of("spending"), "bg-chart-compare")}</Card>
+        <Card className="grid grid-cols-1 items-center gap-x-6 gap-y-3 px-4 py-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          {spending.length > 0 && (
+            <ShareRing
+              label="Ring chart of each category's share of the money that went out. The list beside it gives the figures."
+              parts={ringParts(spending, labels)}
+            >
+              <span className="text-xs text-ink-muted">Money out</span>
+              <span className="text-lg font-semibold tabular-nums">
+                {fmtCompactInr(Number(data.totals.spending), privacy)}
+              </span>
+            </ShareRing>
+          )}
+          {list(spending, ringColour)}
+        </Card>
       </section>
       <div className="min-w-0 space-y-4 lg:col-span-2">
         <section className="space-y-2">
           <h2 className="text-lg font-semibold tracking-tight">Where it came from</h2>
-          <Card className="px-4 py-3">{list(of("income"), "bg-chart-main")}</Card>
+          <Card className="px-4 py-3">{list(of("income"), () => "bg-gain")}</Card>
         </section>
         <section className="space-y-2">
           <h2 className="text-lg font-semibold tracking-tight">Your own investments</h2>
-          <Card className="px-4 py-3">{list(of("investments"), "")}</Card>
+          <Card className="px-4 py-3">{list(of("investments"), () => "")}</Card>
         </section>
       </div>
     </div>
@@ -88,6 +119,40 @@ export const Categories: React.FC<{ data: BankOverview; privacy: boolean; onOpen
 
 const SHOWN = 12;
 const STEP = 6;
+
+const Key: React.FC = () => (
+  <span className="flex items-center gap-3 text-sm text-ink-muted">
+    <span className="flex items-center gap-1.5">
+      <span aria-hidden className="size-2 rounded-full bg-gain" /> In
+    </span>
+    <span className="flex items-center gap-1.5">
+      <span aria-hidden className="size-2 rounded-full bg-loss" /> Out
+    </span>
+  </span>
+);
+
+const MonthTable: React.FC<{ months: BankOverview["months"]; privacy: boolean }> = ({ months, privacy }) => (
+  <div className="max-h-72 overflow-auto" tabIndex={0} role="region" aria-label="Money in and out by month, as a table">
+    <table className="cv-ledger-table" aria-label="Money in and out by month">
+      <thead>
+        <tr>
+          <th>Month</th>
+          <th className="num">In</th>
+          <th className="num">Out</th>
+        </tr>
+      </thead>
+      <tbody>
+        {[...months].reverse().map((m) => (
+          <tr key={m.month}>
+            <td>{monthLabel(m.month)}{m.missing.length > 0 && "*"}</td>
+            <td className="num"><Rupees value={m.income} privacy={privacy} whole /></td>
+            <td className="num"><Rupees value={m.spending} privacy={privacy} whole /></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+);
 
 /** Bars for each month; pressing one shows that month. Phones show six at a time. */
 export const Months: React.FC<{
@@ -99,63 +164,84 @@ export const Months: React.FC<{
 }> = ({ data, selected, privacy, onSelect }) => {
   const { months } = data;
   const at = months.findIndex((m) => m.month === selected);
+  const [asTable, setAsTable] = useState(false);
   const [moved, setMoved] = useState<number | null>(null);
   const end = moved ?? (at < 0 ? months.length : Math.min(months.length, Math.max(at + 3, STEP)));
   const shown = months.slice(Math.max(0, end - SHOWN), end);
   const top = Math.max(1, ...shown.flatMap((m) => [Number(m.income), Number(m.spending)]));
   const height = (value: string | null) => ({ height: `${(Math.max(0, Number(value)) / top) * 100}%` });
+  const other = asTable ? "Show as chart" : "Show as table";
   return (
-    <section className="min-w-0 space-y-2">
+    <Card as="section" className="flex min-w-0 flex-col gap-3 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold tracking-tight">By month</h2>
-        <div className="flex items-center gap-3 text-sm text-ink-muted">
-          <span className="flex items-center gap-1.5">
-            <span aria-hidden className="size-2 rounded-full bg-chart-main" /> In
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span aria-hidden className="size-2 rounded-full bg-chart-compare" /> Out
-          </span>
-          <span className="flex">
-            <IconButton label="Earlier months" size="sm" disabled={end <= STEP} onClick={() => setMoved(Math.max(STEP, end - STEP))}>
-              <ChevronRight className="rotate-180" />
-            </IconButton>
-            <IconButton label="Later months" size="sm" disabled={end >= months.length} onClick={() => setMoved(Math.min(months.length, end + STEP))}>
-              <ChevronRight />
-            </IconButton>
-          </span>
+        <h2 className="text-base font-semibold tracking-tight">Money in and out, by month</h2>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Key />
+          {!asTable && months.length > STEP && (
+            <span className="flex">
+              <IconButton label="Earlier months" size="sm" disabled={end <= STEP} onClick={() => setMoved(Math.max(STEP, end - STEP))}>
+                <ChevronRight className="rotate-180" />
+              </IconButton>
+              <IconButton label="Later months" size="sm" disabled={end >= months.length} onClick={() => setMoved(Math.min(months.length, end + STEP))}>
+                <ChevronRight />
+              </IconButton>
+            </span>
+          )}
+          <Button size="sm" aria-label={`${other}: money in and out by month`} onClick={() => setAsTable(!asTable)}>
+            {other}
+          </Button>
         </div>
       </div>
-      <Card className="p-3">
-        <ul className="flex gap-1">
-          {shown.map((m, i) => (
-            <li key={m.month} className={cx("min-w-0 max-w-24 flex-1", i < shown.length - STEP && "hidden sm:block")}>
-              <button
-                type="button"
-                aria-pressed={m.month === selected}
-                onClick={() => onSelect(m.month)}
-                className={cx(
-                  "motion-colors block w-full rounded-item border px-0.5 pb-1 pt-2 text-center hover:bg-surface-hover",
-                  m.month === selected ? "border-accent bg-accent-soft" : "border-transparent"
-                )}
-              >
-                <span aria-hidden className="flex h-24 items-end justify-center gap-0.5">
-                  <span className="w-2/5 bg-chart-main" style={height(m.income)} />
-                  <span className="w-2/5 bg-chart-compare" style={height(m.spending)} />
-                </span>
-                <span className="block text-xs">{monthLabel(m.month)}{m.missing.length > 0 && "*"}</span>
-                <span className="sr-only">
-                  : in <Rupees value={m.income} privacy={privacy} whole />, out{" "}
-                  <Rupees value={m.spending} privacy={privacy} whole />
-                  {m.missing.length > 0 && `, no full statement for ${digitsHidden(m.missing.join(", "), privacy)}`}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-        {shown.some((m) => m.missing.length > 0) && (
-          <p className="mt-2 text-xs text-ink-muted">* A statement is missing, so the month may be too low.</p>
-        )}
-      </Card>
-    </section>
+      {asTable ? (
+        <MonthTable months={months} privacy={privacy} />
+      ) : (
+        <div className="relative flex flex-1 flex-col pl-14">
+          {/* The scale: the tallest bar shown, half of it and nothing, level with the bars. */}
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-7 top-2 text-xs text-ink-muted">
+            {[1, 0.5, 0].map((part) => (
+              <div key={part} className="absolute right-0 left-14 border-t border-dashed border-rule" style={{ bottom: `${part * 100}%` }}>
+                <span className="absolute right-full -translate-y-1/2 pr-2 whitespace-nowrap">{fmtCompactInr(top * part, privacy)}</span>
+              </div>
+            ))}
+          </div>
+          <ul className="relative flex min-h-48 flex-1 gap-1">
+            {shown.map((m, i) => (
+              <li key={m.month} className={cx("min-w-0 flex-1", i < shown.length - STEP && "hidden sm:block")}>
+                <button
+                  type="button"
+                  aria-pressed={m.month === selected}
+                  onClick={() => onSelect(m.month)}
+                  className={cx(
+                    "motion-colors flex size-full flex-col rounded-item pt-2 text-center hover:bg-surface-hover",
+                    m.month === selected && "bg-accent-soft"
+                  )}
+                >
+                  <span aria-hidden className="flex flex-1 items-end justify-center gap-0.5">
+                    <span className="w-1/3 max-w-6 rounded-t-sm bg-gain" style={height(m.income)} />
+                    <span className="w-1/3 max-w-6 rounded-t-sm bg-loss" style={height(m.spending)} />
+                  </span>
+                  <span
+                    className={cx(
+                      "flex h-7 items-center justify-center text-xs whitespace-nowrap",
+                      m.month === selected && "font-semibold"
+                    )}
+                  >
+                    <span aria-hidden>{shortMonth(m.month)}<span className="max-sm:hidden">&nbsp;{m.month.slice(2, 4)}</span>{m.missing.length > 0 && "*"}</span>
+                    <span className="sr-only">
+                      {monthLabel(m.month)}: in <Rupees value={m.income} privacy={privacy} whole />, out{" "}
+                      <Rupees value={m.spending} privacy={privacy} whole />
+                      {m.missing.length > 0 && `, no full statement for ${digitsHidden(m.missing.join(", "), privacy)}`}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {(asTable ? months : shown).some((m) => m.missing.length > 0) && (
+        <p className="text-xs text-ink-muted">* A statement is missing, so the month may be too low.</p>
+      )}
+    </Card>
   );
 };

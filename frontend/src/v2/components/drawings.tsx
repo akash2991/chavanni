@@ -82,8 +82,8 @@ export const TrendLine: React.FC<{ label: string; points: { as_of: string; value
 };
 
 /** A thin bar for how much of the whole, or of the largest, a row is. */
-export const ShareBar: React.FC<{ pct: number }> = ({ pct }) => (
+export const ShareBar: React.FC<{ pct: number; className?: string }> = ({ pct, className = "bg-chart-main" }) => (
   <div aria-hidden className="h-1.5 overflow-hidden rounded-full bg-surface-track">
-    <div className="h-full rounded-full bg-chart-main" style={{ width: `${Math.max(0, Math.min(100, pct))}%` }} />
+    <div className={`h-full rounded-full ${className}`} style={{ width: `${Math.max(0, Math.min(100, pct))}%` }} />
   </div>
 );

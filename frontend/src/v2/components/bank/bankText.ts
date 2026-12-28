@@ -14,8 +14,11 @@ export const payeeText = (name: string, privacy: boolean) => (privacy ? HIDDEN_N
 export const digitsHidden = (text: string, privacy: boolean) =>
   privacy ? text.replace(/••\s*\w+/g, "••••") : text;
 
+export const accountName = (a: Pick<BankAccount, "bank" | "last4">, privacy: boolean) =>
+  digitsHidden(`${a.bank} ••${a.last4}`, privacy);
+
 export const accountText = (a: Pick<BankAccount, "bank" | "last4" | "owner_label">, privacy: boolean) =>
-  `${a.owner_label}, ${digitsHidden(`${a.bank} ••${a.last4}`, privacy)}`;
+  `${a.owner_label}, ${accountName(a, privacy)}`;
 
 export const count = (n: number, one: string, many = `${one}s`) =>
   `${n.toLocaleString("en-IN")} ${n === 1 ? one : many}`;
@@ -25,3 +28,7 @@ export const dayRange = (start: string, end: string) =>
 
 /** The month a period stands for, such as 2025-04, or "" when it isn't one. */
 export const monthOf = (period: string) => (period.startsWith("month:") ? period.slice(6) : "");
+
+/** "2025-04" as Apr, for the foot of a narrow bar. */
+export const shortMonth = (month: string) =>
+  new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" }).slice(0, 3);

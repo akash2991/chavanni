@@ -1,6 +1,6 @@
 import React from "react";
 import { Rupees } from "../../../components/bank/bankShared";
-import { Card } from "../../../components/ui";
+import { FigureCard } from "../FigureCard";
 import { dayRange, digitsHidden, type BankOverview } from "./bankText";
 
 /** "₹200 more than 1 Mar to 31 Mar", from a change the server worked out. */
@@ -18,89 +18,94 @@ export const Change: React.FC<{ value: string; than?: string; privacy: boolean }
   );
 };
 
-const Figure: React.FC<{ label: string; value: string; privacy: boolean; children?: React.ReactNode }> = ({
-  label, value, privacy, children,
-}) => (
-  <Card className="min-w-0 space-y-0.5 p-4">
-    <div className="cv-eyebrow">{label}</div>
-    <div className="text-2xl font-semibold tabular-nums">
-      <Rupees value={value} privacy={privacy} whole />
-    </div>
-    {children && <div className="text-sm text-ink-muted">{children}</div>}
-  </Card>
-);
-
 const some = (value: string) => Number(value) !== 0;
 
-/** Each thing that isn't income or spending, as part of one sentence. */
-function leftOut(t: BankOverview["totals"], privacy: boolean): React.ReactNode[] {
-  const money = (value: string) => <Rupees value={value} privacy={privacy} whole />;
-  const parts: React.ReactNode[] = [];
-  if (some(t.invested)) parts.push(<>{money(t.invested)} put into investments</>);
-  if (some(t.sold)) parts.push(<>{money(t.sold)} taken out of investments</>);
-  if (some(t.family_out) || some(t.family_in)) {
-    parts.push(<>family transfers of {money(t.family_out)} out and {money(t.family_in)} in</>);
-  }
-  if (some(t.reversed_out) || some(t.reversed_in)) {
-    parts.push(<>payments that came back, {money(t.reversed_out)} out and {money(t.reversed_in)} in</>);
-  }
-  return parts;
-}
+const Line: React.FC<{ name: string; dot?: string; strong?: boolean; children: React.ReactNode }> = ({
+  name, dot, strong = false, children,
+}) => (
+  <div className={`flex flex-wrap items-baseline justify-between gap-x-3 ${strong ? "" : "text-sm"}`}>
+    <dt className={strong ? "flex items-center gap-1.5 font-semibold" : "text-ink-muted"}>
+      {dot && <span aria-hidden className={`size-2 rounded-full ${dot}`} />}
+      {name}
+    </dt>
+    <dd className={`tabular-nums ${strong ? "text-lg font-semibold" : ""}`}>{children}</dd>
+  </div>
+);
 
+/** What came in and went out in the period, and what moved without being either. */
 export const Totals: React.FC<{ data: BankOverview; privacy: boolean }> = ({ data, privacy }) => {
-  const { totals: t, comparison: c, period } = data;
-  const parts = leftOut(t, privacy);
+  const { totals: t, comparison: c } = data;
   const than = c ? dayRange(c.before_start, c.before_end) : undefined;
-  const names = (labels: string[]) => digitsHidden(labels.join(", "), privacy);
+  const money = (value: string) => <Rupees value={value} privacy={privacy} whole />;
+  const outAndIn = (out: string, back: string) => (
+    <>
+      {money(out)} out, {money(back)} in
+    </>
+  );
+  const apart: [string, React.ReactNode][] = [];
+  if (some(t.invested)) apart.push(["Put into investments", money(t.invested)]);
+  if (some(t.sold)) apart.push(["Taken out of investments", money(t.sold)]);
+  if (some(t.family_out) || some(t.family_in)) apart.push(["Family transfers", outAndIn(t.family_out, t.family_in)]);
+  if (some(t.reversed_out) || some(t.reversed_in)) {
+    apart.push(["Payments that came back", outAndIn(t.reversed_out, t.reversed_in)]);
+  }
   return (
-    <section aria-label="Totals" className="space-y-2">
-      <div className="cv-stats grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Figure label="Money in" value={t.income} privacy={privacy}>
-          {c && <Change value={c.income_change} than={than} privacy={privacy} />}
-        </Figure>
-        <Figure label="Money out" value={t.spending} privacy={privacy}>
-          {c && <Change value={c.spending_change} than={than} privacy={privacy} />}
-        </Figure>
-        <Figure label="Difference" value={t.left_over} privacy={privacy}>
-          Money in less money out
-        </Figure>
-      </div>
-      <p className="text-base">
-        {parts.length > 0 ? (
-          <>
-            Left out:{" "}
-            {parts.map((part, i) => (
-              <React.Fragment key={i}>
-                {i > 0 && (i === parts.length - 1 ? " and " : ", ")}
-                {part}
-              </React.Fragment>
-            ))}
-            . With them, bank balances changed by <Rupees value={t.balance_change} privacy={privacy} whole />.
-          </>
-        ) : (
-          "Nothing is left out: there were no investments or family transfers."
+    <section aria-label="Totals" className="min-w-0">
+      <FigureCard
+        strong
+        label="Money in less money out"
+        className="h-full"
+        figure={
+          <div className="py-2 font-serif-display text-3xl font-semibold leading-none tracking-tight 2xl:text-4xl">
+            {money(t.left_over)}
+          </div>
+        }
+      >
+        <dl className="space-y-1">
+          <Line name="Money in" dot="bg-gain" strong>{money(t.income)}</Line>
+          {c && <Line name="Change"><Change value={c.income_change} than={than} privacy={privacy} /></Line>}
+          <Line name="Money out" dot="bg-loss" strong>{money(t.spending)}</Line>
+          {c && <Line name="Change"><Change value={c.spending_change} than={than} privacy={privacy} /></Line>}
+        </dl>
+        {apart.length > 0 && (
+          <div className="mt-2 border-t border-rule pt-2">
+            <p className="text-sm font-semibold">Not counted above</p>
+            <dl className="space-y-0.5">
+              {apart.map(([name, value]) => <Line key={name} name={name}>{value}</Line>)}
+              <Line name="Change in bank balances, with these">{money(t.balance_change)}</Line>
+            </dl>
+          </div>
         )}
-      </p>
-      {period.missing.length > 0 && period.start && (
-        <p className="text-sm text-warning">
+      </FigureCard>
+    </section>
+  );
+};
+
+/** What the totals are missing, and which days a change compares. */
+export const TotalNotes: React.FC<{ data: BankOverview; privacy: boolean }> = ({ data, privacy }) => {
+  const { comparison: c, period } = data;
+  const names = (labels: string[]) => digitsHidden(labels.join(", "), privacy);
+  const compared = c && (c.left_out.length > 0 || c.end !== period.end);
+  if (!period.start || (period.missing.length === 0 && c && !compared)) return null;
+  return (
+    <div className="space-y-1 text-sm">
+      {period.missing.length > 0 && (
+        <p className="text-warning">
           Totals may be too low: {names(period.missing)} {period.missing.length === 1 ? "has" : "have"} no
           statement for some of these days.
         </p>
       )}
-      {c ? (
-        (c.left_out.length > 0 || c.end !== period.end) && (
-          <p className="text-sm text-ink-muted">
-            Changes compare {dayRange(c.start, c.end)} with {than}
-            {c.left_out.length > 0 && `, without ${names(c.left_out)}, which ${c.left_out.length === 1 ? "has" : "have"} no statements for both`}.
-          </p>
-        )
-      ) : (
-        period.start && (
-          <p className="text-sm text-ink-muted">
-            Change: — No account has statements for both this period and the one before.
-          </p>
-        )
+      {c && compared && (
+        <p className="text-ink-muted">
+          Changes compare {dayRange(c.start, c.end)} with {dayRange(c.before_start, c.before_end)}
+          {c.left_out.length > 0 && `, without ${names(c.left_out)}, which ${c.left_out.length === 1 ? "has" : "have"} no statements for both`}.
+        </p>
       )}
-    </section>
+      {!c && (
+        <p className="text-ink-muted">
+          Change: — No account has statements for both this period and the one before.
+        </p>
+      )}
+    </div>
   );
 };

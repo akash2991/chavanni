@@ -85,6 +85,11 @@ class BankAccountLoopDto(BaseModel):
     difference: str
 
 
+class BankBalancePointDto(BaseModel):
+    as_of: str
+    value: str
+
+
 class BankAccountDto(BaseModel):
     id: int
     bank: str
@@ -92,6 +97,8 @@ class BankAccountDto(BaseModel):
     owner_id: str
     owner_label: str
     loops: list[BankAccountLoopDto]
+    # Balances over the last year of the newest run, never across a missing statement.
+    trend: list[BankBalancePointDto]
     gaps: list[BankGapDto]
     # Newest first.
     statements: list[BankStatementDto]

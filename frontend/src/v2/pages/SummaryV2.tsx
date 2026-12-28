@@ -14,7 +14,6 @@ import type { OverviewPageProps } from "../../pages/OverviewPage";
 import { AssetTypes } from "../components/AssetTypes";
 import { Attention } from "../components/Attention";
 import { CashflowChart, NetWorthChart, RealizedChart } from "../components/Charts";
-import { EquityMix } from "../components/EquityMix";
 import { NetWorthCard, Returns } from "../components/Headline";
 import { HoldingList } from "../components/HoldingList";
 import { People } from "../components/People";
@@ -182,18 +181,15 @@ const Filled: React.FC<SummaryV2Props> = ({
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
         <CashflowChart data={data} themeKey={themeKey} privacy={privacy} />
         <RealizedChart report={realized} themeKey={themeKey} privacy={privacy} />
-        <HoldingList
-          title="Largest holdings"
-          empty="No holdings with a price yet."
-          holdings={data.top_holdings ?? []}
-          bars
-          privacy={privacy}
-          onNavigate={onNavigate}
-        />
-        <div className="min-w-0 space-y-5">
-          <EquityMix data={data} privacy={privacy} />
-        </div>
       </div>
+      <HoldingList
+        title="Largest holdings"
+        empty="No holdings with a price yet."
+        holdings={data.top_holdings ?? []}
+        bars
+        privacy={privacy}
+        onNavigate={onNavigate}
+      />
       <section aria-label="More" className="space-y-4 border-t border-rule pt-3">
         <div className="flex flex-wrap items-center gap-x-3">
           <Button
@@ -204,7 +200,8 @@ const Filled: React.FC<SummaryV2Props> = ({
             More
           </Button>
           <span className="text-sm text-ink-muted">
-            Each sale, SIP and lump sum, US wallet, biggest gains and losses, notes and recent activity
+            Each sale, SIP and lump sum, US wallet, company size and sectors, biggest gains and losses, notes
+            and recent activity
           </span>
         </div>
         {more && (

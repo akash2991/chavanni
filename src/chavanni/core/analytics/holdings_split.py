@@ -5,8 +5,9 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
+from chavanni.core.analytics.returns import XirrResult, portfolio_cashflows, returns_left_out, xirr
 from chavanni.core.analytics.summary import asset_label, share_pct
 from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND, is_summary_deposit
 from chavanni.core.ledger.fixed_deposits import deposit_terms
@@ -14,8 +15,10 @@ from chavanni.core.ledger.models import (
     ZERO,
     ForeignHoldingBreakdown,
     HoldingSummary,
+    Instrument,
     Ledger,
     ReplayResult,
+    classify_asset_label,
 )
 from chavanni.core.rounding import PAISE, to_paisa
 
@@ -65,6 +68,69 @@ _NO_UNITS_KINDS = frozenset({"epf", "ppf", FIXED_DEPOSIT_KIND})
 def holding_group(ledger: Ledger, h: HoldingSummary) -> str:
     """The one group a holding is listed in. It follows the asset allocation's own label."""
     return _GROUP_OF_LABEL.get(asset_label(ledger, h), "other")
+
+
+def _instrument_group(inst: Instrument) -> str:
+    """The group of an instrument that may no longer be held. A fund's tax class doesn't change it."""
+    label = classify_asset_label(
+        inst.effective_kind,
+        "",
+        isin=inst.isin,
+        name=inst.name,
+        sub_category=inst.sub_category,
+        currency=inst.currency,
+        metal=inst.metal,
+        asset_type=inst.asset_type,
+    )
+    return _GROUP_OF_LABEL.get(label, "other")
+
+
+@dataclass(frozen=True, slots=True)
+class GroupReturn:
+    xirr: XirrResult
+    # Holdings its XIRR leaves out.
+    left_out: int
+
+
+def group_returns(
+    ledger: Ledger,
+    replay: ReplayResult,
+    held: Mapping[str, Sequence[HoldingSummary]],
+    *,
+    pan: str | None = None,
+    bucket: str | None = None,
+) -> dict[str, GroupReturn]:
+    """XIRR of each group by the rules of `portfolio_totals`, with what was sold from it since."""
+    group_of = {i: _instrument_group(inst) for i, inst in ledger.instruments.items()}
+    group_of |= {h.instrument_id: group for group, rows in held.items() for h in rows}
+    out: dict[str, GroupReturn] = {}
+    with localcontext() as ctx:
+        # The same room for large edits as `portfolio_totals`.
+        ctx.prec, ctx.Emax, ctx.Emin = 120, 999_999_999, -999_999_999
+        left_out = returns_left_out(ledger, replay, pan=pan, bucket=bucket)
+        for group, rows in held.items():
+            others = {i for i, g in group_of.items() if g != group}
+            valued = [h for h in rows if h.market_value is not None]
+            value = sum(
+                (
+                    h.market_value
+                    for h in valued
+                    if h.market_value is not None
+                    and h.instrument_id not in left_out.xirr_ids
+                    and not h.us_wallet
+                ),
+                ZERO,
+            )
+            flows = portfolio_cashflows(
+                ledger,
+                pan=pan,
+                bucket=bucket,
+                current_value=value if valued else None,
+                exclude_instruments=left_out.xirr_ids | others,
+            )
+            counted = left_out.counted_ids({h.instrument_id for h in rows})
+            out[group] = GroupReturn(xirr(flows), len(counted - others))
+    return out
 
 
 def has_units(h: HoldingSummary) -> bool:

@@ -10,6 +10,7 @@ const account = {
       money_out: "6500.00", closing: "83510.00", closes: true, difference: "0.00",
     },
   ],
+  trend: [{ as_of: "2025-04-01", value: "10.00" }, { as_of: "2025-06-30", value: "83510.00" }],
   gaps: [{ start: "2025-07-01", end: "2025-08-31", latest: true }],
   statements: [{ file_id: "bank-1", file_name: "asha.xlsx", start: "2025-04-01", end: "2025-06-30" }],
 };
@@ -111,6 +112,7 @@ const REVIEW = {
 const ANSWERS: Record<string, object> = {
   "/api/bank/overview": overview(),
   "/api/bank/review": REVIEW,
+  "/api/bank/reconcile": { item_count: 3 },
   "/api/bank/transactions/": EXPLAINED,
   "/api/bank/transactions?": { rows: [ROW], total: 1, amount_in: "0.00", amount_out: "4500.00" },
   "/api/bank/decisions": { changed: 2, undo: "token-1" },
@@ -165,9 +167,9 @@ describe("BankPage", () => {
     const totals = await screen.findByRole("region", { name: "Totals" });
     expect(within(totals).getByText("₹85,500")).toBeTruthy();
     expect(totals.textContent).toContain("₹600 less than 1 Mar 2025 to 31 Mar 2025");
-    expect(totals.textContent).toContain(
-      "Left out: ₹3,000 put into investments and family transfers of ₹2,000 out and ₹0 in."
-    );
+    expect(totals.textContent).toContain("Put into investments₹3,000");
+    expect(totals.textContent).toContain("Family transfers₹2,000 out, ₹0 in");
+    expect(totals.textContent).toContain("Change in bank balances, with these₹80,500");
     expect(String(mock.mock.calls[0][0])).toBe("/api/bank/overview?period=latest");
   });
 
@@ -187,6 +189,50 @@ describe("BankPage", () => {
     const url = String(mock.mock.calls.find(([u]) => String(u).includes("transactions?"))![0]);
     expect(url).toContain("category=salary&direction=in");
     expect(url).toContain("period=month%3A2025-05");
+  });
+
+  it("has a card per account that opens its transactions", async () => {
+    const mock = serve();
+    show();
+    const card = await screen.findByRole("group", { name: "Asha, HDFC Bank ••1111" });
+    expect(card.textContent).toContain("₹83,510");
+    expect(card.textContent).toContain("Balance on 30 Jun 2025");
+    expect(card.textContent).toContain("Statements missing");
+    expect(within(card).getByRole("img", { name: /balance over/ })).toBeTruthy();
+    fireEvent.click(within(card).getByRole("button", { name: /^Transactions/ }));
+    await screen.findByText("KIRAN RAO");
+    const url = String(mock.mock.calls.find(([u]) => String(u).includes("transactions?"))![0]);
+    expect(url).toContain("period=all");
+    expect(url).toContain("account_id=1");
+  });
+
+  it("shows only the chosen person's accounts", async () => {
+    serve();
+    show(false, { owner: "p2" });
+    await screen.findByText("Where the money went");
+    expect(screen.queryByRole("group", { name: /Asha/ })).toBeNull();
+  });
+
+  it("lists what is left to do, and where", async () => {
+    serve();
+    const onOpenReconcile = vi.fn();
+    show(false, { onOpenReconcile });
+    expect(await screen.findByText("3 investments and bank payments have no clear match")).toBeTruthy();
+    expect(screen.getByText("2 payments have no category")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Match them/ }));
+    expect(onOpenReconcile).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /Choose categories/ }));
+    expect(document.activeElement?.textContent).toBe("Needs your help");
+    fireEvent.click(screen.getByRole("button", { name: /See which/ }));
+    expect(await screen.findByText("Balances add up")).toBeTruthy();
+  });
+
+  it("gives the months as a table, with — where a month isn't known", async () => {
+    serve();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /^Show as table/ }));
+    const rows = within(screen.getByRole("table", { name: "Money in and out by month" })).getAllByRole("row");
+    expect(rows.slice(1).map((r) => r.textContent)).toEqual(["May 2025*——", "Apr 2025₹90,000₹4,500"]);
   });
 
   it("files a payee's payments with one press and can take it back", async () => {

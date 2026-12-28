@@ -7,6 +7,7 @@ import { OverviewRecentActivity } from "../../components/overview/OverviewRecent
 import type { ScopedReport } from "../../hooks/useScopedReport";
 import type { OverviewNavigate } from "../../lib/overview";
 import { Contributions } from "./Contributions";
+import { EquityMix } from "./EquityMix";
 import { HoldingList } from "./HoldingList";
 import { Realized } from "./Realized";
 import { UsWallet } from "./UsWallet";
@@ -51,6 +52,7 @@ const MoreCards: React.FC<MoreCardsProps> = ({
       <Contributions report={contributions} privacy={privacy} />
       <UsWallet panId={panId} bucket={bucket} refreshToken={data} privacy={privacy} />
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
+        <EquityMix data={data} privacy={privacy} />
         <OverviewMarginNotes
           data={data}
           privacy={privacy}
