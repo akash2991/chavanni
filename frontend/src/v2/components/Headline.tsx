@@ -36,7 +36,7 @@ const Tile: React.FC<{
     tip={tip}
     action={
       onDetails && (
-        <Button variant="link" size="sm" aria-label={`${label}: details`} onClick={onDetails}>
+        <Button variant="link" size="sm" className="min-h-6!" aria-label={`${label}: details`} onClick={onDetails}>
           Details
         </Button>
       )

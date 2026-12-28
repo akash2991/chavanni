@@ -14,7 +14,8 @@ html {
 }
 
 @media (min-width: 768px) {
-  .cv-panel-slide {
+  /* `html` puts it before the themes' own copy of the same rule. */
+  html .cv-panel-slide {
     top: var(--cv-top-bar);
   }
 

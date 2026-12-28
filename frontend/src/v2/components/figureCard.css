@@ -7,3 +7,9 @@
 .v2-card .cv-quality-badge-label { white-space: normal; }
 /* A dash for an unknown amount is ink-muted, which is meant for the page's own surfaces. */
 .v2-card-top .text-ink-muted { color: var(--cv-brand-ink-muted); }
+/* The themes' own type is wider: with their gaps for compact tables, the last column still fits beside
+   the sidebar at 1280 px. */
+@media (width < 90rem) {
+  table.cv-ledger-table.v2-holdings-table tr > :is(th, td):not(:first-child) { padding-inline-start: 4px; }
+  table.cv-ledger-table.v2-holdings-table tr > :is(th, td):not(:last-child) { padding-inline-end: 3px; }
+}

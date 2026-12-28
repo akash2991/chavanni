@@ -334,7 +334,7 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
       {rows.length === 0 && <p className="text-base text-ink-muted">No {only?.label} funds match.</p>}
 
       <Card className={`hidden overflow-x-auto ${rows.length > 0 ? "md:block" : ""}`} tabIndex={0} role="region" aria-label={`${group.label} table`}>
-        <table className="cv-ledger-table" aria-label={group.label}>
+        <table className="cv-ledger-table v2-holdings-table" aria-label={group.label}>
           <thead>
             <tr>
               {(["name", ...columns] as ColumnId[]).map((id, i) => (
