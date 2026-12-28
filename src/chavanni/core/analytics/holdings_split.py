@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal, localcontext
 
+from chavanni.core.analytics.fund_types import fund_type
 from chavanni.core.analytics.returns import (
     XirrResult,
     portfolio_cashflows,
@@ -17,6 +18,7 @@ from chavanni.core.analytics.returns import (
 from chavanni.core.analytics.summary import asset_label, share_pct
 from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND, is_summary_deposit
 from chavanni.core.ledger.fixed_deposits import deposit_terms
+from chavanni.core.ledger.metals import GOLD, SILVER
 from chavanni.core.ledger.models import (
     ZERO,
     ForeignHoldingBreakdown,
@@ -73,12 +75,29 @@ _OWN_PRICES = frozenset({"manual", "trade", "statement"})
 _NO_UNITS_KINDS = frozenset({"epf", "ppf", FIXED_DEPOSIT_KIND})
 
 
-def holding_group(ledger: Ledger, h: HoldingSummary) -> str:
-    """The one group a holding is listed in. It follows the asset allocation's own label."""
-    return _GROUP_OF_LABEL.get(asset_label(ledger, h), "other")
+# A holding can be of two types, such as a gold fund. An asset filter shows it as its own type, so
+# that one filter isn't split in two: (group under All, group under the filter).
+_GROUP_UNDER_FILTER = {
+    "mutual_funds": ("metals", "mutual_funds"),
+    "india_stocks": ("metals", "india_stocks"),
+    "metals": ("us_stocks", "metals"),
+    GOLD: ("us_stocks", "metals"),
+    SILVER: ("us_stocks", "metals"),
+}
 
 
-def _instrument_group(inst: Instrument) -> str:
+def _group_of_label(label: str, bucket: str | None) -> str:
+    group = _GROUP_OF_LABEL.get(label, "other")
+    usual, shown = _GROUP_UNDER_FILTER.get(bucket or "all", (None, group))
+    return shown if group == usual else group
+
+
+def holding_group(ledger: Ledger, h: HoldingSummary, bucket: str | None = None) -> str:
+    """The one group a holding is listed in under an asset filter. It follows the allocation's label."""
+    return _group_of_label(asset_label(ledger, h), bucket)
+
+
+def _instrument_group(inst: Instrument, bucket: str | None) -> str:
     """The group of an instrument that may no longer be held. A fund's tax class doesn't change it."""
     label = classify_asset_label(
         inst.effective_kind,
@@ -90,7 +109,7 @@ def _instrument_group(inst: Instrument) -> str:
         metal=inst.metal,
         asset_type=inst.asset_type,
     )
-    return _GROUP_OF_LABEL.get(label, "other")
+    return _group_of_label(label, bucket)
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,8 +128,36 @@ def group_returns(
     bucket: str | None = None,
 ) -> dict[str, GroupReturn]:
     """XIRR of each group by the rules of `portfolio_totals`, with what was sold from it since."""
-    group_of = {i: _instrument_group(inst) for i, inst in ledger.instruments.items()}
-    group_of |= {h.instrument_id: group for group, rows in held.items() for h in rows}
+    group_of: dict[int, str | None] = {
+        i: _instrument_group(inst, bucket) for i, inst in ledger.instruments.items()
+    }
+    return _returns(ledger, replay, held, group_of, pan=pan, bucket=bucket)
+
+
+def fund_type_returns(
+    ledger: Ledger,
+    replay: ReplayResult,
+    held: Mapping[str, Sequence[HoldingSummary]],
+    *,
+    pan: str | None = None,
+    bucket: str | None = None,
+) -> dict[str, GroupReturn]:
+    """XIRR of each fund type, by the rules of `group_returns`."""
+    traded = {e.instrument_id for e in ledger.events}
+    type_of = {i: fund_type(ledger, i) if i in traded else None for i in ledger.instruments}
+    return _returns(ledger, replay, held, type_of, pan=pan, bucket=bucket)
+
+
+def _returns(
+    ledger: Ledger,
+    replay: ReplayResult,
+    held: Mapping[str, Sequence[HoldingSummary]],
+    group_of: Mapping[int, str | None],
+    *,
+    pan: str | None,
+    bucket: str | None,
+) -> dict[str, GroupReturn]:
+    group_of = group_of | {h.instrument_id: group for group, rows in held.items() for h in rows}
     out: dict[str, GroupReturn] = {}
     with localcontext() as ctx:
         # The same room for large edits as `portfolio_totals`.

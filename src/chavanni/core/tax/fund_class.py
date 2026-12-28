@@ -301,6 +301,12 @@ class _Name:
         return bool(pattern.search(self.text))
 
 
+@lru_cache(maxsize=8192)
+def names_overseas(name: str | None) -> bool:
+    """Whether a fund's name points abroad. AMFI lists some such funds of funds as domestic."""
+    return _Name(name).overseas
+
+
 # --- Resolvers: what a name settles inside a mixed category ------------------------------------
 
 _GOLD_NOTE = (

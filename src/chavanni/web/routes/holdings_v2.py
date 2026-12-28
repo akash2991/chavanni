@@ -5,11 +5,13 @@ from __future__ import annotations
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
+from chavanni.core.analytics.fund_types import FUND_TYPES, fund_type
 from chavanni.core.analytics.holdings_split import (
     GROUP_LABELS,
     DepositFigures,
     PersonLine,
     deposit_figures,
+    fund_type_returns,
     group_returns,
     has_units,
     holding_group,
@@ -66,6 +68,9 @@ class HoldingRowDto(BaseModel):
     units: str = Field(description="Unrounded enough to check the lines against.")
     deposit: DepositFiguresDto | None
     manager: str | None = Field(description="Who runs a PMS account, when its owner has named them.")
+    fund_type: str | None = Field(
+        description="What kind of mutual fund it is, as an ID in `fund_types`. None for anything else."
+    )
     people: list[HoldingPersonDto] = Field(description="Empty when one person is chosen.")
     gaps: dict[str, str] = Field(
         description="Total less the lines, by figure, where they don't agree. Empty when they do."
@@ -79,6 +84,13 @@ class ReturnDto(BaseModel):
     left_out_count: int = Field(description="Holdings it leaves out.")
 
 
+class FundTypeDto(BaseModel):
+    id: str
+    label: str
+    count: int = Field(description="Funds of this type in view, those listed under a metal included.")
+    xirr: ReturnDto = Field(description="With what was sold of this type since.")
+
+
 class HoldingGroupDto(BaseModel):
     id: str
     label: str
@@ -89,6 +101,9 @@ class HoldingGroupDto(BaseModel):
 
 class HoldingsV2Response(BaseModel):
     groups: list[HoldingGroupDto] = Field(description="Every holding once, in the order to show.")
+    fund_types: list[FundTypeDto] = Field(
+        description="The types of mutual fund held, in the order to show."
+    )
     xirr: ReturnDto = Field(description="XIRR of everything in view, as on Summary.")
 
 
@@ -165,6 +180,12 @@ def get_holdings_v2(
         owners = [] if pan else _in_family_order(ledger, ledger.pans)
         by_owner = {owner: held_by(owner) for owner in owners}
 
+        type_of = {i: fund_type(ledger, i) for i in whole}
+        funds: dict[str, list[HoldingSummary]] = {}
+        for i, (h, _native) in whole.items():
+            if kind := type_of[i]:
+                funds.setdefault(kind, []).append(h)
+
         def row(instrument_id: int) -> HoldingRowDto:
             h, native = whole[instrument_id]
             inst = ledger.instruments[instrument_id]
@@ -176,6 +197,7 @@ def get_holdings_v2(
                 units=f"{h.units:.8f}",
                 deposit=_deposit_dto(deposit_figures(ledger, replay, instrument_id, pan=pan)),
                 manager=manager_of(inst.kind, inst.metadata),
+                fund_type=type_of[instrument_id],
                 people=[
                     person_dto(
                         line, deposit_figures(ledger, replay, instrument_id, pan=line.owner_pan)
@@ -190,11 +212,12 @@ def get_holdings_v2(
 
         members: dict[str, list[HoldingSummary]] = {}
         for h, _native in whole.values():
-            members.setdefault(holding_group(ledger, h), []).append(h)
+            members.setdefault(holding_group(ledger, h, bucket), []).append(h)
         total = portfolio_totals(
             ledger, [h for h, _native in whole.values()], pan=pan, bucket=bucket, replay=replay
         )
         returns = group_returns(ledger, replay, members, pan=pan, bucket=bucket)
+        type_returns = fund_type_returns(ledger, replay, funds, pan=pan, bucket=bucket)
         return HoldingsV2Response(
             groups=[
                 HoldingGroupDto(
@@ -206,6 +229,16 @@ def get_holdings_v2(
                 )
                 for group, label in GROUP_LABELS.items()
                 if (held := members.get(group))
+            ],
+            fund_types=[
+                FundTypeDto(
+                    id=kind,
+                    label=label,
+                    count=len(funds[kind]),
+                    xirr=_return_dto(type_returns[kind].xirr, type_returns[kind].left_out),
+                )
+                for kind, label in FUND_TYPES.items()
+                if kind in funds
             ],
             xirr=_return_dto(total.xirr, total.xirr_excluded_count),
         )

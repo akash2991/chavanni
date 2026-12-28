@@ -16,7 +16,17 @@ import { accountNameWithOwner } from "../../lib/pan";
 import { unmatchedSectionTitle } from "../../lib/unmatched";
 import { COLUMN_NAMES, columnsOf, sortValue, type ColumnId } from "./holdingColumns";
 import { HoldingGroup, type Sort } from "./HoldingGroup";
-import { rowTotals, shownFigure, type Group, type Holding, type Row } from "./holdingFigures";
+import { FundTypeCard, FundTypeChoice } from "./FundTypes";
+import {
+  ALL_FUNDS,
+  FUNDS_GROUP,
+  rowTotals,
+  shownFigure,
+  type FundType,
+  type Group,
+  type Holding,
+  type Row,
+} from "./holdingFigures";
 import { GroupCards, HoldingsHeadline } from "./HoldingsCards";
 import { UsWallet } from "./UsWallet";
 
@@ -27,7 +37,12 @@ type UnmatchedSale = components["schemas"]["UnmatchedSaleDto"];
 const LEFT_OVER: Omit<Group, "rows"> = { id: "other", label: "Other assets", prices_as_of: null, xirr: null };
 
 /** Every holding once, in the server's groups. One it hasn't grouped yet still shows, at the end. */
-function groupRows(holdings: Holding[], groups: Group[]): Array<{ group: Group; rows: Row[] }> {
+function groupRows(
+  holdings: Holding[],
+  groups: Group[],
+  types: FundType[]
+): Array<{ group: Group; rows: Row[] }> {
+  const typeOf = new Map<string, FundType>(types.map((t) => [t.id, t]));
   const left = new Map(holdings.map((h) => [h.instrument_id, h]));
   const out = groups.map((group) => ({
     group,
@@ -35,7 +50,15 @@ function groupRows(holdings: Holding[], groups: Group[]): Array<{ group: Group; 
       const holding = left.get(r.instrument_id);
       left.delete(r.instrument_id);
       return holding
-        ? [{ holding, hasUnits: r.has_units, deposit: r.deposit, people: r.people, gaps: r.gaps, manager: r.manager }]
+        ? [{
+            holding,
+            hasUnits: r.has_units,
+            deposit: r.deposit,
+            people: r.people,
+            gaps: r.gaps,
+            manager: r.manager,
+            fundType: typeOf.get(r.fund_type ?? "") ?? null,
+          }]
         : [];
     }),
   }));
@@ -61,8 +84,8 @@ function sorted(rows: Row[], { id, desc }: Sort, view: CurrencyView): Row[] {
   return keyed.map((k) => k.row);
 }
 
-const matches = (h: Holding, words: string[]): boolean => {
-  const text = [holdingName(h), h.name, h.full_name, h.isin, h.ticker, h.sub_category]
+const matches = ({ holding: h, fundType }: Row, words: string[]): boolean => {
+  const text = [holdingName(h), h.name, h.full_name, h.isin, h.ticker, h.sub_category, fundType?.label]
     .filter(Boolean)
     .join(" ")
     .toLowerCase();
@@ -138,6 +161,9 @@ export const Positions: React.FC<{
   ownerByAccount: Map<number, string | null>;
   filter: PosFilter;
   onFilter: (filter: PosFilter) => void;
+  /** Kept while a person who has none of this type is chosen, who sees all funds. */
+  fundType: string;
+  onFundType: (id: string) => void;
   selectedInstrumentId: number | null;
   onSelectInstrument: (id: number) => void;
 }> = ({
@@ -150,6 +176,8 @@ export const Positions: React.FC<{
   ownerByAccount,
   filter,
   onFilter,
+  fundType,
+  onFundType,
   selectedInstrumentId,
   onSelectInstrument,
 }) => {
@@ -185,28 +213,38 @@ export const Positions: React.FC<{
     [holdings]
   );
   const allGroups = useMemo(
-    () => (split.data ? groupRows(holdings, split.data.groups) : []),
+    () => (split.data ? groupRows(holdings, split.data.groups, split.data.fund_types) : []),
     [split.data, holdings]
   );
+  const funds = allGroups.find((g) => g.group.id === FUNDS_GROUP)?.rows;
+  const fundTypes = useMemo(() => {
+    const inGroup = new Set(funds?.map((r) => r.fundType?.id));
+    const held = split.data?.fund_types.filter((t) => inGroup.has(t.id)) ?? [];
+    return held.length > 1 ? held : [];
+  }, [funds, split.data]);
+  const chosen = fundTypes.find((t) => t.id === fundType) ?? null;
   const groups = useMemo(() => {
     const words = search.toLowerCase().split(/\s+/).filter(Boolean);
     return allGroups
       .map(({ group, rows }) => ({
         group,
         rows: sorted(
-          rows.filter(({ holding: h }) => {
+          rows.filter((row) => {
+            const h = row.holding;
+            if (chosen && group.id === FUNDS_GROUP && row.fundType?.id !== chosen.id) return false;
             const gain = Number(shownFigure(h, "unrealized_gain", view) ?? 0);
             if (filter === "profit" && !(gain > 0)) return false;
             if (filter === "loss" && !(gain < 0)) return false;
             if (filter === "regular" && h.plan_type !== "regular") return false;
-            return matches(h, words);
+            return matches(row, words);
           }),
           sort,
           view
         ),
       }))
-      .filter((g) => g.rows.length > 0);
-  }, [allGroups, search, filter, sort, view]);
+      // With no match in it, a fund type that is on still shows, so it can be turned off.
+      .filter((g) => g.rows.length > 0 || (chosen && g.group.id === FUNDS_GROUP));
+  }, [allGroups, search, filter, sort, view, chosen]);
 
   const accountName = (s: UnmatchedSale) =>
     accountNameWithOwner(s.account_label, ownerByAccount.get(s.account_id));
@@ -297,7 +335,7 @@ export const Positions: React.FC<{
           Loading holdings…
         </p>
       )}
-      {split.data && holdings.length > 0 && shownCount === 0 && (
+      {split.data && holdings.length > 0 && groups.length === 0 && (
         <p className="text-base text-ink-muted">No holdings match.</p>
       )}
       {groups.map(({ group, rows }) => (
@@ -305,6 +343,23 @@ export const Positions: React.FC<{
           key={group.id}
           group={group}
           rows={rows}
+          only={group.id === FUNDS_GROUP ? chosen : null}
+          choice={
+            group.id === FUNDS_GROUP && funds && fundTypes.length > 0 ? (
+              <>
+                <FundTypeChoice
+                  types={fundTypes}
+                  count={funds.length}
+                  elsewhere={allGroups.flatMap((g) => (g.group.id === group.id ? [] : g.rows)).filter((r) => r.fundType).length}
+                  value={chosen?.id ?? ALL_FUNDS}
+                  onChange={onFundType}
+                />
+                {(chosen || bucket === group.id) && (
+                  <FundTypeCard group={group} rows={funds} type={chosen} privacy={privacy} />
+                )}
+              </>
+            ) : null
+          }
           totalValue={rupeeValue}
           pageRate={latestRate?.fx_rate ?? null}
           family={!panId}

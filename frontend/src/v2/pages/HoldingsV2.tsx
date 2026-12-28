@@ -9,6 +9,7 @@ import NpsPanel from "../adapted/components/nps/NpsPanel";
 import { Callout, Tabs } from "../../components/ui";
 import type { HoldingsPageProps } from "../../pages/HoldingsPage";
 import { Positions } from "../components/Positions";
+import { ALL_FUNDS } from "../components/holdingFigures";
 import { DataAgeProvider } from "../components/UpdatedOn";
 
 type Props = Omit<HoldingsPageProps, "sampleMode" | "onOpenManualPanel" | "onOpenInbox" | "onDataChanged">;
@@ -38,6 +39,7 @@ export const HoldingsV2: React.FC<Props> = ({
   const [subTab, setSubTab] = useState<"positions" | "lots" | "events">("positions");
   // Kept here so the chosen filter is still set after a visit to another tab.
   const [posFilter, setPosFilter] = useState<PosFilter>("all");
+  const [fundType, setFundType] = useState(ALL_FUNDS);
   const eventTotal = Math.max(summary?.ledger_event_count ?? 0, newestEvents.length);
   const {
     events,
@@ -155,6 +157,8 @@ export const HoldingsV2: React.FC<Props> = ({
             onSelectInstrument={onSelectInstrument}
             filter={posFilter}
             onFilter={setPosFilter}
+            fundType={fundType}
+            onFundType={setFundType}
             summary={summary}
             ownerByAccount={ownerByAccount}
           />

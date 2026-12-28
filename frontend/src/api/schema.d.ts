@@ -6960,7 +6960,7 @@ export interface components {
             };
             /**
              * Groups
-             * @description By `group_id` on Holdings.
+             * @description By group `id` on Holdings, and by `fund_type:<id>` for a fund type.
              */
             groups: {
                 [key: string]: components["schemas"]["DataAgeDto"];
@@ -8540,6 +8540,20 @@ export interface components {
             /** Stocks Count */
             stocks_count: number;
         };
+        /** FundTypeDto */
+        FundTypeDto: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /**
+             * Count
+             * @description Funds of this type in view, those listed under a metal included.
+             */
+            count: number;
+            /** @description With what was sold of this type since. */
+            xirr: components["schemas"]["ReturnDto"];
+        };
         /** FxRateEntryDto */
         FxRateEntryDto: {
             /** Base */
@@ -9435,6 +9449,11 @@ export interface components {
              */
             manager: string | null;
             /**
+             * Fund Type
+             * @description What kind of mutual fund it is, as an ID in `fund_types`. None for anything else.
+             */
+            fund_type: string | null;
+            /**
              * People
              * @description Empty when one person is chosen.
              */
@@ -9468,6 +9487,11 @@ export interface components {
              * @description Every holding once, in the order to show.
              */
             groups: components["schemas"]["HoldingGroupDto"][];
+            /**
+             * Fund Types
+             * @description The types of mutual fund held, in the order to show.
+             */
+            fund_types: components["schemas"]["FundTypeDto"][];
             /** @description XIRR of everything in view, as on Summary. */
             xirr: components["schemas"]["ReturnDto"];
         };
