@@ -106,7 +106,7 @@ def test_no_cash_flow_has_no_first_month(world: World) -> None:
     assert (got["months"], got["range"]["data_from"]) == ([], None)
 
 
-def test_prices_and_each_persons_line_follow_the_period(world: World) -> None:
+def test_prices_follow_the_period(world: World) -> None:
     share = world.instrument()
     world.buy(world.acc_a, share, "2024-02-01", "10", "1000")
     for day, price in (("2024-02-01", "100"), ("2026-02-02", "120"), ("2026-12-18", "150")):
@@ -120,17 +120,6 @@ def test_prices_and_each_persons_line_follow_the_period(world: World) -> None:
     assert prices("1Y")["range"]["data_from"] == "2024-02-01"
     assert len(prices("ALL")["prices"]) == 3
     assert client.get("/api/price-history/999999").status_code == 404
-
-    person = world.pan_id(PAN_A)
-    for period in ("1Y", "ALL"):
-        asked = {"period": period}
-        line = client.get("/api/people-trends", params=asked).json()["trends"][person]
-        own = client.get("/api/overview", params={**asked, "pan_id": person}).json()
-        drawn = [(p["as_of"], p["portfolio_value"]) for p in own["twr_series"]]
-        shown = [(p["as_of"], p["value"]) for p in line]
-        assert 2 <= len(shown) <= 60 and set(shown) <= set(drawn)
-        assert (shown[0], shown[-1]) == (drawn[0], drawn[-1])
-        assert own["range"]["start"] == (None if period == "ALL" else "2025-12-20")
 
 
 def test_a_wallets_parts_add_up_from_the_balance_before(world: World) -> None:

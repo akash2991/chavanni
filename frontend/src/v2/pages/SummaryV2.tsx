@@ -14,7 +14,6 @@ import { NetWorthChart } from "../components/Charts";
 import { NetWorthCard, Returns } from "../components/Headline";
 import { HoldingList } from "../components/HoldingList";
 import { Liquids } from "../components/Liquids";
-import { People } from "../components/People";
 import { DataAgeProvider } from "../components/UpdatedOn";
 
 // Only an empty portfolio needs these.
@@ -36,7 +35,6 @@ type CashflowsResponse = components["schemas"]["CashflowsResponse"];
 type ContributionsResponse = components["schemas"]["ContributionsResponse"];
 type RealizedProfitResponse = components["schemas"]["RealizedProfitResponse"];
 type LiquidsResponse = components["schemas"]["LiquidsResponse"];
-type PeopleTrendsResponse = components["schemas"]["PeopleTrendsResponse"];
 type SummaryV2Response = components["schemas"]["SummaryV2Response"];
 
 export interface SummaryV2Props extends Omit<
@@ -62,7 +60,7 @@ function savedMore(): boolean {
   }
 }
 
-/** Our Summary: net worth, returns, people and asset types as cards and charts; the rest under More. */
+/** Our Summary: net worth, returns and asset types as cards and charts; the rest under More. */
 export const SummaryV2: React.FC<SummaryV2Props> = (props) => {
   const { data, privacy, onNavigate, pluginsRefresh = null } = props;
   // Someone with only a bank account or a loan has a net worth to show.
@@ -121,11 +119,6 @@ const Filled: React.FC<SummaryV2Props> = ({
   const realized = useRangedReport<RealizedProfitResponse>("sold", `/api/realized-profit?${scope}`, data);
   const soldByYear = useRangedReport<RealizedProfitResponse>("sold_by_year", `/api/realized-profit?${scope}`, data);
   const cashflows = useRangedReport<CashflowsResponse>("cash_flows", `/api/cashflows?${scope}`, data);
-  const lines = useRangedReport<PeopleTrendsResponse>(
-    "people",
-    panId ? null : `/api/people-trends?bucket=${encodeURIComponent(bucket)}`,
-    data
-  );
   const qs = new URLSearchParams({ bucket, filters: FILTERS });
   if (panId) qs.set("pan_id", panId);
   const breakdown = useLoaded<SummaryV2Response>(`/api/summary-v2?${qs}`, data);
@@ -134,8 +127,6 @@ const Filled: React.FC<SummaryV2Props> = ({
     bucket === "all" ? `/api/liquids${panId ? `?pan_id=${encodeURIComponent(panId)}` : ""}` : null,
     data
   );
-  const people = breakdown.data?.people ?? [];
-  const holders = breakdown.data?.bank_holders ?? [];
 
   const openMore = (open: boolean) => {
     setMore(open);
@@ -172,24 +163,9 @@ const Filled: React.FC<SummaryV2Props> = ({
       {bucket === "all" && <Liquids report={liquids} privacy={privacy} />}
       {!panId && breakdown.failed && (
         <LoadError
-          title="Figures by person couldn't be loaded"
+          title="Asset type details couldn't be loaded"
           message={breakdown.failed}
           onRetry={breakdown.retry}
-        />
-      )}
-      {!panId && !breakdown.failed && !breakdown.data && (
-        <p role="status" className="text-sm text-ink-muted">
-          Working out each person&apos;s figures…
-        </p>
-      )}
-      {(people.length > 1 || holders.length > 0 || breakdown.data?.no_owner_net_worth) && (
-        <People
-          people={people}
-          holders={holders}
-          noOwner={breakdown.data?.no_owner_net_worth ?? null}
-          lines={lines}
-          privacy={privacy}
-          onOpen={(id) => onNavigate("holdings", { panId: id })}
         />
       )}
       <AssetTypes
