@@ -241,8 +241,7 @@ const PartCard: React.FC<{
   );
 };
 
-/** Under the Cash filter, on Summary and Holdings: what is in banks, at US brokers and in hand. */
-const CashView: React.FC<{
+interface CashViewProps {
   panId: string;
   /** The page's own data: a new one means that the figures may have changed. */
   token: unknown;
@@ -250,7 +249,9 @@ const CashView: React.FC<{
   onNavigate: OverviewNavigate;
   /** Reloads every figure. */
   onChanged: () => Promise<void>;
-}> = ({ panId, token, privacy, onNavigate, onChanged }) => {
+}
+
+const CashOf: React.FC<CashViewProps> = ({ panId, token, privacy, onNavigate, onChanged }) => {
   const { data, failed, retry } = useLoaded<Cash>(
     `/api/cash${panId ? `?pan_id=${encodeURIComponent(panId)}` : ""}`,
     token
@@ -311,5 +312,9 @@ const CashView: React.FC<{
     </DataAgeProvider>
   );
 };
+
+/** Under the Cash filter, on Summary and Holdings: what is in banks, at US brokers and in hand. */
+// Another person starts afresh, so that an amount being entered isn't saved for the last one.
+const CashView: React.FC<CashViewProps> = (props) => <CashOf key={props.panId} {...props} />;
 
 export default CashView;

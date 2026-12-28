@@ -96,3 +96,13 @@ it("hides amounts and account digits in privacy mode", async () => {
   expect(document.body.textContent).not.toMatch(/[₹$]\s?\d/);
   expect(document.body.textContent).not.toContain("1111");
 });
+
+it("closes the form when another person is chosen, so nothing is saved for the last one", async () => {
+  const rest = { token: CASH, privacy: false, onNavigate: vi.fn(), onChanged: vi.fn(async () => {}) };
+  const { rerender } = render(<CashView panId="" {...rest} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Add cash in hand" }));
+  expect(screen.getByRole("form", { name: "Add cash in hand" })).toBeTruthy();
+  rerender(<CashView panId="id-Ravi" {...rest} />);
+  await screen.findByRole("group", { name: "Total cash" });
+  expect(screen.queryByRole("form")).toBeNull();
+});
