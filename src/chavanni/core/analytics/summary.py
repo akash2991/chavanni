@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from decimal import Decimal
 
 from chavanni.core.ledger.models import HUNDRED, ZERO, HoldingSummary, Ledger, classify_asset_label
@@ -16,6 +16,14 @@ def share_pct(part: Decimal | None, whole: Decimal | None) -> Decimal | None:
     if part is None or whole is None or whole <= ZERO:
         return None
     return part / whole * HUNDRED
+
+
+def thinned[T](points: Sequence[T], most: int = 60) -> list[T]:
+    """At most `most` of `points`, evenly spread, always with the first and the last."""
+    if len(points) <= most:
+        return list(points)
+    last = len(points) - 1
+    return [points[i * last // (most - 1)] for i in range(most)]
 
 
 def asset_label(ledger: Ledger, h: HoldingSummary) -> str:

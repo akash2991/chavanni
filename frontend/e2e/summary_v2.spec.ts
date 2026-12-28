@@ -25,7 +25,10 @@ test("our Summary works on a phone and a desktop, and gives way to the original"
     await addAxeFailures(page, `Summary at ${width}`, failures);
   }
   expect(failures).toEqual([]);
+  await page.getByRole("button", { name: "Show as table: By asset type" }).click();
   await expectFiguresLineUp(page.getByRole("table", { name: "By asset type" }), ["Gain"]);
+  await expectPrivacyHidesAmounts(page);
+  await page.getByRole("button", { name: "Show as cards: By asset type" }).click();
   await expectPrivacyHidesAmounts(page);
 
   await page.getByRole("button", { name: "Show original screen" }).click();

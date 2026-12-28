@@ -7,7 +7,7 @@ from decimal import Decimal
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
-from chavanni.core.analytics.summary import filters_by_asset_type, share_pct
+from chavanni.core.analytics.summary import filters_by_asset_type, share_pct, thinned
 from chavanni.core.clock import today_ist
 from chavanni.core.ledger.engine import compute_holdings
 from chavanni.core.ledger.models import ZERO
@@ -26,6 +26,11 @@ router = APIRouter()
 _PERIOD = "1Y"
 
 
+class TrendPointDto(BaseModel):
+    as_of: str
+    value: str
+
+
 class SummaryPersonDto(BaseModel):
     """One person's headline figures: the same as `/api/overview` gives for that person."""
 
@@ -41,6 +46,10 @@ class SummaryPersonDto(BaseModel):
     xirr_pct: str | None
     xirr_annualised: bool
     xirr_quality: QualityDto
+    trend: list[TrendPointDto] = Field(
+        description="Up to 60 days of the past year, from this person's own `twr_series`: the value "
+        "of their holdings, which leaves out what the chart on Summary leaves out."
+    )
 
 
 class SummaryV2Response(BaseModel):
@@ -91,6 +100,10 @@ def get_summary_v2(
                     pan_id=info.pan_id,
                     label=redact_text(info.label),
                     share_pct=None if share is None else f"{share:.1f}",
+                    trend=[
+                        TrendPointDto(as_of=p.as_of, value=p.portfolio_value)
+                        for p in thinned(own.twr_series)
+                    ],
                 )
             )
         rest = (family or ZERO) - sum((_decimal(p.net_worth) or ZERO for p in people), ZERO)

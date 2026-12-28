@@ -1,0 +1,9 @@
+/* The strong top of a card: the theme's brand panel, with a little of its line colour to one side. */
+.v2-card-top {
+  color: var(--cv-brand-ink);
+  background: linear-gradient(115deg, var(--cv-brand) 45%, color-mix(in srgb, var(--cv-brand) 84%, var(--cv-brand-line)));
+}
+/* Beside each other on a phone, cards are narrower than some badges. */
+.v2-card .cv-quality-badge-label { white-space: normal; }
+/* A dash for an unknown amount is ink-muted, which is meant for the page's own surfaces. */
+.v2-card-top .text-ink-muted { color: var(--cv-brand-ink-muted); }

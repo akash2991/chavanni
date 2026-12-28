@@ -13,8 +13,10 @@ import { ASSET_BUCKETS, METAL_BUCKETS } from "../../lib/buckets";
 import type { OverviewPageProps } from "../../pages/OverviewPage";
 import { AssetTypes } from "../components/AssetTypes";
 import { Attention } from "../components/Attention";
-import { CashflowChart, NetWorthChart } from "../components/Charts";
-import { Headline } from "../components/Headline";
+import { CashflowChart, NetWorthChart, RealizedChart } from "../components/Charts";
+import { EquityMix } from "../components/EquityMix";
+import { NetWorthCard, Returns } from "../components/Headline";
+import { HoldingList } from "../components/HoldingList";
 import { People } from "../components/People";
 
 const MoreCards = React.lazy(() => import("../components/MoreCards"));
@@ -40,7 +42,7 @@ function savedMore(): boolean {
   }
 }
 
-/** Our Summary: the answers first, then what needs doing, and the details under More. */
+/** Our Summary: net worth, returns, people and asset types as cards and charts; the rest under More. */
 export const SummaryV2: React.FC<SummaryV2Props> = (props) => {
   const { data, privacy, onNavigate, pluginsRefresh = null } = props;
   const empty = data.holdings_count === 0 && data.recent_events.length === 0;
@@ -119,56 +121,15 @@ const Filled: React.FC<SummaryV2Props> = ({
   return (
     <div className="space-y-5">
       <UpdateNotice />
-      <Headline
-        data={data}
-        contributions={contributions}
-        realized={realized}
-        privacy={privacy}
-        syncing={syncing}
-        sampleMode={sampleMode}
-        onNavigate={onNavigate}
-        onSyncAll={onSyncAll}
-        onDetails={(cardId) => {
-          openMore(true);
-          setGoTo({ cardId });
-        }}
-      />
-      {/* On a wide screen Needs attention fills the space under the people, beside the asset types. */}
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2 xl:grid-rows-[auto_1fr]">
-        {!panId && breakdown.failed && (
-          <LoadError
-            title="Figures by person couldn't be loaded"
-            message={breakdown.failed}
-            onRetry={breakdown.retry}
-          />
-        )}
-        {!panId && !breakdown.failed && !breakdown.data && (
-          <p role="status" className="text-sm text-ink-muted">
-            Working out each person&apos;s figures…
-          </p>
-        )}
-        {(people.length > 1 || breakdown.data?.no_owner_net_worth) && (
-          <People
-            people={people}
-            noOwner={breakdown.data?.no_owner_net_worth ?? null}
-            privacy={privacy}
-            onOpen={(id) => onNavigate("holdings", { panId: id })}
-          />
-        )}
-        <div className="min-w-0 xl:col-start-2 xl:row-span-2 xl:row-start-1">
-          <AssetTypes
-            data={data}
-            filters={breakdown.data?.asset_type_filters ?? {}}
-            privacy={privacy}
-            onOpen={(filter) => {
-              onSelectBucket(filter);
-              onNavigate("holdings");
-            }}
-          />
-        </div>
-        <Attention data={data} panId={panId} bucket={bucket} privacy={privacy} />
-      </div>
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+        <NetWorthCard
+          data={data}
+          privacy={privacy}
+          syncing={syncing}
+          sampleMode={sampleMode}
+          onNavigate={onNavigate}
+          onSyncAll={onSyncAll}
+        />
         <NetWorthChart
           data={data}
           selectedPeriod={selectedPeriod}
@@ -177,7 +138,61 @@ const Filled: React.FC<SummaryV2Props> = ({
           privacy={privacy}
           onNavigate={onNavigate}
         />
+      </div>
+      <Returns
+        data={data}
+        contributions={contributions}
+        realized={realized}
+        privacy={privacy}
+        onDetails={(cardId) => {
+          openMore(true);
+          setGoTo({ cardId });
+        }}
+      />
+      <Attention data={data} panId={panId} bucket={bucket} privacy={privacy} />
+      {!panId && breakdown.failed && (
+        <LoadError
+          title="Figures by person couldn't be loaded"
+          message={breakdown.failed}
+          onRetry={breakdown.retry}
+        />
+      )}
+      {!panId && !breakdown.failed && !breakdown.data && (
+        <p role="status" className="text-sm text-ink-muted">
+          Working out each person&apos;s figures…
+        </p>
+      )}
+      {(people.length > 1 || breakdown.data?.no_owner_net_worth) && (
+        <People
+          people={people}
+          noOwner={breakdown.data?.no_owner_net_worth ?? null}
+          privacy={privacy}
+          onOpen={(id) => onNavigate("holdings", { panId: id })}
+        />
+      )}
+      <AssetTypes
+        data={data}
+        filters={breakdown.data?.asset_type_filters ?? {}}
+        privacy={privacy}
+        onOpen={(filter) => {
+          onSelectBucket(filter);
+          onNavigate("holdings");
+        }}
+      />
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
         <CashflowChart data={data} themeKey={themeKey} privacy={privacy} />
+        <RealizedChart report={realized} themeKey={themeKey} privacy={privacy} />
+        <HoldingList
+          title="Largest holdings"
+          empty="No holdings with a price yet."
+          holdings={data.top_holdings ?? []}
+          bars
+          privacy={privacy}
+          onNavigate={onNavigate}
+        />
+        <div className="min-w-0 space-y-5">
+          <EquityMix data={data} privacy={privacy} />
+        </div>
       </div>
       <section aria-label="More" className="space-y-4 border-t border-rule pt-3">
         <div className="flex flex-wrap items-center gap-x-3">
@@ -189,8 +204,7 @@ const Filled: React.FC<SummaryV2Props> = ({
             More
           </Button>
           <span className="text-sm text-ink-muted">
-            Realized profit by year, SIP and lump sum, US wallet, largest holdings, company sizes, notes
-            and recent activity
+            Each sale, SIP and lump sum, US wallet, biggest gains and losses, notes and recent activity
           </span>
         </div>
         {more && (

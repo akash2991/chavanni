@@ -10,7 +10,9 @@ import { formatDayMonth } from "../../lib/istDate";
 import type { OverviewNavigate } from "../../lib/overview";
 import { screenText } from "../../lib/privacy";
 import { CONTRIBUTIONS_CARD_ID, REALIZED_CARD_ID } from "./cards";
+import { FigureCard } from "./FigureCard";
 import { RealizedMoney } from "./RealizedMoney";
+import { SplitParts } from "./SplitParts";
 
 type OverviewResponse = components["schemas"]["OverviewResponse"];
 type ContributionsResponse = components["schemas"]["ContributionsResponse"];
@@ -26,20 +28,19 @@ const Tile: React.FC<{
   onDetails?: () => void;
   children: React.ReactNode;
 }> = ({ label, tip, onDetails, children }) => (
-  <div role="group" aria-label={label} className="min-w-0 space-y-0.5 py-3 pr-3">
-    <div className="flex min-h-7 flex-wrap items-center gap-x-2">
-      <span className="flex items-center gap-1 text-sm font-semibold text-ink-muted">
-        {label}
-        {tip}
-      </span>
-      {onDetails && (
+  <FigureCard
+    label={label}
+    tip={tip}
+    action={
+      onDetails && (
         <Button variant="link" size="sm" aria-label={`${label}: details`} onClick={onDetails}>
           Details
         </Button>
-      )}
-    </div>
+      )
+    }
+  >
     {children}
-  </div>
+  </FigureCard>
 );
 
 /** A tile's figures once its own report has loaded. */
@@ -112,10 +113,7 @@ const PutInTile: React.FC<{ data: ContributionsResponse; privacy: boolean }> = (
           <Figure>
             <Money value={split.total} privacy={privacy} />
           </Figure>
-          <p className="text-sm text-ink-muted">
-            SIP <Money value={split.sip} privacy={privacy} /> · lump sum{" "}
-            <Money value={split.lump_sum} privacy={privacy} />
-          </p>
+          <SplitParts money={data.total} privacy={privacy} />
           <p className="text-sm text-ink-muted">Only {counted.join(" and ")}, also for units since sold</p>
           {split.unknown_count > 0 && (
             <p className="text-sm text-warning">
@@ -150,155 +148,152 @@ const PutInTile: React.FC<{ data: ContributionsResponse; privacy: boolean }> = (
   );
 };
 
-/** Net worth, then what it earned and what went in. */
-export const Headline: React.FC<{
+/** Net worth, its change in a day, and the two ways to bring it up to date. */
+export const NetWorthCard: React.FC<{
   data: OverviewResponse;
-  contributions: ScopedReport<ContributionsResponse>;
-  realized: ScopedReport<RealizedProfitResponse>;
   privacy: boolean;
   syncing: boolean;
   sampleMode: boolean;
   onNavigate: OverviewNavigate;
   onSyncAll: () => void;
+}> = ({ data, privacy, syncing, sampleMode, onNavigate, onSyncAll }) => {
+  const priced = (data.day_change_dates ?? []).map((d) => formatDayMonth(d)).join(", ");
+  return (
+    <FigureCard
+      strong
+      label="Net worth"
+      title={`Net worth · ${data.scope_label} · ${formatDayMonth(data.as_of)}`}
+      figure={
+        <h1 className="py-3 font-serif-display text-4xl font-semibold leading-none tracking-tight 2xl:text-5xl">
+          <Money value={data.net_worth} privacy={privacy} />
+        </h1>
+      }
+    >
+      <QualityBadge quality={data.net_worth_quality} subject="Net worth" compact />
+      <div className="flex flex-wrap items-center gap-x-3 text-lg font-semibold">
+        <Money
+          value={data.day_change}
+          privacy={privacy}
+          signed
+          showArrow
+          pct={data.day_change_pct}
+          wrapPct
+        />
+        <QualityBadge quality={data.day_change_quality} subject="Change in a day" compact />
+      </div>
+      <p className="text-sm text-ink-muted">
+        {data.day_change === null ? "Change today isn't known" : "In a day"} · covers{" "}
+        {data.day_change_holdings_count} of {data.holdings_count} holdings
+        {priced && `, prices of ${priced}`}
+      </p>
+      {data.us_wallet_value && (
+        <p className="text-sm text-ink-muted">
+          Includes <Money value={data.us_wallet_value} privacy={privacy} /> of cash at US brokers, which gain
+          and returns leave out.
+        </p>
+      )}
+      {data.pending_bonus_note && (
+        <p className="text-sm text-warning">{screenText(data.pending_bonus_note, privacy)}</p>
+      )}
+      <div className="flex flex-wrap items-center gap-2 pt-2">
+        <Button
+          variant="primary"
+          icon={<Upload />}
+          onClick={() => onNavigate("inbox", { inboxTab: "upload" })}
+        >
+          Import statements
+        </Button>
+        <Button
+          variant="secondary"
+          disabled={syncing || sampleMode}
+          title={sampleMode ? "Not available with sample data" : undefined}
+          onClick={onSyncAll}
+          icon={<RefreshCw className={syncing ? "animate-spin" : undefined} />}
+        >
+          {syncing ? "Syncing…" : "Sync feeds"}
+        </Button>
+      </div>
+    </FigureCard>
+  );
+};
+
+/** What the money earned, and what went in. */
+export const Returns: React.FC<{
+  data: OverviewResponse;
+  contributions: ScopedReport<ContributionsResponse>;
+  realized: ScopedReport<RealizedProfitResponse>;
+  privacy: boolean;
   /** Opens More at one of its cards. */
   onDetails: (cardId: string) => void;
-}> = ({
-  data,
-  contributions,
-  realized,
-  privacy,
-  syncing,
-  sampleMode,
-  onNavigate,
-  onSyncAll,
-  onDetails,
-}) => {
-  const priced = (data.day_change_dates ?? []).map((d) => formatDayMonth(d)).join(", ");
+}> = ({ data, contributions, realized, privacy, onDetails }) => {
   const money = contributions.data;
   return (
-    <section aria-label="Net worth and returns" className="border-t-2 border-ink border-b border-rule pt-3">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
+    <section
+      aria-label="Returns"
+      className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 xl:grid-cols-4"
+    >
+      <Tile label="Gain on what you hold">
+        <Figure>
+          <Money
+            value={data.total_gain}
+            privacy={privacy}
+            signed
+            showArrow
+            pct={data.total_gain_pct}
+            wrapPct
+          />
+        </Figure>
+        <p className="text-sm text-ink-muted">
+          Not sold yet (unrealized), on <Money value={data.total_invested} privacy={privacy} /> paid
+          {Number(data.bonus_stripping_adjustment ?? "0") > 0 && (
+            <>
+              , with a tax adjustment of{" "}
+              <Money value={data.bonus_stripping_adjustment} privacy={privacy} />
+            </>
+          )}
+        </p>
+        {data.fd_snapshot_value && (
           <p className="text-sm text-ink-muted">
-            Net worth · {data.scope_label} · {formatDayMonth(data.as_of)}
+            Leaves out <Money value={data.fd_snapshot_value} privacy={privacy} /> in fixed deposits with
+            only a balance
           </p>
-          <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-            <h1 className="font-serif-display text-4xl font-semibold leading-none tracking-tight text-ink sm:text-5xl">
-              <Money value={data.net_worth} privacy={privacy} />
-            </h1>
-            <QualityBadge quality={data.net_worth_quality} subject="Net worth" compact />
-          </div>
-          <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 text-sm text-ink-muted">
-            <span className="font-semibold">
-              <Money
-                value={data.day_change}
-                privacy={privacy}
-                signed
-                showArrow
-                pct={data.day_change_pct}
-              />
-            </span>
-            <span>
-              {data.day_change === null ? "Change today isn't known" : "in a day"} · covers{" "}
-              {data.day_change_holdings_count} of {data.holdings_count} holdings
-              {priced && `, prices of ${priced}`}
-            </span>
-            <QualityBadge quality={data.day_change_quality} subject="Change in a day" compact />
-          </div>
-          {data.us_wallet_value && (
-            <p className="mt-0.5 text-sm text-ink-muted">
-              Includes <Money value={data.us_wallet_value} privacy={privacy} /> of cash at US brokers, which
-              gain and returns leave out.
-            </p>
-          )}
-          {data.pending_bonus_note && (
-            <p className="mt-0.5 text-sm text-warning">{screenText(data.pending_bonus_note, privacy)}</p>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="primary"
-            icon={<Upload />}
-            onClick={() => onNavigate("inbox", { inboxTab: "upload" })}
-          >
-            Import statements
-          </Button>
-          <Button
-            variant="secondary"
-            disabled={syncing || sampleMode}
-            title={sampleMode ? "Not available with sample data" : undefined}
-            onClick={onSyncAll}
-            icon={<RefreshCw className={syncing ? "animate-spin" : undefined} />}
-          >
-            {syncing ? "Syncing…" : "Sync feeds"}
-          </Button>
-        </div>
-      </div>
-
-      <div className="mt-3 grid grid-cols-1 gap-x-4 border-t border-rule min-[360px]:grid-cols-2 xl:grid-cols-4">
-        <Tile label="Gain on what you hold">
-          <Figure>
-            <Money
-              value={data.total_gain}
-              privacy={privacy}
-              signed
-              showArrow
-              pct={data.total_gain_pct}
-              wrapPct
-            />
-          </Figure>
+        )}
+        <QualityBadge quality={data.gain_quality} subject="Gain on what you hold" compact />
+      </Tile>
+      <Tile
+        label="Profit on what you sold"
+        onDetails={realized.data?.total ? () => onDetails(REALIZED_CARD_ID) : undefined}
+      >
+        <Loaded report={realized}>{(sold) => <SoldTile data={sold} privacy={privacy} />}</Loaded>
+      </Tile>
+      <Tile label="Return on your money (XIRR)" tip={<InfoTip term="XIRR" />}>
+        <Figure>
+          <ReturnBadge kind="XIRR" ratePct={data.xirr_pct} annualised={data.xirr_annualised} compact />
+        </Figure>
+        <p className="text-sm text-ink-muted">
+          {data.xirr_multi_root_warning
+            ? "These cashflows allow more than one answer, so don't rely on it"
+            : data.xirr_annualised
+              ? "Per year, counting when each amount went in"
+              : "Since the first purchase, counting when each amount went in"}
+        </p>
+        {data.xirr_excluded_count > 0 && (
           <p className="text-sm text-ink-muted">
-            Not sold yet (unrealized), on <Money value={data.total_invested} privacy={privacy} /> paid
-            {Number(data.bonus_stripping_adjustment ?? "0") > 0 && (
-              <>
-                , with a tax adjustment of{" "}
-                <Money value={data.bonus_stripping_adjustment} privacy={privacy} />
-              </>
-            )}
+            {data.xirr_excluded_count} {data.xirr_excluded_count === 1 ? "holding" : "holdings"} left out
           </p>
-          {data.fd_snapshot_value && (
-            <p className="text-sm text-ink-muted">
-              Leaves out <Money value={data.fd_snapshot_value} privacy={privacy} /> in fixed deposits with
-              only a balance
-            </p>
-          )}
-          <QualityBadge quality={data.gain_quality} subject="Gain on what you hold" compact />
-        </Tile>
-        <Tile
-          label="Profit on what you sold"
-          onDetails={realized.data?.total ? () => onDetails(REALIZED_CARD_ID) : undefined}
-        >
-          <Loaded report={realized}>{(sold) => <SoldTile data={sold} privacy={privacy} />}</Loaded>
-        </Tile>
-        <Tile label="Return on your money (XIRR)" tip={<InfoTip term="XIRR" />}>
-          <Figure>
-            <ReturnBadge kind="XIRR" ratePct={data.xirr_pct} annualised={data.xirr_annualised} compact />
-          </Figure>
-          <p className="text-sm text-ink-muted">
-            {data.xirr_multi_root_warning
-              ? "These cashflows allow more than one answer, so don't rely on it"
-              : data.xirr_annualised
-                ? "Per year, counting when each amount went in"
-                : "Since the first purchase, counting when each amount went in"}
-          </p>
-          {data.xirr_excluded_count > 0 && (
-            <p className="text-sm text-ink-muted">
-              {data.xirr_excluded_count} {data.xirr_excluded_count === 1 ? "holding" : "holdings"} left out
-            </p>
-          )}
-          <QualityBadge quality={data.xirr_quality} subject="XIRR" compact />
-        </Tile>
-        <Tile
-          label="Money put in"
-          onDetails={
-            money && (money.mutual_funds || money.us_deposits || money.us_deposits_errors.length > 0)
-              ? () => onDetails(CONTRIBUTIONS_CARD_ID)
-              : undefined
-          }
-        >
-          <Loaded report={contributions}>{(put) => <PutInTile data={put} privacy={privacy} />}</Loaded>
-        </Tile>
-      </div>
+        )}
+        <QualityBadge quality={data.xirr_quality} subject="XIRR" compact />
+      </Tile>
+      <Tile
+        label="Money put in"
+        onDetails={
+          money && (money.mutual_funds || money.us_deposits || money.us_deposits_errors.length > 0)
+            ? () => onDetails(CONTRIBUTIONS_CARD_ID)
+            : undefined
+        }
+      >
+        <Loaded report={contributions}>{(put) => <PutInTile data={put} privacy={privacy} />}</Loaded>
+      </Tile>
     </section>
   );
 };

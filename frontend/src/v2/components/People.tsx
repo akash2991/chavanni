@@ -3,6 +3,8 @@ import type { components } from "../../api/schema";
 import { QualityBadge } from "../../components/common/QualityBadge";
 import { Money, ReturnBadge } from "../../components/money/Money";
 import { Button, Card } from "../../components/ui";
+import { TrendLine } from "./drawings";
+import { CardsOrTable, FigureCard } from "./FigureCard";
 
 type Person = components["schemas"]["SummaryPersonDto"];
 
@@ -27,70 +29,140 @@ const Xirr: React.FC<{ person: Person; inColumn?: boolean }> = ({ person, inColu
   />
 );
 
-/** One row per family member. Choosing one opens their holdings. */
-export const People: React.FC<{
+const share = (person: Person) => (person.share_pct === null ? "—" : `${person.share_pct}%`);
+
+const PersonCard: React.FC<{ person: Person; privacy: boolean; onOpen: () => void }> = ({
+  person,
+  privacy,
+  onOpen,
+}) => (
+  <FigureCard
+    strong
+    label={person.label}
+    className="h-full"
+    figure={
+      <div className="text-lg font-semibold sm:text-xl">
+        <Money value={person.net_worth} privacy={privacy} />
+      </div>
+    }
+    drawing={<TrendLine label={`${person.label}'s holdings over the past year`} points={person.trend} />}
+    footer={
+      <Button variant="link" size="sm" aria-label={`${person.label}: open Holdings`} onClick={onOpen}>
+        Holdings →
+      </Button>
+    }
+  >
+    <div className="text-base font-semibold">
+      <Money
+        value={person.total_gain}
+        privacy={privacy}
+        signed
+        showArrow
+        pct={person.total_gain_pct}
+        wrapPct
+      />
+    </div>
+    <dl className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm">
+      <div>
+        <dt className="text-xs text-ink-muted">XIRR</dt>
+        <dd>
+          <Xirr person={person} />
+        </dd>
+      </div>
+      <div>
+        <dt className="text-xs text-ink-muted">Share</dt>
+        <dd className="font-semibold tabular-nums">{share(person)}</dd>
+      </div>
+    </dl>
+    <QualityBadge quality={person.net_worth_quality} subject={`${person.label}'s net worth`} compact />
+  </FigureCard>
+);
+
+interface PeopleProps {
   people: Person[];
   noOwner: string | null;
   privacy: boolean;
   onOpen: (panId: string) => void;
-}> = ({ people, noOwner, privacy, onOpen }) => (
-  <section className="min-w-0 space-y-2">
-    <h2 className="text-lg font-semibold tracking-tight">By person</h2>
-    <Card className="overflow-x-auto">
-      <table className="cv-ledger-table" aria-label="By person">
-        <thead>
-          <tr>
-            <th>Person</th>
-            <th className="num">Net worth</th>
-            <th className="num hidden sm:max-xl:table-cell 2xl:table-cell">Share</th>
-            <th className="num hidden sm:table-cell">Gain, not sold yet</th>
-            <th className="num hidden sm:table-cell">XIRR</th>
-          </tr>
-        </thead>
-        <tbody>
-          {people.map((p) => (
-            <tr key={p.pan_id}>
-              <td>
-                <Button
-                  variant="link"
-                  size="sm"
-                  aria-label={`${p.label}: open Holdings`}
-                  onClick={() => onOpen(p.pan_id)}
-                >
-                  {p.label}
-                </Button>
-                <div className="sm:hidden">
-                  <Xirr person={p} />
-                </div>
-              </td>
-              <td className="num">
-                <span className="font-semibold">
-                  <Money value={p.net_worth} privacy={privacy} />
-                </span>{" "}
-                <span className="text-xs text-ink-muted sm:max-xl:hidden 2xl:hidden">
-                  {p.share_pct === null ? "—" : `${p.share_pct}%`}
-                </span>
-                <div className="text-xs sm:hidden">
-                  <Gain person={p} privacy={privacy} />
-                </div>
-                <QualityBadge quality={p.net_worth_quality} subject={`${p.label}'s net worth`} compact />
-              </td>
-              <td className="num hidden sm:max-xl:table-cell 2xl:table-cell">{p.share_pct === null ? "—" : `${p.share_pct}%`}</td>
-              <td className="num hidden sm:table-cell">
+}
+
+/** One card per family member, or one row in the table. Choosing one opens their holdings. */
+export const People: React.FC<PeopleProps> = (props) => {
+  const { people, noOwner, privacy, onOpen } = props;
+  return (
+    <CardsOrTable
+      title="By person"
+      table={<PeopleTable {...props} />}
+      note="Gain is on what is held now. Each line is the past year on its own scale, without cash at US brokers."
+    >
+      <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+        {people.map((p) => (
+          <li key={p.pan_id} className="min-w-0">
+            <PersonCard person={p} privacy={privacy} onOpen={() => onOpen(p.pan_id)} />
+          </li>
+        ))}
+      </ul>
+      {noOwner && <NoOwner value={noOwner} privacy={privacy} />}
+    </CardsOrTable>
+  );
+};
+
+const NoOwner: React.FC<{ value: string; privacy: boolean }> = ({ value, privacy }) => (
+  <p className="px-3 py-2 text-sm text-warning">
+    <Money value={value} privacy={privacy} /> is in accounts without an owner, so it isn&apos;t under anyone.
+  </p>
+);
+
+const PeopleTable: React.FC<PeopleProps> = ({ people, noOwner, privacy, onOpen }) => (
+  <Card className="overflow-x-auto">
+    <table className="cv-ledger-table" aria-label="By person">
+      <thead>
+        <tr>
+          <th>Person</th>
+          <th className="num">Net worth</th>
+          <th className="num hidden sm:max-xl:table-cell 2xl:table-cell">Share</th>
+          <th className="num hidden sm:table-cell">Gain, not sold yet</th>
+          <th className="num hidden sm:table-cell">XIRR</th>
+        </tr>
+      </thead>
+      <tbody>
+        {people.map((p) => (
+          <tr key={p.pan_id}>
+            <td>
+              <Button
+                variant="link"
+                size="sm"
+                aria-label={`${p.label}: open Holdings`}
+                onClick={() => onOpen(p.pan_id)}
+              >
+                {p.label}
+              </Button>
+              <div className="sm:hidden">
+                <Xirr person={p} />
+              </div>
+            </td>
+            <td className="num">
+              <span className="font-semibold">
+                <Money value={p.net_worth} privacy={privacy} />
+              </span>{" "}
+              <span className="text-xs text-ink-muted sm:max-xl:hidden 2xl:hidden">
+                {share(p)}
+              </span>
+              <div className="text-xs sm:hidden">
                 <Gain person={p} privacy={privacy} />
-              </td>
-              <td className="num hidden sm:table-cell">
-                <Xirr person={p} inColumn />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {noOwner && (
-        <p className="px-3 py-2 text-sm text-warning">
-          <Money value={noOwner} privacy={privacy} /> is in accounts without an owner, so it is in no row.
-        </p>
-      )}
-    </Card>
-  </section>
+              </div>
+              <QualityBadge quality={p.net_worth_quality} subject={`${p.label}'s net worth`} compact />
+            </td>
+            <td className="num hidden sm:max-xl:table-cell 2xl:table-cell">{share(p)}</td>
+            <td className="num hidden sm:table-cell">
+              <Gain person={p} privacy={privacy} />
+            </td>
+            <td className="num hidden sm:table-cell">
+              <Xirr person={p} inColumn />
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    {noOwner && <NoOwner value={noOwner} privacy={privacy} />}
+  </Card>
 );

@@ -13213,6 +13213,11 @@ export interface components {
             /** Xirr Annualised */
             xirr_annualised: boolean;
             xirr_quality: components["schemas"]["QualityDto"];
+            /**
+             * Trend
+             * @description Up to 60 days of the past year, from this person's own `twr_series`: the value of their holdings, which leaves out what the chart on Summary leaves out.
+             */
+            trend: components["schemas"]["TrendPointDto"][];
         };
         /** SummaryV2Response */
         SummaryV2Response: {
@@ -13637,6 +13642,13 @@ export interface components {
              * @default false
              */
             unsupported: boolean;
+        };
+        /** TrendPointDto */
+        TrendPointDto: {
+            /** As Of */
+            as_of: string;
+            /** Value */
+            value: string;
         };
         /** TwrPointDto */
         TwrPointDto: {
