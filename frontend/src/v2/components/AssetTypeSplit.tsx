@@ -4,6 +4,7 @@ import { DualMoney } from "../../components/money/DualMoney";
 import { Money } from "../../components/money/Money";
 import { Button, Card } from "../../components/ui";
 import type { OverviewNavigate } from "../../lib/overview";
+import { digitsHidden } from "./bank/bankText";
 import { ShareBar } from "./drawings";
 
 type Row = components["schemas"]["AllocationRowDto"];
@@ -98,7 +99,7 @@ export const AssetTypeSplit: React.FC<{
                       <span className="whitespace-normal">{part.label}</span>
                     </Button>
                   ) : (
-                    part.label
+                    digitsHidden(part.label, privacy)
                   )}
                   <ShareBar pct={Number(part.share_pct ?? 0)} className={colour} />
                 </td>

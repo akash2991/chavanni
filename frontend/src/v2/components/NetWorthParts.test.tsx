@@ -67,8 +67,10 @@ describe("what net worth is made of", () => {
     const { series } = withBankMarks(build, DATA, OWN_CURRENCIES)({} as ChartTokens);
     expect(series.at(-1)).toMatchObject({ name: MARK_NAME, data: [["2026-04-02", 900]] });
     expect(withBankMarks(build, { ...DATA, bank: null }, OWN_CURRENCIES)).toBe(build);
-    const { container } = render(<BankOnChart bank={DATA.bank} />);
+    const { container } = render(<BankOnChart bank={DATA.bank} privacy={false} />);
     expect(container.textContent).toContain("Axis Bank ••2222");
     expect(container.textContent).toContain("Without a statement the last balance stays: SBI ••1111");
+    const hidden = render(<BankOnChart bank={DATA.bank} privacy />).container;
+    expect(hidden.textContent).not.toMatch(/1111|2222/);
   });
 });

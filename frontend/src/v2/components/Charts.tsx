@@ -122,7 +122,7 @@ export const NetWorthChart: React.FC<{
           {mode === "wealth" ? "Cost" : "Growth"} leaves out fixed deposits with only a balance.
         </p>
       )}
-      {mode === "wealth" && <BankOnChart bank={data.bank} />}
+      {mode === "wealth" && <BankOnChart bank={data.bank} privacy={privacy} />}
     </div>
   );
 };

@@ -72,7 +72,7 @@ export const HoldingList: React.FC<{
                       nativeCurrency={h.native_currency}
                       privacy={privacy}
                     />
-                    <div className="whitespace-nowrap text-xs text-ink-muted">{h.weight_pct}% of the total</div>
+                    <div className="whitespace-nowrap text-xs text-ink-muted">{h.weight_pct}% of holdings</div>
                     <div className="text-xs sm:hidden">
                       <Gain holding={h} privacy={privacy} />
                     </div>

@@ -65,15 +65,20 @@ def bank_in_net_worth(
     )
 
 
+def _whose(money: BankMoney) -> str:
+    # Without the account's digits, which privacy mode hides and this text can't.
+    return f"{redact_text(money.account.owner_label)}'s {money.account.bank}"
+
+
 def bank_reasons(bank: BankInNetWorth) -> list[QualityReason]:
     old = [b for b in bank.accounts if b.account.id in bank.old_ids]
     unknown = [b for b in bank.accounts if b.balance is None]
     out = []
     if unknown:
-        names = ", ".join(b.account.label for b in unknown)
+        names = ", ".join(_whose(b) for b in unknown)
         out.append(make_reason(BANK_BALANCE_UNKNOWN, count=len(unknown), detail=f"{names}."))
     if old:
-        names = ", ".join(f"{b.account.label} on {b.as_of:%-d %b %Y}" for b in old)
+        names = ", ".join(f"{_whose(b)} on {b.as_of:%-d %b %Y}" for b in old)
         out.append(
             make_reason(BANK_BALANCE_OLD, count=len(old), value=bank.old_value, detail=f"{names}.")
         )
