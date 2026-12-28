@@ -23,6 +23,8 @@ import {
 } from "./holdingColumns";
 import { groupTitleId, rowTotals, shortNames, sumKnown, type Group, type Row } from "./holdingFigures";
 
+import { UpdatedOn } from "./UpdatedOn";
+
 type UnmatchedSale = components["schemas"]["UnmatchedSaleDto"];
 
 export interface Sort {
@@ -82,6 +84,7 @@ const Title: React.FC<
         <span className="font-mono-code">{code(row, privacy)}</span>
         {h.sub_category ? ` · ${h.sub_category}` : ""}
       </div>
+      <UpdatedOn of="holdings" id={h.instrument_id} subject={holdingName(h)} />
       {sales.length > 0 && (
         <details className="text-xs text-warning" onClick={(e) => e.stopPropagation()}>
           <summary className="cursor-pointer">{unmatchedBadgeLabel(sales)}</summary>

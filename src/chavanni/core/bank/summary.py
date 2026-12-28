@@ -36,7 +36,7 @@ class BrokerCheck:
         return None if self.traded is None else self.settled - self.traded
 
 
-def _broker_check(ledger: Ledger, saved: SavedBrokerFunds) -> BrokerCheck:
+def broker_check(ledger: Ledger, saved: SavedBrokerFunds) -> BrokerCheck:
     funds, traded = saved.funds, None
     for ev in ledger.events:
         account = ledger.accounts.get(ev.account_id)
@@ -70,7 +70,7 @@ def load_snapshot(conn: sqlite3.Connection, ledger: Ledger) -> BankSnapshot:
     reconciliation = rec.reconcile(conn, ledger, book)
     categorize(book, reconciliation.matched_categories())
     return BankSnapshot(
-        book, reconciliation, [_broker_check(ledger, s) for s in load_broker_funds(conn)]
+        book, reconciliation, [broker_check(ledger, s) for s in load_broker_funds(conn)]
     )
 
 

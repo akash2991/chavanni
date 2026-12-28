@@ -22,6 +22,8 @@ Data commands default to real data and print `Data source: real data (...)`; pas
 | `chavanni run <job>` | Run one job: `sync-nav`, `sync-nps-nav`, `sync-bhavcopy`, `sync-corporate-actions`, `sync-fx-rates`, `sync-us-prices`, `propose-corporate-actions`, `sync-historical-nav`, `sync-historical-equity`, `sync-equity-metadata`, `sync-mf-portfolios`, `sync-benchmark`, `sync-fund-costs`, `sync-all`, `evaluate-alerts`, `deliver-alerts`, `run-plugins`, or `backup`. |
 | `chavanni source-files verify` | Read every saved original file again and compare it with the database: file unchanged, every row the same, none missing or extra, balances add up. Changes nothing but the time of the last check. Exits non-zero if a file differs. |
 | `chavanni source-files repair [--from <folder>] [--apply]` | Save originals that older imports didn't keep, found in the folder by content, and the row number of each bank row. The file of saved US broker deposits is found by its name and must have every one of them in it. Says what it would do unless `--apply` is given; a row that differs from its file is left alone. |
+| `chavanni source-files dates [--apply]` | How old your data is: the last day each statement or export covers, oldest first. `--apply` first keeps the days stated in saved originals that older imports left out. |
+| `chavanni source-files set-date <file> <YYYY-MM-DD>` | Say up to which day an imported file goes, when neither the file nor its name says it. The file is recognised by its content. No figure changes. |
 | `chavanni bank-choices export <file> [--overwrite]` | Save what you decided about bank payments (categories, payee rules, investment links, loan answers, family names, HUF PANs) to one JSON file. It has payees and amounts in plain text. |
 | `chavanni bank-choices restore <file> [--apply]` | Put them back after a rebuild. Payments are found by bank, last four digits, date, amount, balance and reference. Says what it would do unless `--apply` is given; names every entry that fits nothing, and then exits with 1. |
 | `chavanni tax-documents import <folder> [--apply]` | Read every Form 26AS, AIS, TIS, ITR acknowledgment and tax computation in the folder. Says what it would save, and which documents don't add up; saves only with `--apply` |
@@ -49,7 +51,7 @@ Chavanni exposes 15 strictly read-only tools backed by `connect_ro` (`?mode=ro` 
 | --- | --- |
 | `list_pans` | Labels, masked PANs, and opaque `pan_id`s visible to the token |
 | `get_overview` | Net worth, invested, gains, TWR and XIRR; TWR covers history to `as_of` and reports `twr_period_start`, `twr_period_end`, `twr_period_note` |
-| `get_data_health` | Feed and data quality issues |
+| `get_data_health` | Feed and data quality issues, and how old the data is (`data_age`): the last day covered by each source, holding, person and bank account |
 | `get_holdings` | Current holdings with quality flags |
 | `get_unmatched_sales` | Sales needing cost, date, price, or earlier purchase |
 | `get_lots` | Open FIFO lots with cost and purchase-date quality |

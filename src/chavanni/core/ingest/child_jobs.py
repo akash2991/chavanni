@@ -255,14 +255,14 @@ def run_child_job(header: dict[str, Any], data: bytes) -> dict[str, Any]:
         if job == "xlsx_zerodha":
             from chavanni.core.ingest.parsers import zerodha
 
-            sections, client_id, found, notes = zerodha._rows_from_xlsx_local(data)
+            sections, client_id, found, notes, period = zerodha._rows_from_xlsx_local(data)
             _refuse_oversized_cells(
                 cells
                 for _headers, records in sections
                 for _line, cells in records
             )
             notes = [note[:_MAX_NOTE_CHARS] for note in notes]
-            return {"ok": True, "value": encode_scalar((sections, client_id, found, notes))}
+            return {"ok": True, "value": encode_scalar((sections, client_id, found, notes, period))}
         if job == "xlsx_etrade":
             from chavanni.core.ingest.parsers import etrade
 

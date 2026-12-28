@@ -31,13 +31,20 @@ from chavanni.core.pans import pan_ids
 from chavanni.core.settings import create_mcp_token, set_app_settings
 from tests.support.app import client_for as _client
 from tests.support.app import fresh_db as _setup
-from tests.support.app import mcp_call as _mcp
+from tests.support.app import mcp_call
 
 PAN_A = "QQQQQ1111Q"
 PAN_B = "WWWWW1234W"
 TODAY = date(2026, 12, 18)
 ORIGIN = {"Origin": "https://localhost"}
 ACCEPT = {"Accept": "application/json, text/event-stream"}
+
+
+def _mcp(cfg, tool: str, args: dict):
+    """Without how old the data is, which the web app asks for apart (see test_data_age.py)."""
+    got = mcp_call(cfg, tool, args)
+    got.pop("data_age", None)
+    return got
 
 
 @pytest.fixture(autouse=True)

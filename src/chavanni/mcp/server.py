@@ -35,6 +35,7 @@ from chavanni.core.analytics.returns import (
 )
 from chavanni.core.clock import today_ist
 from chavanni.core.config import Config
+from chavanni.core.data_age import build_data_age
 from chavanni.core.data_mode import read_active_mode
 from chavanni.core.db.connect import connect_ro, connect_rw
 from chavanni.core.ingest.statement_schema import (
@@ -1452,7 +1453,12 @@ def create_ext_read_service(
         bucket: BucketFilter = "all",
         as_of: str | None = None,
     ) -> dict[str, Any]:
-        """Return Data Health: completeness, to-do items, statement sources, feeds and last backup."""
+        """Return Data Health: completeness, to-do items, statement sources, feeds and last backup.
+
+        `data_age` says how old the data is: `up_to` is the last day each statement or export
+        covers, for every source and for each holding (by instrument ID), group, asset type, person
+        and bank account. A combined figure has the day of its oldest source. It isn't the price date.
+        """
         eff_date = _parse_as_of(as_of)
         conn = _open_ro()
         try:
@@ -1478,6 +1484,16 @@ def create_ext_read_service(
                 payload["scope"] = _family_scope(ledger)
             if ledger.memo.get(_RESTRICTED_KEY):
                 _scrub_restricted_data_health(payload, conn, today=eff_date)
+            replay = replay_lots(ledger)
+            payload["data_age"] = build_data_age(
+                conn,
+                ledger,
+                replay,
+                compute_holdings(ledger, replay, pan=scope_pan, bucket=bucket),
+                _staleness_limits(conn, get_cfg()),
+                pan=scope_pan,
+                everyone=not ledger.memo.get(_RESTRICTED_KEY),
+            ).payload(eff_date, files=False)
             return payload
         finally:
             conn.close()

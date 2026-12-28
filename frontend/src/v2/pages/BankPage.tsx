@@ -5,6 +5,7 @@ import { Button, Callout, Card, cx, IconButton, Tabs } from "../../components/ui
 import { X } from "../../components/ui/icons";
 import { useLoaded } from "../../hooks/useLoaded";
 import { AccountBalances, Accounts } from "../components/bank/Accounts";
+import { DataAgeProvider } from "../components/UpdatedOn";
 import { count, dayRange, type BankOverview } from "../components/bank/bankText";
 import { FindPayment } from "../components/bank/FindPayment";
 import { Categories, Months } from "../components/bank/Flows";
@@ -91,7 +92,7 @@ export const BankPage: React.FC<BankPageProps> = ({
         </>
       )}
       {data && !empty && (
-        <>
+        <DataAgeProvider token={refreshToken} privacy={privacy}>
           <FindPayment
             key={findText}
             data={data}
@@ -201,7 +202,7 @@ export const BankPage: React.FC<BankPageProps> = ({
               />
             )}
           </div>
-        </>
+        </DataAgeProvider>
       )}
       {decisions.notice && (
         <div role="status" className="sticky bottom-20 z-(--z-lifted) lg:bottom-3">

@@ -338,6 +338,7 @@ def parse_lines(lines: list[Line]) -> ParsedStatement:
             ParsedAccount(
                 account_key=account, kind="fixed_income", institution=INSTITUTION,
                 external_id=mask_pran(uan), detected_pan=None, holder_names=(holder,),
+                coverage_start=year_start, coverage_end=year_end,
             )
         ],
         instruments={

@@ -100,6 +100,8 @@ def test_reads_rows_and_leaves_pension_out() -> None:
         ("TRANSFER_IN", "2025-03-01", D(400)),
         ("INTEREST", "2025-03-31", D(1300)),
     ]
+    account, = stmt.accounts
+    assert (account.coverage_start, account.coverage_end) == (date(2024, 4, 1), date(2025, 3, 31))
     detail = stmt.events[0].detail
     assert (detail["employee_amount"], detail["employer_amount"]) == ("1800", "550")
     assert detail[PASSBOOK_KEY]["wage_month"] == "Apr-2024"

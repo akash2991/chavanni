@@ -10,6 +10,7 @@ import NpsPanel from "../../components/nps/NpsPanel";
 import { Button, Callout, Tabs, buttonClass } from "../../components/ui";
 import type { HoldingsPageProps } from "../../pages/HoldingsPage";
 import { Positions } from "../components/Positions";
+import { DataAgeProvider } from "../components/UpdatedOn";
 
 /** Our Holdings: the same tabs and actions as the original, with our own Positions. */
 export const HoldingsV2: React.FC<HoldingsPageProps> = ({
@@ -184,19 +185,21 @@ export const HoldingsV2: React.FC<HoldingsPageProps> = ({
       )}
 
       {subTab === "positions" && (
-        <Positions
-          holdings={holdings}
-          unmatchedSales={unmatchedSales}
-          panId={selectedPan ?? ""}
-          bucket={bucket}
-          selectedInstrumentId={selectedInstrumentId}
-          privacy={privacy}
-          onSelectInstrument={onSelectInstrument}
-          filter={posFilter}
-          onFilter={setPosFilter}
-          summary={summary}
-          ownerByAccount={ownerByAccount}
-        />
+        <DataAgeProvider panId={selectedPan ?? ""} bucket={bucket} token={holdings} privacy={privacy}>
+          <Positions
+            holdings={holdings}
+            unmatchedSales={unmatchedSales}
+            panId={selectedPan ?? ""}
+            bucket={bucket}
+            selectedInstrumentId={selectedInstrumentId}
+            privacy={privacy}
+            onSelectInstrument={onSelectInstrument}
+            filter={posFilter}
+            onFilter={setPosFilter}
+            summary={summary}
+            ownerByAccount={ownerByAccount}
+          />
+        </DataAgeProvider>
       )}
       {!npsFirst && subTab === "positions" && npsPanel}
 

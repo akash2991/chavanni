@@ -1,14 +1,28 @@
-"""`chavanni source-files verify` and `chavanni source-files repair`."""
+"""`chavanni source-files`: check originals, keep missing ones, and see how old the data is."""
 
 from __future__ import annotations
 
 import argparse
 import sqlite3
 import sys
+from datetime import date
 from pathlib import Path
 
 from chavanni.core.bank.schema import ensure_bank_schema
+from chavanni.core.clock import today_ist
 from chavanni.core.config import Config
+from chavanni.core.data_age import (
+    CHECKED,
+    FILE_NAME,
+    GIVEN,
+    TYPED,
+    build_data_age,
+    imported_files,
+    read_stated_dates,
+    save_dates,
+)
+from chavanni.core.ledger.engine import compute_holdings, load_ledger, replay_lots
+from chavanni.core.settings import effective_staleness_days
 from chavanni.core.source_files.model import (
     DIFFERS,
     NOT_RECHECKED,
@@ -18,6 +32,7 @@ from chavanni.core.source_files.model import (
     VERIFIED,
     Finding,
 )
+from chavanni.core.source_files.originals import sha256_of
 from chavanni.core.source_files.repair import repair
 from chavanni.core.source_files.verify import save_report, verify
 
@@ -37,10 +52,81 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     )
     p_repair.add_argument("--from", dest="folder", type=Path, help="Folder that holds the original files")
     p_repair.add_argument("--apply", action="store_true", help="Save them; without it, only say what would be saved")
+    p_dates = commands.add_parser("dates", help="How old your data is: the day each source runs up to, oldest first")
+    p_dates.add_argument(
+        "--apply", action="store_true",
+        help="First keep the days stated in saved originals that older imports left out",
+    )
+    p_set = commands.add_parser("set-date", help="Say up to which day an imported file goes, when it states none")
+    p_set.add_argument("file", type=Path, help="The file as you imported it")
+    p_set.add_argument("day", type=_day, help="YYYY-MM-DD")
+
+
+def _day(text: str) -> date:
+    day = date.fromisoformat(text)
+    if day > today_ist():
+        raise argparse.ArgumentTypeError("the day is in the future")
+    return day
 
 
 def run(args: argparse.Namespace, cfg: Config, conn: sqlite3.Connection) -> int:
-    return _verify(cfg, conn) if args.source_cmd == "verify" else _repair(args, cfg, conn)
+    match args.source_cmd:
+        case "verify":
+            return _verify(cfg, conn)
+        case "dates":
+            return _dates(args, cfg, conn)
+        case "set-date":
+            return _set_date(args, conn)
+        case _:
+            return _repair(args, cfg, conn)
+
+
+_BASES = {
+    FILE_NAME: "from the file's name", CHECKED: "checked with the broker's funds statement",
+    GIVEN: "the day you gave", TYPED: "typed by hand",
+}
+
+
+def _dates(args: argparse.Namespace, cfg: Config, conn: sqlite3.Connection) -> int:
+    if args.apply:
+        found = read_stated_dates(conn, cfg)
+        if found:
+            save_dates(conn, found)
+        print(f"Kept the day stated in {len(found)} saved originals.")
+    ledger = load_ledger(conn)
+    replay = replay_lots(ledger)
+    today = today_ist()
+    age = build_data_age(
+        conn, ledger, replay, compute_holdings(ledger, replay), effective_staleness_days(conn, cfg),
+        everyone=True,
+    )
+    for source in age.sources:
+        shown = source.payload(today)
+        if source.up_to is None:
+            day = f"{'—':<10}  no day known "
+        else:
+            ago = f"{shown['days']} {'day' if shown['days'] == 1 else 'days'} ago"
+            day = f"{shown['up_to']}  {ago:<13}"
+        why = _BASES.get(source.basis or "", "")
+        about = " · ".join(x for x in (source.owner, source.name, source.file_name, why) if x)
+        print(f"{day}{'  OLD' if shown['old'] else '':<5}  {about}")
+    if any(s.up_to is None for s in age.sources):
+        print("For a file without a day: chavanni source-files set-date <file> YYYY-MM-DD")
+    return 0
+
+
+def _set_date(args: argparse.Namespace, conn: sqlite3.Connection) -> int:
+    try:
+        sha = sha256_of(args.file.expanduser().read_bytes())
+    except OSError:
+        print(f"Error: can't read {args.file}.", file=sys.stderr)
+        return 1
+    if sha not in imported_files(conn):
+        print("Error: this isn't a file you imported, or it states its own period.", file=sys.stderr)
+        return 1
+    save_dates(conn, {sha: (args.day, GIVEN)})
+    print(f"Saved: the data in this file goes up to {args.day.isoformat()}.")
+    return 0
 
 
 def _show(finding: Finding, mark: str) -> None:

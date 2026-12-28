@@ -25,6 +25,7 @@ import { makeSaveKey } from "../lib/saveKey";
 import { formatDayMonth, formatIst } from "../lib/istDate";
 import { maskQualityText } from "../lib/quality";
 import { accountNameWithOwner } from "../lib/pan";
+import { DataAgeList } from "../v2/components/DataAgeList";
 
 type DataHealthResponse = components["schemas"]["DataHealthResponse"];
 type DataHealthItemDto = components["schemas"]["DataHealthItemDto"];
@@ -705,6 +706,7 @@ export const DataHealthPage: React.FC<DataHealthPageProps> = ({
             </div>
           </section>
         )}
+        <DataAgeList panId={data.pan_id ?? ""} token={data} privacy={privacy} />
         <HealthFacts
           data={data}
           privacy={privacy}
@@ -804,6 +806,8 @@ export const DataHealthPage: React.FC<DataHealthPageProps> = ({
           </div>
         )}
       </Card>
+
+      <DataAgeList panId={data.pan_id ?? ""} token={data} privacy={privacy} />
 
       {/* To-do list */}
       {typedGroups.length > 0 && (
