@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
-import type { ScopedReport } from "../hooks/useScopedReport";
+import type { RangedReport } from "../hooks/useRangedReport";
+import { NO_DATA, YEAR } from "../testRange";
 import { REALIZED_CARD_ID } from "./cards";
 import { NetWorthCard, Returns } from "./Headline";
 
@@ -13,12 +14,14 @@ const split = {
   sip_count: 3, sip_by_pattern_count: 1, lump_sum_count: 1, unknown_count: 0,
 };
 const MONEY: Contributions = {
+  range: YEAR,
   total: { split, sip_pct: "75.0", lump_sum_pct: "25.0", us_purchases_without_deposits: ["Ravi"] },
   mutual_funds: { rows: [], total: split },
   us_deposits: null,
   us_deposits_errors: [],
 };
 const NO_MONEY: Contributions = {
+  range: NO_DATA,
   total: { split: null, sip_pct: null, lump_sum_pct: null, us_purchases_without_deposits: [] },
   mutual_funds: null,
   us_deposits: null,
@@ -34,6 +37,8 @@ const row = {
   by_fy: { "2026-27": period("-300.00") } as Record<string, ReturnType<typeof period>>,
 };
 const SOLD: Realized = {
+  range: YEAR,
+  partial_fy: null,
   fys: ["2026-27"],
   current_fy: "2026-27",
   classes: [],
@@ -42,8 +47,8 @@ const SOLD: Realized = {
   stt_inr: null,
 };
 
-const report = <T,>(data: T | null, failed: string | null = null): ScopedReport<T> => ({
-  data, failed, retry: vi.fn(),
+const report = <T,>(data: T | null, failed: string | null = null): RangedReport<T> => ({
+  data, failed, retry: vi.fn(), loading: false, period: "1Y", setPeriod: vi.fn(),
 });
 const EXACT = { state: "exact", label: "Exact", note: null, link_path: null, reasons: [] };
 const DATA = {
@@ -70,8 +75,8 @@ const DATA = {
 
 const onDetails = vi.fn();
 const headline = (
-  contributions: ScopedReport<Contributions>,
-  realized: ScopedReport<Realized>,
+  contributions: RangedReport<Contributions>,
+  realized: RangedReport<Realized>,
   privacy = false,
   data: object = {}
 ) => (
@@ -101,7 +106,8 @@ describe("Net worth and returns", () => {
     expect(tile("Gain on what you hold")).toContain("▲ +₹50,000 (+25.0%)");
     expect(tile("Gain on what you hold")).toContain("₹2,00,000 paid");
     expect(tile("Profit on what you sold")).toContain("▲ +₹12,500");
-    expect(tile("Profit on what you sold")).toContain("This year (FY 2026-27): ▼ −₹300");
+    expect(tile("Profit on what you sold")).toContain("28 Dec 2025 to 28 Dec 2026");
+    expect(screen.getByRole("group", { name: "Date range: Profit on what you sold" })).toBeTruthy();
     expect(tile("Profit on what you sold")).toContain("2 sales are left out");
     expect(tile("Return on your money (XIRR)")).toContain("+11.2% p.a.");
     expect(tile("Money put in")).toContain("₹20,000");
@@ -127,7 +133,7 @@ describe("Net worth and returns", () => {
     const { container } = render(
       headline(
         report({ ...NO_MONEY, us_deposits_errors: ["Deposit 3: date is in the future."] }),
-        report({ ...SOLD, total: null }),
+        report({ ...SOLD, range: NO_DATA, total: null }),
         false,
         {
           net_worth: null, day_change: null, day_change_pct: null, total_gain: null,

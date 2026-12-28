@@ -4,12 +4,13 @@ import { InfoTip } from "../../components/common/InfoTip";
 import { QualityBadge } from "../../components/common/QualityBadge";
 import { Money, ReturnBadge } from "../../components/money/Money";
 import { Button } from "../../components/ui";
-import type { ScopedReport } from "../hooks/useScopedReport";
+import type { RangeChoice, RangedReport } from "../hooks/useRangedReport";
 import { formatDayMonth } from "../../lib/istDate";
 import { screenText } from "../../lib/privacy";
 import { CONTRIBUTIONS_CARD_ID, REALIZED_CARD_ID } from "./cards";
 import { FigureCard } from "./FigureCard";
 import { NetWorthParts } from "./NetWorthParts";
+import { PanelRange, rangeText } from "./PanelRange";
 import { RealizedMoney } from "./RealizedMoney";
 import { SplitParts } from "./SplitParts";
 
@@ -25,10 +26,12 @@ const Tile: React.FC<{
   label: string;
   tip?: React.ReactNode;
   onDetails?: () => void;
+  range?: RangeChoice;
   children: React.ReactNode;
-}> = ({ label, tip, onDetails, children }) => (
+}> = ({ label, tip, onDetails, range, children }) => (
   <FigureCard
     label={label}
+    control={range && <PanelRange of={label} range={range} />}
     tip={tip}
     action={
       onDetails && (
@@ -47,7 +50,7 @@ function Loaded<T>({
   report,
   children,
 }: {
-  report: ScopedReport<T>;
+  report: RangedReport<T>;
   children: (data: T) => React.ReactNode;
 }) {
   if (report.failed) {
@@ -67,28 +70,28 @@ function Loaded<T>({
       </p>
     );
   }
-  return <>{children(report.data)}</>;
+  return <div className={`space-y-1 ${report.loading ? "opacity-60" : ""}`} aria-busy={report.loading}>{children(report.data)}</div>;
 }
 
 const SoldTile: React.FC<{ data: RealizedProfitResponse; privacy: boolean }> = ({ data, privacy }) => {
   const row = data.total?.row;
-  if (!row) return <p className="text-sm text-ink-muted">Nothing sold yet under this filter.</p>;
-  const thisYear = row.by_fy[data.current_fy];
+  if (!row) {
+    return (
+      <p className="text-sm text-ink-muted">
+        {data.range.data_from === null
+          ? "Nothing sold yet under this filter."
+          : `Nothing sold: ${rangeText(data.range)}`}
+      </p>
+    );
+  }
   const unknown = row.lifetime.inr.unknown_count;
   return (
     <>
       <Figure>
         <RealizedMoney period={row.lifetime} currency={row.native_currency} privacy={privacy} />
       </Figure>
-      <div className="text-sm text-ink-muted">
-        This year (FY {data.current_fy}):{" "}
-        {thisYear ? (
-          <RealizedMoney period={thisYear} currency={row.native_currency} privacy={privacy} />
-        ) : (
-          "no sales"
-        )}
-      </div>
-      <p className="text-sm text-ink-muted">Already sold (realized), all years, before tax</p>
+      <p className="text-sm text-ink-muted">{rangeText(data.range)}</p>
+      <p className="text-sm text-ink-muted">Already sold (realized), before tax</p>
       {unknown > 0 && (
         <p className="text-sm text-warning">
           {unknown === 1 ? "1 sale is" : `${unknown} sales are`} left out, in full or in part: a cost,
@@ -113,6 +116,7 @@ const PutInTile: React.FC<{ data: ContributionsResponse; privacy: boolean }> = (
             <Money value={split.total} privacy={privacy} />
           </Figure>
           <SplitParts money={data.total} privacy={privacy} />
+          <p className="text-sm text-ink-muted">{rangeText(data.range)}</p>
           <p className="text-sm text-ink-muted">Only {counted.join(" and ")}, also for units since sold</p>
           {split.unknown_count > 0 && (
             <p className="text-sm text-warning">
@@ -134,8 +138,9 @@ const PutInTile: React.FC<{ data: ContributionsResponse; privacy: boolean }> = (
       )}
       {!split && data.us_deposits_errors.length === 0 && (
         <p className="text-sm text-ink-muted">
-          No mutual fund purchases or US bank deposits under this filter. Other purchases aren&apos;t
-          counted here.
+          No mutual fund purchases or US bank deposits
+          {data.range.data_from === null ? " under this filter" : `: ${rangeText(data.range)}`}. Other
+          purchases aren&apos;t counted here.
         </p>
       )}
       {withoutDeposits.length > 0 && (
@@ -193,8 +198,8 @@ export const NetWorthCard: React.FC<{
 /** What the money earned, and what went in. */
 export const Returns: React.FC<{
   data: OverviewResponse;
-  contributions: ScopedReport<ContributionsResponse>;
-  realized: ScopedReport<RealizedProfitResponse>;
+  contributions: RangedReport<ContributionsResponse>;
+  realized: RangedReport<RealizedProfitResponse>;
   privacy: boolean;
   /** Opens More at one of its cards. */
   onDetails: (cardId: string) => void;
@@ -203,7 +208,7 @@ export const Returns: React.FC<{
   return (
     <section
       aria-label="Returns"
-      className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 xl:grid-cols-4"
+      className="grid grid-cols-1 gap-3 sm:grid-cols-2 min-[1440px]:grid-cols-4"
     >
       <Tile label="Gain on what you hold">
         <Figure>
@@ -235,7 +240,8 @@ export const Returns: React.FC<{
       </Tile>
       <Tile
         label="Profit on what you sold"
-        onDetails={realized.data?.total ? () => onDetails(REALIZED_CARD_ID) : undefined}
+        range={realized}
+        onDetails={realized.data?.range.data_from ? () => onDetails(REALIZED_CARD_ID) : undefined}
       >
         <Loaded report={realized}>{(sold) => <SoldTile data={sold} privacy={privacy} />}</Loaded>
       </Tile>
@@ -259,8 +265,9 @@ export const Returns: React.FC<{
       </Tile>
       <Tile
         label="Money put in"
+        range={contributions}
         onDetails={
-          money && (money.mutual_funds || money.us_deposits || money.us_deposits_errors.length > 0)
+          money && (money.range.data_from || money.us_deposits_errors.length > 0)
             ? () => onDetails(CONTRIBUTIONS_CARD_ID)
             : undefined
         }

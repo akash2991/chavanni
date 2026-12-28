@@ -18,10 +18,12 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+from chavanni.core.analytics.date_range import DateRange
 from chavanni.core.broker_deposits import KIND_LUMP_SUM, KIND_SIP, BrokerDeposit
 from chavanni.core.ledger.engine import event_facts
 from chavanni.core.ledger.models import US_MONEY_BUCKETS, ZERO, Ledger, LedgerEvent
 from chavanni.core.ledger.quality import is_bonus_credit
+from chavanni.core.pans import pan_id_for
 from chavanni.core.rounding import to_paisa
 
 SIP_PATTERN = "sip_pattern"
@@ -165,10 +167,35 @@ def _is_new_money(ledger: Ledger, ev: LedgerEvent, pan: str | None, bucket: str 
     )
 
 
+def first_contribution(
+    ledger: Ledger,
+    deposits: Iterable[BrokerDeposit],
+    days: DateRange,
+    *,
+    pan: str | None = None,
+    bucket: str | None = None,
+) -> date | None:
+    """The day new money first went in, also before `days` start."""
+    owner_id = pan_id_for(ledger, pan)
+    return days.first(
+        [
+            *(ev.trade_date for ev in ledger.events if _is_new_money(ledger, ev, pan, bucket)),
+            *(d.paid_on for d in _deposits_of(deposits, owner_id)),
+        ]
+    )
+
+
 def fund_contributions(
-    ledger: Ledger, *, pan: str | None = None, bucket: str | None = None
+    ledger: Ledger,
+    *,
+    pan: str | None = None,
+    bucket: str | None = None,
+    days: DateRange | None = None,
 ) -> dict[str | None, Split]:
-    """Mutual fund purchases, stamp duty included, by owner PAN (None: account without an owner)."""
+    """Mutual fund purchases, stamp duty included, by owner PAN (None: account without an owner).
+
+    Those outside `days` aren't counted, but still show whether one inside is part of a SIP.
+    """
     splits: dict[str | None, Split] = defaultdict(Split)
     owners: list[str | None] = []
     payments: list[_Payment] = []
@@ -177,7 +204,8 @@ def fund_contributions(
             continue
         owner = ledger.accounts[ev.account_id].owner_pan
         if not event_facts(ledger, ev).cost_known:
-            splits[owner].unknown_count += 1
+            if days is None or days.has(ev.trade_date):
+                splits[owner].unknown_count += 1
             continue
         owners.append(owner)
         payments.append(
@@ -189,20 +217,28 @@ def fund_contributions(
             )
         )
     for owner, payment, how in zip(owners, payments, _classify(payments), strict=True):
-        splits[owner].add(payment.amount, how)
+        if days is None or days.has(payment.paid_on):
+            splits[owner].add(payment.amount, how)
     return dict(splits)
 
 
+def _deposits_of(deposits: Iterable[BrokerDeposit], owner_id: str | None) -> list[BrokerDeposit]:
+    return [
+        d for d in deposits if not d.is_withdrawal and (owner_id is None or d.owner_id == owner_id)
+    ]
+
+
 def deposit_contributions(
-    deposits: Iterable[BrokerDeposit], *, owner_id: str | None = None
+    deposits: Iterable[BrokerDeposit],
+    *,
+    owner_id: str | None = None,
+    days: DateRange | None = None,
 ) -> dict[str, DepositSplit]:
     """Deposits to a US broker by the owner's opaque id: rupees paid, GST included, and dollars.
 
     Withdrawals are left out: they are money taken back, not less money put in.
     """
-    rows = [
-        d for d in deposits if not d.is_withdrawal and (owner_id is None or d.owner_id == owner_id)
-    ]
+    rows = _deposits_of(deposits, owner_id)
     payments = [
         _Payment(
             paid_on=d.paid_on,
@@ -214,7 +250,8 @@ def deposit_contributions(
     ]
     splits: dict[str, DepositSplit] = defaultdict(DepositSplit)
     for row, how in zip(rows, _classify(payments), strict=True):
-        splits[row.owner_id].add(row, how)
+        if days is None or days.has(row.paid_on):
+            splits[row.owner_id].add(row, how)
     return dict(splits)
 
 
@@ -242,7 +279,11 @@ def sum_deposit_splits(splits: Iterable[DepositSplit]) -> DepositSplit:
 
 
 def us_buyers(
-    ledger: Ledger, *, pan: str | None = None, bucket: str | None = None
+    ledger: Ledger,
+    *,
+    pan: str | None = None,
+    bucket: str | None = None,
+    days: DateRange | None = None,
 ) -> set[str | None]:
     """Owners who bought a US share or ETF, when `bucket` covers US money."""
     if (bucket or "all") not in US_MONEY_BUCKETS:
@@ -253,6 +294,7 @@ def us_buyers(
         inst = ledger.instruments.get(ev.instrument_id)
         if (
             ev.event_type == "BUY"
+            and (days is None or days.has(ev.trade_date))
             and acc is not None
             and acc.status != "superseded"
             and acc.superseded_by is None

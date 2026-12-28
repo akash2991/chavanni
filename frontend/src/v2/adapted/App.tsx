@@ -18,6 +18,7 @@ import { useCurrencyChoice } from "../hooks/useCurrencyChoice";
 import { useAuthStatus } from "../../hooks/useAuthStatus";
 import { HufPanNote } from "../components/bank/HufPanNote";
 import { useBankScope } from "../hooks/useBankScope";
+import { usePanelRange } from "../hooks/usePanelRange";
 import { useHoldingDetail } from "../../hooks/useHoldingDetail";
 import { useLedgerData } from "../../hooks/useLedgerData";
 import { useTheme } from "../../theme/store";
@@ -359,7 +360,7 @@ const AppRoot: React.FC = () => {
   // Apply the URL's opaque scope after loading the PAN list.
   const pendingPanRefFromUrl = useRef<string | null>(INITIAL_URL_STATE.panRef);
   const [selectedBucket, setSelectedBucket] = useState("all");
-  const [selectedPeriod, setSelectedPeriod] = useState("1Y");
+  const [selectedPeriod, setSelectedPeriod] = usePanelRange("net_worth");
   const [selectedFy, setSelectedFy] = useState("");
   const [selectedInstrumentId, setSelectedInstrumentId] = useState<number | null>(() => {
     if (typeof window === "undefined") return null;
@@ -1771,8 +1772,7 @@ const AppRoot: React.FC = () => {
               pluginsRefresh={pluginsRefresh}
               privacy={privacy}
               themeKey={themeKey}
-              selectedPeriod={selectedPeriod}
-              onSelectPeriod={setSelectedPeriod}
+              range={{ period: selectedPeriod, setPeriod: setSelectedPeriod }}
               sampleMode={dataMode === "sample"}
               launchMode={auth.launch_mode ?? "web"}
               onOpenBackups={() => {

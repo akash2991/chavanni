@@ -716,6 +716,17 @@ class OverviewHoldingDto(BaseModel):
     native_unrealized_gain_pct: str | None = None
 
 
+class RangeDto(BaseModel):
+    """The days a panel's figures cover, both included, by the rules of the net worth chart."""
+
+    period: str = Field(description="1M, 6M, 1Y, 5Y, FY, CY or ALL.")
+    start: str | None = Field(description="None for ALL.")
+    end: str = Field(description="Today.")
+    data_from: str | None = Field(
+        description="The first day there is anything to show, also one before `start`. None when there is nothing."
+    )
+
+
 class MonthlyCashflowDto(BaseModel):
     month_key: str
     label: str
@@ -967,6 +978,9 @@ class OverviewResponse(BaseModel):
     freshness_chips: list[FreshnessChipDto]
     allocation_rows: list[AllocationRowDto]
     twr_series: list[TwrPointDto]
+    range: RangeDto | None = Field(
+        default=None, description="The days `twr_series` and TWR cover, for the period asked for."
+    )
     recent_events: list[RecentEventDto]
     risk_notes: list[RiskNoteDto]
     holdings_count: int = 0
@@ -5341,6 +5355,7 @@ class NewMoneyDto(BaseModel):
 class ContributionsResponse(BaseModel):
     """New money put in, also for units sold and money withdrawn since. Not the cost of what is held."""
 
+    range: RangeDto
     total: NewMoneyDto
     mutual_funds: FundContributionsDto | None
     us_deposits: UsDepositsDto | None
@@ -5356,7 +5371,18 @@ class UsWalletCashDto(BaseModel):
     name: str
 
 
-class UsWalletDto(BaseModel):
+class UsWalletPartsDto(BaseModel):
+    deposited: str
+    sold: str
+    dividends: str = Field(description="After the tax withheld.")
+    tax_withheld: str
+    interest: str
+    bought: str
+    fees: str
+    withdrawn: str
+
+
+class UsWalletDto(UsWalletPartsDto):
     """One person's dollar cash at one US broker. Amounts are in dollars unless named `_inr`.
 
     `balance` is deposited + sold + dividends + interest - bought - fees - withdrawn.
@@ -5372,14 +5398,6 @@ class UsWalletDto(BaseModel):
     counted: bool = Field(description="In net worth. False when `problems` lists any.")
     problems: list[str]
     replaced: list[UsWalletCashDto]
-    deposited: str
-    sold: str
-    dividends: str = Field(description="After the tax withheld.")
-    tax_withheld: str
-    interest: str
-    bought: str
-    fees: str
-    withdrawn: str
     entry_count: int
 
 
@@ -5412,6 +5430,9 @@ class UsWalletEntryDto(BaseModel):
 class UsWalletStatementResponse(BaseModel):
     entries: list[UsWalletEntryDto] = Field(description="Latest first.")
     total_count: int
+    range: RangeDto
+    opening: str | None = Field(description="Balance before `range.start`. None before any entry.")
+    parts: UsWalletPartsDto = Field(description="What moved in the period, to add to `opening`.")
 
 
 class RealizedFiguresDto(BaseModel):
@@ -5476,6 +5497,10 @@ class RealizedHoldingDto(BaseModel):
 class RealizedProfitResponse(BaseModel):
     """Profit made on sales, before tax. Not the taxable gain: see `/api/gains` for that."""
 
+    range: RangeDto
+    partial_fy: str | None = Field(
+        description="The financial year in `fys` that `range.start` cuts into, so only its later sales count."
+    )
     fys: list[str] = Field(description="Indian financial years with a sale, newest first.")
     current_fy: str = Field(description="Today's financial year. In `fys` only once it has a sale.")
     classes: list[RealizedGroupDto]

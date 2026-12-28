@@ -1,4 +1,7 @@
 import React from "react";
+import type { components } from "../../../api/schema";
+import type { RangedReport } from "../../hooks/useRangedReport";
+import { PanelRange, rangeText } from "../PanelRange";
 import { Rupees } from "./bankShared";
 import { Badge, Button, Card } from "../../../components/ui";
 import { formatDayMonth, todayIst } from "../../../lib/istDate";
@@ -8,6 +11,7 @@ import { FigureCard } from "../FigureCard";
 import { SourceFile } from "./SourceFile";
 import { UpdatedOn } from "../UpdatedOn";
 
+type Lines = RangedReport<components["schemas"]["BankBalanceTrendsResponse"]>;
 type Loop = BankAccount["loops"][number];
 
 const Timeline: React.FC<{ account: BankAccount; from: string; to: string }> = ({ account, from, to }) => {
@@ -72,22 +76,47 @@ const BalanceDay: React.FC<{ account: BankAccount; privacy: boolean }> = ({ acco
   />
 );
 
-const Trend: React.FC<{ account: BankAccount; privacy: boolean }> = ({ account: a, privacy }) => (
-  <TrendLine label={`${accountText(a, privacy)}: balance over its newest statements, up to a year`} points={a.trend} />
+const Trend: React.FC<{ account: BankAccount; lines: Lines; privacy: boolean }> = ({ account: a, lines, privacy }) =>
+  lines.data ? (
+    <TrendLine
+      label={`${accountText(a, privacy)}: balance, ${rangeText(lines.data.range)}, up to its newest statement`}
+      points={lines.data.trends[a.id] ?? []}
+      none="No statement in this period"
+    />
+  ) : (
+    <p className="h-9 text-xs text-brand-ink-muted">{lines.failed ? "Line couldn't be loaded" : "Loading…"}</p>
+  );
+
+/** The control for the accounts' lines, and which days they show. */
+const LinesHead: React.FC<{ lines: Lines; children?: React.ReactNode }> = ({ lines, children }) => (
+  <div className="space-y-1">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      {children}
+      <PanelRange of="Account balances" range={lines} className="ml-auto" />
+    </div>
+    {lines.data && (
+      <p className="text-sm text-ink-muted">
+        Lines: balance, {rangeText(lines.data.range)}, up to each account&apos;s newest statement and on its own scale.
+      </p>
+    )}
+  </div>
 );
 
-/** One card per account: its last balance on record, and the shape of its past year. */
+/** One card per account: its last balance on record, and the shape of its past. */
 export const AccountBalances: React.FC<{
   data: BankOverview;
+  lines: Lines;
   owner: string;
   privacy: boolean;
   onOpen: (accountId: number) => void;
-}> = ({ data, owner, privacy, onOpen }) => {
+}> = ({ data, lines, owner, privacy, onOpen }) => {
   const accounts = data.accounts.filter((a) => !owner || a.owner_id === owner);
   if (accounts.length === 0) return null;
   return (
     <section className="min-w-0 space-y-2">
-      <h2 className="text-lg font-semibold tracking-tight">Accounts</h2>
+      <LinesHead lines={lines}>
+        <h2 className="text-lg font-semibold tracking-tight">Accounts</h2>
+      </LinesHead>
       <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
         {accounts.map((a) => (
           <li key={a.id} className="min-w-0">
@@ -102,7 +131,7 @@ export const AccountBalances: React.FC<{
               }
               className="h-full"
               figure={<Balance account={a} privacy={privacy} />}
-              drawing={<Trend account={a} privacy={privacy} />}
+              drawing={<Trend account={a} lines={lines} privacy={privacy} />}
               footer={
                 <Button
                   variant="link"
@@ -120,13 +149,12 @@ export const AccountBalances: React.FC<{
           </li>
         ))}
       </ul>
-      <p className="text-sm text-ink-muted">Each line is up to a year of balances, on its own scale.</p>
     </section>
   );
 };
 
-const AccountCard: React.FC<{ account: BankAccount; from: string; to: string; privacy: boolean }> = ({
-  account: a, from, to, privacy,
+const AccountCard: React.FC<{ account: BankAccount; lines: Lines; from: string; to: string; privacy: boolean }> = ({
+  account: a, lines, from, to, privacy,
 }) => {
   const closes = a.loops.every((x) => x.closes);
   return (
@@ -136,7 +164,7 @@ const AccountCard: React.FC<{ account: BankAccount; from: string; to: string; pr
         label={accountText(a, privacy)}
         title={<h2>{accountText(a, privacy)}</h2>}
         figure={<Balance account={a} privacy={privacy} />}
-        drawing={<Trend account={a} privacy={privacy} />}
+        drawing={<Trend account={a} lines={lines} privacy={privacy} />}
         className="h-full"
       >
         <div className="space-y-3 text-sm">
@@ -187,9 +215,10 @@ const AccountCard: React.FC<{ account: BankAccount; from: string; to: string; pr
 
 export const Accounts: React.FC<{
   data: BankOverview;
+  lines: Lines;
   owner: string;
   privacy: boolean;
-}> = ({ data, owner, privacy }) => {
+}> = ({ data, lines, owner, privacy }) => {
   const accounts = data.accounts.filter((a) => !owner || a.owner_id === owner);
   const starts = accounts.flatMap((a) => a.loops.map((x) => x.start)).sort();
   // One scale for all, so a gap in one account shows against the others.
@@ -199,11 +228,14 @@ export const Accounts: React.FC<{
       {accounts.length === 0 ? (
         <Card className="p-5 text-ink-muted">No bank statements for this person yet.</Card>
       ) : (
+        <>
+        <LinesHead lines={lines} />
         <ul className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {accounts.map((a) => (
-            <AccountCard key={a.id} account={a} from={starts[0]} to={ends.at(-1)!} privacy={privacy} />
+            <AccountCard key={a.id} account={a} lines={lines} from={starts[0]} to={ends.at(-1)!} privacy={privacy} />
           ))}
         </ul>
+        </>
       )}
     </div>
   );

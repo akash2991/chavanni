@@ -4,7 +4,7 @@ import { LoadError } from "./LoadError";
 import { DualMoney } from "./money/DualMoney";
 import { Money } from "../../components/money/Money";
 import { Badge, Card } from "../../components/ui";
-import type { ScopedReport } from "../hooks/useScopedReport";
+import type { ScopedReport } from "../hooks/useLoaded";
 import { formatDayMonth } from "../../lib/istDate";
 import { CardsOrTable, FigureCard } from "./FigureCard";
 import { digitsHidden } from "./bank/bankText";

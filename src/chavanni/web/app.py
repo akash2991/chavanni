@@ -62,6 +62,7 @@ from chavanni.web.routes import (
     net_worth,
     nps,
     originals,
+    panels,
     portfolio,
     realized,
     reconcile,
@@ -526,6 +527,7 @@ def create_app(
     app.include_router(review.router)
     app.include_router(alerts.router)
     app.include_router(portfolio.actions_router)
+    app.include_router(panels.router)
     app.include_router(jobs.router)
     app.include_router(portfolio.notes_router)
     app.include_router(tax.income_router)

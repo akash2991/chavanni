@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
-import { useScopedReport } from "../hooks/useScopedReport";
+import { useRangedReport } from "../hooks/useRangedReport";
+import { ALL_TIME, NO_DATA, YEAR } from "../testRange";
 import { Realized } from "./Realized";
 
 const figures = (gain: string | null, sale_value: string | null, cost: string | null, unknown = 0) => ({
@@ -26,6 +27,8 @@ const TOTAL = row(inr("2912.50", "11052.50", "8140.00", 1), {
   "2024-25": inr("-55.00", "45.00", "100.00", 1),
 });
 const DATA = {
+  range: ALL_TIME as object,
+  partial_fy: null as string | null,
   fys: ["2025-26", "2024-25"],
   current_fy: "2026-27",
   classes: [
@@ -68,9 +71,9 @@ function answer(body: object = DATA) {
 
 const onNavigate = vi.fn();
 function Loaded({ panId = "", privacy = false }: { panId?: string; privacy?: boolean }) {
-  const report = useScopedReport<components["schemas"]["RealizedProfitResponse"]>({
-    path: "/api/realized-profit", panId, bucket: "all", refreshToken: 1, wanted: true,
-  });
+  const report = useRangedReport<components["schemas"]["RealizedProfitResponse"]>(
+    "test", `/api/realized-profit?pan_id=${panId}`, 1
+  );
   return <Realized report={report} privacy={privacy} onNavigate={onNavigate} />;
 }
 const card = (props: { panId?: string; privacy?: boolean } = {}) => <Loaded {...props} />;
@@ -116,6 +119,17 @@ describe("Realized", () => {
     ]);
   });
 
+  it("names the days it covers, and a year it covers only in part", async () => {
+    answer({ ...DATA, range: YEAR, partial_fy: "2025-26" });
+    render(card());
+    const table = await screen.findByRole("table", { name: "Realized profit and loss" });
+    expect(screen.getByText("28 Dec 2025 to 28 Dec 2026")).toBeTruthy();
+    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
+      "Sold", "Whole period", "FY 2025-26, from 28 Dec 2025", "FY 2024-25",
+    ]);
+    expect(screen.queryByText("Lifetime")).toBeNull();
+  });
+
   it("splits by person when asked", async () => {
     answer();
     render(card());
@@ -151,13 +165,11 @@ describe("Realized", () => {
     const { rerender, container } = render(card());
     await screen.findByRole("table");
     mock.mockResolvedValueOnce(
-      response({ fys: [], current_fy: "2026-27", classes: [], total: null, holdings: [], stt_inr: null })
+      response({ range: NO_DATA, partial_fy: null, fys: [], current_fy: "2026-27", classes: [], total: null, holdings: [], stt_inr: null })
     );
     rerender(card({ panId: "p3" }));
-    expect(container.textContent).toBe("");
-    await waitFor(() => expect(mock).toHaveBeenCalledTimes(2));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(container.textContent).toBe("");
+    expect(container.textContent).not.toMatch(/[₹$]/);
+    await waitFor(() => expect(container.textContent).toBe(""));
     expect(String(mock.mock.calls[1][0])).toContain("pan_id=p3");
   });
 

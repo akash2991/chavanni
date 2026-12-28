@@ -13,6 +13,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 
+from chavanni.core.analytics.date_range import date_range
 from chavanni.core.bank import categories as cat
 from chavanni.core.bank import intake, store
 from chavanni.core.bank import reconcile as rec
@@ -36,6 +37,7 @@ from chavanni.core.bank.periods import (
     PeriodError,
     compare,
     gaps,
+    month_start,
     months_covered,
     read_period,
 )
@@ -72,6 +74,7 @@ from chavanni.web.bank_schemas import (
     BankAccountLoopDto,
     BankAlsoDto,
     BankBalancePointDto,
+    BankBalanceTrendsResponse,
     BankBrokerFundsDto,
     BankCategoryDto,
     BankCategoryTotalDto,
@@ -100,6 +103,7 @@ from chavanni.web.bank_schemas import (
     BankMissingSideDto,
     BankMissingStatementDto,
     BankMonthDto,
+    BankMonthsResponse,
     BankMovementDto,
     BankOpenGroupDto,
     BankOtherOwnerDto,
@@ -132,8 +136,10 @@ from chavanni.web.bank_schemas import (
 )
 from chavanni.web.routes.common import (
     DbDep,
+    PeriodQuery,
     get_config,
     get_ledger_cache,
+    range_dto,
     table_stamp,
     track_import,
 )
@@ -212,7 +218,7 @@ def _friend_dto(f: FriendBalance) -> BankFriendDto:
 
 OwnerQuery = Annotated[str | None, Query(max_length=200)]
 FyQuery = Annotated[str | None, Query(pattern=r"^\d{4}-\d{2}$")]
-PeriodQuery = Annotated[str, Query(pattern=PATTERN)]
+DaysQuery = Annotated[str, Query(pattern=PATTERN)]
 
 
 def _accounts_of(book: BankBook, owner: str | None) -> list[store.BankAccount]:
@@ -265,7 +271,7 @@ def undo_bank_huf_link(body: BankHufUndoRequest, request: Request, conn: DbDep) 
 
 @router.get("/api/bank/overview", response_model=BankOverviewResponse)
 def get_bank_overview(
-    request: Request, conn: DbDep, owner: OwnerQuery = None, period: PeriodQuery = "all",
+    request: Request, conn: DbDep, owner: OwnerQuery = None, period: DaysQuery = "all",
 ) -> BankOverviewResponse:
     """Totals, months and categories for one person and period, and the state of every account."""
     require_full_session(request, conn, get_config(request))
@@ -289,7 +295,6 @@ def get_bank_overview(
         summarize(t for t in mine if t.account.id in compared.account_ids and p.has(t.day))
         for p in (compared.now, compared.before)
     )
-    months = summarize(mine).months
     return BankOverviewResponse(
         owners=owners,
         accounts=_account_dtos(conn, book) if snapshot else [],
@@ -305,14 +310,6 @@ def get_bank_overview(
         ),
         totals=_flow_dto(summary.total),
         comparison=_comparison_dto(compared, both) if compared and both else None,
-        months=[
-            BankMonthDto(
-                month=key, income=_text(flow.income) if m.known else None,
-                spending=_text(flow.spending) if m.known else None, missing=[a.label for a in m.missing],
-            )
-            for m in months_covered(accounts, book.coverage)
-            for key in (f"{m.month:%Y-%m}",) for flow in (months.get(key, Flow()),)
-        ],
         by_category=[
             BankCategoryTotalDto(
                 category=c.total.category, direction=c.total.direction, group=c.group,
@@ -327,6 +324,54 @@ def get_bank_overview(
         ],
         family=_family_dtos(book, days, owner),
         review_count=sum(t.category == cat.NEEDS_REVIEW for t in mine),
+    )
+
+
+@router.get("/api/bank/months", response_model=BankMonthsResponse)
+def get_bank_months(
+    request: Request, conn: DbDep, owner: OwnerQuery = None, period: PeriodQuery = "1Y",
+) -> BankMonthsResponse:
+    """Money in and out by month. A month that the period starts in counts as a whole."""
+    require_full_session(request, conn, get_config(request))
+    snapshot, days = _snapshot(request, conn), date_range(period, today_ist())
+    book = snapshot.book if snapshot else BankBook()
+    accounts = _accounts_of(book, owner)
+    ids = {a.id for a in accounts}
+    months = summarize(t for t in book.txns if t.account.id in ids).months
+    covered = months_covered(accounts, book.coverage)
+    return BankMonthsResponse(
+        range=range_dto(days, covered[0].month if covered else None),
+        months=[
+            BankMonthDto(
+                month=key, income=_text(flow.income) if m.known else None,
+                spending=_text(flow.spending) if m.known else None, missing=[a.label for a in m.missing],
+            )
+            for m in covered if days.start is None or m.month >= month_start(days.start)
+            for key in (f"{m.month:%Y-%m}",) for flow in (months.get(key, Flow()),)
+        ],
+    )
+
+
+@router.get("/api/bank/balance-trends", response_model=BankBalanceTrendsResponse)
+def get_bank_balance_trends(
+    request: Request, conn: DbDep, owner: OwnerQuery = None, period: PeriodQuery = "1Y",
+) -> BankBalanceTrendsResponse:
+    """Each account's balance over a period, up to its newest statement and without a gap in it."""
+    require_full_session(request, conn, get_config(request))
+    snapshot, days = _snapshot(request, conn), date_range(period, today_ist())
+    book = snapshot.book if snapshot else BankBook()
+    ids = {a.id for a in _accounts_of(book, owner)}
+    # The last loop of each account is its newest run of statements.
+    newest = {x.account.id: x for x in account_loops(conn, book) if x.account.id in ids}
+    return BankBalanceTrendsResponse(
+        range=range_dto(days, days.first(x.start for x in newest.values())),
+        trends={
+            str(i): [
+                BankBalancePointDto(as_of=day.isoformat(), value=_text(balance))
+                for day, balance in balance_trend(book, x, days.start)
+            ]
+            for i, x in newest.items()
+        },
     )
 
 
@@ -362,11 +407,6 @@ def _account_dtos(conn: sqlite3.Connection, book: BankBook) -> list[BankAccountD
                     },
                 )
                 for x in loops if x.account.id == a.id
-            ],
-            trend=[
-                BankBalancePointDto(as_of=day.isoformat(), value=_text(balance))
-                for x in [x for x in loops if x.account.id == a.id][-1:]
-                for day, balance in balance_trend(book, x)
             ],
             gaps=[
                 BankGapDto(start=g.start.isoformat(), end=g.end.isoformat(), latest=g.latest)
@@ -439,7 +479,7 @@ def _transaction_dto(
 @router.get("/api/bank/transactions", response_model=BankTransactionsResponse)
 def get_bank_transactions(
     request: Request, conn: DbDep, owner: OwnerQuery = None, account_id: SqliteId | None = None,
-    period: PeriodQuery = "all",
+    period: DaysQuery = "all",
     category: Annotated[str | None, Query(max_length=40)] = None,
     direction: Annotated[Direction | None, Query()] = None,
     min_amount: Annotated[Decimal | None, Query(ge=0, max_digits=15)] = None,

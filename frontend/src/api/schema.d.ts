@@ -503,7 +503,7 @@ export interface paths {
         };
         /**
          * Get Contributions
-         * @description SIP and lump sum totals. US deposits are in them for the buckets `all` and `us_stocks`.
+         * @description SIP and lump sum totals of a period. US deposits are in them for the buckets `all` and `us_stocks`.
          */
         get: operations["get_contributions_api_contributions_get"];
         put?: never;
@@ -583,7 +583,7 @@ export interface paths {
         };
         /**
          * Get Us Wallet Statement
-         * @description What moved one wallet's dollars, latest first, with the balance after each entry.
+         * @description What moved one wallet's dollars in a period, latest first, with the balance after each entry.
          */
         get: operations["get_us_wallet_statement_api_us_wallet_statement_get"];
         put?: never;
@@ -1066,6 +1066,46 @@ export interface paths {
          * @description Totals, months and categories for one person and period, and the state of every account.
          */
         get: operations["get_bank_overview_api_bank_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bank/months": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Bank Months
+         * @description Money in and out by month. A month that the period starts in counts as a whole.
+         */
+        get: operations["get_bank_months_api_bank_months_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bank/balance-trends": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Bank Balance Trends
+         * @description Each account's balance over a period, up to its newest statement and without a gap in it.
+         */
+        get: operations["get_bank_balance_trends_api_bank_balance_trends_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2243,6 +2283,66 @@ export interface paths {
          * @description What the holdings look like before and after deleting the action. Writes nothing.
          */
         get: operations["preview_corporate_action_delete_api_corporate_actions__action_id__delete_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cashflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Cashflows
+         * @description Money put in and taken out in each month of a period.
+         */
+        get: operations["get_cashflows_api_cashflows_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people-trends": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get People Trends
+         * @description Each person's net worth over a period, as their own Summary draws it.
+         */
+        get: operations["get_people_trends_api_people_trends_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/price-history/{instrument_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Price History
+         * @description A holding's prices over a period. A year of them has more days than a chart can show apart.
+         */
+        get: operations["get_price_history_api_price_history__instrument_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4218,8 +4318,6 @@ export interface components {
             owner_label: string;
             /** Loops */
             loops: components["schemas"]["BankAccountLoopDto"][];
-            /** Trend */
-            trend: components["schemas"]["BankBalancePointDto"][];
             /** Gaps */
             gaps: components["schemas"]["chavanni__web__bank_schemas__BankGapDto"][];
             /** Statements */
@@ -4260,6 +4358,17 @@ export interface components {
             as_of: string;
             /** Value */
             value: string;
+        };
+        /** BankBalanceTrendsResponse */
+        BankBalanceTrendsResponse: {
+            range: components["schemas"]["RangeDto"];
+            /**
+             * Trends
+             * @description By account id: up to 60 days. Empty when no statement covers the period.
+             */
+            trends: {
+                [key: string]: components["schemas"]["BankBalancePointDto"][];
+            };
         };
         /** BankBrokerFundsDto */
         BankBrokerFundsDto: {
@@ -4829,6 +4938,12 @@ export interface components {
             /** Missing */
             missing: string[];
         };
+        /** BankMonthsResponse */
+        BankMonthsResponse: {
+            range: components["schemas"]["RangeDto"];
+            /** Months */
+            months: components["schemas"]["BankMonthDto"][];
+        };
         /** BankMovementDto */
         BankMovementDto: {
             /** Key */
@@ -4908,8 +5023,6 @@ export interface components {
             period: components["schemas"]["BankPeriodDto"];
             totals: components["schemas"]["BankFlowDto"];
             comparison: components["schemas"]["BankComparisonDto"] | null;
-            /** Months */
-            months: components["schemas"]["BankMonthDto"][];
             /** By Category */
             by_category: components["schemas"]["BankCategoryTotalDto"][];
             /** Friends */
@@ -5503,6 +5616,27 @@ export interface components {
             /** Message */
             message?: string | null;
         };
+        /**
+         * CashflowsResponse
+         * @description Money put in and taken out, by calendar month. The first month counts only from `range.start`.
+         */
+        CashflowsResponse: {
+            range: components["schemas"]["RangeDto"];
+            /** Months */
+            months: components["schemas"]["MonthlyCashflowDto"][];
+            /**
+             * Net
+             * @description In less out over the period. None when nothing ever moved.
+             */
+            net: string | null;
+            /**
+             * Us Cashflow Basis
+             * @description As in `/api/overview`.
+             */
+            us_cashflow_basis: string | null;
+            /** Us Cashflow Errors */
+            us_cashflow_errors: string[];
+        };
         /** ChangedSaleDto */
         ChangedSaleDto: {
             /** Pan Id */
@@ -6012,6 +6146,7 @@ export interface components {
          * @description New money put in, also for units sold and money withdrawn since. Not the cost of what is held.
          */
         ContributionsResponse: {
+            range: components["schemas"]["RangeDto"];
             total: components["schemas"]["NewMoneyDto"];
             mutual_funds: components["schemas"]["FundContributionsDto"] | null;
             us_deposits: components["schemas"]["UsDepositsDto"] | null;
@@ -11031,6 +11166,8 @@ export interface components {
             allocation_rows: components["schemas"]["AllocationRowDto"][];
             /** Twr Series */
             twr_series: components["schemas"]["TwrPointDto"][];
+            /** @description The days `twr_series` and TWR cover, for the period asked for. */
+            range?: components["schemas"]["RangeDto"] | null;
             /** Recent Events */
             recent_events: components["schemas"]["RecentEventDto"][];
             /** Risk Notes */
@@ -11278,6 +11415,17 @@ export interface components {
             bonus_stripping_adjustment: string;
             /** Bonus Stripping Note */
             bonus_stripping_note?: string | null;
+        };
+        /** PeopleTrendsResponse */
+        PeopleTrendsResponse: {
+            range: components["schemas"]["RangeDto"];
+            /**
+             * Trends
+             * @description By `pan_id`: up to 60 days of that person's own `twr_series`, the value of what they hold and their bank money.
+             */
+            trends: {
+                [key: string]: components["schemas"]["TrendPointDto"][];
+            };
         };
         /** PlanAuditRowDto */
         PlanAuditRowDto: {
@@ -11665,6 +11813,15 @@ export interface components {
             /** Message */
             message: string;
         };
+        /**
+         * PriceHistoryResponse
+         * @description Prices on up to 400 days, per share as shares are today.
+         */
+        PriceHistoryResponse: {
+            range: components["schemas"]["RangeDto"];
+            /** Prices */
+            prices: components["schemas"]["PricePointDto"][];
+        };
         /** PricePointDto */
         PricePointDto: {
             /** As Of */
@@ -11788,6 +11945,32 @@ export interface components {
             link_path: string | null;
             /** Link Label */
             link_label?: string | null;
+        };
+        /**
+         * RangeDto
+         * @description The days a panel's figures cover, both included, by the rules of the net worth chart.
+         */
+        RangeDto: {
+            /**
+             * Period
+             * @description 1M, 6M, 1Y, 5Y, FY, CY or ALL.
+             */
+            period: string;
+            /**
+             * Start
+             * @description None for ALL.
+             */
+            start: string | null;
+            /**
+             * End
+             * @description Today.
+             */
+            end: string;
+            /**
+             * Data From
+             * @description The first day there is anything to show, also one before `start`. None when there is nothing.
+             */
+            data_from: string | null;
         };
         /**
          * RealizedFiguresDto
@@ -12014,6 +12197,12 @@ export interface components {
          * @description Profit made on sales, before tax. Not the taxable gain: see `/api/gains` for that.
          */
         RealizedProfitResponse: {
+            range: components["schemas"]["RangeDto"];
+            /**
+             * Partial Fy
+             * @description The financial year in `fys` that `range.start` cuts into, so only its later sales count.
+             */
+            partial_fy: string | null;
             /**
              * Fys
              * @description Indian financial years with a sale, newest first.
@@ -13771,11 +13960,6 @@ export interface components {
             /** Xirr Annualised */
             xirr_annualised: boolean;
             xirr_quality: components["schemas"]["QualityDto"];
-            /**
-             * Trend
-             * @description Up to 60 days of the past year, from this person's own `twr_series`: the value of their holdings, which leaves out what the chart on Summary leaves out.
-             */
-            trend: components["schemas"]["TrendPointDto"][];
         };
         /** SummaryV2Response */
         SummaryV2Response: {
@@ -14688,6 +14872,25 @@ export interface components {
          *     `balance` is deposited + sold + dividends + interest - bought - fees - withdrawn.
          */
         UsWalletDto: {
+            /** Deposited */
+            deposited: string;
+            /** Sold */
+            sold: string;
+            /**
+             * Dividends
+             * @description After the tax withheld.
+             */
+            dividends: string;
+            /** Tax Withheld */
+            tax_withheld: string;
+            /** Interest */
+            interest: string;
+            /** Bought */
+            bought: string;
+            /** Fees */
+            fees: string;
+            /** Withdrawn */
+            withdrawn: string;
             /** Pan Id */
             pan_id: string | null;
             /** Label */
@@ -14720,25 +14923,6 @@ export interface components {
             problems: string[];
             /** Replaced */
             replaced: components["schemas"]["UsWalletCashDto"][];
-            /** Deposited */
-            deposited: string;
-            /** Sold */
-            sold: string;
-            /**
-             * Dividends
-             * @description After the tax withheld.
-             */
-            dividends: string;
-            /** Tax Withheld */
-            tax_withheld: string;
-            /** Interest */
-            interest: string;
-            /** Bought */
-            bought: string;
-            /** Fees */
-            fees: string;
-            /** Withdrawn */
-            withdrawn: string;
             /** Entry Count */
             entry_count: number;
         };
@@ -14776,6 +14960,28 @@ export interface components {
             /** Balance */
             balance: string;
         };
+        /** UsWalletPartsDto */
+        UsWalletPartsDto: {
+            /** Deposited */
+            deposited: string;
+            /** Sold */
+            sold: string;
+            /**
+             * Dividends
+             * @description After the tax withheld.
+             */
+            dividends: string;
+            /** Tax Withheld */
+            tax_withheld: string;
+            /** Interest */
+            interest: string;
+            /** Bought */
+            bought: string;
+            /** Fees */
+            fees: string;
+            /** Withdrawn */
+            withdrawn: string;
+        };
         /** UsWalletStatementResponse */
         UsWalletStatementResponse: {
             /**
@@ -14785,6 +14991,14 @@ export interface components {
             entries: components["schemas"]["UsWalletEntryDto"][];
             /** Total Count */
             total_count: number;
+            range: components["schemas"]["RangeDto"];
+            /**
+             * Opening
+             * @description Balance before `range.start`. None before any entry.
+             */
+            opening: string | null;
+            /** @description What moved in the period, to add to `opening`. */
+            parts: components["schemas"]["UsWalletPartsDto"];
         };
         /**
          * UsWalletsResponse
@@ -15951,6 +16165,8 @@ export interface operations {
             query?: {
                 pan_id?: string | null;
                 bucket?: string;
+                /** @description 1M, 6M, 1Y, 5Y, FY, CY or ALL, up to today. */
+                period?: string;
             };
             header?: never;
             path?: never;
@@ -16015,6 +16231,8 @@ export interface operations {
             query?: {
                 pan_id?: string | null;
                 bucket?: string;
+                /** @description 1M, 6M, 1Y, 5Y, FY, CY or ALL, up to today. */
+                period?: string;
             };
             header?: never;
             path?: never;
@@ -16081,6 +16299,8 @@ export interface operations {
                 instrument_id: number;
                 limit?: number;
                 offset?: number;
+                /** @description 1M, 6M, 1Y, 5Y, FY, CY or ALL, up to today. */
+                period?: string;
             };
             header?: never;
             path?: never;
@@ -17081,6 +17301,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BankOverviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_bank_months_api_bank_months_get: {
+        parameters: {
+            query?: {
+                owner?: string | null;
+                /** @description 1M, 6M, 1Y, 5Y, FY, CY or ALL, up to today. */
+                period?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankMonthsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_bank_balance_trends_api_bank_balance_trends_get: {
+        parameters: {
+            query?: {
+                owner?: string | null;
+                /** @description 1M, 6M, 1Y, 5Y, FY, CY or ALL, up to today. */
+                period?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankBalanceTrendsResponse"];
                 };
             };
             /** @description Validation Error */
@@ -19186,6 +19472,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CorporateActionPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_cashflows_api_cashflows_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+                bucket?: string;
+                /** @description 1M, 6M, 1Y, 5Y, FY, CY or ALL, up to today. */
+                period?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashflowsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_people_trends_api_people_trends_get: {
+        parameters: {
+            query?: {
+                bucket?: string;
+                /** @description 1M, 6M, 1Y, 5Y, FY, CY or ALL, up to today. */
+                period?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeopleTrendsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_price_history_api_price_history__instrument_id__get: {
+        parameters: {
+            query?: {
+                /** @description 1M, 6M, 1Y, 5Y, FY, CY or ALL, up to today. */
+                period?: string;
+            };
+            header?: never;
+            path: {
+                instrument_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceHistoryResponse"];
                 };
             };
             /** @description Validation Error */

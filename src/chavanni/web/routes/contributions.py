@@ -11,23 +11,33 @@ from chavanni.core.analytics.contributions import (
     DepositSplit,
     Split,
     deposit_contributions,
+    first_contribution,
     fund_contributions,
     new_money,
     sum_deposit_splits,
     sum_splits,
     us_buyers,
 )
+from chavanni.core.analytics.date_range import date_range
 from chavanni.core.broker_deposits import (
     BrokerDeposit,
     BrokerDepositsError,
     load_broker_deposits,
 )
+from chavanni.core.clock import today_ist
 from chavanni.core.ledger.models import US_MONEY_BUCKETS, Ledger
 from chavanni.core.log_redaction import redact_text
 from chavanni.core.pans import pan_id_for
 from chavanni.web.auth import require_full_session
 from chavanni.web.presenters import _s, _scope_pan
-from chavanni.web.routes.common import DbDep, get_config, get_ledger_cache, table_stamp
+from chavanni.web.routes.common import (
+    DbDep,
+    PeriodQuery,
+    get_config,
+    get_ledger_cache,
+    range_dto,
+    table_stamp,
+)
 from chavanni.web.schemas import (
     ContributionSplitDto,
     ContributionsResponse,
@@ -110,19 +120,21 @@ def get_contributions(
     conn: DbDep,
     pan_id: str | None = Query(default=None),
     bucket: str = Query(default="all"),
+    period: PeriodQuery = "ALL",
 ) -> ContributionsResponse:
-    """SIP and lump sum totals. US deposits are in them for the buckets `all` and `us_stocks`."""
+    """SIP and lump sum totals of a period. US deposits are in them for the buckets `all` and `us_stocks`."""
     cfg = get_config(request)
     ledger_cache = get_ledger_cache(request)
     require_full_session(request, conn, cfg)
     pan = _scope_pan(conn, pan_id)
     ledger = ledger_cache.get()
+    days = date_range(period, today_ist())
 
     def key_fn():
-        return ("contributions", pan, bucket, table_stamp(conn, ("app_settings",)))
+        return ("contributions", pan, bucket, days, table_stamp(conn, ("app_settings",)))
 
     def build() -> ContributionsResponse:
-        funds = fund_contributions(ledger, pan=pan, bucket=bucket)
+        funds = fund_contributions(ledger, pan=pan, bucket=bucket, days=days)
         saved: tuple[BrokerDeposit, ...] = ()
         errors: tuple[str, ...] = ()
         if bucket in US_MONEY_BUCKETS:
@@ -130,18 +142,21 @@ def get_contributions(
                 saved = load_broker_deposits(conn)
             except BrokerDepositsError as exc:
                 errors = exc.problems
-        deposits = deposit_contributions(saved, owner_id=pan_id_for(ledger, pan))
+        deposits = deposit_contributions(saved, owner_id=pan_id_for(ledger, pan), days=days)
         # A damaged list can't say whose deposits are missing, nor how much they add up to.
         no_deposits = (
             []
             if errors
             else [
                 owner
-                for owner in us_buyers(ledger, pan=pan, bucket=bucket)
-                if pan_id_for(ledger, owner) not in deposits
+                for owner in us_buyers(ledger, pan=pan, bucket=bucket, days=days)
+                if pan_id_for(ledger, owner) not in {d.owner_id for d in saved if not d.is_withdrawal}
             ]
         )
         return ContributionsResponse(
+            range=range_dto(
+                days, first_contribution(ledger, saved, days, pan=pan, bucket=bucket)
+            ),
             total=_new_money_dto(
                 None if errors else new_money(funds, deposits),
                 [str(_owner_fields(ledger, o)["label"]) for o in _in_family_order(ledger, no_deposits)],

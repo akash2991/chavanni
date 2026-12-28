@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { YEAR } from "../testRange";
 import { BankPage } from "./BankPage";
 
 const account = {
@@ -10,7 +11,6 @@ const account = {
       money_out: "6500.00", closing: "83510.00", closes: true, difference: "0.00",
     },
   ],
-  trend: [{ as_of: "2025-04-01", value: "10.00" }, { as_of: "2025-06-30", value: "83510.00" }],
   gaps: [{ start: "2025-07-01", end: "2025-08-31", latest: true }],
   statements: [{ file_id: "bank-1", file_name: "asha.xlsx", start: "2025-04-01", end: "2025-06-30" }],
 };
@@ -38,10 +38,6 @@ const overview = (more: object = {}) => ({
     start: "2025-04-01", end: "2025-04-30", before_start: "2025-03-01", before_end: "2025-03-31",
     income_change: "0.00", spending_change: "-600.00", left_out: [],
   },
-  months: [
-    { month: "2025-04", income: "90000.00", spending: "4500.00", missing: [] },
-    { month: "2025-05", income: null, spending: null, missing: ["HDFC Bank ••1111"] },
-  ],
   by_category: [
     { category: "salary", direction: "in", group: "income", amount: "90000.00", count: 1, share: "100.0", change: "0.00" },
     { category: "needs_review", direction: "out", group: "spending", amount: "4500.00", count: 1, share: "100.0", change: "-600.00" },
@@ -109,7 +105,19 @@ const REVIEW = {
     },
   ],
 };
+const MONTHS = {
+  range: { ...YEAR, start: "2025-04-01", data_from: "2025-04-01" },
+  months: [
+    { month: "2025-04", income: "90000.00", spending: "4500.00", missing: [] },
+    { month: "2025-05", income: null, spending: null, missing: ["HDFC Bank ••1111"] },
+  ],
+};
 const ANSWERS: Record<string, object> = {
+  "/api/bank/months": MONTHS,
+  "/api/bank/balance-trends": {
+    range: YEAR,
+    trends: { "1": [{ as_of: "2025-04-01", value: "10.00" }, { as_of: "2025-06-30", value: "83510.00" }] },
+  },
   "/api/bank/overview": overview(),
   "/api/bank/review": REVIEW,
   "/api/bank/reconcile": { total: { to_look_at: 3 } },
@@ -196,7 +204,7 @@ describe("BankPage", () => {
     expect(card.textContent).toContain("₹83,510");
     expect(card.textContent).toContain("Balance on 30 Jun 2025");
     expect(card.textContent).toContain("Statements missing");
-    expect(within(card).getByRole("img", { name: /balance over/ })).toBeTruthy();
+    expect(await within(card).findByRole("img", { name: /balance, 28 Dec 2025 to/ })).toBeTruthy();
     fireEvent.click(within(card).getByRole("button", { name: /^Transactions/ }));
     await screen.findByText("KIRAN RAO");
     const url = String(mock.mock.calls.find(([u]) => String(u).includes("transactions?"))![0]);

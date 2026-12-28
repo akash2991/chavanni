@@ -58,7 +58,10 @@ def test_preview_saves_nothing_and_confirming_does(client: TestClient) -> None:
     assert body["totals"]["money_out"] == "10000.00"
     assert body["accounts"][0]["loops"][0]["closes"] is True
     # The line ends at the closing balance, and every point on it is a balance the bank printed.
-    trend = [Decimal(p["value"]) for p in body["accounts"][0]["trend"]]
+    account = str(body["accounts"][0]["id"])
+    line = client.get("/api/bank/balance-trends?period=ALL").json()
+    trend = [Decimal(p["value"]) for p in line["trends"][account]]
+    assert line["range"]["data_from"] == body["accounts"][0]["loops"][0]["start"]
     assert trend[-1] == Decimal(body["accounts"][0]["loops"][0]["closing"])
     printed = {Decimal(t["balance"]) for t in client.get("/api/bank/transactions").json()["rows"]}
     assert 1 < len(trend) <= 60
@@ -180,7 +183,12 @@ def test_the_period_and_what_it_is_compared_with(client: TestClient) -> None:
     assert body["comparison"]["spending_change"] == "-3000.00"
     groups = {c["category"]: (c["group"], c["share"]) for c in body["by_category"]}
     assert groups["investments"] == ("investments", None)
-    assert [m["spending"] for m in body["months"][:2]] == ["5000.00", "2000.00"]
+    months = client.get("/api/bank/months?period=ALL").json()
+    assert [m["spending"] for m in months["months"][:2]] == ["5000.00", "2000.00"]
+    assert months["range"]["data_from"] == "2025-04-01"
+    # Statements that end before the period give no months and no line, not zeros.
+    assert client.get("/api/bank/months?period=1M").json()["months"] == []
+    assert set(map(len, client.get("/api/bank/balance-trends?period=1M").json()["trends"].values())) == {0}
     first = client.get("/api/bank/overview?period=month:2025-04").json()
     assert first["comparison"] is None
     assert client.get("/api/bank/overview?period=2025-02-30..2025-03-01").status_code == 400
