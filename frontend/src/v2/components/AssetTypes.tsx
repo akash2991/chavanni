@@ -1,9 +1,7 @@
 import React, { Suspense, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { components } from "../../api/schema";
-import { QualityBadge } from "../../components/common/QualityBadge";
 import { LoadError } from "./LoadError";
-import { Money } from "../../components/money/Money";
 import { Button, Card, SegmentedControl } from "../../components/ui";
 import { useCurrency } from "../lib/currency";
 import type { ScopedReport } from "../hooks/useLoaded";
@@ -12,15 +10,14 @@ import type { OverviewNavigate } from "../lib/navigate";
 import { BANK_ACCOUNTS } from "../lib/assetTypes";
 import { fmtCompactInr } from "../lib/compact";
 import { ShareRing } from "./drawings";
-import { CardsOrTable, FigureCard } from "./FigureCard";
 import { TypeGain, TypeValue } from "./TypeAmounts";
+import { TypeBars } from "./TypeBars";
 import { UpdatedOn } from "./UpdatedOn";
 
 type OverviewResponse = components["schemas"]["OverviewResponse"];
 
 /** What the types add up to: net worth before loans. */
 const assetsOf = (data: OverviewResponse) => (data.loans ? (data.total_assets ?? null) : data.net_worth);
-type Row = components["schemas"]["AllocationRowDto"];
 
 const swatch = (i: number) => chartSwatches[i % chartSwatches.length];
 
@@ -48,7 +45,6 @@ const SECTIONS = {
   },
 } as const;
 type By = keyof typeof SECTIONS;
-type Section = (typeof SECTIONS)[By];
 
 const CHOICES: { value: By; label: string }[] = [
   { value: "investment", label: "Investment type" },
@@ -64,28 +60,6 @@ function savedBy(): By {
   }
 }
 
-const share = (row: Row) => (row.pct === null ? "—" : `${row.pct}%`);
-
-/** Opens the type. Pointing at it, or reaching it with the keyboard, brings it out in the ring. */
-const Name: React.FC<{ row: Row; onOpen: () => void; onPoint?: (label: string | null) => void }> = ({
-  row,
-  onOpen,
-  onPoint,
-}) => (
-  <Button
-    variant="link"
-    size="sm"
-    className="h-auto! min-h-7 min-w-0 shrink! whitespace-normal! text-left"
-    aria-label={`${row.label}: show what it is made of`}
-    onClick={onOpen}
-    onFocus={() => onPoint?.(row.label)}
-    onBlur={() => onPoint?.(null)}
-  >
-    {/* Some themes keep plain button text on one line. */}
-    <span className="whitespace-normal">{row.label}</span>
-  </Button>
-);
-
 const Dot: React.FC<{ at: number }> = ({ at }) => (
   <span aria-hidden className={`size-2 shrink-0 rounded-full ${swatch(at)}`} />
 );
@@ -98,7 +72,7 @@ interface AssetTypesProps {
   onSelectBucket: (bucket: string) => void;
 }
 
-/** Where the money is, by investment type or by asset type: a ring of shares, with a card for each. One opens to what it is made of. */
+/** Where the money is, by investment type or by asset type: a ring of shares and a bar for each. One opens to what it is made of. */
 export const AssetTypes: React.FC<AssetTypesProps> = ({
   data,
   breakdown,
@@ -116,6 +90,7 @@ export const AssetTypes: React.FC<AssetTypesProps> = ({
   const rows = data[section.rows];
   const at = rows.findIndex((row) => row.label === opened);
   const row = at < 0 ? null : rows[at];
+  const total = assetsOf(data);
   const shown = rows.find((r) => r.label === pointed) ?? row;
 
   const choose = (next: By) => {
@@ -129,7 +104,7 @@ export const AssetTypes: React.FC<AssetTypesProps> = ({
     }
   };
 
-  // The card that was pressed is gone, so the keyboard goes on from the heading.
+  // The bar that was pressed is gone, so the keyboard goes on from the heading.
   const open = (label: string) => {
     flushSync(() => {
       setPointed(null);
@@ -179,6 +154,7 @@ export const AssetTypes: React.FC<AssetTypesProps> = ({
           </Button>
         </span>
       </div>
+      <UpdatedOn of={section.age} id={row.label} subject={row.label} />
       {breakdown.failed ? (
         <LoadError title="This couldn't be loaded" message={breakdown.failed} onRetry={breakdown.retry} />
       ) : made ? (
@@ -198,140 +174,64 @@ export const AssetTypes: React.FC<AssetTypesProps> = ({
       )}
     </div>
   );
-  return (
-    <CardsOrTable
-      title="What you own"
-      choice={<SegmentedControl label="Group by" size="sm" value={by} onValueChange={choose} items={CHOICES} />}
-      table={<div ref={list}>{detail ?? <AssetTypeTable section={section} data={data} privacy={privacy} onOpen={open} />}</div>}
+  const ring = (
+    <ShareRing
+      className={detail ? undefined : "max-w-72 lg:max-w-96"}
+      label={`Ring chart of each ${section.each}'s share. The figures are beside it.`}
+      active={shown?.label ?? null}
+      onPoint={setPointed}
+      onPick={(label) => (label === opened ? setOpened(null) : setOpened(label))}
+      parts={rows.map((row) => ({ label: row.label, pct: Math.max(0, Number(row.pct ?? 0)) }))}
     >
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,4fr)]">
-        {/* Beside a long list the card would be mostly empty. */}
-        <Card className={`flex items-center p-4 ${detail || rows.length > 8 ? "lg:self-start" : ""}`}>
-          <ShareRing
-            label={`Ring chart of each ${section.each}'s share. The figures are beside it.`}
-            active={shown?.label ?? null}
-            onPoint={setPointed}
-            onPick={(label) => (label === opened ? setOpened(null) : setOpened(label))}
-            parts={rows.map((row) => ({ label: row.label, pct: Math.max(0, Number(row.pct ?? 0)) }))}
-          >
-            <span className="max-w-32 text-xs text-ink-muted">{shown ? shown.label : data.loans ? "Assets" : "Net worth"}</span>
-            <span className="text-lg font-semibold tabular-nums">
-              {shown ? (
-                <TypeValue of={shown} privacy={privacy} />
-              ) : assetsOf(data) === null ? (
-                "—"
-              ) : (
-                fmtCompactInr(Number(assetsOf(data)), privacy, view)
-              )}
-            </span>
-            {shown && <span className="text-sm tabular-nums text-ink-muted">{share(shown)}</span>}
-          </ShareRing>
-        </Card>
-        {detail ?? (
-        <div ref={list}>
-        <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
-          {rows.map((row, i) => (
-            <li
-              key={row.label}
-              data-type={row.label}
-              className="min-w-0"
-              onPointerEnter={() => setPointed(row.label)}
-              onPointerLeave={() => setPointed(null)}
-            >
-              <FigureCard
-                label={row.label}
-                className="h-full"
-                title={
-                  <span className="flex min-w-0 items-center gap-2">
-                    <Dot at={i} />
-                    <Name row={row} onOpen={() => open(row.label)} onPoint={setPointed} />
-                  </span>
-                }
-                figure={
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-lg font-semibold">
-                    <TypeValue of={row} privacy={privacy} />
-                    <span className="text-base tabular-nums text-ink-muted">{share(row)}</span>
-                  </div>
-                }
-              >
-                <div className="text-sm">
-                  <TypeGain of={row} privacy={privacy} />
-                </div>
-                <UpdatedOn of={section.age} id={row.label} subject={row.label} />
-                <QualityBadge quality={row.quality} subject={row.label} compact />
-              </FigureCard>
-            </li>
-          ))}
-        </ul>
-        </div>
+      <span className={`max-w-32 text-ink-muted ${detail ? "text-xs" : "text-sm"}`}>
+        {shown ? shown.label : data.loans ? "Assets" : "Net worth"}
+      </span>
+      <span className={`font-semibold tabular-nums ${detail ? "text-lg" : "text-xl lg:text-2xl"}`}>
+        {shown ? (
+          <TypeValue of={shown} privacy={privacy} />
+        ) : total === null ? (
+          "—"
+        ) : (
+          fmtCompactInr(Number(total), privacy, view)
         )}
-      </div>
-    </CardsOrTable>
+      </span>
+      {shown && <span className="text-sm tabular-nums text-ink-muted">{shown.pct === null ? "—" : `${shown.pct}%`}</span>}
+      {shown?.unrealized_gain && !detail && (
+        <span className="text-sm">
+          <TypeGain of={shown} privacy={privacy} compact />
+        </span>
+      )}
+    </ShareRing>
   );
-};
-
-const AssetTypeTable: React.FC<{
-  section: Section;
-  data: OverviewResponse;
-  privacy: boolean;
-  onOpen: (label: string) => void;
-}> = ({ section, data, privacy, onOpen }) => {
-  const rows = data[section.rows];
   return (
-    <Card className="overflow-x-auto">
-      <table className="cv-ledger-table" aria-label={section.title}>
-        <thead>
-          <tr>
-            <th>{section.column}</th>
-            <th className="num">Value</th>
-            <th className="num hidden sm:table-cell">Share</th>
-            <th className="num hidden sm:table-cell">Gain, not sold yet</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, i) => (
-            <tr key={row.label} data-type={row.label}>
-              <td>
-                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="flex min-w-0 items-center gap-2">
-                    <Dot at={i} />
-                    <Name row={row} onOpen={() => onOpen(row.label)} />
-                  </span>
-                  <QualityBadge quality={row.quality} subject={row.label} compact />
-                </span>
-                <UpdatedOn of={section.age} id={row.label} subject={row.label} />
-              </td>
-              <td className="num font-semibold">
-                <TypeValue of={row} privacy={privacy} />
-                <div className="text-xs font-normal text-ink-muted sm:hidden">{share(row)}</div>
-              </td>
-              <td className="num hidden sm:table-cell">{share(row)}</td>
-              <td className="num hidden sm:table-cell">
-                <TypeGain of={row} privacy={privacy} inColumn />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-        <tfoot>
-          <tr>
-            <td>Total</td>
-            <td className="num">
-              <Money value={assetsOf(data)} privacy={privacy} />
-            </td>
-            <td className="num hidden sm:table-cell" />
-            <td className="num hidden sm:table-cell">
-              <Money
-                value={data.total_gain}
-                privacy={privacy}
-                signed
-                showArrow
-                pct={data.total_gain_pct}
-                inColumn
-              />
-            </td>
-          </tr>
-        </tfoot>
-      </table>
-    </Card>
+    <section className="min-w-0 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold tracking-tight">What you own</h2>
+        <SegmentedControl label="Group by" size="sm" value={by} onValueChange={choose} items={CHOICES} />
+      </div>
+      {detail ? (
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,4fr)]">
+          <Card className="flex items-center p-4 lg:self-start">{ring}</Card>
+          {detail}
+        </div>
+      ) : (
+        <Card className="grid grid-cols-1 items-center gap-x-6 gap-y-4 p-3 sm:p-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2.6fr)]">
+          {ring}
+          <div ref={list} className="v2-type-frame min-w-0">
+            <TypeBars
+              title={section.title}
+              column={section.column}
+              rows={rows}
+              colour={swatch}
+              total={{ value: total, gain: data.total_gain, gainPct: data.total_gain_pct }}
+              active={pointed}
+              privacy={privacy}
+              onPoint={setPointed}
+              onOpen={open}
+            />
+          </div>
+        </Card>
+      )}
+    </section>
   );
 };

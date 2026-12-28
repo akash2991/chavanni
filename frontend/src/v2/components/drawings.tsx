@@ -5,9 +5,12 @@ const RING = [
   "text-chart-6", "text-chart-7", "text-chart-8", "text-chart-9", "text-chart-10",
 ] as const;
 
+/** The least a part takes of the ring, in percent. */
+const LEAST = 0.8;
+
 /**
- * A ring of shares, in the order and colours of the cards beside it, which name them. With `onPick`
- * its parts can be pointed at and pressed; the cards must do the same for the keyboard, as a sliver
+ * A ring of shares, in the order and colours of the list beside it, which names them. With `onPick`
+ * its parts can be pointed at and pressed; the list must do the same for the keyboard, as a sliver
  * is too small to be a button.
  */
 export const ShareRing: React.FC<{
@@ -17,17 +20,22 @@ export const ShareRing: React.FC<{
   active?: string | null;
   onPoint?: (label: string | null) => void;
   onPick?: (label: string) => void;
+  className?: string;
   children: React.ReactNode;
-}> = ({ label, parts, active = null, onPoint, onPick, children }) => {
+}> = ({ label, parts, active = null, onPoint, onPick, className = "max-w-56", children }) => {
   let start = 0;
+  // A tiny part is drawn wide enough to see and press, and the others give up that room.
+  const widths = parts.map((part) => (part.pct > 0 ? Math.max(part.pct, LEAST) : 0));
+  const fit = Math.min(1, 100 / Math.max(1, widths.reduce((sum, w) => sum + w, 0)));
   return (
-    <div className="relative mx-auto aspect-square w-full max-w-56">
+    <div className={`relative mx-auto aspect-square w-full ${className}`}>
       <svg viewBox="0 0 100 100" className="size-full -rotate-90" role="img" aria-label={label} onPointerLeave={() => onPoint?.(null)}>
         {parts.map((part, i) => {
           const from = start;
-          start += part.pct;
-          // A sliver of the card shows between two parts, except where the part is no wider than it.
-          const drawn = part.pct > 1 ? part.pct - 0.5 : part.pct;
+          const width = widths[i] * fit;
+          start += width;
+          // A sliver of the card shows between two parts, narrower beside a tiny one.
+          const drawn = width - Math.min(0.5, width / 4);
           return (
             <circle
               key={part.label}
@@ -36,7 +44,7 @@ export const ShareRing: React.FC<{
               r="41"
               fill="none"
               stroke="currentColor"
-              strokeWidth="15"
+              strokeWidth={active === part.label ? 17 : 15}
               pathLength="100"
               // A gap longer than the ring: one that only fills it can round short, and the part starts again.
               strokeDasharray={`${drawn} 200`}

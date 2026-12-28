@@ -34,6 +34,8 @@ const HeldAs: React.FC<{
 }> = ({ row, parts, group, colour, privacy, onNavigate }) => {
   const [whole, setWhole] = useState<string[]>([]);
   const view = useCurrency();
+  // One part is the whole: its line has the total and the gain, so there is no total to repeat below.
+  const only = parts.length === 1 && !group;
   return (
     <Card className="overflow-x-auto">
       <table className="cv-ledger-table" aria-label={`${row.label}, by investment type`}>
@@ -64,8 +66,12 @@ const HeldAs: React.FC<{
           const inGroup = group?.parts.includes(part.label);
           // Money in a bank or in hand has no gain, which isn't the same as one that isn't known.
           const noGain = part.label === BANK_ACCOUNTS || part.label === CASH_IN_HAND;
+          // A single holding has its own just below.
+          const gain = only && !noGain && part.holdings.length > 1;
           const all = whole.includes(part.label);
           const more = part.holdings.length - FEW;
+          // Said once where it is true of every holding.
+          const note = part.holdings.length > 1 && part.holdings.every((h) => h.note === part.holdings[0].note) ? part.holdings[0].note : null;
           return (
             <tbody key={part.label}>
               <tr>
@@ -80,8 +86,9 @@ const HeldAs: React.FC<{
                     )}
                   </span>
                   <ShareBar pct={Number(part.share_pct ?? 0)} className={colour} />
-                  {/* A balance is only as good as its date. */}
-                  {[BANK_ACCOUNTS, US_WALLET].includes(part.label) && <UpdatedOn of="investment_types" id={part.label} subject={part.label} />}
+                  {/* A balance is only as good as its date. Each bank account has its own. */}
+                  {part.label === US_WALLET && <UpdatedOn of="investment_types" id={part.label} subject={part.label} />}
+                  {note && <p className="pt-1 text-xs font-normal text-warning">{note}</p>}
                 </th>
                 <td className="num font-semibold">
                   <TypeValue of={part} privacy={privacy} />
@@ -92,9 +99,10 @@ const HeldAs: React.FC<{
                     </div>
                   )}
                   <div className="text-xs font-normal text-ink-muted sm:hidden">{share(part)}</div>
+                  {gain && <div className="text-xs font-normal sm:hidden"><TypeGain of={row} privacy={privacy} /></div>}
                 </td>
                 <td className="num hidden font-semibold sm:table-cell">{share(part)}</td>
-                <td className="hidden sm:table-cell" />
+                <td className="num hidden sm:table-cell">{gain && <TypeGain of={row} privacy={privacy} inColumn />}</td>
               </tr>
               {(all || more <= 1 ? part.holdings : part.holdings.slice(0, FEW)).map((h, i) => (
                 <tr key={i}>
@@ -128,7 +136,7 @@ const HeldAs: React.FC<{
                     {h.bank_account_id == null && h.as_of && (
                       <p className="text-xs text-ink-muted">Entered for {formatDayMonth(h.as_of)}</p>
                     )}
-                    {h.note && <p className="text-xs text-warning">{h.note}</p>}
+                    {h.note && !note && <p className="text-xs text-warning">{h.note}</p>}
                   </td>
                   <td className="num">
                     <TypeValue of={h} privacy={privacy} />
@@ -161,18 +169,20 @@ const HeldAs: React.FC<{
             </tbody>
           );
         })}
-        <tfoot>
-          <tr>
-            <td>Total</td>
-            <td className="num">
-              <TypeValue of={row} privacy={privacy} />
-            </td>
-            <td className="num hidden sm:table-cell" />
-            <td className="num hidden sm:table-cell">
-              <TypeGain of={row} privacy={privacy} inColumn />
-            </td>
-          </tr>
-        </tfoot>
+        {!only && (
+          <tfoot>
+            <tr>
+              <td>Total</td>
+              <td className="num">
+                <TypeValue of={row} privacy={privacy} />
+              </td>
+              <td className="num hidden sm:table-cell" />
+              <td className="num hidden sm:table-cell">
+                <TypeGain of={row} privacy={privacy} inColumn />
+              </td>
+            </tr>
+          </tfoot>
+        )}
       </table>
     </Card>
   );
@@ -186,9 +196,11 @@ const Holds: React.FC<{ row: Row; parts: Part[]; colour: string; privacy: boolea
   privacy,
 }) =>
   parts.length === 1 ? (
-    <p className="text-sm text-ink-muted">
-      By asset type: all of it is <span className="font-semibold text-ink">{parts[0].label}</span>.
-    </p>
+    parts[0].label !== row.label && (
+      <p className="text-sm text-ink-muted">
+        By asset type: all of it is <span className="font-semibold text-ink">{parts[0].label}</span>.
+      </p>
+    )
   ) : (
     <Card className="p-3">
       <ul
