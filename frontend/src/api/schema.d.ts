@@ -2482,26 +2482,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/people-trends": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get People Trends
-         * @description Each person's net worth over a period, as their own Summary draws it.
-         */
-        get: operations["get_people_trends_api_people_trends_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/price-history/{instrument_id}": {
         parameters: {
             query?: never;
@@ -12073,17 +12053,6 @@ export interface components {
             /** Bonus Stripping Note */
             bonus_stripping_note?: string | null;
         };
-        /** PeopleTrendsResponse */
-        PeopleTrendsResponse: {
-            range: components["schemas"]["RangeDto"];
-            /**
-             * Trends
-             * @description By `pan_id`: up to 60 days of that person's own `twr_series`, the value of what they hold and their bank money.
-             */
-            trends: {
-                [key: string]: components["schemas"]["TrendPointDto"][];
-            };
-        };
         /** PlanAuditRowDto */
         PlanAuditRowDto: {
             /** Instrument Id */
@@ -15282,13 +15251,6 @@ export interface components {
              * @default false
              */
             unsupported: boolean;
-        };
-        /** TrendPointDto */
-        TrendPointDto: {
-            /** As Of */
-            as_of: string;
-            /** Value */
-            value: string;
         };
         /** TwrPointDto */
         TwrPointDto: {
@@ -20816,39 +20778,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CashflowsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_people_trends_api_people_trends_get: {
-        parameters: {
-            query?: {
-                bucket?: string;
-                /** @description 1M, 6M, 1Y, 5Y, FY, CY or ALL, up to today. */
-                period?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PeopleTrendsResponse"];
                 };
             };
             /** @description Validation Error */

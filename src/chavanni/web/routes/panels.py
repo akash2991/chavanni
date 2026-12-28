@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
-
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
@@ -21,8 +19,7 @@ from chavanni.web.routes.common import (
     range_dto,
     table_stamp,
 )
-from chavanni.web.routes.contributions import _in_family_order
-from chavanni.web.routes.portfolio import build_overview, price_points
+from chavanni.web.routes.portfolio import price_points
 from chavanni.web.schemas import (
     MonthlyCashflowDto,
     PricePointDto,
@@ -50,19 +47,6 @@ class PriceHistoryResponse(BaseModel):
 
     range: RangeDto
     prices: list[PricePointDto]
-
-
-class TrendPointDto(BaseModel):
-    as_of: str
-    value: str
-
-
-class PeopleTrendsResponse(BaseModel):
-    range: RangeDto
-    trends: dict[str, list[TrendPointDto]] = Field(
-        description="By `pan_id`: up to 60 days of that person's own `twr_series`, the value of what "
-        "they hold and their bank money."
-    )
 
 
 @router.get("/api/cashflows", response_model=CashflowsResponse, tags=["portfolio"])
@@ -97,33 +81,6 @@ def get_cashflows(
         net=flows.net if flows.data_from else None,
         us_cashflow_basis=flows.us_basis,
         us_cashflow_errors=flows.us_errors,
-    )
-
-
-@router.get("/api/people-trends", response_model=PeopleTrendsResponse, tags=["portfolio"])
-def get_people_trends(
-    request: Request,
-    conn: DbDep,
-    bucket: str = Query(default="all"),
-    period: PeriodQuery = "1Y",
-) -> PeopleTrendsResponse:
-    """Each person's net worth over a period, as their own Summary draws it."""
-    ledger_cache, cfg = get_ledger_cache(request), get_config(request)
-    require_full_session(request, conn, cfg)
-    days = date_range(period, today_ist())
-    ledger = ledger_cache.get(days.end)
-    trends = {
-        ledger.pans[owner].pan_id: [
-            TrendPointDto(as_of=p.as_of, value=p.portfolio_value)
-            for p in thinned(build_overview(ledger_cache, conn, cfg, owner, bucket, period).twr_series)
-        ]
-        for owner in _in_family_order(ledger, ledger.pans)
-    }
-    return PeopleTrendsResponse(
-        range=range_dto(
-            days, days.first(date.fromisoformat(t[0].as_of) for t in trends.values() if t)
-        ),
-        trends=trends,
     )
 
 
