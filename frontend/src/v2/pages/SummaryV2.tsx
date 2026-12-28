@@ -107,6 +107,7 @@ const Filled: React.FC<SummaryV2Props> = ({
   if (panId) qs.set("pan_id", panId);
   const breakdown = useLoaded<SummaryV2Response>(`/api/summary-v2?${qs}`, data);
   const people = breakdown.data?.people ?? [];
+  const holders = breakdown.data?.bank_holders ?? [];
 
   const openMore = (open: boolean) => {
     setMore(open);
@@ -121,7 +122,7 @@ const Filled: React.FC<SummaryV2Props> = ({
     <div className="space-y-5">
       <UpdateNotice />
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-        <NetWorthCard data={data} privacy={privacy} />
+        <NetWorthCard data={data} panId={panId} privacy={privacy} />
         <NetWorthChart
           data={data}
           selectedPeriod={selectedPeriod}
@@ -154,9 +155,10 @@ const Filled: React.FC<SummaryV2Props> = ({
           Working out each person&apos;s figures…
         </p>
       )}
-      {(people.length > 1 || breakdown.data?.no_owner_net_worth) && (
+      {(people.length > 1 || holders.length > 0 || breakdown.data?.no_owner_net_worth) && (
         <People
           people={people}
+          holders={holders}
           noOwner={breakdown.data?.no_owner_net_worth ?? null}
           privacy={privacy}
           onOpen={(id) => onNavigate("holdings", { panId: id })}

@@ -8,14 +8,26 @@ export const OriginalSummaryNotes: React.FC<{
   data: components["schemas"]["OverviewResponse"];
   privacy: boolean;
 }> = ({ data, privacy }) => {
-  const { us_wallet_value: wallet, us_cashflow_basis: basis } = data;
-  if (!wallet && !basis) return null;
+  const { us_wallet_value: wallet, us_cashflow_basis: basis, bank } = data;
+  if (!wallet && !basis && !bank) return null;
   return (
     <div role="note" className="mb-4 space-y-1 text-sm text-ink-muted">
       {wallet && (
         <p>
           Net worth includes <Money value={wallet} privacy={privacy} /> of cash at US brokers. Invested
-          capital, gain and returns leave it out.
+          capital, gain and returns count it in rupees, with the US shares.
+        </p>
+      )}
+      {bank && (
+        <p>
+          Net worth, its chart and the allocation include <Money value={bank.value} privacy={privacy} /> in bank
+          accounts
+          {bank.old_value && (
+            <>
+              {" "}(<Money value={bank.old_value} privacy={privacy} /> from old statements)
+            </>
+          )}
+          . Invested capital, gain and returns leave it out.
         </p>
       )}
       {basis === "deposits" && (

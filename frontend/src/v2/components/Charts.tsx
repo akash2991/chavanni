@@ -9,6 +9,8 @@ import { formatIndianNumber, ReturnBadge } from "../../components/money/Money";
 import { fromRupees, pastAmountsNote, rupeeSymbol, rupeesShownIn, showsNative, tableRupees, useCurrency } from "../../lib/currency";
 import { fmtCompact, fmtCompactInr, PERIODS, type OverviewNavigate } from "../../lib/overview";
 import { buildHeroChartOption, buildMonthlyCashflowOption } from "../../lib/overviewCharts";
+import { withBankMarks } from "./bankMarks";
+import { BankOnChart } from "./NetWorthParts";
 
 type OverviewResponse = components["schemas"]["OverviewResponse"];
 type RealizedProfitResponse = components["schemas"]["RealizedProfitResponse"];
@@ -30,25 +32,24 @@ export const NetWorthChart: React.FC<{
   const series = data.twr_series;
   const splitDateShares = data.twr_split_date_shares ?? [];
   const option = useMemo(
-    () => buildHeroChartOption(series, mode, privacy, benchmark, view),
-    [series, mode, privacy, benchmark, view]
+    () => {
+      const build = buildHeroChartOption(series, mode, privacy, benchmark, view);
+      return mode === "wealth" ? withBankMarks(build, data, view) : build;
+    },
+    [data, series, mode, privacy, benchmark, view]
   );
-  const leftOut = [
-    data.us_wallet_value && "cash at US brokers",
-    data.fd_snapshot_value && "fixed deposits with only a balance",
-  ].filter(Boolean);
   return (
     <div className="min-w-0">
       <LedgerChart
         title={mode === "wealth" ? "Net worth over time" : `Growth compared with ${benchmark}`}
         subtitle={
           mode === "wealth"
-            ? `Value of your holdings, and what they cost${pastAmountsNote(view)}`
-            : "Growth of what you hold, leaving out when money came and went"
+            ? `Holdings, cash at US brokers and bank money, and what the investments cost${pastAmountsNote(view)}`
+            : "Growth of what you invested, leaving out bank money and when money came and went"
         }
         ariaSummary={
           mode === "wealth"
-            ? "Line chart of the value of your holdings and their cost."
+            ? "Line chart of your net worth and the cost of what you invested."
             : `Line chart of your growth and ${benchmark}.`
         }
         height={236}
@@ -116,9 +117,12 @@ export const NetWorthChart: React.FC<{
           .
         </p>
       )}
-      {leftOut.length > 0 && (
-        <p className="text-sm text-ink-muted">The chart leaves out {leftOut.join(" and ")}.</p>
+      {data.fd_snapshot_value && (
+        <p className="text-sm text-ink-muted">
+          {mode === "wealth" ? "Cost" : "Growth"} leaves out fixed deposits with only a balance.
+        </p>
       )}
+      {mode === "wealth" && <BankOnChart bank={data.bank} />}
     </div>
   );
 };

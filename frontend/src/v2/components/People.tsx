@@ -8,6 +8,7 @@ import { CardsOrTable, Fact, FigureCard } from "./FigureCard";
 import { UpdatedOn } from "./UpdatedOn";
 
 type Person = components["schemas"]["SummaryPersonDto"];
+type Holder = components["schemas"]["BankHolderDto"];
 
 const Gain: React.FC<{ person: Person; privacy: boolean }> = ({ person, privacy }) => (
   <Money
@@ -30,7 +31,7 @@ const Xirr: React.FC<{ person: Person; inColumn?: boolean }> = ({ person, inColu
   />
 );
 
-const share = (person: Person) => (person.share_pct === null ? "—" : `${person.share_pct}%`);
+const share = (person: { share_pct: string | null }) => (person.share_pct === null ? "—" : `${person.share_pct}%`);
 
 const PersonCard: React.FC<{ person: Person; privacy: boolean; onOpen: () => void }> = ({
   person,
@@ -46,7 +47,7 @@ const PersonCard: React.FC<{ person: Person; privacy: boolean; onOpen: () => voi
         <Money value={person.net_worth} privacy={privacy} />
       </div>
     }
-    drawing={<TrendLine label={`${person.label}'s holdings over the past year`} points={person.trend} />}
+    drawing={<TrendLine label={`${person.label}'s net worth over the past year`} points={person.trend} />}
     footer={
       <Button variant="link" size="sm" aria-label={`${person.label}: open Holdings`} onClick={onOpen}>
         Holdings →
@@ -78,6 +79,8 @@ const PersonCard: React.FC<{ person: Person; privacy: boolean; onOpen: () => voi
 
 interface PeopleProps {
   people: Person[];
+  /** HUFs and others with only bank accounts here. */
+  holders: Holder[];
   noOwner: string | null;
   privacy: boolean;
   onOpen: (panId: string) => void;
@@ -85,17 +88,38 @@ interface PeopleProps {
 
 /** One card per family member, or one row in the table. Choosing one opens their holdings. */
 export const People: React.FC<PeopleProps> = (props) => {
-  const { people, noOwner, privacy, onOpen } = props;
+  const { people, holders, noOwner, privacy, onOpen } = props;
   return (
     <CardsOrTable
       title="By person"
       table={<PeopleTable {...props} />}
-      note="Gain is on what is held now. Each line is the past year on its own scale, without cash at US brokers."
+      note="Gain is on what is held now. Each line is the past year of net worth on its own scale."
     >
       <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         {people.map((p) => (
           <li key={p.pan_id} className="min-w-0">
             <PersonCard person={p} privacy={privacy} onOpen={() => onOpen(p.pan_id)} />
+          </li>
+        ))}
+        {holders.map((h) => (
+          <li key={h.label} className="min-w-0">
+            <FigureCard
+              strong
+              label={h.label}
+              className="h-full"
+              figure={
+                <div className="text-lg font-semibold sm:text-xl">
+                  <Money value={h.net_worth} privacy={privacy} />
+                </div>
+              }
+            >
+              <p className="text-sm text-ink-muted">Bank money only</p>
+              <dl className="text-sm">
+                <Fact name="Share">
+                  <span className="font-semibold">{share(h)}</span>
+                </Fact>
+              </dl>
+            </FigureCard>
           </li>
         ))}
       </ul>
@@ -110,7 +134,7 @@ const NoOwner: React.FC<{ value: string; privacy: boolean }> = ({ value, privacy
   </p>
 );
 
-const PeopleTable: React.FC<PeopleProps> = ({ people, noOwner, privacy, onOpen }) => (
+const PeopleTable: React.FC<PeopleProps> = ({ people, holders, noOwner, privacy, onOpen }) => (
   <Card className="overflow-x-auto">
     <table className="cv-ledger-table" aria-label="By person">
       <thead>
@@ -158,6 +182,23 @@ const PeopleTable: React.FC<PeopleProps> = ({ people, noOwner, privacy, onOpen }
             <td className="num hidden sm:table-cell">
               <Xirr person={p} inColumn />
             </td>
+          </tr>
+        ))}
+        {holders.map((h) => (
+          <tr key={h.label}>
+            <td>
+              {h.label}
+              <div className="text-xs text-ink-muted">Bank money only</div>
+            </td>
+            <td className="num">
+              <span className="font-semibold">
+                <Money value={h.net_worth} privacy={privacy} />
+              </span>{" "}
+              <span className="text-xs text-ink-muted sm:max-xl:hidden 2xl:hidden">{share(h)}</span>
+            </td>
+            <td className="num hidden sm:max-xl:table-cell 2xl:table-cell">{share(h)}</td>
+            <td className="num hidden sm:table-cell">—</td>
+            <td className="num hidden sm:table-cell">—</td>
           </tr>
         ))}
       </tbody>
