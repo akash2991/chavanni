@@ -323,7 +323,9 @@ test("on a phone, results and the opened item are on the screen", async ({ page 
     await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
     return (await page.getByRole("button", { name: "Approve" }).boundingBox())!.y;
   };
-  expect(await approveTop(new RegExp(long))).toBe(await approveTop(/Phone item 3/));
+  // Give or take a pixel of rounding.
+  const [longTop, shortTop] = [await approveTop(new RegExp(long)), await approveTop(/Phone item 3/)];
+  expect(Math.abs(longTop - shortTop)).toBeLessThanOrEqual(1);
   await page.setViewportSize({ width: 390, height: 844 });
 
   // A value that a plugin refuses is explained where the owner is looking.

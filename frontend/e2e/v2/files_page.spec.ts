@@ -44,6 +44,7 @@ test("the page opens from the sidebar, the keyboard, search and an old link", as
   await expect(nav(page).getByRole("button", { name: "Import & export" })).toHaveAttribute("aria-current", "page");
 
   await page.keyboard.press("Control+k");
+  await expect(page.getByLabel("Search commands, holdings and actions")).toBeFocused();
   await page.keyboard.type("tax pack");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#files\?tab=export/);

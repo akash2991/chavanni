@@ -256,6 +256,8 @@ test("keyboard focus stays in panels and dialogs, Escape closes and returns focu
   // Palette searches and navigates with the keyboard.
   await page.keyboard.press("Control+k");
   await expect(palette).toBeVisible();
+  // The box takes the keyboard a moment after it shows; letters typed before that are lost.
+  await expect(palette.getByLabel("Search commands, holdings and actions")).toBeFocused();
   await page.keyboard.type("Holdings & Ledger");
   await expect(palette.getByText("Holdings & Ledger")).toBeVisible();
   await page.keyboard.press("Enter");

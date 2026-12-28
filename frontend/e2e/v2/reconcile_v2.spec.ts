@@ -38,6 +38,8 @@ test("every view fits a phone and a desktop, and passes the accessibility checks
       const again = page.getByRole("button", { name: /^Check (all files|again)$/ });
       await again.click();
       await expect(page.getByText(/of \d+ files verified/)).toBeVisible({ timeout: 60_000 });
+      // An earlier result stays in view while the files are read again.
+      await expect(again).toBeEnabled({ timeout: 60_000 });
       await page.getByRole("button", { name: /^Verified files/ }).click();
       await check("Source files");
     }

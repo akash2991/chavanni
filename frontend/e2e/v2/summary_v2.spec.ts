@@ -3,7 +3,7 @@
 import { expect, signInWithCreateSession, test } from "./fixtures";
 import { expectPrivacyHidesAmounts } from "./privacyChecks";
 import { expectFiguresLineUp } from "./columnEdges";
-import { addAxeFailures, addOverflowFailures } from "./uiChecks";
+import { addAxeFailures, addOverflowFailures, choiceIn } from "./uiChecks";
 
 test("our Summary works on a phone and a desktop, and gives way to the original", async ({
   appServer,
@@ -71,7 +71,7 @@ test("Tax counts every asset type, whatever another page is filtered by", async 
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`${appServer.url}/#holdings`);
   const filter = page.getByRole("region", { name: "Asset type filter" });
-  await filter.getByRole("button", { name: "Metals", exact: true }).click();
+  await choiceIn(filter, "Metals").click();
   await expect(page.getByRole("region", { name: "Metal filter" })).toBeVisible();
   const income = page.waitForRequest((r) => r.url().includes("/api/income?"));
   await page.getByRole("button", { name: "Tax", exact: true }).first().click();

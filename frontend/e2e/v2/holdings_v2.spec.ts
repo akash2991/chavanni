@@ -3,7 +3,7 @@
 import { expect, signInWithCreateSession, test } from "./fixtures";
 import { expectPrivacyHidesAmounts } from "./privacyChecks";
 import { expectFiguresLineUp } from "./columnEdges";
-import { addAxeFailures, addOverflowFailures } from "./uiChecks";
+import { addAxeFailures, addOverflowFailures, choiceIn, choices, expectChosen } from "./uiChecks";
 
 test("our Holdings works on a phone and a desktop, and gives way to the original", async ({
   appServer,
@@ -32,14 +32,14 @@ test("our Holdings works on a phone and a desktop, and gives way to the original
   await expectPrivacyHidesAmounts(page);
 
   // Under the MFs filter, one card and one table follow the chosen fund type.
-  await page.getByRole("group", { name: "Asset type filter" }).getByRole("button", { name: "MFs" }).click();
+  await choiceIn(choices(page, "Asset type filter"), "MFs").click();
   await expect(page.getByRole("heading", { name: "By asset type" })).toHaveCount(0);
   await expect(page.getByRole("group", { name: "All mutual funds" })).toBeVisible();
-  const types = page.getByRole("group", { name: "Fund type" });
-  await types.getByRole("button", { name: /^All/ }).focus();
+  const types = choices(page, "Fund type");
+  await choiceIn(types, /^All/).focus();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Enter");
-  await expect(types.getByRole("button", { name: /^Index/ })).toHaveAttribute("aria-pressed", "true");
+  await expectChosen(choiceIn(types, /^Index/));
   await expect(page.getByRole("heading", { name: "Mutual funds: Index (1)" })).toBeVisible();
   for (const width of [360, 1280]) {
     await page.setViewportSize({ width, height: 800 });
@@ -56,4 +56,34 @@ test("our Holdings works on a phone and a desktop, and gives way to the original
   await expect(page.getByText("Current Value", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Show new screens" }).click();
   await expect(page.getByRole("heading", { name: /^Mutual funds/ })).toBeVisible();
+});
+
+test("Tax covers every asset type when it is opened from a filtered Holdings, by a link or with Back", async ({
+  appServer,
+  context,
+  page,
+}) => {
+  await signInWithCreateSession(appServer, context);
+  await page.goto(`${appServer.url}/#tax`);
+  const main = page.locator("main");
+  const taxReady = async () => {
+    await expect(page.getByRole("heading", { name: /^Tax & Schedule/ })).toBeVisible();
+    // Counted over every asset type.
+    await expect(page.getByRole("tab", { name: /^Dividends & Interest \([1-9]/ })).toBeVisible();
+    await page.waitForLoadState("networkidle");
+  };
+  await taxReady();
+  const whole = await main.innerText();
+  await page.evaluate(() => (window.location.hash = "#holdings"));
+  const filter = choices(page, "Asset type filter");
+  await choiceIn(filter, "MFs").click();
+  await expect(page.getByRole("group", { name: "All mutual funds" })).toBeVisible();
+  await page.evaluate(() => (window.location.hash = "#tax"));
+  await taxReady();
+  await expect.poll(() => main.innerText()).toBe(whole);
+  await page.goBack();
+  await expectChosen(choiceIn(filter, "MFs"));
+  await page.goForward();
+  await taxReady();
+  await expect.poll(() => main.innerText()).toBe(whole);
 });

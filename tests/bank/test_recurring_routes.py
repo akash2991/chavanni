@@ -155,3 +155,19 @@ def test_still_paying_by_card_moves_a_premium_into_the_year(client: TestClient, 
     assert (after["items"][0]["standing"], after["items"][0]["said_month"]) == ("unseen", "2026-01")
     client.post("/api/bank/undo", json={"token": done.json()["undo"]})
     assert client.get("/api/bank/recurring").json()["total"] is None
+
+
+def test_ended_is_listed_as_stopped_until_the_bank_shows_a_newer_payment(client: TestClient, world: World) -> None:
+    words = "ACH D- SAMPLE LIFE INSURANCE-000000000001"
+    bank(world, [out("2025-02-10", words, "10000"), *CARD[:6]], end="2026-06-30")
+    asked = client.get("/api/bank/recurring").json()["by_card"][0]
+    said = {"txn_id": asked["id"], "kind": "insurance", "every": "yearly", "unseen": "ended"}
+    assert client.post("/api/bank/recurring", json=said).status_code == 200
+    body = client.get("/api/bank/recurring").json()
+    assert (body["by_card"], body["items"], [s["id"] for s in body["stopped"]]) == ([], [], [asked["id"]])
+    # A later statement has the premium after all: the answer was about one that wasn't seen.
+    balance = str(world.book().txns[-1].balance)
+    world.bank([out("2026-07-08", words, "10000")], opening=balance, start="2026-07-01", end="2026-12-19")
+    after = client.get("/api/bank/recurring").json()
+    assert (after["stopped"], after["by_card"]) == ([], [])
+    assert (after["items"][0]["standing"], after["total"]["yearly"]) == ("on_time", "10000.00")

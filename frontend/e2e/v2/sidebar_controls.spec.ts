@@ -2,7 +2,7 @@
 
 import type { Page } from "@playwright/test";
 import { disposeServer, expect, signInWithCreateSession, startServer, test, type AppServer } from "./fixtures";
-import { addAxeFailures, addOverflowFailures, closeThemePicker, openAddForm, openThemePicker } from "./uiChecks";
+import { addAxeFailures, addOverflowFailures, choiceIn, choices, closeThemePicker, openAddForm, openThemePicker } from "./uiChecks";
 
 let server: AppServer;
 test.beforeAll(async () => {
@@ -23,7 +23,7 @@ test("on a desktop every control is in the sidebar and nothing is above the page
   await open(page, 1280, 720);
   const side = rail(page);
   for (const name of [/^Search ⌘K/, "Privacy", "Original", "Rupees", /^Theme:/, "Sync feeds", "Keyboard shortcuts", "Sign out"]) {
-    await expect(side.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
+    await expect(side.getByRole("button", { name }).or(side.getByRole("radio", { name }))).toBeInViewport({ ratio: 1 });
   }
   await expect(side.getByRole("combobox", { name: "PAN scope" })).toBeInViewport({ ratio: 1 });
   expect((await page.getByRole("banner").boundingBox())?.height ?? 0).toBe(0);
@@ -99,13 +99,13 @@ test("a phone keeps person, search and privacy at the top and the rest under Mor
   await expect(top.getByRole("button", { name: "Privacy" })).toBeVisible();
 
   await openThemePicker(page);
-  await page.getByRole("dialog", { name: "Theme" }).getByRole("button", { name: "Dark", exact: true }).click();
+  await choiceIn(page.getByRole("dialog", { name: "Theme" }), "Dark").click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await closeThemePicker(page);
 
   await page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("button", { name: "More", exact: true }).click();
   const extra = page.getByRole("group", { name: "Display and account" });
-  await expect(extra.getByRole("group", { name: "Show amounts in" })).toBeInViewport({ ratio: 1 });
+  await expect(choices(extra, "Show amounts in")).toBeInViewport({ ratio: 1 });
   await expect(extra.getByRole("button", { name: "Sync feeds" })).toBeVisible();
   await extra.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);

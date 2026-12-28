@@ -14,6 +14,7 @@ from chavanni.cli.main import main
 from chavanni.core.bank.choices_file import export_choices, read_choices, restore_choices
 from chavanni.core.clock import today_ist
 from chavanni.core.ledger.mutations import delete_events
+from chavanni.mcp.server import TokenScope, create_ext_read_service
 from tests.bank.world import ASHA, World
 from tests.support.app import client_for, mcp_call
 
@@ -279,3 +280,39 @@ def test_a_property_renamed_in_the_app_is_still_known(world: World, client: Test
     had = events(world)
     assert load(world, {"properties": [FLAT]}) == 0
     assert events(world) == had
+
+
+def test_the_same_file_puts_owners_changed_on_the_page_back(world: World, client: TestClient) -> None:
+    load(world, {"properties": [FLAT]})
+    url = f"/api/loans/properties/{house(client)['instrument_id']}"
+    ravi = world.ids["Ravi"]
+    client.post(f"{url}/value", headers=ORIGIN, json={"as_of": days(60), "value": "1500000"})
+    assert client.put(f"{url}/owners", headers=ORIGIN, json={"owners": [{"pan_id": ravi, "share": "100"}]}).status_code == 200
+    assert load(world, {"properties": [FLAT]}) == 0
+    # The file's answer replaces a different one. The property is there once, at the value entered.
+    assert {o["label"]: o["share"] for o in house(client)["details"]["owners"]} == {"Asha": "60", "Ravi": "40"}
+    figures = [overview(client, w)["net_worth"] for w in (None, world.ids["Asha"], ravi)]
+    assert figures == ["1500000.00", "900000.00", "600000.00"]
+    had = events(world)
+    assert load(world, {"properties": [FLAT]}) == 0
+    assert events(world) == had
+
+
+def test_a_token_for_one_person_never_shows_a_gain_it_cannot_know(world: World, client: TestClient) -> None:
+    """The value is on one owner's account, which the other's token can't read."""
+    load(world, {"properties": [FLAT]})
+    url = f"/api/loans/properties/{house(client)['instrument_id']}/value"
+    assert client.post(url, headers=ORIGIN, json={"as_of": days(60), "value": "1500000"}).status_code == 200
+    seen = []
+    for who, other, valued, unvalued in (
+        ("Asha", "Ravi", ("900000.00", "254999.99"), "600000.00"),
+        ("Ravi", "Asha", ("600000.00", "170000.00"), "400000.00"),
+    ):
+        scope = TokenScope(allowed_pan_ids=frozenset({world.ids[who]}))
+        told = create_ext_read_service(lambda: world.cfg, lambda scope=scope: scope).get_overview()
+        assert other not in json.dumps(told)
+        seen.append((told["net_worth"], told["unrealized_gain"]) == valued)
+        if not seen[-1]:
+            assert (told["net_worth"], told["unrealized_gain"]) == (unvalued, None)
+            assert "property_not_valued" in json.dumps(told)
+    assert any(seen)

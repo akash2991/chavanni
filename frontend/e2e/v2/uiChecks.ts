@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { addAxeFailures as upstreamAxeFailures } from "../uiChecks";
 
 export * from "../uiChecks";
@@ -20,6 +20,23 @@ async function coloursSettled(page: Page): Promise<void> {
 export async function addAxeFailures(...args: Parameters<typeof upstreamAxeFailures>): Promise<void> {
   await coloursSettled(args[0]);
   await upstreamAxeFailures(...args);
+}
+
+/** One of a few choices side by side: a button in the default theme, a radio button in the themes with their own parts. */
+export function choiceIn(scope: Page | Locator, name: string | RegExp): Locator {
+  const options = { name, exact: typeof name === "string" };
+  return scope.getByRole("button", options).or(scope.getByRole("radio", options));
+}
+
+export async function expectChosen(choice: Locator): Promise<void> {
+  await expect
+    .poll(async () => (await choice.getAttribute("aria-pressed")) ?? (await choice.getAttribute("aria-checked")))
+    .toBe("true");
+}
+
+/** The group of choices with this name. */
+export function choices(scope: Page | Locator, name: string): Locator {
+  return scope.getByRole("group", { name, exact: true }).or(scope.getByRole("radiogroup", { name, exact: true }));
 }
 
 /** The theme picker: in the sidebar, or in the More menu on a phone. */

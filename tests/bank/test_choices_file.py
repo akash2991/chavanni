@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from chavanni.cli.main import main
+from chavanni.core.analytics.returns import portfolio_totals
 from chavanni.core.bank.choices_file import (
     CATEGORIES,
     FAMILY_NAMES,
@@ -20,16 +22,25 @@ from chavanni.core.bank.choices_file import (
     export_choices,
     read_choices,
     restore_choices,
+    restore_loans,
 )
+from chavanni.core.bank.family_rent import add_rent_rule, rent_payments
 from chavanni.core.bank.huf_links import link_huf
 from chavanni.core.bank.store import (
+    NOT_RECURRING,
+    PAYING,
+    RecurringAnswer,
     dismiss_loan,
     save_links,
     set_choice,
     set_family_name,
     set_payee_rules,
+    set_recurring,
+    set_rent_choice,
     set_small_amount,
 )
+from chavanni.core.clock import today_ist
+from chavanni.core.ledger.engine import compute_holdings, load_ledger, replay_lots
 from tests.bank.test_book import upi
 from tests.bank.test_huf_links import RAVI_HUF, add_pan
 from tests.bank.world import FUND_HOUSE, World
@@ -165,3 +176,59 @@ def test_the_command_saves_nothing_until_told_to(
     assert "Nothing was changed" in capsys.readouterr().out
     assert run("restore", str(file), "--apply") == 0
     assert rules() == 1
+
+
+def test_a_rebuild_also_gets_loans_recurring_and_rent_back(tmp_path: Path) -> None:
+    """All of them in one file, into a new database with only the statements and the family."""
+    day = (today_ist() - timedelta(days=60)).isoformat()
+    owners = [{"person": "Asha", "share": "60"}, {"person": "Ravi", "share": "40"}]
+    flat = {
+        "name": "Sample Flat", "price": "1000000", "owners": owners,
+        "parts": [{"date": day, "amount": "1000000", "paid_by": "Asha"}],
+        "costs": [{"kind": "Stamp duty", "amount": "60000", "paid_by": "Sample Uncle"}],
+        "values": [{"date": day, "value": "1200000"}],
+    }
+    loan = {
+        "lender": "Sample Bank", "kind": "home", "amount": "500000", "start_date": day, "borrowers": owners,
+        "property": "Sample Flat", "balances": [{"as_of": day, "balance": "480000"}],
+    }
+
+    def net(world: World) -> Decimal:
+        ledger = load_ledger(world.conn)
+        lots = replay_lots(ledger)
+        return portfolio_totals(ledger, compute_holdings(ledger, lots), replay=lots).net_worth or Decimal(0)
+
+    first = build(tmp_path / "first")
+    first_before = net(first)
+    done = restore_loans(first.conn, [flat], [loan], apply=True)
+    assert done.unmatched == []
+    ids = [t.id for t in first.book().txns if t.debit]
+    said = RecurringAnswer("insurance", "yearly", PAYING, Decimal("10500.50"), "2026-01")
+    set_recurring(first.conn, ids[0], said)
+    set_recurring(first.conn, ids[2], RecurringAnswer(NOT_RECURRING))
+    # From Asha to the relative who has the name on the last payment.
+    set_family_name(first.conn, "RAVINDRA SAMPLE", first.ids["Ravi"])
+    rent = next(t for t in first.book().txns if t.debit == Decimal(1500))
+    set_rent_choice(first.conn, rent.id, True)
+    add_rent_rule(first.conn, payer="Ravi", receiver="Asha", start=date(2025, 4, 1), amount=Decimal(700))
+
+    raw = json.dumps(export_choices(first.conn)).encode()
+    again = build(tmp_path / "again", extra_first=True)
+    again_before = net(again)
+    trial = restore_choices(again.conn, read_choices(raw), apply=False)
+    done = restore_choices(again.conn, read_choices(raw), apply=True)
+    assert (trial.saved, done.unmatched) == (done.saved, [])
+
+    def kept(world: World, before: Decimal) -> dict[str, object]:
+        found = export_choices(world.conn)
+        del found["saved_at"]
+        # In the order of their ids, which every database makes for itself.
+        for entry in found["properties"]:
+            entry["owners"].sort(key=lambda o: o["person"]["label"])
+        return {"file": found, "net": net(world) - before, "rent": [(p.day, p.amount) for p in rent_payments(world.book())]}
+
+    assert kept(again, again_before) == kept(first, first_before)
+    second = restore_choices(again.conn, read_choices(raw), apply=True)
+    assert (sum(second.saved.values()), second.already) == (0, done.saved)
+    for world in (first, again):
+        world.conn.close()

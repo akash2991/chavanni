@@ -116,3 +116,60 @@ test("privacy mode hides amounts, names, references and account digits everywher
   await page.getByRole("button", { name: /^View row \d+ in the original$/ }).click();
   await expect(page.getByRole("dialog").getByText("Hidden in privacy mode", { exact: true })).toBeVisible();
 });
+
+test("a family transfer is rent for tax once marked, or by a rule, until undone", async ({ page }) => {
+  test.setTimeout(120_000);
+  const tax = page.getByRole("region", { name: "Rent within the family" });
+  const openTransfer = async () => {
+    await page.goto(`${server.url}/bank`);
+    await page.getByRole("textbox", { name: "Find a transaction" }).fill("meera 12000");
+    await page.getByRole("button", { name: /MEERA/i }).filter({ hasText: "12,000" }).first().click();
+    await expect(page.getByText("Rent for tax:")).toBeVisible();
+  };
+  const openTax = async () => {
+    await page.goto(`${server.url}/#tax`);
+    await page.getByRole("tab", { name: "Tax returns" }).click();
+  };
+  await openTransfer();
+  const failures: string[] = [];
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await addOverflowFailures(page, `Rent for tax at ${width}`, failures);
+    await addAxeFailures(page, `Rent for tax at ${width}`, failures);
+  }
+  await page.getByRole("button", { name: "Rent for tax", exact: true }).press("Enter");
+  await expect(page.getByText("Yes, you said so")).toBeVisible();
+  await openTax();
+  await expect(tax).toContainText("12,000");
+  await openTransfer();
+  await page.getByRole("button", { name: "Not rent", exact: true }).click();
+  await expect(page.getByText("No, you said so")).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText("Yes, you said so")).toBeVisible();
+
+  // A rule from the first day covers every one of the four payments.
+  await page.getByRole("button", { name: /^Every payment from/ }).click();
+  await page.getByLabel("From", { exact: true }).fill("2020-04-01");
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await addOverflowFailures(page, `Rule at ${width}`, failures);
+    await addAxeFailures(page, `Rule at ${width}`, failures);
+  }
+  await page.getByRole("button", { name: "Save rule" }).click();
+  await expect(page.getByText(/^Rule saved\. It fits \d payments so far\.$/)).toBeVisible();
+  await openTax();
+  await expect(tax).toBeVisible();
+  await tax.getByRole("button", { name: "Show details" }).click();
+  await expect(tax.getByRole("heading", { name: "Your rules" })).toBeVisible();
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await addOverflowFailures(page, `Tax card at ${width}`, failures);
+    await addAxeFailures(page, `Tax card at ${width}`, failures);
+  }
+  await expectPrivacyHidesAmounts(page);
+  await tax.getByRole("button", { name: /^Remove the rule/ }).click();
+  await expect(tax.getByRole("heading", { name: "Your rules" })).toHaveCount(0);
+  await tax.getByRole("button", { name: "Undo" }).click();
+  await expect(tax.getByRole("heading", { name: "Your rules" })).toBeVisible();
+  expect(failures).toEqual([]);
+});

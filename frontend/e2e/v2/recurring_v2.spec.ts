@@ -3,7 +3,7 @@
 import path from "node:path";
 import { disposeServer, expect, REPO_ROOT, signInWithCreateSession, startServer, test, type AppServer } from "./fixtures";
 import { expectPrivacyHidesAmounts } from "./privacyChecks";
-import { addAxeFailures, addOverflowFailures } from "./uiChecks";
+import { addAxeFailures, addOverflowFailures, choiceIn } from "./uiChecks";
 
 let server: AppServer;
 test.beforeAll(async () => {
@@ -74,8 +74,24 @@ test("a premium that may be paid by card is counted with its amount, for a year 
   await expect(page.getByRole("heading", { name: "May be paid by card" })).toHaveCount(0);
   await expect(page.getByText("Not seen in bank", { exact: true })).toBeVisible();
   expect(await minimum.innerText()).not.toBe(before);
-  await page.getByRole("button", { name: "Per month" }).click();
+  await choiceIn(page, "Per month").click();
   await expect(page.getByRole("group", { name: "Minimum a month" })).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("heading", { name: "May be paid by card" })).toBeVisible();
+});
+
+test("a premium that ended moves to Stopped, and comes back with Undo", async ({ page }) => {
+  await page.goto(`${server.url}/recurring`);
+  await expect(page.getByRole("heading", { name: "May be paid by card" })).toBeVisible();
+  const minimum = page.getByRole("group", { name: /^Minimum a/ });
+  // The amount to be asked about goes; the least to pay, which never had it, stays.
+  const figure = async () => (await minimum.innerText()).match(/₹[\d,]+/)?.[0];
+  const before = await figure();
+  await page.getByRole("button", { name: /^Ended: / }).press("Enter");
+  await expect(page.getByText("Moved to Stopped.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "May be paid by card" })).toHaveCount(0);
+  expect(before).toBeTruthy();
+  expect(await figure()).toBe(before);
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.getByRole("heading", { name: "May be paid by card" })).toBeVisible();
 });

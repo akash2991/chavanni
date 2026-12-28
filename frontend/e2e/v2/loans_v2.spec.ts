@@ -3,7 +3,7 @@
 import path from "node:path";
 import { disposeServer, expect, REPO_ROOT, signInWithCreateSession, startServer, test, type AppServer } from "./fixtures";
 import { expectPrivacyHidesAmounts } from "./privacyChecks";
-import { addAxeFailures, addOverflowFailures } from "./uiChecks";
+import { addAxeFailures, addOverflowFailures, choiceIn, choose, openAddForm } from "./uiChecks";
 
 let server: AppServer;
 test.beforeAll(async () => {
@@ -62,6 +62,47 @@ test("a phone finds it under More", async ({ page }) => {
 });
 
 // Last, as it changes what the others look at.
+test("Holdings and Summary say the same gain with a flat that isn't valued yet, for everyone and in dollars", async ({ page }) => {
+  test.setTimeout(120_000);
+  const gain = async (place: string, card: string) => {
+    await page.goto(`${server.url}/${place}`);
+    const figure = page.getByRole("group", { name: card, exact: true });
+    await expect(figure).toContainText(/[+−][₹$]/);
+    // A page opened before shows the last person's figures, with a notice, until the new ones arrive.
+    await expect(page.locator("[aria-busy=true]")).toHaveCount(0);
+    return (await figure.innerText()).match(/[+−][₹$][\d,.]+/)?.[0];
+  };
+  const seen = new Set<string>();
+  for (const currency of ["Original", "US dollars"]) {
+    for (const person of ["Family", "Aarav", "Meera"]) {
+      await page.goto(`${server.url}/#overview`);
+      await choiceIn(page.getByRole("complementary", { name: "Left navigation rail" }), currency).click();
+      await choose(page.getByLabel("PAN scope"), person);
+      const summary = await gain("#overview", "Gain on what you hold");
+      expect(summary, `${person}, ${currency}`).toBeTruthy();
+      expect(await gain("#holdings", "Gain, not sold yet"), `${person}, ${currency}`).toBe(summary);
+      seen.add(summary!);
+    }
+  }
+  expect(seen.size).toBe(6);
+});
+
+test("tax held back is asked for only when money is taken out of a deposit", async ({ page }) => {
+  await page.goto(server.url);
+  await openAddForm(page);
+  const form = page.getByRole("complementary", { name: "Add manual transaction or asset" });
+  await form.getByLabel("Asset kind").selectOption("fixed_deposit");
+  const tds = form.getByLabel(/^Tax held back/);
+  await expect(form.getByLabel("Event type")).toBeVisible();
+  await expect(tds).toHaveCount(0);
+  await form.getByLabel("Event type").selectOption("WITHDRAWAL");
+  await tds.fill("120.50");
+  await expect(tds).toHaveValue("120.50");
+  const failures: string[] = [];
+  await addAxeFailures(page, "Tax held back", failures);
+  expect(failures).toEqual([]);
+});
+
 test("a loan is added, paid, valued against and deleted", async ({ page }) => {
   await page.goto(`${server.url}/loans`);
   const total = page.getByRole("group", { name: "Loans", exact: true });
