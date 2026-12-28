@@ -9,9 +9,7 @@
       "components/holdings/HoldingsPositionsTab.tsx"
     ],
     "v2/pages/SummaryV2.tsx": [
-      "pages/OverviewPage.tsx"
-    ],
-    "v2/components/RecentActivity.tsx": [
+      "pages/OverviewPage.tsx",
       "components/overview/OverviewRecentActivity.tsx"
     ],
     "v2/components/Headline.tsx": [

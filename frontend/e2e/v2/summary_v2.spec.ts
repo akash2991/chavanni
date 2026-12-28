@@ -23,12 +23,6 @@ test("our Summary works on a phone and a desktop, and gives way to the original"
     await expect(page.getByRole("heading", { name: "Down the most" })).toBeVisible();
     await addOverflowFailures(page, `Summary at ${width}`, failures);
     await addAxeFailures(page, `Summary at ${width}`, failures);
-    await page.getByRole("button", { name: "Recent activity" }).click();
-    await expect(page.getByRole("dialog", { name: "Recent activity" })).toBeVisible();
-    await addOverflowFailures(page, `Recent activity at ${width}`, failures);
-    await addAxeFailures(page, `Recent activity at ${width}`, failures);
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog", { name: "Recent activity" })).toHaveCount(0);
   }
   expect(failures).toEqual([]);
   await page.getByRole("button", { name: "Show as table: By asset type" }).click();

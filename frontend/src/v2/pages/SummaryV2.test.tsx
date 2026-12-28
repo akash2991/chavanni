@@ -237,25 +237,6 @@ describe("SummaryV2", () => {
     expect(screen.queryByRole("heading", { name: "Liquids" })).toBeNull();
   });
 
-  it("opens recent activity from its own tab, by day", async () => {
-    const event = (id: number, trade_date: string, over: object = {}) => ({
-      id, trade_date, event_type: "BUY", instrument_id: 40 + id, instrument_name: `Made-up Fund ${id}`, instrument_kind: "mutual_fund",
-      account_label: "Folio 1", quantity: "10", amount: "1000.00", currency: "INR", statement_note: null, cost_known: true, ...over,
-    });
-    const data = {
-      ...DATA,
-      recent_events: [event(1, "2026-12-20"), event(2, "2026-12-20"), event(3, "2026-12-18", { event_type: "DIVIDEND", quantity: "0" })],
-    } as unknown as SummaryV2Props["data"];
-    render(<SummaryV2 {...props({ data })} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Recent activity" }));
-    const panel = await screen.findByRole("dialog", { name: "Recent activity" });
-    expect(within(panel).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["20 Dec", "18 Dec"]);
-    expect(within(panel).getByRole("button", { name: /Made-up Fund 1/ }).textContent).toContain("₹1,000");
-    fireEvent.click(within(panel).getByRole("button", { name: /Made-up Fund 3/ }));
-    expect(actions.onNavigate).toHaveBeenLastCalledWith("holdings", { instrumentId: 43 });
-    expect(screen.queryByRole("dialog", { name: "Recent activity" })).toBeNull();
-  });
-
   it("says when a section couldn't be loaded", async () => {
     delete answers["/api/liquids"];
     delete answers["/api/summary-v2"];

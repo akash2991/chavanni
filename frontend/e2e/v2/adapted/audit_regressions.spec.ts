@@ -241,19 +241,6 @@ test("events without traded units show a dash everywhere and edit without unit f
   const notKnownNotice = page.getByText(/does not mark it as known/);
 
   await openSignedIn(server, page);
-  await page.getByRole("button", { name: "Recent activity" }).click();
-  const recent = page.getByRole("dialog", { name: "Recent activity" });
-  const entry = (name: string, amount: string) =>
-    recent.getByRole("button").filter({ hasText: name }).filter({ hasText: amount });
-  for (const ev of nonUnit) {
-    await expect(entry(ev.name, ev.amount)).toHaveCount(1);
-    await expect(entry(ev.name, ev.amount)).not.toContainText(/units?/);
-  }
-  // A custom asset is counted in units, so its stated value keeps them; so does a purchase.
-  await expect(recent.getByRole("button").filter({ hasText: PLOT }).filter({ hasText: "3 units" })).not.toHaveCount(0);
-  await expect(recent.getByRole("button").filter({ hasText: SHARE }).filter({ hasText: "4 units" })).not.toHaveCount(0);
-  await page.keyboard.press("Escape");
-
   await goTab(page, "Holdings");
   await page.getByRole("tab", { name: /^Ledger events \(/ }).click();
   for (const ev of nonUnit) {
