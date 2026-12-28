@@ -14,18 +14,20 @@ type Amounts = Pick<
   | "native_unrealized_gain_pct"
 >;
 
-export const TypeValue: React.FC<{ of: Pick<Amounts, "market_value" | "native_currency" | "native_market_value">; privacy: boolean }> = ({ of, privacy }) => (
+export const TypeValue: React.FC<{ of: Pick<Amounts, "market_value" | "native_currency" | "native_market_value">; privacy: boolean; compact?: boolean }> = ({ of, privacy, compact }) => (
   <DualMoney
     value={of.market_value}
     native={of.native_market_value}
     nativeCurrency={of.native_currency}
     privacy={privacy}
+    compact={compact}
   />
 );
 
-export const TypeGain: React.FC<{ of: Amounts; privacy: boolean; inColumn?: boolean }> = ({
+export const TypeGain: React.FC<{ of: Amounts; privacy: boolean; inColumn?: boolean; compact?: boolean }> = ({
   of,
   privacy,
+  compact,
   inColumn = false,
 }) => (
   <DualMoney
@@ -34,10 +36,11 @@ export const TypeGain: React.FC<{ of: Amounts; privacy: boolean; inColumn?: bool
     nativePct={of.native_unrealized_gain_pct}
     nativeCurrency={of.native_currency}
     privacy={privacy}
+    compact={compact}
     signed
     showArrow
     pct={of.unrealized_gain_pct}
     inColumn={inColumn}
-    wrapPct={!inColumn}
+    wrapPct={!inColumn && !compact}
   />
 );

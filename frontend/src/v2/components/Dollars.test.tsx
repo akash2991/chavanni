@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
 import { CurrencyContext, type CurrencyView } from "../lib/currency";
@@ -55,21 +55,16 @@ const types = (
 describe("US holdings on the new Summary", () => {
   it("shows an asset type in dollars and the total in rupees", () => {
     render(types);
-    const card = screen.getByRole("group", { name: "US stocks & ETFs" }).textContent;
-    expect(card).toContain("$1,500.00");
-    expect(card).toContain("▲ +$500.00 (+50.0%)");
-    fireEvent.click(screen.getByRole("button", { name: "Show as table: What you own" }));
-    const row = screen.getByText("US stocks & ETFs").closest("tr")?.textContent;
+    const row = screen.getByRole("row", { name: /^US stocks & ETFs/ }).textContent;
     expect(row).toContain("$1,500.00");
-    expect(row).toContain("▲ +$500.00 +50.0%");
-    expect(screen.getByText("Total").closest("tr")?.textContent).not.toContain("$");
+    expect(row).toContain("▲ +$500.00 (+50.0%)");
+    expect(screen.getByText("Total").closest("[role=row]")?.textContent).not.toContain("$");
   });
 
   it("follows the currency switch", () => {
     render(<CurrencyContext.Provider value={IN_DOLLARS}>{types}</CurrencyContext.Provider>);
     expect(screen.getByText("$1.5K")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Show as table: What you own" }));
-    expect(screen.getByText("Total").closest("tr")?.textContent).toContain("$1,500.00");
+    expect(screen.getByText("Total").closest("[role=row]")?.textContent).toContain("$1,500.00");
   });
 
   it("shows a listed holding in dollars", () => {
