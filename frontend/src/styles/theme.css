@@ -52,13 +52,14 @@
   }
 
   html {
-    /* Keep keyboard focus clear of the fixed top bar and, on phones, the bottom navigation. */
-    scroll-padding-top: calc(var(--spacing) * 24);
+    /* Keep keyboard focus and headings clear of what sticks: a strip on top, the bars on a phone. */
+    scroll-padding-top: calc(var(--spacing) * 12);
     scroll-padding-bottom: calc(var(--spacing) * 5);
   }
 
   @media (max-width: 767px) {
     html {
+      scroll-padding-top: calc(var(--spacing) * 24);
       scroll-padding-bottom: calc(var(--spacing) * 19);
     }
   }

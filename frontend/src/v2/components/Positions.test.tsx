@@ -259,6 +259,9 @@ describe("Positions", () => {
     fireEvent.click(within(table("US stocks & ETFs")).getByRole("row", { name: /^Test Corp/ }));
     expect(onSelect).toHaveBeenLastCalledWith(1);
     const card = screen.getByRole("article", { name: "Sample Bank FD" });
+    expect(card.textContent).toContain("₹10,356");
+    expect(card.textContent).not.toContain("7.1%");
+    fireEvent.click(within(card).getByRole("button", { expanded: false }));
     expect(card.textContent).toContain("Rate7.1%");
     expect(card.textContent).not.toContain("Units");
     fireEvent.click(within(card).getByRole("button", { name: "View details for Sample Bank FD" }));

@@ -118,7 +118,7 @@ export const Review: React.FC<{
   const labels = new Map(data.categories.map((c) => [c.key, c.label]));
   return (
     <section className="min-w-0 space-y-2">
-      <h2 ref={title} id={REVIEW_TITLE_ID} tabIndex={-1} className="scroll-mt-28 text-lg font-semibold tracking-tight">Needs your help</h2>
+      <h2 ref={title} id={REVIEW_TITLE_ID} tabIndex={-1} className="text-lg font-semibold tracking-tight">Needs your help</h2>
       {failed && <LoadError title="These payments couldn't be loaded" message={failed} onRetry={retry} />}
       {!found && !failed && <Card className="h-40 animate-pulse" aria-busy="true" />}
       {found && !failed && (

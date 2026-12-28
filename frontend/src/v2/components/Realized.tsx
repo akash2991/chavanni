@@ -199,7 +199,7 @@ export const Realized: React.FC<{
     ));
 
   return (
-    <section id={REALIZED_CARD_ID} tabIndex={-1} className="scroll-mt-16 space-y-2 outline-none">
+    <section id={REALIZED_CARD_ID} tabIndex={-1} className="space-y-2 outline-none">
       <h2 className="text-lg font-semibold tracking-tight">Realized profit and loss</h2>
       {failed && (
         <Callout

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useId, useState } from "react";
 import type { components } from "../../api/schema";
 import { QualityBadge } from "../../components/common/QualityBadge";
 import { Money } from "../../components/money/Money";
@@ -9,6 +9,7 @@ import { holdingName } from "../../lib/holdingName";
 import { formatDayMonth } from "../../lib/istDate";
 import { instrumentKindLabel } from "../../lib/labels";
 import { screenText } from "../../lib/privacy";
+import { hasQualityBadge } from "../../lib/quality";
 import { unmatchedBadgeLabel, unmatchedUnitVerb } from "../../lib/unmatched";
 import {
   COLUMN_NAMES,
@@ -150,6 +151,18 @@ const GapNote: React.FC<{ row: Row; privacy: boolean }> = ({ row, privacy }) => 
   );
 };
 
+/** What a closed row on a phone must still warn about. The rest of the note opens with the row. */
+function shortNote({ holding: h, gaps }: Row): string | null {
+  const notes = [
+    (h.unmatched_sales?.length ?? 0) > 0 && unmatchedBadgeLabel(h.unmatched_sales!),
+    h.fx_missing_date && "No exchange rate",
+    Object.keys(gaps).length > 0 && "Lines don't add up",
+    h.pending_bonus_note && "Bonus to check",
+    hasQualityBadge(h.quality) && h.quality!.label,
+  ].filter(Boolean);
+  return notes.length > 0 ? notes.join(" · ") : null;
+}
+
 /** What a group's subtotal leaves out, in words. */
 function leftOut(rows: Row[], groupId: string, costUnknown: number, unpriced: number): string | null {
   if (groupId === "fixed_deposits") {
@@ -164,6 +177,72 @@ function leftOut(rows: Row[], groupId: string, costUnknown: number, unpriced: nu
   const text = parts.join("; ");
   return `In the subtotal, ${text}.`;
 }
+
+/** A phone's holding: its name, value and gain on one line, opening to everything the table has. */
+const PhoneHolding: React.FC<
+  Omit<HoldingGroupProps, "rows"> & { row: Row; children: (linesOpen: boolean) => React.ReactNode }
+> = ({ row, children, ...props }) => {
+  const { privacy, group, onSelectInstrument } = props;
+  const [shown, setShown] = useState(false);
+  const partsId = useId();
+  const h = row.holding;
+  const id = h.instrument_id;
+  const linesOpen = props.openIds.has(id);
+  const names = props.family ? shortNames(row.people.map((p) => p.label)) : [];
+  const note = shortNote(row);
+  const figure = (column: ColumnId) =>
+    cell(column, { row, group, totalValue: props.totalValue, exact: false, inColumn: false, privacy });
+  return (
+    <article
+      aria-label={holdingName(h)}
+      data-selected={props.selectedInstrumentId === id ? "true" : undefined}
+      className={props.selectedInstrumentId === id ? "bg-surface-sunken" : ""}
+    >
+      <button
+        type="button"
+        aria-expanded={shown}
+        aria-controls={shown ? partsId : undefined}
+        className="flex min-h-11 w-full cursor-pointer items-start gap-2 px-3 py-2 text-left"
+        onClick={() => setShown(!shown)}
+      >
+        <span className="min-w-0 flex-1">
+          <span className="line-clamp-2 text-sm font-semibold break-words text-ink">{holdingName(h)}</span>
+          <span className="block text-xs text-ink-muted">
+            {names.length > 2 ? `${names.length} people` : names.join(", ")}
+          </span>
+          {note && <span className="block text-xs text-warning">{note}</span>}
+        </span>
+        <span className="shrink-0 text-right text-sm tabular-nums">
+          <span className="block">{figure("value")}</span>
+          {columnsOf(group.id).includes("gain") && <span className="block text-xs">{figure("gain")}</span>}
+        </span>
+        {shown ? (
+          <ChevronDown aria-hidden className="mt-0.5 size-4 shrink-0 text-ink-muted" />
+        ) : (
+          <ChevronRight aria-hidden className="mt-0.5 size-4 shrink-0 text-ink-muted" />
+        )}
+      </button>
+      {shown && (
+        <div id={partsId} className="space-y-2 px-3 pb-3">
+          <Title {...props} row={row} />
+          {children(linesOpen)}
+          {linesOpen && Object.keys(row.gaps).length > 0 && <GapNote row={row} privacy={privacy} />}
+          <div className="flex flex-wrap items-center justify-between gap-x-2">
+            {props.family ? <Holders row={row} open={linesOpen} onToggle={() => props.onToggle(id)} /> : <span />}
+            <Button
+              variant="link"
+              size="sm"
+              aria-label={`View details for ${holdingName(h)}`}
+              onClick={() => onSelectInstrument(id)}
+            >
+              Details
+            </Button>
+          </div>
+        </div>
+      )}
+    </article>
+  );
+};
 
 /** One asset type: a table on a wide screen, cards on a phone, and its subtotal. */
 export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
@@ -219,7 +298,7 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
   return (
     <section aria-label={group.label} className="space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <h2 id={groupTitleId(group.id)} tabIndex={-1} className="scroll-mt-28 text-lg font-semibold tracking-tight">
+        <h2 id={groupTitleId(group.id)} tabIndex={-1} className="text-lg font-semibold tracking-tight">
           {group.label} <span className="text-sm font-normal text-ink-muted">({rows.length})</span>
         </h2>
         {group.prices_as_of && (
@@ -324,45 +403,24 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
       </Card>
 
       <div className="space-y-2 md:hidden" data-testid="holding-cards">
-        {rows.map((row) => {
-          const id = row.holding.instrument_id;
-          const open = openIds.has(id);
-          return (
-            <Card
-              as="article"
-              key={id}
-              aria-label={holdingName(row.holding)}
-              data-selected={props.selectedInstrumentId === id ? "true" : undefined}
-              className={`cursor-pointer space-y-2 p-3 ${props.selectedInstrumentId === id ? "border-accent" : ""}`}
-              onClick={() => onSelectInstrument(id)}
-            >
-              <Title row={row} {...props} />
-              <Fields columns={columns} group={group} render={(c) => cell(c, context(row, open, false))} />
-              <div className="flex flex-wrap items-center justify-between gap-x-2">
-                {props.family ? <Holders row={row} open={open} onToggle={() => onToggle(id)} /> : <span />}
-                <Button
-                  variant="link"
-                  size="sm"
-                  aria-label={`View details for ${holdingName(row.holding)}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSelectInstrument(id);
-                  }}
-                >
-                  Details
-                </Button>
-              </div>
-              {open &&
-                lines(row).map(({ person, part, name }) => (
-                  <div key={person.pan_id} className="space-y-1 border-t border-rule pt-2">
-                    <div className="text-sm">{name}</div>
-                    <Fields columns={columns} group={group} render={(c) => cell(c, context(row, true, false), part)} />
-                  </div>
-                ))}
-              {open && Object.keys(row.gaps).length > 0 && <GapNote row={row} privacy={privacy} />}
-            </Card>
-          );
-        })}
+        <Card className="divide-y divide-rule">
+          {rows.map((row) => (
+            <PhoneHolding key={row.holding.instrument_id} row={row} {...props}>
+              {(open) => (
+                <>
+                  <Fields columns={columns} group={group} render={(c) => cell(c, context(row, open, false))} />
+                  {open &&
+                    lines(row).map(({ person, part, name }) => (
+                      <div key={person.pan_id} className="space-y-1 border-t border-rule pt-2">
+                        <div className="text-sm">{name}</div>
+                        <Fields columns={columns} group={group} render={(c) => cell(c, context(row, true, false), part)} />
+                      </div>
+                    ))}
+                </>
+              )}
+            </PhoneHolding>
+          ))}
+        </Card>
         <Card className="space-y-1 bg-surface-sunken p-3">
           <div className="text-sm font-semibold">{group.label}: subtotal</div>
           <Fields columns={columns} group={group} render={(c) => subtotal(c, false)} />

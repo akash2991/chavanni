@@ -89,7 +89,7 @@ export const Contributions: React.FC<{
   if (!failed && !funds && !deposits && listErrors.length === 0) return null;
 
   return (
-    <section id={CONTRIBUTIONS_CARD_ID} tabIndex={-1} className="scroll-mt-16 space-y-2 outline-none">
+    <section id={CONTRIBUTIONS_CARD_ID} tabIndex={-1} className="space-y-2 outline-none">
       <h2 className="text-lg font-semibold tracking-tight">SIP and lump sum</h2>
       {failed && (
         <Callout
