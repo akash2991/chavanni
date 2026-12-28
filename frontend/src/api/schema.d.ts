@@ -1561,6 +1561,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/missing-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Missing Files
+         * @description The list as written. It is only read, never changed.
+         */
+        get: operations["get_missing_files_api_missing_files_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/source-files": {
         parameters: {
             query?: never;
@@ -11252,6 +11272,14 @@ export interface components {
             /** What To Do */
             what_to_do: string;
         };
+        /** MissingFilesResponse */
+        MissingFilesResponse: {
+            /**
+             * Text
+             * @description `MISSING.md` in the data folder, or null without one.
+             */
+            text: string | null;
+        };
         /** MissingPricesRequest */
         MissingPricesRequest: {
             /** Pan Id */
@@ -19313,6 +19341,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_missing_files_api_missing_files_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MissingFilesResponse"];
                 };
             };
         };

@@ -62,6 +62,7 @@ from chavanni.web.routes import (
     imports,
     jobs,
     loans,
+    missing_files,
     net_worth,
     nps,
     originals,
@@ -525,6 +526,7 @@ def create_app(
     app.include_router(recurring.router)
     app.include_router(family_rent.router)
     app.include_router(loans.router)
+    app.include_router(missing_files.router)
     app.include_router(source_files.router)
     app.include_router(originals.router)
     app.include_router(tax_documents.router)

@@ -83,6 +83,7 @@ const RecurringPage = lazyPage(() =>
   import("../pages/RecurringPage").then((m) => ({ default: m.RecurringPage }))
 );
 const LoansPage = lazyPage(() => import("../pages/LoansPage").then((m) => ({ default: m.LoansPage })));
+const MissingPage = lazyPage(() => import("../pages/MissingPage").then((m) => ({ default: m.MissingPage })));
 const AttentionPage = lazyPage(() =>
   import("../pages/AttentionPage").then((m) => ({ default: m.AttentionPage }))
 );
@@ -118,6 +119,7 @@ function loadPageFile(tab: NavTab) {
     bank: BankPage,
     recurring: RecurringPage,
     loans: LoansPage,
+    missing: MissingPage,
     overlap: OverlapRiskPage,
     settings: SettingsPage,
   };
@@ -145,6 +147,7 @@ const TAB_LOADING_LABELS: Record<NavTab, string> = {
   bank: "Loading bank transactions…",
   recurring: "Finding payments that repeat…",
   loans: "Loading loans…",
+  missing: "Loading the list…",
   overlap: "Computing fund overlap & look-through exposure…",
   settings: "Loading settings & access configuration…",
 };
@@ -242,6 +245,7 @@ const NAV_TABS: readonly NavTab[] = [
   "bank",
   "recurring",
   "loans",
+  "missing",
   "overlap",
   "settings",
 ];
@@ -477,7 +481,7 @@ const AppRoot: React.FC = () => {
 
   // Import & export works with the Inbox's data, the files imported so far; Attention with Summary's.
   // Bank, Recurring and Loans load their own.
-  const loadsItself = tab === "bank" || tab === "recurring" || tab === "loans";
+  const loadsItself = tab === "bank" || tab === "recurring" || tab === "loans" || tab === "missing";
   const dataTab =
     tab === "files" || loadsItself ? "inbox" : tab === "attention" ? "overview" : tab;
   const { syncFailed, setLedgerError, runSync } = useSyncOutcome(setBannerError);
@@ -1057,6 +1061,7 @@ const AppRoot: React.FC = () => {
       bank: "bank",
       recurring: "recurring",
       loans: "loans",
+      missing: "missing",
       overlap: "overlap",
       settings: "settings",
     };
@@ -1944,6 +1949,8 @@ const AppRoot: React.FC = () => {
               />
             </KeepsCurrency>
           )}
+
+          {tab === "missing" && <MissingPage privacy={privacy} />}
 
           {tab === "loans" && (
             <KeepsCurrency note="Loans are always in rupees.">
