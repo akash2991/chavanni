@@ -42,7 +42,7 @@ const EventRow: React.FC<{ event: Event; privacy: boolean; onOpen: () => void }>
 );
 
 /** A tab on the right edge that slides the latest entries over the page. On a phone, a button. */
-export const RecentActivity: React.FC<{ events: Event[]; privacy: boolean; onNavigate: OverviewNavigate }> = ({
+const RecentActivity: React.FC<{ events: Event[]; privacy: boolean; onNavigate: OverviewNavigate }> = ({
   events,
   privacy,
   onNavigate,
@@ -96,3 +96,5 @@ export const RecentActivity: React.FC<{ events: Event[]; privacy: boolean; onNav
     </Dialog.Root>
   );
 };
+
+export default RecentActivity;

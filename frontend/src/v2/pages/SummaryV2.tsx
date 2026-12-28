@@ -14,7 +14,6 @@ import { NetWorthChart } from "../components/Charts";
 import { NetWorthCard, Returns } from "../components/Headline";
 import { HoldingList } from "../components/HoldingList";
 import { Liquids } from "../components/Liquids";
-import { RecentActivity } from "../components/RecentActivity";
 import { DataAgeProvider } from "../components/UpdatedOn";
 
 // Only an empty portfolio needs these.
@@ -31,6 +30,7 @@ const OverviewSectionEmpty = React.lazy(() =>
 const CashflowChart = React.lazy(() => import("../components/FlowCharts").then((m) => ({ default: m.CashflowChart })));
 const RealizedChart = React.lazy(() => import("../components/FlowCharts").then((m) => ({ default: m.RealizedChart })));
 const MoreCards = React.lazy(() => import("../components/MoreCards"));
+const RecentActivity = React.lazy(() => import("../components/RecentActivity"));
 
 type CashflowsResponse = components["schemas"]["CashflowsResponse"];
 type ContributionsResponse = components["schemas"]["ContributionsResponse"];
@@ -221,7 +221,9 @@ const Filled: React.FC<SummaryV2Props> = ({
           </Suspense>
         )}
       </section>
-      <RecentActivity events={data.recent_events} privacy={privacy} onNavigate={onNavigate} />
+      <Suspense fallback={null}>
+        <RecentActivity events={data.recent_events} privacy={privacy} onNavigate={onNavigate} />
+      </Suspense>
     </div>
   );
 };

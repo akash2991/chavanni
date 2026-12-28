@@ -247,7 +247,7 @@ describe("SummaryV2", () => {
       recent_events: [event(1, "2026-12-20"), event(2, "2026-12-20"), event(3, "2026-12-18", { event_type: "DIVIDEND", quantity: "0" })],
     } as unknown as SummaryV2Props["data"];
     render(<SummaryV2 {...props({ data })} />);
-    fireEvent.click(screen.getByRole("button", { name: "Recent activity" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Recent activity" }));
     const panel = await screen.findByRole("dialog", { name: "Recent activity" });
     expect(within(panel).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["20 Dec", "18 Dec"]);
     expect(within(panel).getByRole("button", { name: /Made-up Fund 1/ }).textContent).toContain("₹1,000");
