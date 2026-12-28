@@ -34,7 +34,7 @@ import { ASSET_BUCKETS, bucketLabel, isBucket } from "../lib/buckets";
 import { OriginalScreenLink } from "../components/OriginalScreenLink";
 import { useSyncOutcome } from "../hooks/useSyncOutcome";
 import { useLoaded } from "../hooks/useLoaded";
-import type { OverviewNavigate } from "../../lib/overview";
+import type { OverviewNavigate } from "../lib/navigate";
 import { panById, panOptionLabel, setKnownPans, splitPanFromHash, splitPanFromSearch } from "../../lib/pan";
 import { signInCode, signInWithCode } from "../../lib/signInLink";
 import { buildSameOriginUrl } from "../../lib/url";

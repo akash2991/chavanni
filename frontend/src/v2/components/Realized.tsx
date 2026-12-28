@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import type { components } from "../../api/schema";
 import type { ScopedReport } from "../hooks/useScopedReport";
 import { formatDayMonth } from "../../lib/istDate";
-import type { OverviewNavigate } from "../../lib/overview";
+import type { OverviewNavigate } from "../lib/navigate";
 import { unitsText } from "../../lib/units";
 import { Money } from "../../components/money/Money";
 import { Button, Callout, Card, SegmentedControl, Select } from "../../components/ui";

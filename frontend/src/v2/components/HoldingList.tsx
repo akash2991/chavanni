@@ -2,7 +2,7 @@ import React from "react";
 import type { components } from "../../api/schema";
 import { DualMoney } from "./money/DualMoney";
 import { Button, Card } from "../../components/ui";
-import type { OverviewNavigate } from "../../lib/overview";
+import type { OverviewNavigate } from "../lib/navigate";
 import { ShareBar } from "./drawings";
 
 type Holding = components["schemas"]["OverviewHoldingDto"];

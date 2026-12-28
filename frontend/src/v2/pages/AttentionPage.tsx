@@ -5,7 +5,7 @@ import { Money } from "../../components/money/Money";
 import { OverviewMarginNotes } from "../adapted/components/overview/OverviewMarginNotes";
 import { Button, Card } from "../../components/ui";
 import { useLoaded } from "../hooks/useLoaded";
-import type { OverviewNavigate } from "../../lib/overview";
+import type { OverviewNavigate } from "../lib/navigate";
 import { maskInrText } from "../../lib/privacy";
 
 type AttentionResponse = components["schemas"]["AttentionResponse"];

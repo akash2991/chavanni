@@ -4,7 +4,7 @@ import { OverviewFreshness } from "../../components/overview/OverviewFreshness";
 import { OverviewPluginCards, type PluginsRefresh } from "../../components/overview/OverviewPluginCards";
 import { OverviewRecentActivity } from "../../components/overview/OverviewRecentActivity";
 import type { ScopedReport } from "../hooks/useScopedReport";
-import type { OverviewNavigate } from "../../lib/overview";
+import type { OverviewNavigate } from "../lib/navigate";
 import { Contributions } from "./Contributions";
 import { EquityMix } from "./EquityMix";
 import { HoldingList } from "./HoldingList";
