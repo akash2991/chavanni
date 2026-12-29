@@ -53,6 +53,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **Corporate actions:** the preview of a split or bonus no longer shows notes about unrelated mergers, or another person's account in one person's view, by [AjanRaj](https://github.com/ajanraj) (#512).
 - **E\*TRADE imports:** universal CSV and `statement-v1` rows for `E*TRADE` / `STOCK-PLAN` now reuse the existing `broker` account instead of creating a duplicate `demat` account, by [Jatin Rungta](https://github.com/urdarinda) (#523).
 - **Settings:** saving, pausing or running one job in **Sync & Backups** no longer throws away the other schedules and day limits you've changed but not saved, by [AjanRaj](https://github.com/ajanraj) (#534).
+- **Indian prices after a wrong split or bonus:** daily syncs no longer raise saved Yahoo closes when Yahoo Finance omits an earlier consolidation or shifts a split's date by a few days (#513).
 
 Other contributors: [Jatin](https://github.com/jatingodnani) (#519), [Tejesh](https://github.com/tejavision) (#515), [Rakshith Nettar](https://github.com/RakshithNM) (#506)
 
