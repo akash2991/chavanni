@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Hashable, Iterable, Mapping
+from collections.abc import Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -239,6 +239,15 @@ def deposit_contributions(
     Withdrawals are left out: they are money taken back, not less money put in.
     """
     rows = _deposits_of(deposits, owner_id)
+    splits: dict[str, DepositSplit] = defaultdict(DepositSplit)
+    for row, how in zip(rows, deposit_kinds(rows), strict=True):
+        if days is None or days.has(row.paid_on):
+            splits[row.owner_id].add(row, how)
+    return dict(splits)
+
+
+def deposit_kinds(rows: Sequence[BrokerDeposit]) -> list[str]:
+    """KIND_SIP, SIP_PATTERN or KIND_LUMP_SUM for each. Give every deposit, or a run may not show."""
     payments = [
         _Payment(
             paid_on=d.paid_on,
@@ -248,11 +257,7 @@ def deposit_contributions(
         )
         for d in rows
     ]
-    splits: dict[str, DepositSplit] = defaultdict(DepositSplit)
-    for row, how in zip(rows, _classify(payments), strict=True):
-        if days is None or days.has(row.paid_on):
-            splits[row.owner_id].add(row, how)
-    return dict(splits)
+    return _classify(payments)
 
 
 def sum_splits(splits: Iterable[Split]) -> Split:

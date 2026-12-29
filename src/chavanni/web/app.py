@@ -78,6 +78,7 @@ from chavanni.web.routes import (
     settings,
     source_files,
     spa,
+    stock_money,
     summary_v2,
     tax,
     tax_documents,
@@ -517,6 +518,7 @@ def create_app(
     app.include_router(holdings_v2.router)
     app.include_router(realized.router)
     app.include_router(us_wallet.router)
+    app.include_router(stock_money.router)
     app.include_router(net_worth.router)
     app.include_router(summary_v2.router)
     app.include_router(attention.router)

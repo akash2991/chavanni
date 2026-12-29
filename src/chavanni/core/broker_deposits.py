@@ -39,6 +39,9 @@ _DIRECTION_KEY = "direction"
 _NUMBER_RE = re.compile(r"[0-9]{1,12}(?:\.[0-9]{1,8})?")
 _DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _MAX_PROBLEMS = 20
+# HDFC Bank prints the amount of a forex deal without its GST, which it takes in rows of its own.
+# Federal Bank's amount has the GST in it.
+_GST_ON_TOP_BANK = "hdfc"
 
 
 class BrokerDepositsError(ValueError):
@@ -64,7 +67,8 @@ class BrokerDeposit:
     owner_label: str
     broker: str
     bank: str | None
-    # Everything paid, GST included; for a withdrawal, the rupees received.
+    # As the source gives it: everything paid, GST included, unless `gst_on_top`. For a withdrawal,
+    # the rupees received.
     amount_inr: Decimal
     gst_inr: Decimal | None
     tcs_inr: Decimal | None
@@ -78,6 +82,24 @@ class BrokerDeposit:
     @property
     def is_withdrawal(self) -> bool:
         return self.direction == DIRECTION_OUT
+
+    @property
+    def gst_on_top(self) -> bool:
+        """Whether GST was paid on top of `amount_inr`, as HDFC Bank lists it.
+
+        A row whose amount only agrees with its dollars and rate once GST is taken off has it inside.
+        """
+        if self.is_withdrawal or not (self.bank or "").casefold().startswith(_GST_ON_TOP_BANK):
+            return False
+        if self.gst_inr is None or self.usd is None or self.rate is None:
+            return True
+        deal = self.usd * self.rate
+        return abs(self.amount_inr - deal) <= abs(self.amount_inr - self.gst_inr - deal)
+
+    @property
+    def paid_inr(self) -> Decimal:
+        """All that left the bank for a deposit, GST included as far as it is known."""
+        return self.amount_inr + (self.gst_inr or Decimal(0)) if self.gst_on_top else self.amount_inr
 
     def same_transfer_key(self) -> tuple[object, ...]:
         """Equal for two records of one transfer, also when they come from different files."""

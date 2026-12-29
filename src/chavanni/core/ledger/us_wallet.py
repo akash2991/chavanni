@@ -48,7 +48,7 @@ INTEREST = "interest"
 SHORT_BY_ROUNDING = Decimal("0.05")
 # Above any row id in the database, and small enough for JavaScript to hold exactly.
 _FIRST_ID = 9_000_000_000_000
-_EVENT_KINDS = {
+EVENT_KINDS = {
     "BUY": BUY, "SELL": SELL, "REDEMPTION": SELL, "DIVIDEND": DIVIDEND, "INTEREST": INTEREST,
 }
 _TRADED_KINDS = frozenset({"equity", "etf", "mutual_fund"})
@@ -177,22 +177,27 @@ class _Move:
         return (self.day, amount is None or amount < ZERO, self.event_id is not None, self.event_id or 0)
 
 
+def paid_in_cash(ev: LedgerEvent) -> bool:
+    """Whether a BUY took cash from the broker: not a bonus, a merger, or stock paid from salary."""
+    return not (
+        is_bonus_credit(ev.detail)
+        or ev.detail.get("merger")
+        or employee_cost_basis(ev.event_type, ev.detail) is not None
+    )
+
+
 def _event_move(ev: LedgerEvent, inst: Instrument) -> _Move | None:
     """How a dollar row moved the broker's cash; None when it didn't.
 
     Vests, transfers, bonuses, splits, opening balances and reinvested dividends have event types of
     their own or are marked, and a stock-plan purchase was paid from salary.
     """
-    kind = _EVENT_KINDS.get(ev.event_type)
+    kind = EVENT_KINDS.get(ev.event_type)
     if kind is None or inst.effective_kind not in _TRADED_KINDS:
         return None
     gross: Decimal | None = abs(ev.amount)
     if kind == BUY:
-        if (
-            is_bonus_credit(ev.detail)
-            or ev.detail.get("merger")
-            or employee_cost_basis(ev.event_type, ev.detail) is not None
-        ):
+        if not paid_in_cash(ev):
             return None
         if not acquisition_facts(ev.event_type, ev.detail, ev.amount).cost_known:
             gross = None

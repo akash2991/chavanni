@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { components } from "../../api/schema";
 import { EmptyState } from "../../components/common/EmptyState";
 import { LoadError } from "./LoadError";
@@ -29,6 +29,8 @@ import {
 } from "./holdingFigures";
 import { GroupCards, HoldingsHeadline } from "./HoldingsCards";
 import { UsWallet } from "./UsWallet";
+
+const StockMoneyPanels = React.lazy(() => import("./stockMoney/StockMoneyPanels"));
 
 type HoldingsV2Response = components["schemas"]["HoldingsV2Response"];
 type HoldingsSummary = components["schemas"]["HoldingsSummaryResponse"];
@@ -249,11 +251,19 @@ export const Positions: React.FC<{
   const accountName = (s: UnmatchedSale) =>
     accountNameWithOwner(s.account_label, ownerByAccount.get(s.account_id));
   const soldOut = unmatchedSales.filter((s) => !s.still_held);
+  const stockMoney = (bucket === "us_stocks" || bucket === "india_stocks") && (
+    <Suspense fallback={null}>
+      <StockMoneyPanels panId={panId} bucket={bucket} refreshToken={holdings} privacy={privacy} />
+    </Suspense>
+  );
   if (holdings.length === 0 && soldOut.length === 0) {
     return (
-      <EmptyState title={bucket === "all" ? "No holdings yet" : `No ${bucketLabel(bucket)} yet`}>
-        <p>Import a statement or add a transaction to see units, cost, value and returns here.</p>
-      </EmptyState>
+      <div className="space-y-5">
+        <EmptyState title={bucket === "all" ? "No holdings yet" : `No ${bucketLabel(bucket)} yet`}>
+          <p>Import a statement or add a transaction to see units, cost, value and returns here.</p>
+        </EmptyState>
+        {stockMoney}
+      </div>
     );
   }
 
@@ -389,6 +399,7 @@ export const Positions: React.FC<{
       {bucket === "us_stocks" && (
         <UsWallet panId={panId} bucket={bucket} refreshToken={holdings} privacy={privacy} />
       )}
+      {stockMoney}
       {soldOut.length > 0 && (
         <SoldOut sales={soldOut} accountName={accountName} onSelectInstrument={onSelectInstrument} />
       )}
