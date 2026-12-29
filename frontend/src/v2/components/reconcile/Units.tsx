@@ -112,7 +112,7 @@ export const Units: React.FC<ReconcilePageProps> = ({ rows, doubleCounts = [], p
         <div role="alert">
           <Callout tone="warning" title={`${count(doubleCounts.length, "holding")} may be counted twice`}>
             The same shares appear as your broker&apos;s trades and again as a depository row. Undo the
-            depository import (Inbox → History), then import the file again: it will settle the broker trades
+            depository import (Import &amp; export → Files), then import the file again: it will settle the broker trades
             instead of adding units.
             <ul className="mt-2 space-y-1">
               {doubleCounts.map((d) => (

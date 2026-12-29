@@ -190,7 +190,7 @@ Backups on this computer are not encrypted, and neither is the live database, be
 
 Files you import, bank statements included, are kept unencrypted (owner-only `0600`) under `<data_dir>/imports/`, named by SHA-256. They are never deleted automatically. They are included in encrypted full backups but not in the plain ledger CSV export.
 
-Under **Original statements** in Settings you can turn off **Keep original statement files after import**, and delete the files already saved. Holdings, transactions, and undo do not need them. Without its file an import can't be checked in **Reconcile → Source files** or re-read until you upload the file again, and a rejected or undone Inbox item can't be reopened. A file that a connected app sends to the Inbox is stored until you approve or reject the item. Backups made earlier may still contain deleted files. The choice applies to this installation and is not part of a ledger export.
+Under **Original statements** in Settings you can turn off **Keep original statement files after import**, and delete the files already saved. Holdings, transactions, and undo do not need them. Without its file an import can't be checked in **Import & export → Files** or re-read until you upload the file again, and a rejected or undone Inbox item can't be reopened. A file that a connected app sends to the Inbox is stored until you approve or reject the item. Backups made earlier may still contain deleted files. The choice applies to this installation and is not part of a ledger export.
 
 ### Encrypted full backup and recovery
 

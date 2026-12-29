@@ -23,7 +23,7 @@ import { useHoldingDetail } from "../../hooks/useHoldingDetail";
 import { useLedgerData } from "../../hooks/useLedgerData";
 import { useTheme } from "../../theme/store";
 import type { InboxSubTab } from "./pages/InboxPage";
-import { filesTabIn, type FilesTab } from "../lib/filesPage";
+import { filesTabIn, movedTab, type FilesTab } from "../lib/filesPage";
 import {
   DEFAULT_SETTINGS_TAB,
   parseSettingsSubTab,
@@ -291,17 +291,18 @@ function isLegacyInboxJobsUrl(hash: string, searchText: string, pathname = ""): 
   return tabParam === "jobs" || Boolean(jobParam);
 }
 
-/** Import used to be a tab of the Inbox, and links in alerts and bookmarks still say so. */
-function isOldImportUrl(hash: string, searchText: string, pathname: string): boolean {
-  const page = hash.replace("#", "").split("?")[0] || pathname.replace(/^\/+/, "").split("/")[0];
-  const tab = new URLSearchParams(searchText).get("tab") ?? new URLSearchParams(hash.split("?")[1] ?? "").get("tab");
-  return page === "inbox" && tab === "upload";
+/** The tab of Import & export that the address the app opened with now means, if it is an old one. */
+function movedTabInUrl(): FilesTab | null {
+  const hash = INITIAL_URL_STATE.hash;
+  const page = hash.replace("#", "").split("?")[0] || window.location.pathname.replace(/^\/+/, "").split("/")[0];
+  const search = new URLSearchParams(window.location.search);
+  const inHash = new URLSearchParams(hash.split("?")[1] ?? "");
+  return movedTab(page, search.get("tab") ?? inHash.get("tab"), search.get("view") ?? inHash.get("view"));
 }
 
-/** `#reconcile?view=units` opens the units check, `files` the source files; else it starts on Bank and investments. */
+/** `#reconcile?view=units` opens the units check; else it starts on Bank and investments. */
 function reconcileViewIn(hash: string): ReconcileView {
-  const view = new URLSearchParams(hash.split("?")[1] ?? "").get("view");
-  return view === "units" || view === "files" ? view : "bank";
+  return new URLSearchParams(hash.split("?")[1] ?? "").get("view") === "units" ? "units" : "bank";
 }
 
 function initialTab(): NavTab {
@@ -311,12 +312,7 @@ function initialTab(): NavTab {
   ) {
     return "settings";
   }
-  if (
-    typeof window !== "undefined" &&
-    isOldImportUrl(INITIAL_URL_STATE.hash, window.location.search, window.location.pathname)
-  ) {
-    return "files";
-  }
+  if (typeof window !== "undefined" && movedTabInUrl()) return "files";
   const fromHash = INITIAL_URL_STATE.hash.replace("#", "").split("?")[0] as NavTab;
   if (NAV_TABS.includes(fromHash)) return fromHash;
   const fromPath =
@@ -352,7 +348,7 @@ const AppRoot: React.FC = () => {
     reconcileViewIn(INITIAL_URL_STATE.hash)
   );
   const [filesTab, setFilesTab] = useState<FilesTab>(() =>
-    filesTabIn(
+    movedTabInUrl() ?? filesTabIn(
       new URLSearchParams(window.location.search).get("tab") ??
         new URLSearchParams(INITIAL_URL_STATE.hash.split("?")[1] ?? "").get("tab")
     )
@@ -375,7 +371,8 @@ const AppRoot: React.FC = () => {
   // query strings without reaching access logs or browser history.
   const [selectedPan, setSelectedPan] = useState("");
   const bankScope = useBankScope(
-    tab === "bank" || tab === "recurring" || tab === "insurance" || (tab === "reconcile" && reconcileView !== "units"),
+    tab === "bank" || tab === "recurring" || tab === "insurance" || (tab === "reconcile" && reconcileView !== "units") ||
+      (tab === "files" && filesTab === "files"),
     selectedPan,
     setSelectedPan
   );
@@ -415,7 +412,7 @@ const AppRoot: React.FC = () => {
       ? new URLSearchParams(window.location.hash.split("?")[1])
       : null;
     const tab = search.get("tab") ?? hashQuery?.get("tab");
-    if (tab === "review" || tab === "alerts" || tab === "history") return tab;
+    if (tab === "review" || tab === "alerts") return tab;
     return "review";
   });
   const [inboxSubTabExplicit, setInboxSubTabExplicit] = useState<boolean>(() => {
@@ -425,7 +422,7 @@ const AppRoot: React.FC = () => {
       ? new URLSearchParams(window.location.hash.split("?")[1])
       : null;
     const tab = search.get("tab") ?? hashQuery?.get("tab");
-    return tab === "review" || tab === "alerts" || tab === "history";
+    return tab === "review" || tab === "alerts";
   });
   const [inboxJob, setInboxJob] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
@@ -794,6 +791,7 @@ const AppRoot: React.FC = () => {
     const cleanSearch = new URLSearchParams(search);
     if (tab === "inbox" || tab === "files" || tab === "settings") {
       cleanSearch.delete("tab");
+      cleanSearch.delete("view");
       cleanSearch.delete("job");
     }
     const searchText = cleanSearch.toString() ? `?${cleanSearch.toString()}` : "";
@@ -874,19 +872,14 @@ const AppRoot: React.FC = () => {
           return;
         }
         setInboxJob(null);
-        if (hashTab === "upload") {
-          setFilesTab("import");
-          setTab("files");
-          setHashPanTick((n) => n + 1);
-          return;
-        }
-        if (hashTab === "review" || hashTab === "alerts" || hashTab === "history") {
+        if (hashTab === "review" || hashTab === "alerts") {
           setInboxSubTab(hashTab);
           setInboxSubTabExplicit(true);
         }
       }
-      if (NAV_TABS.includes(nextTab)) setTab(nextTab);
-      if (nextTab === "files") setFilesTab(filesTabIn(hashQuery?.get("tab")));
+      const moved = movedTab(nextTab, hashQuery?.get("tab"), hashQuery?.get("view"));
+      if (NAV_TABS.includes(nextTab)) setTab(moved ? "files" : nextTab);
+      if (moved || nextTab === "files") setFilesTab(moved ?? filesTabIn(hashQuery?.get("tab")));
       if (nextTab === "reconcile") setReconcileView(reconcileViewIn(hash));
       if (nextTab === "settings") {
         const parts = settingsPathParts(hash);
@@ -1075,7 +1068,8 @@ const AppRoot: React.FC = () => {
       settings: "settings",
     };
     const params = new URLSearchParams(queryPart || hashPart);
-    const target = clean === "inbox" && params.get("tab") === "upload" ? "files" : map[clean];
+    const moved = movedTab(clean, params.get("tab"), params.get("view"));
+    const target = moved ? "files" : map[clean];
     if (!target) return;
     const pid = params.get("pan_id");
     if (pid && hasPan(pid)) setSelectedPan(pid);
@@ -1085,11 +1079,10 @@ const AppRoot: React.FC = () => {
     const tabParam = params.get("tab");
     // The links about units came first, and don't name a view.
     if (target === "reconcile") {
-      const view = params.get("view");
-      setReconcileView(view === "bank" || view === "files" ? view : "units");
+      setReconcileView(params.get("view") === "bank" ? "bank" : "units");
     }
     setBankFind("");
-    if (target === "files") setFilesTab(filesTabIn(tabParam));
+    if (target === "files") setFilesTab(moved ?? filesTabIn(tabParam));
     if (target === "inbox") {
       const jobParam = params.get("job");
       if (jobParam || tabParam === "jobs") {
@@ -1098,7 +1091,7 @@ const AppRoot: React.FC = () => {
         setTab("settings");
         return;
       }
-      if (tabParam === "review" || tabParam === "alerts" || tabParam === "history") {
+      if (tabParam === "review" || tabParam === "alerts") {
         setInboxSubTab(tabParam);
         setInboxSubTabExplicit(true);
       }
@@ -1523,12 +1516,13 @@ const AppRoot: React.FC = () => {
   const currentScopeName = scopeLabel(selectedPan, scopeBucket, pans);
   const ownerLabel =
     panById(pans, selectedPan)?.label ??
-    bankScope.extraOwners?.find((o) => o.value === bankScope.owner)?.label;
+    bankScope.others.find((o) => o.id === bankScope.owner)?.label;
   const navigateFromSummary: OverviewNavigate = (nextTab, extra) => {
     if (extra?.panId) setSelectedPan(extra.panId);
     if (extra?.instrumentId) setSelectedInstrumentId(extra.instrumentId);
-    if (extra?.inboxTab === "upload") {
-      openFiles("import");
+    const moved = movedTab(nextTab, extra?.inboxTab, null);
+    if (moved) {
+      openFiles(moved);
       return;
     }
     if (extra?.inboxTab) {
@@ -1557,8 +1551,10 @@ const AppRoot: React.FC = () => {
   const pagePan = tabDataStaleForChoice ? loadedScopePan : selectedPan;
   const pageBucket = tabDataStaleForChoice ? loadedScopeBucket : scopeBucket;
 
-  // The import of investment files is part of the Inbox's code, so a file waiting there can move to it.
-  const inboxShown = Boolean(loadedTabs.inbox) && (tab === "inbox" || (tab === "files" && filesTab === "import"));
+  // The import of investment files is part of the Inbox's code, so a file waiting there can move to
+  // it. So is the list of files, where one read again goes to the import.
+  const inboxShown =
+    Boolean(loadedTabs.inbox) && (tab === "inbox" || (tab === "files" && (filesTab === "import" || filesTab === "files")));
   const fyChoices = meta?.available_fys?.length ? meta.available_fys : [currentFyIst()];
   const fyShown = selectedFy || meta?.current_fy || currentFyIst();
   const openManualForm = () =>
@@ -1919,7 +1915,6 @@ const AppRoot: React.FC = () => {
                 }
                 privacy={privacy}
                 owner={bankScope.owner}
-                ownerLabel={ownerLabel}
                 units={
                   <>
                   <OriginalScreenLink />
@@ -2231,7 +2226,8 @@ const AppRoot: React.FC = () => {
               pans={pans}
               accounts={meta?.accounts || []}
               staleChips={dataHealth?.freshness_chips?.filter((c) => c.stale) || []}
-              activeSubTab={tab === "files" ? "upload" : inboxSubTab}
+              activeSubTab={tab !== "files" ? inboxSubTab : filesTab === "files" ? "history" : "upload"}
+              ownerLabel={ownerLabel}
               pendingReviewCount={pendingReviewCount}
               reviewQueueVersion={reviewQueueVersion}
               activeAlertCount={activeAlertCount}

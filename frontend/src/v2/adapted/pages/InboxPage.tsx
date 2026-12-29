@@ -1,17 +1,19 @@
 import React, { Suspense, useEffect, useState } from "react";
-import { InboxHistoryTab } from "../components/inbox/InboxHistoryTab";
 import { InboxStaleBanner } from "../../../components/inbox/InboxStaleBanner";
 import { InboxUploadTab } from "../components/inbox/InboxUploadTab";
 import { Tabs } from "../../../components/ui";
+import { FilesLink } from "../../components/FilesLink";
 import { useInboxImport } from "../../../hooks/useInboxImport";
 import { hasUnfinishedPreview, type InboxPageProps, type InboxSubTab } from "../../../lib/inbox";
 
 export type { InboxSubTab } from "../../../lib/inbox";
 
+const ImportedFiles = React.lazy(() => import("../../components/files/ImportedFiles").then((m) => ({ default: m.ImportedFiles })));
 const InboxReviewTab = React.lazy(() => import("../../../components/inbox/InboxReviewTab"));
 const InboxAlertsTab = React.lazy(() => import("../../../components/inbox/InboxAlertsTab"));
 
-export const InboxPage: React.FC<InboxPageProps> = ({
+export const InboxPage: React.FC<InboxPageProps & { ownerLabel?: string }> = ({
+  ownerLabel,
   imports,
   pans,
   accounts,
@@ -57,8 +59,8 @@ export const InboxPage: React.FC<InboxPageProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* The import is drawn on Import & export, under that page's own heading. */}
-      {subTab !== "upload" && <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* The import and the files are drawn on Import & export, under that page's own heading. */}
+      {(subTab === "review" || subTab === "alerts") && <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold tracking-tight">Inbox</h1>
         <Tabs
           label="Inbox views"
@@ -70,13 +72,14 @@ export const InboxPage: React.FC<InboxPageProps> = ({
           items={[
             { value: "review", label: pendingReviewCount > 0 ? `To review (${pendingReviewCount})` : "To review" },
             { value: "alerts", label: activeAlertCount > 0 ? `Alerts (${activeAlertCount})` : "Alerts" },
-            { value: "history", label: `History (${imports.length})` },
           ]}
         />
+        {/* Messages shared with the original screens still say "Inbox → History". */}
+        <FilesLink tab="files">Imported files</FilesLink>
       </div>}
 
       <InboxStaleBanner
-        staleChips={staleChips}
+        staleChips={subTab === "history" ? [] : staleChips}
         subTab={subTab}
         setSubTab={setSubTab}
         onRunJob={onRunJob}
@@ -133,14 +136,17 @@ export const InboxPage: React.FC<InboxPageProps> = ({
       )}
 
       {subTab === "history" && (
-        <InboxHistoryTab
-          s={s}
-          imports={imports}
-          privacy={privacy}
-          onEditsLostByReverse={onEditsLostByReverse}
-          onReverseImport={onReverseImport}
-          onShowUpload={() => setSubTab("upload")}
-        />
+        <Suspense fallback={<div className="cv-card p-6 text-base text-ink-muted">Loading files…</div>}>
+          <ImportedFiles
+            s={s}
+            imports={imports}
+            privacy={privacy}
+            ownerLabel={ownerLabel}
+            onEditsLostByReverse={onEditsLostByReverse}
+            onReverseImport={onReverseImport}
+            onShowImport={() => setSubTab("upload")}
+          />
+        </Suspense>
       )}
     </div>
   );

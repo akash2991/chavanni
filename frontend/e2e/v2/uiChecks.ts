@@ -57,7 +57,7 @@ export async function closeThemePicker(page: Page): Promise<void> {
 }
 
 /** Opens a tab of Import & export from any page, as a link to it does. */
-export async function openFiles(page: Page, tab: "import" | "bank" | "add" | "export"): Promise<void> {
+export async function openFiles(page: Page, tab: "import" | "bank" | "add" | "export" | "files"): Promise<void> {
   // The app follows the address only once it has started.
   await expect(page.getByRole("navigation").first()).toBeVisible();
   await page.evaluate((name) => {

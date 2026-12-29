@@ -45,7 +45,7 @@ const BankImport: React.FC<{ privacy: boolean; onImported: () => void }> = ({ pr
   );
 };
 
-/** Everything that goes into Chavanni or comes out of it. The import of investment files is drawn below it. */
+/** Everything that goes into Chavanni or comes out of it. The import of investment files, and the list of all files, are drawn below it. */
 export const FilesPage: React.FC<FilesPageProps> = ({
   tab, onTab, onAddManual, notice, onDataChanged, onBankImported, ...exports
 }) => (
@@ -60,6 +60,7 @@ export const FilesPage: React.FC<FilesPageProps> = ({
         { value: "bank", label: "Bank & tax papers" },
         { value: "add", label: "Add by hand" },
         { value: "export", label: "Export" },
+        { value: "files", label: "Files" },
       ]}
     />
     {tab === "bank" && (

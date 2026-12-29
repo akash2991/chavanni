@@ -37,7 +37,7 @@ In **Import & export → Investments & EPF**, preview files before anything is w
 - **Depository statements and broker trades:** CDSL/NSDL rows are matched to broker trades for the same PAN and instrument within five calendar days. Statement balances add only units not already explained; a balance adding zero units is not a purchase. A sale with no earlier purchase is not treated as a zero-cost gain — it is listed as needing a cost, date, price, or earlier purchase.
 - **Column matching:** map unknown CSV/Excel columns yourself. Saved mappings are reused when columns match.
 
-**Inbox → History** lists committed imports and lets you review, reverse (undo) an import, and re-read a saved file after a parser fix. Before reversing, it names the changes you made by hand that would be lost. If you don't keep statement files, preview the same file in **Import** and choose **Read this file again** there. Undo replays the remaining imports and preserves edits, deletions, and manual entries; new unmatched disposal units need confirmation. Imports from older versions or sharing an instrument with another import may not be undoable.
+**Import & export → [Files](#files)** lists every file you imported, and lets you undo an investment import or read its saved file again after a parser fix. Before undoing, it names the changes you made by hand that would be lost. If you don't keep statement files, preview the same file in **Import** and choose **Read this file again** there. Undo replays the remaining imports and preserves edits, deletions, and manual entries; new unmatched disposal units need confirmation. Imports from older versions or sharing an instrument with another import may not be undoable.
 
 Removing a holding from Holdings does not make a later file re-add it. Tick **Ignore in future CAS / broker imports** to keep skipping it; restore ignored instruments under **Settings → Sync & Backups → Ignored Instruments**. Undo every import holding those rows (or enter the transaction by hand) to bring a removed holding back.
 
@@ -55,13 +55,13 @@ On EPFO's passbook site, download every financial year of every member ID and up
 
 On Schwab's site, open **Accounts → History**. Choose your brokerage account, or **Equity Award Center** for stock awards, then the longest date range and all transaction types, and **Search → Export → CSV**. Upload both files as downloaded, in any order. Files may overlap. Keep the brokerage file's name: its last three account digits are only there, as in `Individual_XXX123_Transactions….csv`.
 
-Trades, dividends and the tax taken from them are added. These are not, so enter them by hand. The preview names each row, and **Inbox → History → rows not added** keeps the list.
+Trades, dividends and the tax taken from them are added. These are not, so enter them by hand. The preview names each row, and the file's row in **Import & export → Files** keeps the list.
 
 - **RSU vests:** add one **RSU vest** in the account the shares arrived in, with all the shares received after tax withholding. If the share split later, enter the count and price from before the split. A sale of award shares names its vests, and stays out of gains until they are recorded. Schwab's files don't list vests you haven't sold, so check them all against its **Equity Details** report, whose share counts and prices are after any split. To enter many at once, use the Chavanni CSV template with `RSU_VEST` rows in USD, account `EQUITY-AWARDS` and institution `Charles Schwab`. Add your PAN to those rows.
 - **ESPP purchases:** add a buy, with the market value on the purchase date.
 - **Transfers between your Schwab accounts:** add a **Transfer Out** and a **Transfer In** no more than 3 days apart. The vest date and cost move with the shares.
 - **Splits:** record the split for the share, with the ratio from the company's announcement. The file shows only how many shares were added. Don't add those shares. If it has a **Cash In Lieu** row, enter a sale of the fraction it paid for. Check older rows of that share, as a later download may show them in split-adjusted shares.
-- **Interest and US tax on it:** the preview and History give the totals.
+- **Interest and US tax on it:** the preview and the file's row in **Files** give the totals.
 - **Special dividends,** and rows whose numbers don't agree. When one dividend or tax row of a share can't be used, the others it may belong with are left out too.
 
 Brokerage sales and the Cash, Qualified and Non-Qualified dividend rows were built from public samples, not a real file. Check those against Schwab after importing.
@@ -154,7 +154,7 @@ If an entry, edit, or delete would leave a sale larger than the recorded holding
 - **Quality** collects everything that makes a figure estimated, unknown, or incomplete: missing or stale prices, unknown cost or purchase date, statement mismatches, unverified demat/folio links, damaged or stale statements, feed problems, and backup issues. Each item states how many items and how much value are affected and links to the fix.
 - **How old is my data**, in **Quality**, lists each statement or export with the last day it covers, oldest first. The same day is on the cards and holdings as **Updated 27 Dec**; open it to see the files behind it. It isn't the price date or the day you imported the file. A figure made of several files has the day of its oldest one, and says how many have no known day. **Old** follows the limits in **Settings**. If a file doesn't state its period, a day in its name is used and marked; otherwise it shows `—` until you [set the day](cli-and-mcp.md).
 - Figures share four quality states: `exact`, `estimated`, `unknown`, and `incomplete`. Unavailable values show `—`, never `₹0`. A statement value or date is never presented as a known cost or purchase date.
-- **Reconcile** has three views. **Bank and investments**, the first, checks your providers' records against your [bank statements](#bank). **Units** checks the units on fund and demat statements against your ledger. **Source files** checks your data against the files it came from.
+- **Reconcile** has two views. **Bank and investments**, the first, checks your providers' records against your [bank statements](#bank). **Units** checks the units on fund and demat statements against your ledger. To check your data against the files it came from, open **Import & export → [Files](#files)**.
 
 ### Bank and investments
 
@@ -178,7 +178,9 @@ A year is **Closed** when it has nothing to look at and no statement missing. Li
 
 This view compares statement balances with the replayed ledger at the statement date. Rows that differ come first; open one for its figures. Some can't be compared, for example two demats with different dates or missing purchases. **Show original screen** switches to Chavanni's original screens. Before any statements exist it shows a neutral "Nothing checked yet". A note appears when a broker marked as settling in a demat that isn't in Chavanni holds units that your only demat's statement may already include.
 
-### Source files
+### Files
+
+**Import & export → Files** has every file you imported, once: investment files, bank and broker statements, saved US deposits, and tax and insurance papers. Each row says whose it is, its type and period, when you added it and whether your data still matches it. What needs you comes first. Press a status under the bar to see only those files, or narrow the list by name, person or type. Open a row for its differences and the rows the import didn't add. An investment file can also be undone or read again from its row; an undone one stays in the list, marked **Undone**. Messages that still say **Inbox → History** mean this list.
 
 **Check all files** reads the saved original of every import again and compares it with the database. It changes nothing.
 
@@ -188,11 +190,13 @@ This view compares statement balances with the replayed ledger at the statement 
 | Differs | Each row that isn't the same is listed, with what the file says and what the database says. |
 | Original missing, Original changed | There is no saved copy, or it is no longer the file you imported. |
 | Can't be re-read | The file needs its password, or today's reader refuses it. The reason is shown. |
-| Not re-checked | Chavanni has no reader for the file, as with saved deposits to a US broker. |
+| Not checked yet | It was added after the last check, or nothing was ever checked. |
+| Not re-checked | The check can't read the file, as with saved deposits to a US broker, tax papers and insurance papers. |
+| Undone | You undid this import, so nothing from the file counts. |
 
 Rows you edited, deleted or skipped are listed with that reason and don't count as differences. Entries you typed by hand are listed apart, as no file backs them. The check can't tell that a statement you never imported is missing; **Bank and investments** lists those.
 
-**View original** opens the file as you imported it, inside Chavanni. It is also on each import in **Inbox → History**, and as an icon on each transaction in a holding's panel, where it opens at the transaction's row or page. Excel and CSV files show as plain text with sheet tabs, row numbers and a search; formulas show with the result Excel saved, and macros never run. PDFs show page by page, and a locked PDF asks for its password each time, without saving it. **Download original** gives you the same file, byte for byte. In privacy mode the contents stay hidden until you choose **Show anyway**, because originals show PANs and amounts in full.
+**View original** opens the file as you imported it, inside Chavanni. It is an icon on each row in **Files** and on each transaction in a holding's panel, where it opens at the transaction's row or page. Excel and CSV files show as plain text with sheet tabs, row numbers and a search; formulas show with the result Excel saved, and macros never run. PDFs show page by page, and a locked PDF asks for its password each time, without saving it. **Download original** gives you the same file, byte for byte. In privacy mode the contents stay hidden until you choose **Show anyway**, because originals show PANs and amounts in full.
 
 Bank and broker statements imported before Chavanni kept their files show **Original missing**. Import the same file again, or run `chavanni source-files repair --from <folder>` and then the same with `--apply` (see [CLI](cli-and-mcp.md)). That command also keeps the files of saved deposits to a US broker, if the folder has a file with the same name and every deposit in it. The automatic backups hold the database only; an [encrypted full backup](operations.md#encrypted-full-backup-and-recovery) also holds the original files.
 

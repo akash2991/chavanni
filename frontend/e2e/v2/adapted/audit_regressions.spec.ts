@@ -425,7 +425,6 @@ test("changing the Inbox link inside the open app switches tabs", async ({ page 
   });
   const markers: Record<string, Locator> = {
     alerts: page.getByRole("button", { name: "Phone webhook" }),
-    history: page.getByRole("columnheader", { name: /^File/ }),
     review: page.getByText(/Nothing waiting for review|Pending \(\d+\)/),
   };
   const go = async (tab: string) => {
@@ -437,12 +436,16 @@ test("changing the Inbox link inside the open app switches tabs", async ({ page 
     }
     await expect(page).toHaveURL(new RegExp(`#inbox\\?tab=${tab}$`));
   };
-  for (const tab of ["alerts", "history", "review", "alerts"]) await go(tab);
+  for (const tab of ["alerts", "review", "alerts"]) await go(tab);
 
   // Import was a tab of the Inbox once; its old link opens where it is now.
   await page.evaluate(() => (window.location.hash = "#inbox?tab=upload"));
   await expect(page.locator('input[type="file"]')).toHaveCount(1);
   await expect(page).toHaveURL(/#files\?tab=import$/);
+  // So was the list of imports.
+  await page.evaluate(() => (window.location.hash = "#inbox?tab=history"));
+  await expect(page.getByRole("tab", { name: "Files", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page).toHaveURL(/#files\?tab=files$/);
 
   // From another page the same link opens the Inbox on that tab.
   await goTab(page, "Holdings");

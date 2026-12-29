@@ -145,7 +145,6 @@ function groups(server: AppServer, taxPerson?: string): Array<GroupDef & { base:
       tabs: [
         { label: "review", button: /^To review/ },
         { label: "alerts", button: /^Alerts/ },
-        { label: "history", button: /^History \(/ },
       ],
     },
     {
@@ -158,9 +157,10 @@ function groups(server: AppServer, taxPerson?: string): Array<GroupDef & { base:
         { label: "bank", button: /^Bank & tax papers$/ },
         { label: "add", button: /^Add by hand$/ },
         { label: "export", button: /^Export$/ },
+        { label: "files", button: /^Files$/ },
       ],
     },
-    { base, path: "/reconcile", tabId: "reconcile", label: "Reconcile", tabs: [{ label: "bank", button: /^Bank and investments/ }, { label: "units", button: /^Units/ }, { label: "files", button: /^Source files/ }] },
+    { base, path: "/reconcile", tabId: "reconcile", label: "Reconcile", tabs: [{ label: "bank", button: /^Bank and investments/ }, { label: "units", button: /^Units/ }] },
     {
       base,
       path: "/tax",

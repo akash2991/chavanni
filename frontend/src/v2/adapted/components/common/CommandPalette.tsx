@@ -103,10 +103,10 @@ const DEEPER: Array<{ path: string; label: string; sub: string; keywords: string
     keywords: "zip export excel spreadsheet",
   },
   {
-    path: "/reconcile?view=files",
-    label: "Source files",
-    sub: "Reconcile: check your data against the files it came from",
-    keywords: "verify original ground truth statement check",
+    path: "/files?tab=files",
+    label: "Imported files",
+    sub: "Check your data against each file, read one again or undo its import",
+    keywords: "source files import history verify original ground truth statement check undo reverse imports reread",
   },
   {
     path: "/inbox?tab=review",
@@ -119,12 +119,6 @@ const DEEPER: Array<{ path: string; label: string; sub: string; keywords: string
     label: "Alerts & phone webhook",
     sub: "Inbox → Alerts: rules and messages to your phone",
     keywords: "notification telegram ntfy discord slack rule",
-  },
-  {
-    path: "/inbox?tab=history",
-    label: "Import history",
-    sub: "Inbox → History: see, read again or reverse an import",
-    keywords: "undo reverse imports reread",
   },
   {
     path: "/settings?tab=general",
