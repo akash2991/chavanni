@@ -339,11 +339,10 @@ def ensure_second_subdir(folder: Path, name: str, config: Config) -> Path:
         dest.mkdir(mode=PRIVATE_DIR_MODE)
     except FileExistsError:
         pass
-    if os.name != "nt":
-        try:
-            os.chmod(dest, PRIVATE_DIR_MODE)
-        except OSError:
-            pass
+    try:
+        os.chmod(dest, PRIVATE_DIR_MODE)
+    except OSError:
+        pass
     ensure_second_folder_ready(folder, config)
     return dest
 

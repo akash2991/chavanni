@@ -177,7 +177,11 @@ def _free_bytes(path: Path) -> int:
 
 
 def _write_private_file(path: Path, data: bytes) -> None:
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, PRIVATE_FILE_MODE)
+    fd = os.open(
+        path,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0),
+        PRIVATE_FILE_MODE,
+    )
     try:
         view = memoryview(data)
         while view:
@@ -298,8 +302,7 @@ def _create_bundle(
     on another drive.
     """
     temp_dir.mkdir(mode=PRIVATE_DIR_MODE, parents=False, exist_ok=False)
-    if os.name != "nt":
-        os.chmod(temp_dir, PRIVATE_DIR_MODE)
+    os.chmod(temp_dir, PRIVATE_DIR_MODE)
     verified = True
     live = config.db_path
     if live.exists():

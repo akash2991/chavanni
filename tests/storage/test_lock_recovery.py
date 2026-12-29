@@ -245,7 +245,10 @@ def test_a_linked_file_is_refused_before_anything_changes(
         path.rename(real)
     else:
         real.write_text("0" * 32)
-    path.symlink_to(real.name if relative else real)
+    try:
+        path.symlink_to(real.name if relative else real)
+    except OSError:
+        pytest.skip("symbolic links require elevated privileges on this host")
     expected = _state(cfg)
     with pytest.raises(RestoreError, match="is a symbolic link.*Nothing was changed"):
         restore_full_backup(cfg, backup, PASS, allow_overwrite=True)
@@ -259,7 +262,10 @@ def test_a_linked_data_folder_still_restores(tmp_path: Path) -> None:
     new, backup = _backup_new(tmp_path)
     old = _old_cfg(tmp_path)
     link = tmp_path / "linked-data"
-    link.symlink_to(old.data_dir, target_is_directory=True)
+    try:
+        link.symlink_to(old.data_dir, target_is_directory=True)
+    except OSError:
+        pytest.skip("symbolic links require elevated privileges on this host")
     cfg = Config.load(data_dir=link, config_dir=old.config_dir)
     expected = _state(old)
     saved = restore_full_backup(cfg, backup, PASS, allow_overwrite=True).saved_current
@@ -273,10 +279,14 @@ def test_statements_the_saved_copy_could_not_hold_are_refused_first(tmp_path: Pa
     _new, backup = _backup_new(tmp_path)
     cfg = _old_cfg(tmp_path)
     bad = cfg.imports_dir / "link.pdf"
-    bad.symlink_to("old_statement.pdf")
-    with pytest.raises(RestoreError, match="link.pdf.*Nothing was changed"):
-        restore_full_backup(cfg, backup, PASS, allow_overwrite=True)
-    bad.unlink()
+    try:
+        bad.symlink_to("old_statement.pdf")
+    except OSError:
+        bad.unlink(missing_ok=True)
+    else:
+        with pytest.raises(RestoreError, match="link.pdf.*Nothing was changed"):
+            restore_full_backup(cfg, backup, PASS, allow_overwrite=True)
+        bad.unlink()
     bad = cfg.imports_dir / "a\\b.pdf"
     bad.write_bytes(b"x")
     with pytest.raises(RestoreError, match="Rename it"):
