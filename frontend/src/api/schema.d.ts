@@ -654,6 +654,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stock-views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Stock Views
+         * @description Which views of the US stocks or India stocks tab have anything to show.
+         */
+        get: operations["get_stock_views_api_stock_views_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/net-worth-notes": {
         parameters: {
             query?: never;
@@ -6344,6 +6364,23 @@ export interface components {
             /** Enabled */
             enabled: boolean;
         };
+        /** BrokerTotalDto */
+        BrokerTotalDto: {
+            /**
+             * Period From
+             * @description The first day of any of the statements.
+             */
+            period_from: string;
+            /** Period To */
+            period_to: string;
+            /**
+             * Trade Charges
+             * @description Null when anyone's isn't known.
+             */
+            trade_charges: string | null;
+            /** Other Charges */
+            other_charges: string;
+        };
         /** BulkDeleteEventsRequest */
         BulkDeleteEventsRequest: {
             /** Event Ids */
@@ -8309,10 +8346,20 @@ export interface components {
         };
         /** DividendPaymentDto */
         DividendPaymentDto: {
+            /** Pan Id */
+            pan_id: string | null;
+            /** Label */
+            label: string;
             /** Event Id */
             event_id: number;
             /** Day */
             day: string;
+            /** Fy */
+            fy: string;
+            /** Instrument Id */
+            instrument_id: number;
+            /** Name */
+            name: string;
             gross: components["schemas"]["StockAmountDto"];
             tax: components["schemas"]["StockAmountDto"] | null;
             net: components["schemas"]["StockAmountDto"] | null;
@@ -8326,9 +8373,6 @@ export interface components {
             /** Label */
             label: string;
             sums: components["schemas"]["DividendSumsDto"];
-            average_month: components["schemas"]["DividendAverageDto"] | null;
-            /** Stocks */
-            stocks: components["schemas"]["DividendStockDto"][];
         };
         /** DividendQuarterDto */
         DividendQuarterDto: {
@@ -8353,9 +8397,14 @@ export interface components {
             instrument_id: number;
             /** Name */
             name: string;
+            /**
+             * Share Pct
+             * @description Of everything paid in the range. Null when an exchange rate is missing.
+             */
+            share_pct: string | null;
             sums: components["schemas"]["DividendSumsDto"];
-            /** Payments */
-            payments: components["schemas"]["DividendPaymentDto"][];
+            /** People */
+            people: components["schemas"]["DividendPersonDto"][];
         };
         /** DividendSumsDto */
         DividendSumsDto: {
@@ -16519,10 +16568,38 @@ export interface components {
             /** People */
             people: components["schemas"]["DividendPersonDto"][];
             /**
+             * Stocks
+             * @description Added up across people, largest first.
+             */
+            stocks: components["schemas"]["DividendStockDto"][];
+            /**
+             * Payments
+             * @description Newest first.
+             */
+            payments: components["schemas"]["DividendPaymentDto"][];
+            /**
              * Without Amount
              * @description Payments with no amount on record. They are in no figure.
              */
             without_amount: number;
+        };
+        /**
+         * StockViewsResponse
+         * @description Which views of a stocks tab have anything to show, whatever range is chosen there.
+         */
+        StockViewsResponse: {
+            /**
+             * Sent
+             * @description Transfers to or from a US broker, or a US wallet.
+             */
+            sent: boolean;
+            /** Dividends */
+            dividends: boolean;
+            /**
+             * Fees
+             * @description Trades, or a broker's funds statement.
+             */
+            fees: boolean;
         };
         /**
          * SummaryPersonDto
@@ -17083,6 +17160,8 @@ export interface components {
             years: components["schemas"]["FeeYearDto"][];
             /** Broker Charges */
             broker_charges: components["schemas"]["BrokerChargesDto"][];
+            /** @description Those of everyone in view added up; null when no funds statement was imported. */
+            broker_total: components["schemas"]["BrokerTotalDto"] | null;
         };
         /** TwrPointDto */
         TwrPointDto: {
@@ -19226,6 +19305,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TradingFeesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_stock_views_api_stock_views_get: {
+        parameters: {
+            query: {
+                bucket: "us_stocks" | "india_stocks";
+                pan_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockViewsResponse"];
                 };
             };
             /** @description Validation Error */

@@ -27,6 +27,27 @@ export const DataAgeProvider: React.FC<{
 export const daysAgo = (days: number) =>
   days === 0 ? "today" : days === 1 ? "yesterday" : `${days.toLocaleString("en-IN")} days ago`;
 
+/** The day most of these holdings' data runs up to, and whether that is old. Null until it is known. */
+export function useUsualDay(ids: readonly number[]): { day: string; old: boolean } | null {
+  const { data } = useContext(Loaded);
+  const counts = new Map<string, number>();
+  const ages = ids.flatMap((id) => data?.holdings[String(id)] ?? []);
+  for (const { up_to: day } of ages) if (day !== null) counts.set(day, (counts.get(day) ?? 0) + 1);
+  const [usual] = [...counts].sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0]));
+  return usual ? { day: usual[0], old: ages.some((a) => a.up_to === usual[0] && a.old) } : null;
+}
+
+/** One holding's day, only where it isn't the one said for all of them. */
+export const OtherDay: React.FC<{ id: number; usual: string | null }> = ({ id, usual }) => {
+  const age = useContext(Loaded).data?.holdings[String(id)];
+  if (!age || age.up_to === usual) return null;
+  return (
+    <>
+      {" "}· Updated {age.up_to === null ? "—" : formatDayMonth(age.up_to)} {age.old && <Badge>Old</Badge>}
+    </>
+  );
+};
+
 interface UpdatedOnProps {
   of: "holdings" | "groups" | "investment_types" | "assets" | "people" | "bank_accounts";
   id: string | number;

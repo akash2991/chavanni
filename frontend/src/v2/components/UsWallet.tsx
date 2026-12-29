@@ -8,6 +8,7 @@ import { LoadError } from "./LoadError";
 import { PanelRange, rangeText } from "./PanelRange";
 import { DualMoney, FxRateNote } from "./money/DualMoney";
 import { Money } from "../../components/money/Money";
+import { InfoTip } from "../../components/common/InfoTip";
 import { Badge, Button, Callout, Card } from "../../components/ui";
 import { ChevronDown, ChevronRight } from "../../components/ui/icons";
 
@@ -280,7 +281,14 @@ export const UsWallet: React.FC<{
   const left = wallets.filter((w) => !w.counted).length;
   return (
     <section className="space-y-2">
-      <h2 className="text-lg font-semibold tracking-tight">US wallet</h2>
+      <div className="flex items-center gap-1.5">
+        <h2 className="text-lg font-semibold tracking-tight">US wallet</h2>
+        <InfoTip
+          label="US wallet"
+          ariaLabel="About US wallet"
+          explanation={`Dollars at your broker, worked out from your files: deposits, sales and dividends after tax withheld, less purchases, fees and withdrawals.${bucket === "us_stocks" ? " It counts as cash, so it isn't in the value of your US stocks." : ""}`}
+        />
+      </div>
       {failed && (
         <LoadError title="US wallet couldn't be loaded" message={failed} onRetry={retry} />
       )}
@@ -326,11 +334,6 @@ export const UsWallet: React.FC<{
             </div>
           )}
           <div className="border-t border-rule px-3 py-2 text-sm text-ink-muted">
-            <p>
-              Worked out from your files: deposits, sales and dividends after tax withheld, less
-              purchases, fees and withdrawals.
-              {bucket === "us_stocks" && " It counts as cash, so it isn't in the US stocks total above."}
-            </p>
             <FxRateNote currency="USD" rate={data.fx_rate} date={data.fx_rate_date} />
           </div>
         </Card>

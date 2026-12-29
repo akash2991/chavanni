@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { components } from "../../api/schema";
 import { EmptyState } from "../../components/common/EmptyState";
 import { LoadError } from "./LoadError";
@@ -8,6 +8,7 @@ import { Search, X } from "../../components/ui/icons";
 import { useLoaded } from "../hooks/useLoaded";
 import { useCurrency, usdRateText, type CurrencyView } from "../lib/currency";
 import { holdingName } from "../lib/holdingName";
+import { isStockBucket } from "../lib/holdingsView";
 import { formatDayMonth } from "../../lib/istDate";
 import { takesTyping } from "../../lib/keyboard";
 import { eventTypeLabel, instrumentKindLabel } from "../../lib/labels";
@@ -28,10 +29,9 @@ import {
   type Row,
 } from "./holdingFigures";
 import { GroupCards, HoldingsHeadline } from "./HoldingsCards";
-import { UsWallet } from "./UsWallet";
-
-const StockShares = React.lazy(() => import("./StockShares"));
-const StockMoneyPanels = React.lazy(() => import("./stockMoney/StockMoneyPanels"));
+import Allocation, { byShare } from "./stockMoney/Allocation";
+import { useGroupColours } from "./stockMoney/Drawing";
+import { MOST } from "./stockMoney/drawings";
 
 type HoldingsV2Response = components["schemas"]["HoldingsV2Response"];
 type HoldingsSummary = components["schemas"]["HoldingsSummaryResponse"];
@@ -97,27 +97,24 @@ const matches = ({ holding: h, fundType }: Row, words: string[]): boolean => {
 };
 
 /** The exchange rate behind the figures on the page, said once. */
-const RateNote: React.FC<{ holdings: Holding[]; rate: Holding | undefined }> = ({ holdings, rate }) => {
-  const view = useCurrency();
+function rateText(holdings: Holding[], rate: Holding | undefined, view: CurrencyView): string | null {
   const isForeign = (h: Holding) => (h.currency || "INR").toUpperCase() !== "INR";
   const foreign = holdings.some(isForeign);
   const rupees = holdings.some((h) => !isForeign(h));
   const own = rate?.fx_rate && rate.fx_rate_date
     ? `$1 = ₹${Number(rate.fx_rate).toFixed(2)} · ${formatDayMonth(rate.fx_rate_date)}`
     : null;
-  let text: string | null = null;
   if (view.choice === "USD" && view.usdRate) {
     if (rupees) {
-      text = `Rupee holdings and totals are converted at ${usdRateText(view.usdRate)}, also for past amounts.`;
+      return `Rupee holdings and totals are converted at ${usdRateText(view.usdRate)}, also for past amounts.`;
     }
   } else if (foreign && own && (view.choice === "INR" || rupees)) {
-    text =
-      view.choice === "INR"
-        ? `US holdings are valued at ${own}. Invested uses the rate of each purchase.`
-        : `Totals of both currencies are in rupees, at ${own}.`;
+    return view.choice === "INR"
+      ? `US holdings are valued at ${own}. Invested uses the rate of each purchase.`
+      : `Totals of both currencies are in rupees, at ${own}.`;
   }
-  return text ? <p className="text-sm text-ink-muted">{text}</p> : null;
-};
+  return null;
+}
 
 const SoldOut: React.FC<{
   sales: UnmatchedSale[];
@@ -253,22 +250,25 @@ export const Positions: React.FC<{
   const accountName = (s: UnmatchedSale) =>
     accountNameWithOwner(s.account_label, ownerByAccount.get(s.account_id));
   const soldOut = unmatchedSales.filter((s) => !s.still_held);
-  const stockMoney = (bucket === "us_stocks" || bucket === "india_stocks") && (
-    <Suspense fallback={null}>
-      <StockMoneyPanels panId={panId} bucket={bucket} refreshToken={holdings} privacy={privacy} />
-    </Suspense>
+  const shares = useMemo(
+    () => (isStockBucket(bucket) ? byShare(allGroups.flatMap((g) => g.rows)) : []),
+    [bucket, allGroups]
+  );
+  const colours = useGroupColours(Math.min(shares.length, MOST));
+  // Those past the last colour are one part of the chart, so they have its colour.
+  const colourOf = useMemo(
+    () => new Map(shares.map((r, i) => [r.holding.instrument_id, colours[Math.min(i, MOST - 1)]])),
+    [shares, colours]
   );
   if (holdings.length === 0 && soldOut.length === 0) {
     return (
-      <div className="space-y-5">
-        <EmptyState title={bucket === "all" ? "No holdings yet" : `No ${bucketLabel(bucket)} yet`}>
-          <p>Import a statement or add a transaction to see units, cost, value and returns here.</p>
-        </EmptyState>
-        {stockMoney}
-      </div>
+      <EmptyState title={bucket === "all" ? "No holdings yet" : `No ${bucketLabel(bucket)} yet`}>
+        <p>Import a statement or add a transaction to see units, cost, value and returns here.</p>
+      </EmptyState>
     );
   }
 
+  const rate = rateText(holdings, latestRate, view);
   const shownCount = groups.reduce((n, g) => n + g.rows.length, 0);
   const columns = [...new Set<ColumnId>(["value", "name", ...groups.flatMap((g) => columnsOf(g.group.id))])];
   const filters: Array<{ value: PosFilter; label: string }> = [
@@ -282,7 +282,21 @@ export const Positions: React.FC<{
 
   return (
     <div className="space-y-5">
-      {holdings.length > 0 && (
+      {holdings.length > 0 && isStockBucket(bucket) && (
+        <Allocation
+          of={bucketLabel(bucket)}
+          count={holdings.length}
+          rows={shares}
+          colours={colours}
+          totals={totals}
+          xirr={split.data?.xirr ?? null}
+          summary={summary}
+          rate={rate}
+          privacy={privacy}
+          onSelect={onSelectInstrument}
+        />
+      )}
+      {holdings.length > 0 && !isStockBucket(bucket) && (
         <HoldingsHeadline
           totals={totals}
           count={holdings.length}
@@ -290,23 +304,12 @@ export const Positions: React.FC<{
           xirrFailed={split.failed !== null}
           summary={summary}
           balanceOnly={holdings.some((h) => h.xirr_left_out_reasons?.includes("fd_snapshot_only"))}
-          rate={<RateNote holdings={holdings} rate={latestRate} />}
+          rate={rate && <p className="text-sm text-ink-muted">{rate}</p>}
           privacy={privacy}
         />
       )}
 
       {allGroups.length > 1 && <GroupCards groups={allGroups} totalValue={rupeeValue} privacy={privacy} />}
-
-      {(bucket === "us_stocks" || bucket === "india_stocks") && holdings.length > 1 && split.data && (
-        <Suspense fallback={<div className="h-96" />}>
-          <StockShares
-            of={bucketLabel(bucket)}
-            rows={allGroups.flatMap((g) => g.rows)}
-            privacy={privacy}
-            onSelect={onSelectInstrument}
-          />
-        </Suspense>
-      )}
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="w-full md:max-w-xs">
@@ -402,6 +405,7 @@ export const Positions: React.FC<{
           selectedInstrumentId={selectedInstrumentId}
           onSelectInstrument={onSelectInstrument}
           accountName={accountName}
+          colours={shares.length > 1 ? colourOf : undefined}
         />
       ))}
       {bucket === "rsus" && (
@@ -409,10 +413,6 @@ export const Positions: React.FC<{
           Shares of any company you have an RSU vest from. Ones you bought yourself are counted too.
         </p>
       )}
-      {bucket === "us_stocks" && (
-        <UsWallet panId={panId} bucket={bucket} refreshToken={holdings} privacy={privacy} />
-      )}
-      {stockMoney}
       {soldOut.length > 0 && (
         <SoldOut sales={soldOut} accountName={accountName} onSelectInstrument={onSelectInstrument} />
       )}

@@ -11,13 +11,24 @@ import type { HoldingsPageProps } from "../../pages/HoldingsPage";
 import { Positions } from "../components/Positions";
 import { ALL_FUNDS } from "../components/holdingFigures";
 import { DataAgeProvider } from "../components/UpdatedOn";
+import { useLoaded } from "../hooks/useLoaded";
+import { isStockBucket, type HoldingsView } from "../lib/holdingsView";
 import type { OverviewNavigate } from "../lib/navigate";
+import type { components } from "../../api/schema";
 
+type StockViews = components["schemas"]["StockViewsResponse"];
+
+const MoneySent = React.lazy(() => import("../components/stockMoney/MoneySent").then((m) => ({ default: m.MoneySent })));
+const Dividends = React.lazy(() => import("../components/stockMoney/Dividends").then((m) => ({ default: m.Dividends })));
+const Fees = React.lazy(() => import("../components/stockMoney/Fees").then((m) => ({ default: m.Fees })));
 const CashView = React.lazy(() => import("../components/CashView"));
 
 type Props = Omit<HoldingsPageProps, "sampleMode" | "onOpenManualPanel" | "onOpenInbox" | "onDataChanged"> & {
   onDataChanged: () => Promise<void>;
   onNavigate: OverviewNavigate;
+  /** What is shown, kept in the address. */
+  view: HoldingsView;
+  onView: (view: HoldingsView) => void;
 };
 
 /** Our Holdings: the same tabs and actions as the original, with our own Positions. */
@@ -39,12 +50,23 @@ export const HoldingsV2: React.FC<Props> = ({
   notice = null,
   onDataChanged,
   onNavigate,
+  view,
+  onView,
 }) => {
   const ownerByAccount = useMemo(
     () => new Map(accounts.map((a) => [a.id, a.owner_pan])),
     [accounts]
   );
-  const [subTab, setSubTab] = useState<"positions" | "lots" | "events">("positions");
+  const stocks = isStockBucket(bucket) ? bucket : null;
+  const scope = new URLSearchParams({ bucket });
+  if (selectedPan) scope.set("pan_id", selectedPan);
+  const { data: has, failed: hasFailed } = useLoaded<StockViews>(stocks && `/api/stock-views?${scope}`, holdings);
+  const money = ([["sent", "Money sent"], ["dividends", "Dividends"], ["fees", "Fees"]] as const).filter(
+    // The one in view stays until the answer is there, so a reload doesn't jump.
+    ([id]) => stocks && (has ? has[id] : !hasFailed && view === id)
+  );
+  const isMoney = view === "sent" || view === "dividends" || view === "fees";
+  const subTab = isMoney && !money.some(([id]) => id === view) ? "positions" : view;
   // Kept here so the chosen filter is still set after a visit to another tab.
   const [posFilter, setPosFilter] = useState<PosFilter>("all");
   const [fundType, setFundType] = useState(ALL_FUNDS);
@@ -62,7 +84,7 @@ export const HoldingsV2: React.FC<Props> = ({
   });
   const ev = useHoldingsEvents({
     events,
-    subTab,
+    subTab: subTab === "lots" || subTab === "events" ? subTab : "positions",
     privacy,
     scopeKey: `${selectedPan ?? ""}|${bucket}`,
     onDeleteEvent,
@@ -92,9 +114,10 @@ export const HoldingsV2: React.FC<Props> = ({
       <Tabs
         label="Holdings views"
         value={subTab}
-        onValueChange={setSubTab}
+        onValueChange={onView}
         items={[
-          { value: "positions", label: `Positions (${holdings.length})` },
+          { value: "positions", label: `${stocks ? "Holdings" : "Positions"} (${holdings.length})` },
+          ...money.map(([value, label]) => ({ value, label })),
           { value: "lots", label: `Open lots (${lots.length})` },
           { value: "events", label: `Ledger events (${eventTotal})` },
         ]}
@@ -189,6 +212,13 @@ export const HoldingsV2: React.FC<Props> = ({
       )}
       {!npsFirst && subTab === "positions" && npsPanel}
 
+      {stocks && isMoney && subTab !== "positions" && (
+        <Suspense fallback={<div className="h-96" />}>
+          {subTab === "sent" && <MoneySent panId={selectedPan ?? ""} refreshToken={holdings} privacy={privacy} />}
+          {subTab === "dividends" && <Dividends key={stocks} bucket={stocks} panId={selectedPan ?? ""} refreshToken={holdings} privacy={privacy} />}
+          {subTab === "fees" && <Fees key={stocks} bucket={stocks} panId={selectedPan ?? ""} refreshToken={holdings} privacy={privacy} />}
+        </Suspense>
+      )}
       {subTab === "lots" && (
         <HoldingsLotsTab lots={lots} privacy={privacy} onSelectInstrument={onSelectInstrument} />
       )}

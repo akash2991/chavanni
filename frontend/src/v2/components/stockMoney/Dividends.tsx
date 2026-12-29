@@ -1,216 +1,180 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
 import type { components } from "../../../api/schema";
-import { LedgerChart } from "../../../charts/LedgerChart";
-import { Button, SegmentedControl } from "../../../components/ui";
 import { formatDayMonth } from "../../../lib/istDate";
 import { useRangedReport } from "../../hooks/useRangedReport";
-import { useCurrency } from "../../lib/currency";
+import { useRemembered } from "../../hooks/useRemembered";
+import { rupeeText, useCurrency } from "../../lib/currency";
+import type { StockBucket } from "../../lib/holdingsView";
 import { monthLabel } from "../bank/bankShared";
+import { fyLabel } from "../FlowCharts";
+import { fmtCompact } from "../../lib/compact";
+import { Drawing, useGroupColours } from "./Drawing";
+import { bars, largest, pie, plainName, stacks, type Part } from "./drawings";
 import {
-  chartValue, Figure, Figures, NameCell, OpeningTable, Panel, several, shownIn, stackedBars, StockMoney, tableCell,
-  useOpen, yearName, type PanelProps,
-} from "./parts";
+  chartValue, Choice, DetailTable, GroupTable, Incomplete, PIE_OR_BARS, several, shownIn, StockMoney, StockView, ViewCard,
+  type GroupRow, type ViewProps,
+} from "./StockView";
 
 type Answer = components["schemas"]["StockDividendsResponse"];
 type Sums = components["schemas"]["DividendSumsDto"];
-type Average = components["schemas"]["DividendAverageDto"];
 type Payment = components["schemas"]["DividendPaymentDto"];
-type Stock = components["schemas"]["DividendStockDto"];
+type By = "month" | "year" | "person" | "stock";
 
+const NAME = "Dividends";
 const NO_TAX = "Your records don't say how much tax was withheld";
-const FIRST = 10;
+const idOf = (p: { pan_id: string | null; label: string }) => p.pan_id ?? p.label;
 
-const Cells: React.FC<{ of: Sums | Payment; currency: string | null; privacy: boolean }> = ({ of, ...look }) => (
-  <>
-    <td className="num"><StockMoney of={of.gross} {...look} /></td>
-    <td className="num"><StockMoney of={of.tax} why={NO_TAX} {...look} /></td>
-    <td className="num"><StockMoney of={of.net} why={NO_TAX} {...look} /></td>
-  </>
-);
-
-const AverageFigure: React.FC<{ name: string; of: Average | null; none: string; currency: string | null; privacy: boolean }> = ({
-  name, of, none, ...look
-}) => (
-  <Figure
-    name={name}
-    note={of === null ? none : of.net === null ? "Before tax" : (
-      <>Before tax. <StockMoney of={of.tax} {...look} /> tax, <StockMoney of={of.net} {...look} /> received</>
-    )}
-  >
-    <StockMoney of={of?.gross ?? null} why={none} {...look} />
-  </Figure>
-);
-
-/** One share: what it paid, and each payment once it is open. */
-const StockRows: React.FC<{ stock: Stock; level: 0 | 1; owner: string; currency: string | null; privacy: boolean }> = ({
-  stock, level, owner, ...look
+const Paid: React.FC<{ data: Answer; report: ReturnType<typeof useRangedReport<Answer>>; family: boolean; privacy: boolean }> = ({
+  data, report, family, privacy,
 }) => {
-  const [open, setOpen] = useState(false);
+  const view = useCurrency();
+  const { total, currency, payments } = data;
+  const look = { currency, privacy };
+  const choices: ReadonlyArray<readonly [By, string]> = [
+    ["month", "Month"], ["year", "Year"], ...(family ? [["person", "Person"] as const] : []), ["stock", "Stock"],
+  ];
+  const [by, setBy] = useRemembered<By>("dividends_by", choices.map(([v]) => v), "month");
+  const [drawn, setDrawn] = useRemembered<"pie" | "bars">("dividends_chart", ["pie", "bars"], "pie");
+  const colours = useGroupColours(data.stocks.length);
+  // India's records give no tax, and two columns of dashes say no more than one line.
+  const taxed = total.tax !== null;
+  const columns = taxed ? ["Before tax", "Tax", "Received"] : ["Before tax"];
+  const cells = (of: Sums | Payment) => [
+    <StockMoney key="gross" of={of.gross} {...look} />,
+    ...(taxed
+      ? [<StockMoney key="tax" of={of.tax} why={NO_TAX} {...look} />, <StockMoney key="net" of={of.net} why={NO_TAX} {...look} />]
+      : []),
+  ];
+
+  /** The payments of one group, after who or what it is made of. */
+  const detail = (keep: (p: Payment) => boolean, parts: { name: string; column: string; of: { key: React.Key; label: string; sums: Sums }[] } | null) => {
+    const own = payments.filter(keep);
+    return (
+      <div className="space-y-3">
+        {parts && parts.of.length > 1 && (
+          <DetailTable name={parts.name} columns={[parts.column, ...columns]} rows={parts.of.map((p) => ({ key: p.key, label: p.label, cells: cells(p.sums) }))} />
+        )}
+        <DetailTable
+          name="Payments"
+          columns={["Payment", ...columns]}
+          rows={own.map((p) => ({
+            key: p.event_id,
+            label: formatDayMonth(p.day),
+            note: [by !== "stock" && p.name, family && by !== "person" && p.label, p.reinvested && "reinvested"].filter(Boolean).join(" · "),
+            cells: cells(p),
+          }))}
+        />
+      </div>
+    );
+  };
+
+  const groups: (Omit<GroupRow, "cells"> & { sums: Sums })[] = {
+    month: () => data.months.map((m) => ({ key: m.month, label: monthLabel(m.month), sums: m.sums, detail: () => detail((p) => p.day.startsWith(m.month), null) })),
+    year: () => [...data.years].reverse().map((y) => ({
+      key: y.fy, label: `${fyLabel(y.fy, data)}${y.fy === data.current_fy ? " so far" : ""}`, sums: y.sums,
+      detail: () => detail((p) => p.fy === y.fy, null),
+    })),
+    person: () => data.people.map((who) => ({
+      key: idOf(who), label: who.label, sums: who.sums,
+      detail: () => detail((p) => idOf(p) === idOf(who), {
+        name: "By stock", column: "Stock",
+        of: data.stocks.flatMap((s) => {
+          const part = s.people.find((p) => idOf(p) === idOf(who));
+          return part ? [{ key: s.instrument_id, label: s.name, sums: part.sums }] : [];
+        }),
+      }),
+    })),
+    stock: () => data.stocks.map((s, i) => ({
+      key: String(s.instrument_id), label: s.name, sums: s.sums, colour: colours[i],
+      detail: () => detail((p) => p.instrument_id === s.instrument_id, {
+        name: "By person", column: "Person", of: s.people.map((p) => ({ key: idOf(p), label: p.label, sums: p.sums })),
+      }),
+    })),
+  }[by]();
+
+  const build = useMemo(() => {
+    const shown = shownIn(currency, view);
+    if (by === "stock") {
+      const parts = largest(
+        data.stocks.flatMap((s): Part[] => {
+          const own = chartValue(s.sums.gross, currency, view);
+          const name = plainName(s.name);
+          const value = own === null ? "—" : shown === "USD" ? fmtCompact(own, privacy, "USD") : rupeeText(s.sums.gross.inr!, privacy, view);
+          return s.share_pct === null ? [] : [{ name, short: name, pct: Number(s.share_pct), value }];
+        })
+      );
+      return (drawn === "pie" ? pie : bars)(parts, colours);
+    }
+    const amounts =
+      by === "month"
+        ? data.months.map((m) => ({ label: monthLabel(m.month), sums: m.sums }))
+        : by === "year"
+          ? [...data.years].reverse().map((y) => ({ label: y.fy, sums: y.sums }))
+          : data.people.map((p) => ({ label: p.label, sums: p.sums }));
+    const found = amounts.map((a) => ({ label: a.label, total: a.sums.count === 0 ? null : chartValue(a.sums.gross, currency, view) }));
+    return stacks(found, [{ name: "Before tax", values: found.map((f) => f.total), colour: (t) => t.main }], { currency: shown, privacy });
+  }, [by, drawn, data, colours, currency, view, privacy]);
+
+  const months = data.months_counted ?? 0;
+  const about = [
+    `The average a month is the total before tax divided by ${several(months, "calendar month")}, with this month and months that had no dividend. It starts no earlier than your first dividend.`,
+    "The average a year is 12 times that, once there are 12 months.",
+    ...(total.reinvested > 0 ? [`${several(total.reinvested, "dividend")} bought more shares instead of arriving as cash.`] : []),
+  ];
+  const missing = [
+    taxed && total.tax_unknown > 0 && `Tax not on record for ${several(total.tax_unknown, "payment")}: not in tax or received`,
+    data.without_amount > 0 && `No amount on record for ${several(data.without_amount, "dividend")}: in no figure`,
+  ].filter(Boolean);
   return (
     <>
-      <tr>
-        <NameCell
-          level={level} name={stock.name} open={open} about={`${stock.name}, ${owner}: show each dividend`}
-          note={`${several(stock.sums.count, "payment")}, last ${formatDayMonth(stock.payments[0].day)}`}
-          onToggle={() => setOpen((v) => !v)}
+      <ViewCard
+        name={NAME}
+        about={about}
+        top={{
+          name: "Average a month",
+          value: <StockMoney of={data.average_month?.gross} {...look} />,
+          note: data.average_year && <><StockMoney of={data.average_year.gross} {...look} /> a year</>,
+          facts: [
+            { name: "Total before tax", value: <StockMoney of={total.count ? total.gross : null} {...look} /> },
+            { name: "Tax withheld", value: <StockMoney of={total.tax} why={NO_TAX} {...look} />, note: total.count > 0 && !taxed && "Not in your records" },
+          ],
+        }}
+        choices={
+          <>
+            <Choice label="Group dividends by" value={by} onChange={setBy} items={choices} />
+            {by === "stock" && <Choice label="Draw dividends as" value={drawn} onChange={setDrawn} items={PIE_OR_BARS} />}
+          </>
+        }
+        range={report}
+      >
+        {total.count === 0 ? (
+          <p className="text-sm text-ink-muted">No dividend was paid in this period.</p>
+        ) : (
+          <Drawing build={build} summary={`Chart of dividends before tax by ${by}. The table below has every figure.`} />
+        )}
+      </ViewCard>
+      {missing.length > 0 && <Incomplete>{missing.join(" · ")}</Incomplete>}
+      {total.count > 0 && (
+        <GroupTable
+          key={by}
+          name={NAME}
+          columns={[choices.find(([v]) => v === by)![1], ...columns]}
+          rows={groups.filter((g) => g.sums.count > 0).map(({ sums, ...g }) => ({ ...g, cells: cells(sums) }))}
+          total={cells(total)}
         />
-        <Cells of={stock.sums} {...look} />
-      </tr>
-      {open && stock.payments.map((p) => (
-        <tr key={p.event_id}>
-          <NameCell level={level === 0 ? 1 : 2} name={formatDayMonth(p.day)} note={p.reinvested && "Reinvested in more shares"} />
-          <Cells of={p} {...look} />
-        </tr>
-      ))}
+      )}
     </>
   );
 };
 
-const ByStock: React.FC<{ data: Answer; family: boolean; privacy: boolean }> = ({ data, family, privacy }) => {
-  const [isOpen, toggle] = useOpen();
-  const [all, setAll] = useState(false);
-  const look = { currency: data.currency, privacy };
-  const only = family ? undefined : data.people[0];
-  return (
-    <div className="space-y-2">
-      <OpeningTable
-        name={family ? "Dividends by person and share" : "Dividends by share"}
-        columns={[family ? "Person" : "Share", "Before tax", "Tax", "Received"]}
-        footer={<tr><NameCell name="Total" note={several(data.total.count, "payment")} /><Cells of={data.total} {...look} /></tr>}
-      >
-        {only
-          ? (all ? only.stocks : only.stocks.slice(0, FIRST)).map((s) => (
-              <StockRows key={s.instrument_id} stock={s} level={0} owner={only.label} {...look} />
-            ))
-          : data.people.map((p) => {
-              const key = p.pan_id ?? p.label;
-              return (
-                <React.Fragment key={key}>
-                  <tr>
-                    <NameCell
-                      name={p.label} open={isOpen(key)} about={`${p.label}: show each share`} onToggle={() => toggle(key)}
-                      note={
-                        <>
-                          {several(p.stocks.length, "share")}
-                          {p.average_month && <>, <StockMoney of={p.average_month.gross} {...look} /> a month</>}
-                        </>
-                      }
-                    />
-                    <Cells of={p.sums} {...look} />
-                  </tr>
-                  {isOpen(key) && p.stocks.map((s) => (
-                    <StockRows key={s.instrument_id} stock={s} level={1} owner={p.label} {...look} />
-                  ))}
-                </React.Fragment>
-              );
-            })}
-      </OpeningTable>
-      {only && only.stocks.length > FIRST && (
-        <Button size="sm" variant="ghost" onClick={() => setAll((v) => !v)}>
-          {all ? "Show fewer" : `Show all ${only.stocks.length} shares`}
-        </Button>
-      )}
-    </div>
-  );
-};
-
-const Chart: React.FC<{ data: Answer; privacy: boolean; themeKey: string }> = ({ data, privacy, themeKey }) => {
-  const view = useCurrency();
-  const [by, setBy] = useState<"month" | "year">("month");
-  const currency = shownIn(data.currency, view);
-  const { labels, stacks } = useMemo(() => {
-    const bars =
-      by === "month"
-        ? data.months.map((m) => ({ label: monthLabel(m.month), sums: m.sums }))
-        : [...data.years].reverse().map((y) => ({ label: `FY ${y.fy}`, sums: y.sums }));
-    const of = (pick: (s: Sums) => Sums["gross"] | null) =>
-      bars.map((b) => chartValue(pick(b.sums), data.currency, view));
-    const known = data.total.tax !== null;
-    return {
-      labels: bars.map((b) => b.label),
-      stacks: [
-        ...(known ? [{ name: "Received", values: of((s) => s.net) }, { name: "Tax withheld", values: of((s) => s.tax) }] : []),
-        ...(data.total.tax_unknown > 0
-          ? [{ name: known ? "Before tax, tax not known" : "Before tax", values: of((s) => s.tax_unknown_gross) }]
-          : []),
-      ],
-    };
-  }, [data, by, view]);
-  const option = useMemo(
-    () => stackedBars(labels, stacks, { currency, privacy, colours: (t) => (data.total.tax === null ? [t.main] : [t.main, t.compare, t.inkMuted]) }),
-    [labels, stacks, currency, privacy, data]
-  );
-  const symbol = currency === "USD" ? "$" : "₹";
-  return (
-    <LedgerChart
-      title={by === "month" ? "Dividends each month" : "Dividends each financial year"}
-      ariaSummary={`Stacked bar chart of dividends by ${by}: what was received and the tax withheld.`}
-      height={260}
-      themeKey={`${themeKey}-dividends-${privacy}-${currency}-${by}-${data.range.period}-${labels.length}-${stacks.length}`}
-      buildOption={option}
-      headerExtra={
-        <SegmentedControl
-          label="Dividends by" size="sm" value={by} onValueChange={setBy}
-          items={[{ value: "month", label: "Month" }, { value: "year", label: "Year" }]}
-        />
-      }
-      tableHeaders={[by === "month" ? "Month" : "Year", ...stacks.map((s) => `${s.name} (${symbol})`)]}
-      tableRows={labels.map((label, i) => [
-        by === "year" ? yearName(data.years[data.years.length - 1 - i].fy, data) : label,
-        ...stacks.map((s) => tableCell(s.values[i], privacy, currency)),
-      ])}
-    />
-  );
-};
-
-/** Dividends on shares and ETFs: averages, by month and year, and down to each payment. */
-export const Dividends: React.FC<PanelProps & { bucket: "us_stocks" | "india_stocks" }> = ({
-  panId, bucket, refreshToken, privacy, themeKey,
-}) => {
+/** Dividends on shares and ETFs by month, year, person or stock, with what they come to on average. */
+export const Dividends: React.FC<ViewProps & { bucket: StockBucket }> = ({ panId, bucket, refreshToken, privacy }) => {
   const qs = new URLSearchParams({ bucket });
   if (panId) qs.set("pan_id", panId);
   const report = useRangedReport<Answer>("stock_dividends", `/api/stock-dividends?${qs}`, refreshToken);
-  const { data: loaded } = report;
-  if (loaded && loaded.range.data_from === null && loaded.without_amount === 0) return null;
   return (
-    <Panel title="Dividends" report={report}>
-      {(data) => {
-        const { total, currency } = data;
-        const look = { currency, privacy };
-        return (
-          <div className="space-y-3">
-            {total.count === 0 ? (
-              <p className="text-sm text-ink-muted">No dividend was paid in this period.</p>
-            ) : (
-              <>
-                <Figures label="Dividends, averages and totals">
-                  <AverageFigure name="Average a month" of={data.average_month} none="Not known" {...look} />
-                  <AverageFigure name="Average a year" of={data.average_year} none="Needs 12 months" {...look} />
-                  <Figure name="Total before tax" note={several(total.count, "payment")}><StockMoney of={total.gross} {...look} /></Figure>
-                  <Figure name="Tax withheld" note={total.tax === null && "Not in your records"}><StockMoney of={total.tax} why={NO_TAX} {...look} /></Figure>
-                  <Figure name="Received" note={total.net === null && "Not known without the tax"}><StockMoney of={total.net} why={NO_TAX} {...look} /></Figure>
-                </Figures>
-                <p className="text-sm text-ink-muted">
-                  Averages divide the total by {several(data.months_counted ?? 0, "calendar month")}, this month and months
-                  without a dividend included, starting no earlier than your first dividend. A year is 12 such months.
-                </p>
-                <Chart data={data} privacy={privacy} themeKey={themeKey} />
-                <ByStock key={panId} data={data} family={!panId} privacy={privacy} />
-              </>
-            )}
-            <div className="space-y-1 text-sm text-ink-muted">
-              {total.tax !== null && total.tax_unknown > 0 && (
-                <p>
-                  Tax isn&apos;t on record for {several(total.tax_unknown, "payment")} of{" "}
-                  <StockMoney of={total.tax_unknown_gross} {...look} /> before tax, so they are in neither tax withheld nor received.
-                </p>
-              )}
-              {total.reinvested > 0 && <p>{several(total.reinvested, "dividend")} bought more shares instead of arriving as cash.</p>}
-              {data.without_amount > 0 && <p>{several(data.without_amount, "dividend")} with no amount on record: in no figure here.</p>}
-            </div>
-          </div>
-        );
-      }}
-    </Panel>
+    <StockView name={NAME} report={report}>
+      {(data) => <Paid data={data} report={report} family={!panId} privacy={privacy} />}
+    </StockView>
   );
 };

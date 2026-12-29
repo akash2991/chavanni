@@ -32,6 +32,7 @@ import {
 import { CurrencyContext } from "../lib/currency";
 import { KeepsCurrency } from "../components/money/CurrencySwitch";
 import { ASSET_BUCKETS, bucketLabel, isBucket } from "../lib/buckets";
+import { holdingsParams, holdingsViewIn, isStockBucket, stockBucketIn } from "../lib/holdingsView";
 import { OriginalScreenLink } from "../components/OriginalScreenLink";
 import { useSyncOutcome } from "../hooks/useSyncOutcome";
 import { useLoaded } from "../hooks/useLoaded";
@@ -378,7 +379,8 @@ const AppRoot: React.FC = () => {
   );
   // Apply the URL's opaque scope after loading the PAN list.
   const pendingPanRefFromUrl = useRef<string | null>(INITIAL_URL_STATE.panRef);
-  const [selectedBucket, setSelectedBucket] = useState("all");
+  const [selectedBucket, setSelectedBucket] = useState<string>(() => stockBucketIn(INITIAL_URL_STATE.hash) ?? "all");
+  const [holdingsView, setHoldingsView] = useState(() => holdingsViewIn(INITIAL_URL_STATE.hash));
   const [selectedPeriod, setSelectedPeriod] = usePanelRange("net_worth");
   const [selectedFy, setSelectedFy] = useState("");
   const [selectedInstrumentId, setSelectedInstrumentId] = useState<number | null>(() => {
@@ -762,7 +764,7 @@ const AppRoot: React.FC = () => {
   // The page and address this effect last wrote. Choosing another page adds to the browser's
   // history, so Back returns to the page before. An address from somewhere else, such as Back
   // itself or a link, is only corrected.
-  const syncedRef = useRef<{ tab: NavTab; url: string } | null>(null);
+  const syncedRef = useRef<{ place: string; url: string } | null>(null);
 
   // Sync URL hash for deep-linking right panel & screen
   useEffect(() => {
@@ -774,6 +776,8 @@ const AppRoot: React.FC = () => {
       params.push(`tab=${inboxSubTab}`);
     }
     if (tab === "files") params.push(`tab=${filesTab}`);
+    if (tab === "holdings") params.push(...holdingsParams(selectedBucket, holdingsView));
+    const place = tab === "holdings" ? `${tab}/${holdingsView}` : tab;
     if (tab === "settings") {
       if (settingsSubTabRequest) {
         params.push(`tab=${settingsSubTabRequest}`);
@@ -800,7 +804,7 @@ const AppRoot: React.FC = () => {
     const synced = syncedRef.current;
     if (current !== nextUrl) {
       try {
-        if (synced && synced.tab !== tab && synced.url === current) {
+        if (synced && synced.place !== place && synced.url === current) {
           window.history.pushState(null, "", nextUrl);
         } else {
           window.history.replaceState(null, "", nextUrl);
@@ -809,8 +813,8 @@ const AppRoot: React.FC = () => {
         // Keep the current URL rather than crashing the app.
       }
     }
-    syncedRef.current = { tab, url: nextUrl };
-  }, [tab, selectedInstrumentId, inboxSubTab, filesTab, inboxJob, settingsSubTabRequest, reconcileView]);
+    syncedRef.current = { place, url: nextUrl };
+  }, [tab, selectedBucket, holdingsView, selectedInstrumentId, inboxSubTab, filesTab, inboxJob, settingsSubTabRequest, reconcileView]);
 
   // Clean pasted fragments and apply any opaque scope they carry.
   const [hashPanTick, setHashPanTick] = useState(0);
@@ -881,6 +885,12 @@ const AppRoot: React.FC = () => {
       if (NAV_TABS.includes(nextTab)) setTab(moved ? "files" : nextTab);
       if (moved || nextTab === "files") setFilesTab(moved ?? filesTabIn(hashQuery?.get("tab")));
       if (nextTab === "reconcile") setReconcileView(reconcileViewIn(hash));
+      if (nextTab === "holdings") {
+        setHoldingsView(holdingsViewIn(hash));
+        const stocks = stockBucketIn(hash);
+        // Only the stock filters are in the address, so without one another filter may stay, but not theirs.
+        setSelectedBucket((now) => stocks ?? (isStockBucket(now) ? "all" : now));
+      }
       if (nextTab === "settings") {
         const parts = settingsPathParts(hash);
         setSettingsSubTabRequest(parts.tab);
@@ -1868,6 +1878,8 @@ const AppRoot: React.FC = () => {
               onDataChanged={refreshData}
               onNavigate={navigateFromSummary}
               notice={holdingsNotice}
+              view={holdingsView}
+              onView={setHoldingsView}
             />
             </>
           )}
