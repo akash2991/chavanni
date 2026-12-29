@@ -110,7 +110,7 @@ _KNOWN_SKIPPED_SECTIONS = frozenset(
         "broker interest received",
     }
 )
-_HELD_OUT_TRADE_CODES = frozenset({"CA", "A", "EX"})
+_HELD_OUT_TRADE_CODES = ("CA", "A", "EX")
 _TRADE_CODE_LABELS = {
     "CA": "cancelled trade (Ca)",
     "A": "option assignment (A)",
@@ -228,8 +228,15 @@ def _parse_date(raw: str, *, field_name: str, line: int, allow_blank: bool = Fal
         if allow_blank:
             return None
         raise IngestionError(f"IBKR CSV line {line}: missing {field_name}.")
-    # Trade Date/Time values look like "2025-05-06, 10:15:23" or "2025-05-06;101523".
-    date_part = text.split(",", 1)[0].split(";", 1)[0].strip()
+    # Trade Date/Time values look like "2025-05-06, 10:15:23" or "2025-05-06;101523",
+    # while full dates may look like "February 10, 2026".
+    date_part = text.split(";", 1)[0].strip()
+    if date_part.count(",") >= 2:
+        date_part = date_part.rsplit(",", 1)[0].strip()
+    elif "," in date_part:
+        left, right = date_part.split(",", 1)
+        if not re.fullmatch(r"\d{4}", right.strip()):
+            date_part = left.strip()
     for fmt in _DATE_FORMATS:
         try:
             return datetime.strptime(date_part, fmt).date()
@@ -243,11 +250,24 @@ def _parse_trade_datetime(raw: str, *, field_name: str, line: int) -> tuple[date
     text = raw.strip()
     if not text or text in ("-", "--"):
         raise IngestionError(f"IBKR CSV line {line}: missing {field_name}.")
-    sep = "," if "," in text else ";" if ";" in text else None
-    if sep is not None:
-        date_part, time_part = text.split(sep, 1)
+    if ";" in text:
+        date_part, time_part = text.split(";", 1)
         trade_date = _parse_date(date_part, field_name=field_name, line=line)
         time_raw = time_part.strip()
+    elif text.count(",") >= 2:
+        # e.g. "February 10, 2026, 09:30:00"
+        date_part, time_part = text.rsplit(",", 1)
+        trade_date = _parse_date(date_part, field_name=field_name, line=line)
+        time_raw = time_part.strip()
+    elif "," in text:
+        # Either "2026-02-10, 09:30:00" (date + time) or "February 10, 2026" (date only).
+        left, right = text.split(",", 1)
+        if re.fullmatch(r"\d{4}", right.strip()):
+            trade_date = _parse_date(text, field_name=field_name, line=line)
+            time_raw = ""
+        else:
+            trade_date = _parse_date(left, field_name=field_name, line=line)
+            time_raw = right.strip()
     else:
         parts = text.split(None, 1)
         trade_date = _parse_date(parts[0], field_name=field_name, line=line)
@@ -306,11 +326,29 @@ def _code_tokens(order_codes: str) -> set[str]:
 
 
 def _special_trade_code(order_codes: str) -> str | None:
-    for token in re.split(r"[;,\s]+", order_codes.strip()):
-        up = token.upper()
-        if up in _HELD_OUT_TRADE_CODES:
-            return up
+    tokens = _code_tokens(order_codes)
+    for code in _HELD_OUT_TRADE_CODES:
+        if code in tokens:
+            return code
     return None
+
+
+def _is_suppressing_order(trade: _IbkrTrade) -> bool:
+    """Return True if an `Order` row is valid enough to suppress matching `Trade` fills."""
+    if _special_trade_code(trade.order_codes) is not None:
+        return False
+    if trade.quantity == _ZERO or trade.commission > _ZERO or trade.price <= _ZERO:
+        return False
+    codes = _code_tokens(trade.order_codes)
+    has_o = "O" in codes
+    has_c = "C" in codes
+    if (has_o and has_c) or (trade.quantity < _ZERO and has_o) or (trade.quantity > _ZERO and has_c):
+        return False
+    if trade.proceeds is not None:
+        expected = -trade.quantity * trade.price
+        if abs(trade.proceeds - expected) > _PROCEEDS_TOLERANCE:
+            return False
+    return True
 
 
 def _cancel_dividend_reversals(
@@ -351,10 +389,17 @@ def _select_active_trades(
         grouped[key].append(trade)
 
     for key, group in grouped.items():
-        orders = [t for t in group if t.discriminator == "order"]
+        orders = [t for t in group if t.discriminator == "order" and _is_suppressing_order(t)]
+        held_out_orders = [
+            t for t in group if t.discriminator == "order" and not _is_suppressing_order(t)
+        ]
         fills = [t for t in group if t.discriminator != "order"]
+        # Always keep held-out/invalid Order rows so their own warnings still fire,
+        # without letting them suppress valid Trade fills.
+        for t in held_out_orders:
+            active_ids.add(id(t))
         if not orders or not fills:
-            for t in group:
+            for t in (*orders, *fills):
                 active_ids.add(id(t))
             continue
         for t in orders:

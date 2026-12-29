@@ -1155,3 +1155,44 @@ def test_rejects_negative_price_and_wrong_proceeds_sign() -> None:
     joined = "\n".join(stmt.warnings)
     assert joined.count("reported proceeds do not match -quantity × price") == 2
     assert "non-positive trade price" in joined
+
+
+def test_cancelled_order_does_not_suppress_valid_fill_and_month_date_parses() -> None:
+    rows = [
+        ["Statement", "Header", "Field Name", "Field Value"],
+        ["Statement", "Data", "BrokerName", "Interactive Brokers LLC"],
+        ["Statement", "Data", "Title", "Activity Statement"],
+        ["Statement", "Data", "Period", "January 1, 2026 - December 31, 2026"],
+        ["Account Information", "Header", "Field Name", "Field Value"],
+        ["Account Information", "Data", "Account", ACCOUNT_ID],
+        [
+            "Trades",
+            "Header",
+            "DataDiscriminator",
+            "Asset Category",
+            "Currency",
+            "Symbol",
+            "Date/Time",
+            "Quantity",
+            "T. Price",
+            "Proceeds",
+            "Comm/Fee",
+            "Code",
+        ],
+        # Cancelled Order (O;Ca) must NOT suppress a valid Trade fill on the same key.
+        ["Trades", "Data", "Order", "Stocks", "USD", "ACME", "2026-02-10, 09:30:00", "5", "100.00", "-500.00", "-1.00", "O;Ca"],
+        ["Trades", "Data", "Trade", "Stocks", "USD", "ACME", "2026-02-10, 10:00:00", "5", "100.00", "-500.00", "-1.00", "O"],
+        # Month-name date with comma and time, and month-name date without time.
+        ["Trades", "Data", "Order", "Stocks", "USD", "BETA", "February 11, 2026, 14:15:00", "2", "50.00", "-100.00", "-1.00", "O"],
+        ["Trades", "Data", "Order", "Stocks", "USD", "GAMMA", "February 12, 2026", "1", "80.00", "-80.00", "-1.00", "O"],
+    ]
+    raw = _csv_bytes(rows)
+    stmt = parse(detect(raw, "edges_extra.csv"), raw, "edges_extra.csv")
+    by_key = {e.instrument_key: e for e in stmt.events if e.event_type == "BUY"}
+    assert set(by_key) == {"EQUITY:ACME", "EQUITY:BETA", "EQUITY:GAMMA"}
+    assert by_key["EQUITY:ACME"].quantity == Decimal("5")
+    assert by_key["EQUITY:BETA"].trade_date == date(2026, 2, 11)
+    assert by_key["EQUITY:BETA"].detail["order_execution_time"] == "2026-02-11T14:15:00"
+    assert by_key["EQUITY:GAMMA"].trade_date == date(2026, 2, 12)
+    assert "order_execution_time" not in by_key["EQUITY:GAMMA"].detail
+    assert any("cancelled trade (Ca)" in w for w in stmt.warnings)
