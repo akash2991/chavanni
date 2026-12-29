@@ -2006,5 +2006,5 @@ def test_fractional_units_preserve_precision_across_holdings_lots_and_events(
     mcp_events = mcp_call(cfg, "list_events", {})
     assert mcp_holdings["rows"][0]["units"] == "2.12345678"
     assert mcp_lots["rows"][0]["remaining_units"] == "2.12345678"
-    assert mcp_events["rows"][0]["quantity"] == "2.12345678"
+    assert mcp_events["rows"][0]["exact_quantity"] == "2.12345678"
 

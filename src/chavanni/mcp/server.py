@@ -1990,7 +1990,7 @@ def create_ext_read_service(
                     "instrument_kind": inst.kind,
                     "account_label": format_account_label(acc.institution, acc.external_id, acc.kind),
                     "owner_pan": mask_pan(acc.owner_pan) if acc.owner_pan else None,
-                    "quantity": format_event_decimal(ev.quantity, 4),
+                    "quantity": f"{ev.quantity:.4f}",
                     "price": f"{to_paisa(ev.raw_price):.2f}",
                     "amount": f"{to_paisa(display_raw_amt):.2f}",
                     "fees": f"{to_paisa(ev.raw_fees):.2f}",
