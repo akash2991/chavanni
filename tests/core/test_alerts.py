@@ -896,3 +896,114 @@ def test_an_unreadable_alerts_table_is_an_error_not_zero_alerts(tmp_path, caplog
     assert has_due_alert_deliveries(conn) is False
     assert "waiting alert deliveries" in caplog.text
     conn.close()
+
+
+def test_webhook_save_validates_literal_ip_targets_without_dns(tmp_path, monkeypatch):
+    cfg, conn = _make_cfg(tmp_path)
+    try:
+        # Save-time validation must never perform DNS lookups.
+        monkeypatch.setattr(
+            "chavanni.core.egress.socket.getaddrinfo",
+            lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("DNS called on save")),
+        )
+
+        # Always-refused literal IPs (IMDS, IPv6 IMDS, IPv4-mapped IMDS, link-local, unspecified,
+        # non-canonical shorthand) are rejected even when allow_local_address=True.
+        for bad_url in (
+            "https://169.254.169.254/latest/meta-data/",
+            "https://[fd00:ec2::254]/latest/meta-data/",
+            "https://[::ffff:169.254.169.254]/hook",
+            "https://[fe80::1]/hook",
+            "https://0.0.0.0/hook",
+            "https://0xa9fea9fe/hook",
+        ):
+            with pytest.raises(AlertValidationError):
+                save_webhook_config(
+                    conn,
+                    cfg,
+                    {
+                        "enabled": True,
+                        "preset": "custom",
+                        "min_severity": "info",
+                        "custom_url": bad_url,
+                        "allow_local_address": True,
+                    },
+                )
+
+        # Local literal IPs are rejected when allow_local_address=False.
+        for local_url in (
+            "https://127.0.0.1:9001/hook",
+            "https://[::1]:9001/hook",
+            "https://127.1/hook",
+            "https://[::ffff:127.0.0.1]/hook",
+            "https://192.168.1.50/hook",  # privacy-scan: allow
+        ):
+            with pytest.raises(AlertValidationError, match="Allow local address"):
+                save_webhook_config(
+                    conn,
+                    cfg,
+                    {
+                        "enabled": True,
+                        "preset": "custom",
+                        "min_severity": "info",
+                        "custom_url": local_url,
+                        "allow_local_address": False,
+                    },
+                )
+
+        # Local literal IP succeeds when allow_local_address=True.
+        saved = save_webhook_config(
+            conn,
+            cfg,
+            {
+                "enabled": True,
+                "preset": "custom",
+                "min_severity": "info",
+                "custom_url": "https://127.0.0.1:9001/hook",
+                "allow_local_address": True,
+            },
+        )
+        assert saved["allow_local_address"] is True
+
+        # Turning allow_local_address off while keeping an enabled local literal IP is rejected.
+        with pytest.raises(AlertValidationError, match="Allow local address"):
+            save_webhook_config(
+                conn,
+                cfg,
+                {
+                    "enabled": True,
+                    "preset": "custom",
+                    "min_severity": "info",
+                    "allow_local_address": False,
+                },
+            )
+
+        # Disabling the webhook while turning allow_local_address off still works.
+        disabled = save_webhook_config(
+            conn,
+            cfg,
+            {
+                "enabled": False,
+                "preset": "custom",
+                "min_severity": "info",
+                "allow_local_address": False,
+            },
+        )
+        assert disabled["enabled"] is False
+        assert disabled["allow_local_address"] is False
+
+        # Hostnames are accepted without DNS resolution at save time.
+        host_dto = save_webhook_config(
+            conn,
+            cfg,
+            {
+                "enabled": True,
+                "preset": "custom",
+                "min_severity": "info",
+                "custom_url": "https://hooks.example.test/alerts",
+                "allow_local_address": False,
+            },
+        )
+        assert host_dto["enabled"] is True
+    finally:
+        conn.close()

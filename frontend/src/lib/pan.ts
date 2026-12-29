@@ -22,7 +22,7 @@ export function setKnownPans(pans: Array<string | null | undefined>): void {
 
 /** `ABCDE1234F` → `••••••234F`. */
 export function maskPan(pan: string | null | undefined): string {
-  const clean = (pan || "").trim();
+  const clean = (pan || "").trim().toUpperCase();
   if (clean.length <= 4) return "••••";
   return `••••••${clean.slice(-4)}`;
 }

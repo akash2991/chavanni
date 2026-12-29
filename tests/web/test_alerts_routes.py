@@ -156,6 +156,117 @@ def test_webhook_422_strips_secret_inputs_and_ctx(tmp_path):
         assert "ctx" not in item
 
 
+def test_sensitive_endpoints_422_strip_input_and_ctx(tmp_path):
+    client, _cfg = _make_client(tmp_path)
+    cases = [
+        (
+            "POST",
+            "/api/settings/secrets",
+            {"json": {"value": "SUPER-SECRET-VALUE-999"}},
+            "SUPER-SECRET-VALUE-999",
+        ),
+        (
+            "POST",
+            "/api/auth/recovery/login",
+            {"json": {"recovery_key": ["MY-SECRET-RECOVERY-KEY"]}},
+            "MY-SECRET-RECOVERY-KEY",
+        ),
+        (
+            "POST",
+            "/api/auth/sign-in-link",
+            {"json": {"code": ["MY-SECRET-SIGNIN-CODE"]}},
+            "MY-SECRET-SIGNIN-CODE",
+        ),
+        (
+            "POST",
+            "/api/auth/register/options",
+            {"json": {"bootstrap_token": ["MY-SECRET-BOOTSTRAP-TOKEN"]}},
+            "MY-SECRET-BOOTSTRAP-TOKEN",
+        ),
+        (
+            "POST",
+            "/api/backup/restore/upload",
+            {"data": {"passphrase": "MY-SECRET-BACKUP-PASSPHRASE"}},
+            "MY-SECRET-BACKUP-PASSPHRASE",
+        ),
+    ]
+    for method, path, kwargs, secret in cases:
+        resp = client.request(method, path, **kwargs)
+        assert resp.status_code == 422, (path, resp.status_code, resp.text)
+        assert secret not in resp.text, (path, resp.text)
+        detail = resp.json()["detail"]
+        assert isinstance(detail, list) and detail
+        for item in detail:
+            assert "input" not in item, (path, item)
+            assert "ctx" not in item, (path, item)
+
+
+def test_put_webhook_rejects_disallowed_literal_ips_on_save(tmp_path):
+    client, _cfg = _make_client(tmp_path)
+    disallowed_payloads = [
+        {
+            "enabled": True,
+            "preset": "custom",
+            "min_severity": "info",
+            "allow_local_address": True,
+            "custom_url": "https://169.254.169.254/latest/meta-data/?tok=DO_NOT_ECHO_IMDS",
+        },
+        {
+            "enabled": True,
+            "preset": "custom",
+            "min_severity": "info",
+            "allow_local_address": True,
+            "custom_url": "https://[fd00:ec2::254]/latest/meta-data/?tok=DO_NOT_ECHO_V6",
+        },
+        {
+            "enabled": True,
+            "preset": "custom",
+            "min_severity": "info",
+            "allow_local_address": True,
+            "custom_url": "https://[::ffff:169.254.169.254]/hook?tok=DO_NOT_ECHO_MAPPED",
+        },
+        {
+            "enabled": True,
+            "preset": "custom",
+            "min_severity": "info",
+            "allow_local_address": False,
+            "custom_url": "https://127.0.0.1:9001/hook?tok=DO_NOT_ECHO_LOOPBACK",
+        },
+        {
+            "enabled": True,
+            "preset": "custom",
+            "min_severity": "info",
+            "allow_local_address": False,
+            "custom_url": "https://[::1]:9001/hook?tok=DO_NOT_ECHO_V6LOOP",
+        },
+        {
+            "enabled": True,
+            "preset": "ntfy",
+            "min_severity": "info",
+            "allow_local_address": True,
+            "server_url": "https://169.254.169.254",
+            "ntfy_topic": "my-alerts",
+        },
+        {
+            "enabled": True,
+            "preset": "ntfy",
+            "min_severity": "info",
+            "allow_local_address": False,
+            "server_url": "https://127.0.0.1:8443",
+            "ntfy_topic": "my-alerts",
+        },
+    ]
+    for payload in disallowed_payloads:
+        resp = client.put("/api/alerts/webhook", json=payload)
+        assert resp.status_code == 400, (payload, resp.status_code, resp.text)
+        assert "DO_NOT_ECHO_" not in resp.text
+
+    # Nothing disallowed was persisted.
+    cfg_dto = client.get("/api/alerts/webhook").json()
+    assert cfg_dto["enabled"] is False
+    assert cfg_dto["has_custom_url"] is False
+
+
 def test_sample_mode_allows_local_run_but_refuses_webhook_routes(tmp_path):
     client, _cfg = _make_client(tmp_path, sample_mode=True)
     assert client.post("/api/alerts/run").status_code == 200

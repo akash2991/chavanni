@@ -219,4 +219,23 @@ describe("DataHealthPage", () => {
     expect(screen.getByText("₹4.55 Cr").getAttribute("title")).toBe("₹4,54,90,085");
     expect(screen.getByText("₹39,64,270.20").getAttribute("title")).toBeNull();
   });
+
+  it("displays the member label alongside the six-bullet masked PAN scope", () => {
+    const scoped: DataHealthResponse = {
+      ...dataWith("cost_unknown", "Cost unknown", 1),
+      scope: "Aarav (Primary) · ••••••234F",
+      pan_id: "p123456789012",
+    };
+
+    render(
+      <DataHealthPage
+        data={scoped}
+        privacy={false}
+        accounts={[]}
+        onNavigate={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("Aarav (Primary) · ••••••234F")).toBeTruthy();
+  });
 });

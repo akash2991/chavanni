@@ -121,6 +121,9 @@ def test_risk_note_keys_and_links_use_the_opaque_id(tmp_path: Path) -> None:
         assert not PAN_SHAPE.search(n["note_key"]), n
         assert not PAN_SHAPE.search(n["link_path"]), n
     assert {n["link_path"] for n in headroom} <= {f"/tax?pan_id={pid}" for pid in ids.values()}
+    for n in headroom:
+        assert re.search(r"PAN ••••••[0-9]{3}[A-Z]", n["body"]), n
+        assert not re.search(r"PAN ••••[0-9]{3}[A-Z]", n["body"]), n
 
     # Dismissing a note puts only the opaque key in the URL, and it stays dismissed.
     key = headroom[0]["note_key"]
