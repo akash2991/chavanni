@@ -469,6 +469,8 @@ def _unverified_figures(ledger: Ledger, gains: GainsReport, income: IncomeReport
             for reason in qrow.reasons
             if reason_spec(reason.code).state == "estimated"
         ]
+        if row.foreign is not None and row.foreign.warning:
+            labels.append("check employer value")
         if not labels and row.rule_evidence == "unverified":
             labels.append("tax reading not verified")
         if not labels and row.unsupported:
@@ -1537,6 +1539,11 @@ def _lookup_text(fx: FxRateLookup | None, missing_for: date | None) -> list[obje
     return _fx_text(fx.rate, fx.as_of, fx.requested_date)
 
 
+def _row_rule_note(row: RealizedGainRow) -> str:
+    warning = row.foreign.warning if row.foreign is not None else None
+    return " ".join(filter(None, (row.rule_note, warning)))
+
+
 def _build_foreign_sales_csv(gains: GainsReport, complete: bool, missing_count: int) -> str:
     header = [
         "PAN",
@@ -1614,7 +1621,7 @@ def _build_foreign_sales_csv(gains: GainsReport, complete: bool, missing_count: 
                 _text(f.other_term or ""),
                 _text(f.other_note or ""),
                 _text(_evidence_text(r.rule_evidence)),
-                _text(r.rule_note or ""),
+                _text(_row_rule_note(r)),
             ]
         )
     other = gains.other_method
@@ -1630,6 +1637,13 @@ def _build_foreign_sales_csv(gains: GainsReport, complete: bool, missing_count: 
             total[other_at + 1] = term
             total[header.index("Evidence")] = "Not verified"
             rows.append(total)
+    warning_comments = list(
+        dict.fromkeys(
+            f"Warning ({r.instrument_name} sold on {r.sell_date.isoformat()}): {r.foreign.warning}"
+            for r in gains.rows
+            if r.foreign is not None and r.foreign.warning
+        )
+    )
     return _csv_text(
         header,
         rows,
@@ -1640,6 +1654,7 @@ def _build_foreign_sales_csv(gains: GainsReport, complete: bool, missing_count: 
         extra_comments=[
             FOREIGN_TAX_DISCLAIMER,
             *([f"Other method totals: {other.note_naming_sales}"] if other and other.note else []),
+            *warning_comments,
         ],
     )
 
@@ -2009,7 +2024,7 @@ def _foreign_summary_body(
                         r.term,
                         "—" if r.foreign.other_gain is None else _html_money(r.foreign.other_gain),
                         r.foreign.other_term or "—",
-                        " ".join(filter(None, (r.rule_note, r.foreign.other_note))),
+                        " ".join(filter(None, (_row_rule_note(r), r.foreign.other_note))),
                     ]
                     for r in sales
                     if r.foreign is not None
@@ -3290,7 +3305,7 @@ def _build_capital_gains_csv_with_status(
                 _text(r.rule_version),
                 _text("; ".join(r.rule_ids)),
                 _text(r.rule_evidence or ""),
-                _text(r.rule_note or ""),
+                _text(_row_rule_note(r)),
                 _text(r.cost_source),
                 _text(" | ".join(r.assumptions)),
                 _text(_rule_explanation(r.rule_ids, gains.fy)),

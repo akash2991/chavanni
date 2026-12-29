@@ -3025,10 +3025,10 @@ def export_schedule_112a_csv(report: GainsReport, *, for_pack: bool = False) -> 
     unknown_cell = "unknown" if for_pack else ""
 
     def _money_cell(value: Decimal) -> str:
-        return f"{to_paisa(value):.2f}" if for_pack else f"{value:.2f}"
+        return f"{to_paisa(value):.2f}"
 
     def _name_cell(value: str) -> str:
-        return _csv_safe(mask_pans_in_text(value) if for_pack else value)
+        return _csv_safe(mask_pans_in_text(value))
 
     def _fmv_cell(value: Decimal | None, acq_date: date | None, split_date: date | None) -> str:
         if value is not None:

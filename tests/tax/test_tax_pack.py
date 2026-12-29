@@ -1530,3 +1530,172 @@ const { chromium } = require('@playwright/test');
             assert header in all_text, header
     finally:
         world.conn.close()
+
+
+def test_standalone_schedule_112a_csv_matches_tax_pack_rounding_and_pan_masking(
+    tmp_path: Path,
+) -> None:
+    from chavanni.core.pans import pan_ids
+    from chavanni.core.tax.gains import (
+        GainsReport,
+        IncompleteGainRow,
+        RealizedGainRow,
+        export_schedule_112a_csv,
+    )
+    from tests.support.corporate_action_world import PAN_A as WORLD_PAN
+    from tests.support.corporate_action_world import World
+
+    # 1. Direct export_schedule_112a_csv: half-paisa ROUND_HALF_UP and PAN masking in names.
+    complete_row = RealizedGainRow(
+        sell_event_id=10,
+        lot_id=1,
+        account_id=1,
+        account_label="Zerodha · Z1",
+        instrument_id=1,
+        instrument_name="Alpha FGHIJ5678K Equity Ltd",
+        isin="INE000A01091",
+        kind="equity",
+        scheme_basis="listed_equity",
+        acq_date=date(2017, 1, 10),
+        sell_date=date(2025, 6, 10),
+        holding_days=3073,
+        holding_from=date(2017, 1, 10),
+        units=Decimal("1"),
+        actual_cost=Decimal("100.005"),
+        fmv_2018_total=Decimal("120.005"),
+        grandfathered=True,
+        cost_of_acquisition=Decimal("120.005"),
+        sale_consideration=Decimal("200.005"),
+        transfer_expenses=Decimal("10.005"),
+        stt=Decimal("0"),
+        gain=Decimal("70.005"),
+        term="LTCG",
+        section="112A",
+        tax_rate_pct=Decimal("12.5"),
+        rule_version="2026.1",
+        bonus_stripping_cost_adjustment=Decimal("2.005"),
+        bonus_stripping_loss_ignored=Decimal("4.005"),
+        bonus_stripping_unallocated_loss=Decimal("6.005"),
+    )
+    incomplete_row = IncompleteGainRow(
+        sell_event_id=11,
+        lot_id=2,
+        account_id=1,
+        account_label="Zerodha · Z1",
+        instrument_id=2,
+        instrument_name="Beta PQRST6789K Equity Ltd",
+        isin="INE000A01092",
+        kind="equity",
+        scheme_basis="listed_equity",
+        acq_date=None,
+        sell_date=date(2025, 6, 12),
+        holding_days=None,
+        units=Decimal("1"),
+        actual_cost=Decimal("80.005"),
+        sale_consideration=Decimal("140.005"),
+        transfer_expenses=Decimal("0.005"),
+        stt=Decimal("0"),
+        term=None,
+        section="112A",
+        possibly_112a=True,
+        reasons=("purchase_date_unknown",),
+        note=None,
+    )
+    report = GainsReport(
+        fy="2025-26",
+        pan=PAN_A,
+        rows=[complete_row],
+        stcg_111a_gain=Decimal("0"),
+        stcg_slab_gain=Decimal("0"),
+        ltcg_112a_gain=Decimal("70.01"),
+        ltcg_112_gain=Decimal("0"),
+        exempt_gain=Decimal("0"),
+        ltcg_112a_exemption_limit=Decimal("125000"),
+        ltcg_112a_exemption_used=Decimal("70.01"),
+        ltcg_112a_taxable=Decimal("0"),
+        ltcg_112a_headroom=Decimal("124929.99"),
+        estimated_stcg_111a_tax=Decimal("0"),
+        estimated_ltcg_112a_tax=Decimal("0"),
+        estimated_ltcg_112_tax=Decimal("0"),
+        incomplete_rows=[incomplete_row],
+        excluded_sales_count=1,
+    )
+
+    standalone_csv = export_schedule_112a_csv(report, for_pack=False)
+    pack_csv = export_schedule_112a_csv(report, for_pack=True)
+    _, standalone_rows = _csv_parts(standalone_csv)
+    _, pack_rows = _csv_parts(pack_csv)
+    assert len(standalone_rows) == len(pack_rows) == 2
+
+    # PAN-shaped strings in instrument names must be masked in standalone CSV too.
+    assert "FGHIJ5678K" not in standalone_csv
+    assert "PQRST6789K" not in standalone_csv
+    assert standalone_rows[0]["Name of Share/Unit"] == pack_rows[0]["Name of Share/Unit"]
+    assert standalone_rows[1]["Name of Share/Unit"] == pack_rows[1]["Name of Share/Unit"]
+    assert standalone_rows[0]["Name of Share/Unit"] == "Alpha ******678K Equity Ltd"
+    assert standalone_rows[1]["Name of Share/Unit"] == "Beta ******789K Equity Ltd"
+
+    # Monetary cells must use to_paisa() (ROUND_HALF_UP), matching Tax Pack.
+    money_cols = (
+        "Full Value of Consideration",
+        "Cost of Acquisition (without indexation)",
+        "Cost of Acquisition (Actual)",
+        "FMV on 31-Jan-2018 (Total)",
+        "Expenditure Wholly & Exclusively",
+        "Total Deductions",
+        "Balance (Capital Gain)",
+        "Bonus Stripping Cost Adjustment",
+        "Bonus Stripping Loss Ignored",
+        "Bonus Stripping Unallocated Loss",
+    )
+    for col in money_cols:
+        assert standalone_rows[0][col] == pack_rows[0][col], col
+    assert standalone_rows[0]["Full Value of Consideration"] == "200.01"
+    assert standalone_rows[0]["Cost of Acquisition (Actual)"] == "100.01"
+    assert standalone_rows[0]["Cost of Acquisition (without indexation)"] == "120.01"
+    assert standalone_rows[0]["FMV on 31-Jan-2018 (Total)"] == "120.01"
+    assert standalone_rows[0]["Expenditure Wholly & Exclusively"] == "10.01"
+    assert standalone_rows[0]["Total Deductions"] == "130.01"
+    assert standalone_rows[0]["Balance (Capital Gain)"] == "70.01"
+    assert standalone_rows[0]["Bonus Stripping Cost Adjustment"] == "2.01"
+    assert standalone_rows[0]["Bonus Stripping Loss Ignored"] == "4.01"
+    assert standalone_rows[0]["Bonus Stripping Unallocated Loss"] == "6.01"
+    assert standalone_rows[1]["Full Value of Consideration"] == "140.01"
+    assert standalone_rows[1]["Cost of Acquisition (Actual)"] == "80.01"
+    assert standalone_rows[1]["Expenditure Wholly & Exclusively"] == "0.01"
+
+    # 2. Web route parity: /api/gains/schedule-112a.csv also masks spaced family PANs like Tax Pack.
+    world = World(tmp_path)
+    try:
+        with write_tx(world.conn):
+            world.conn.execute(
+                "INSERT INTO pans (pan, label, is_primary, created_at) "
+                "VALUES (?, 'Spouse', 0, '2020-01-01')",
+                (PAN_B,),
+            )
+        inst = world.instrument(
+            kind="equity",
+            name="Gamma FGHIJ 5678 K Holdings Ltd",
+            isin="INE000A01093",
+        )
+        world.buy(world.acc_a, inst, "2023-05-01", "10", "1000")
+        world.sell(world.acc_a, inst, "2025-06-01", "10", "2500")
+        sess = create_session(world.conn, scope="full")
+        pid = pan_ids(world.conn)[WORLD_PAN]
+        client = TestClient(create_app(world.cfg), base_url="https://localhost")
+        client.cookies.set(session_cookie_name(world.cfg), sess.session_id)
+
+        api_csv = client.get(f"/api/gains/schedule-112a.csv?fy=2025-26&pan_id={pid}")
+        assert api_csv.status_code == 200, api_csv.text
+        pack_resp = client.get(f"/api/tax-pack.zip?fy=2025-26&pan_id={pid}")
+        assert pack_resp.status_code == 200, pack_resp.text
+        pack_112a = _open_zip(pack_resp.content).read("schedule_112a.csv").decode("utf-8")
+
+        assert "FGHIJ 5678 K" not in api_csv.text
+        assert "FGHIJ5678K" not in api_csv.text
+        _, api_rows = _csv_parts(api_csv.text)
+        _, zf_rows = _csv_parts(pack_112a)
+        assert api_rows[0]["Name of Share/Unit"] == zf_rows[0]["Name of Share/Unit"]
+        assert api_rows[0]["Name of Share/Unit"] == "Gamma ******678K Holdings Ltd"
+    finally:
+        world.conn.close()

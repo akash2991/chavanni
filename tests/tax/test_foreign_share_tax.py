@@ -566,6 +566,41 @@ def test_discount_entered_as_the_employers_value_is_questioned(book: Book) -> No
     assert "not the discount alone" in row.foreign.warning
 
 
+def test_pack_surfaces_espp_below_price_paid_employer_value_warning(book: Book) -> None:
+    import html as html_mod
+
+    detail = {
+        "plan_type": "ESPP",
+        "purchase_date_fmv": "100",
+        "purchase_price": "85",
+        "employer_tax_inr_per_share": "1293",
+    }
+    _employee_sale(book, "BUY", "85", detail)
+    [row] = book.gains().rows
+    assert row.foreign is not None and row.foreign.warning is not None
+    warning = row.foreign.warning
+
+    pack = book.pack()
+    with zipfile.ZipFile(io.BytesIO(pack.zip_bytes)) as zf:
+        foreign_csv = zf.read("foreign_sales.csv").decode("utf-8")
+        summary_html = zf.read("summary.html").decode("utf-8")
+
+    sale_rows = [r for r in _csv_rows(pack, "foreign_sales.csv") if r["Row Type"] == "sale"]
+    assert len(sale_rows) == 1
+    assert warning in sale_rows[0]["Note"]
+    assert row.rule_note is not None and row.rule_note in sale_rows[0]["Note"]
+    comment_lines = [line for line in foreign_csv.splitlines() if line.startswith("# ")]
+    assert any(warning in line for line in comment_lines), comment_lines
+
+    cap_rows = _csv_rows(pack, "capital_gains.csv")
+    assert len(cap_rows) == 1
+    assert warning in cap_rows[0]["Rule Note"]
+
+    assert html_mod.escape(warning, quote=True) in summary_html
+    assert any("check employer value" in item for item in pack.unverified)
+    assert "check employer value" in summary_html
+
+
 def test_employers_value_needs_no_rate_unless_there_are_fees(book: Book) -> None:
     """The lot is older than every bundled rate, so any use of a rate would leave it out."""
     detail = {"rsu_vest_key": "v1", "vested_shares": "10", "employer_tax_inr_per_share": "3000"}
