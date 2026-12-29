@@ -146,6 +146,7 @@ describe("DataHealthPage", () => {
       <DataHealthPage
         data={dataWith("listing_not_known", "Listing not known", 7)}
         privacy={false}
+        accounts={[]}
         onNavigate={vi.fn()}
       />
     );
@@ -168,6 +169,7 @@ describe("DataHealthPage", () => {
       <DataHealthPage
         data={dataWith("price_missing", "Price missing", 7)}
         privacy={false}
+        accounts={[]}
         onNavigate={vi.fn()}
       />
     );
@@ -177,5 +179,63 @@ describe("DataHealthPage", () => {
     expect(screen.getByText("Share 7")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show fewer" }));
     expect(screen.queryByText("Share 7")).toBeNull();
+  });
+
+  it("compacts the completeness summary while keeping issue rows exact", () => {
+    const base = dataWith("cost_unknown", "Cost unknown", 1);
+    const populated: DataHealthResponse = {
+      ...base,
+      summary: {
+        ...base.summary,
+        holdings_count: 28,
+        priced_holdings_count: 28,
+        complete_holdings_count: 25,
+        unpriced_count: 0,
+        priced_value: "45490085.20",
+        complete_value: "41525815.00",
+        complete_pct: "91.3",
+      },
+      items: [
+        {
+          ...base.items![0]!,
+          category: "cost",
+          state: "incomplete",
+          value: "3964270.20",
+          value_unknown: false,
+        },
+      ],
+    };
+
+    render(
+      <DataHealthPage
+        data={populated}
+        privacy={false}
+        accounts={[]}
+        onNavigate={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("₹4.15 Cr").getAttribute("title")).toBe("₹4,15,25,815");
+    expect(screen.getByText("₹4.55 Cr").getAttribute("title")).toBe("₹4,54,90,085");
+    expect(screen.getByText("₹39,64,270.20").getAttribute("title")).toBeNull();
+  });
+
+  it("displays the member label alongside the six-bullet masked PAN scope", () => {
+    const scoped: DataHealthResponse = {
+      ...dataWith("cost_unknown", "Cost unknown", 1),
+      scope: "Aarav (Primary) · ••••••234F",
+      pan_id: "p123456789012",
+    };
+
+    render(
+      <DataHealthPage
+        data={scoped}
+        privacy={false}
+        accounts={[]}
+        onNavigate={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("Aarav (Primary) · ••••••234F")).toBeTruthy();
   });
 });

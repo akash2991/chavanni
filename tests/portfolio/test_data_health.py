@@ -22,6 +22,7 @@ from chavanni.core.db import restore as restore_mod
 from chavanni.core.db.backup import write_checked_backup
 from chavanni.core.db.connect import write_tx
 from chavanni.core.ledger import quality as quality_mod
+from chavanni.core.ledger.engine import load_ledger
 from chavanni.core.ledger.quality import (
     ReasonSpec,
     build_quality,
@@ -868,12 +869,14 @@ def test_pan_bucket_and_as_of_scopes_and_mcp_parity(tmp_path: Path) -> None:
         stocks = client.get("/api/data-health?bucket=stocks").json()
         assert held_subjects(stocks) == {"Equity A", "Equity B"}
         a = client.get(f"/api/data-health?pan_id={_pid(conn, PAN_A)}").json()
+        assert a["scope"] == f"Person A · ••••••{PAN_A[-4:]}"
         assert held_subjects(a) == {"Equity A", "Fund A"}
         assert all(f"pan_id={_pid(conn, PAN_A)}" in (i["link_path"] or "") for i in a["items"] if i["link_path"])
         # Web and MCP return the same content for the same scope.
         mcp_a = _mcp(cfg, "get_data_health", {"pan": PAN_A, "bucket": "stocks"})
         web_a_stocks = client.get(f"/api/data-health?pan_id={_pid(conn, PAN_A)}&bucket=stocks").json()
         assert mcp_a == _shared(web_a_stocks)
+        assert web_a_stocks["scope"] == f"Person A · ••••••{PAN_A[-4:]}"
         # How old the imports are belongs to the whole family, so it is what Summary shows.
         assert web_a_stocks["freshness_chips"]
         assert web_a_stocks["freshness_chips"] == client.get("/api/overview").json()["freshness_chips"]
@@ -1576,4 +1579,38 @@ def test_staleness_precedence_maps_config_and_saved_settings(tmp_path: Path) -> 
     assert limits2["zerodha_tradebook"] == limits2["cdsl_dpc9"] == 60
     assert limits2["chavanni_csv"] == 7
     assert limits2["mf_portfolios"] == 20
+    conn.close()
+
+
+@pytest.mark.parametrize(
+    ("label", "expected"),
+    [
+        ("Aarav (Primary)", "Aarav (Primary) · ••••••234F"),
+        ("", "••••••234F"),
+        ("ABCDE1234F", "••••••234F"),
+        ("ABCDE.1234.F", "••••••234F"),
+        ("ABCDE 1234F", "••••••234F"),
+        ("ABCDE%31234F", "••••••234F"),
+        ("ABCDE%2531234F", "••••••234F"),
+        ("Joint ABCDE1234F", "Joint ••••••234F"),
+        ("Joint ABCDE.1234.F", "Joint ••••••234F"),
+        ("Joint FGHIJ5678K", "Joint ••••••678K · ••••••234F"),
+        ("Joint FGHIJ-5678-K", "Joint ••••••678K · ••••••234F"),
+        ("Token chv_xxABCDE1234Fsuffix99", "Token chv_*** · ••••••234F"),
+    ],
+)
+def test_data_health_scope_formats_member_label_and_masked_pan(
+    tmp_path: Path, label: str, expected: str
+) -> None:
+    cfg, conn = _setup(tmp_path)
+    pan = "ABCDE1234F"
+    other_pan = "FGHIJ5678K"
+    _pan(conn, pan, label, primary=True)
+    _pan(conn, other_pan, "Meera (Spouse)")
+    health = data_health_mod.build_data_health(load_ledger(conn), conn, cfg, pan=pan)
+    assert health["scope"] == expected
+    assert pan not in health["scope"]
+    assert other_pan not in health["scope"]
+    assert "suffix99" not in health["scope"]
+    assert "******" not in health["scope"]
     conn.close()

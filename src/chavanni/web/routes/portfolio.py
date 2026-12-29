@@ -6,9 +6,13 @@ import contextlib
 import dataclasses
 import json
 import re
+import secrets
 import sqlite3
+import threading
+from collections import OrderedDict
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 from fastapi import (
     APIRouter,
@@ -23,6 +27,16 @@ from chavanni.core.analytics.overview import compute_overview, freshness_chips
 from chavanni.core.analytics.returns import (
     portfolio_totals,
     returns_left_out,
+)
+from chavanni.core.change_sets import (
+    ChangeSetStaleError,
+    ChangeSetUndoBlockedError,
+    ChangeSetValidationError,
+    _shortfalls_signature,
+    apply_change_set,
+    build_bulk_edit_operations,
+    preview_change_set,
+    undo_change_set,
 )
 from chavanni.core.clock import today_ist
 from chavanni.core.db.connect import write_tx
@@ -153,6 +167,7 @@ from chavanni.web.presenters import (
     overview_response,
 )
 from chavanni.web.routes.common import (
+    DataContextDep,
     DbDep,
     get_config,
     get_ledger_cache,
@@ -164,6 +179,13 @@ from chavanni.web.schemas import (
     BonusCreditPrefillDto,
     BulkDeleteEventsRequest,
     BulkDeleteEventsResponse,
+    BulkEditEventsPreviewRequest,
+    BulkEditEventsPreviewResponse,
+    BulkEditEventsRequest,
+    BulkEditEventsResponse,
+    BulkEditExpectedDto,
+    BulkEditUndoRequest,
+    BulkEditUndoResponse,
     CorporateActionDto,
     CorporateActionPreviewRequest,
     CorporateActionPreviewResponse,
@@ -814,8 +836,8 @@ def get_holding_detail(
                     isin=h.isin,
                     kind=h.kind,
                     event_type=lot.event_type,
-                    original_units=f"{lot.original_units:.4f}",
-                    remaining_units=f"{lot.remaining_units:.4f}",
+                    original_units=format_event_decimal(lot.original_units, 4),
+                    remaining_units=format_event_decimal(lot.remaining_units, 4),
                     **_lot_figures(
                         ledger,
                         lot,
@@ -1206,8 +1228,8 @@ def get_lots(
                     isin=h.isin,
                     kind=h.kind,
                     event_type=lot.event_type,
-                    original_units=f"{lot.original_units:.4f}",
-                    remaining_units=f"{lot.remaining_units:.4f}",
+                    original_units=format_event_decimal(lot.original_units, 4),
+                    remaining_units=format_event_decimal(lot.remaining_units, 4),
                     **_lot_figures(
                         ledger,
                         lot,
@@ -1503,6 +1525,238 @@ def bulk_remove_events(
     else:
         message = None
     return BulkDeleteEventsResponse(reversed_events=cnt, message=message)
+
+
+_MAX_BULK_EDIT_UNDO_ENTRIES = 20
+_BULK_EDIT_UNDO_LOCK = threading.Lock()
+
+
+def _undo_store_map(request: Request) -> dict[tuple[str, int], OrderedDict[str, dict[str, Any]]]:
+    store = getattr(request.app.state, "bulk_edit_undo_store", None)
+    if store is None:
+        store = {}
+        request.app.state.bulk_edit_undo_store = store
+    return store
+
+
+def _store_bulk_edit_undo(
+    request: Request,
+    scope: tuple[str, int],
+    applied_result: dict[str, Any],
+    *,
+    save_key: str | None = None,
+) -> str:
+    token = secrets.token_urlsafe(24)
+    entry = {"applied_result": applied_result, "save_key": save_key}
+    with _BULK_EDIT_UNDO_LOCK:
+        stores = _undo_store_map(request)
+        # Drop stale generation buckets for the same mode after resets or restores.
+        for key in list(stores):
+            if key[0] == scope[0] and key[1] != scope[1]:
+                del stores[key]
+        bucket = stores.setdefault(scope, OrderedDict())
+        bucket[token] = entry
+        bucket.move_to_end(token)
+        while len(bucket) > _MAX_BULK_EDIT_UNDO_ENTRIES:
+            bucket.popitem(last=False)
+    return token
+
+
+def _bulk_edit_undo_entry_for_save_key(
+    request: Request, scope: tuple[str, int], save_key: str
+) -> tuple[str, dict[str, Any]] | None:
+    with _BULK_EDIT_UNDO_LOCK:
+        bucket = _undo_store_map(request).get(scope)
+        if not bucket:
+            return None
+        for token, entry in reversed(bucket.items()):
+            if entry.get("save_key") == save_key:
+                return token, entry
+    return None
+
+
+def _bulk_edit_summary_message(edited: int, unchanged: int, skipped: int) -> str:
+    parts = [f"Updated {edited} transaction{'s' if edited != 1 else ''}"]
+    if unchanged:
+        parts.append(f"{unchanged} already matched")
+    if skipped:
+        parts.append(f"{skipped} skipped")
+    return parts[0] + (f" ({', '.join(parts[1:])})." if len(parts) > 1 else ".")
+
+
+@router.post(
+    "/api/events/bulk-edit/preview",
+    response_model=BulkEditEventsPreviewResponse,
+    tags=["portfolio"],
+)
+def preview_bulk_edit_events(
+    body: BulkEditEventsPreviewRequest,
+    request: Request,
+    conn: DbDep,
+) -> BulkEditEventsPreviewResponse:
+    cfg = get_config(request)
+    require_full_session(request, conn, cfg)
+    changes = body.changes.model_dump(exclude_none=True)
+    try:
+        ops, snapshots = build_bulk_edit_operations(conn, body.event_ids, changes)
+        excluded_set = set(body.excluded_event_ids)
+        excluded_indices = [i for i, eid in enumerate(body.event_ids) if eid in excluded_set]
+        preview = preview_change_set(
+            conn,
+            ops,
+            excluded_indices=excluded_indices,
+            allow_noop=True,
+        )
+    except ChangeSetStaleError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ChangeSetValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return BulkEditEventsPreviewResponse(
+        preview=preview,
+        expected_snapshots={k: BulkEditExpectedDto(**v) for k, v in snapshots.items()},
+    )
+
+
+@router.post(
+    "/api/events/bulk-edit",
+    response_model=BulkEditEventsResponse,
+    tags=["portfolio"],
+)
+def bulk_edit_events(
+    body: BulkEditEventsRequest,
+    request: Request,
+    data_ctx: DataContextDep,
+    conn: DbDep,
+) -> BulkEditEventsResponse:
+    cfg = get_config(request)
+    require_full_session(request, conn, cfg)
+    scope = (data_ctx.mode, data_ctx.generation)
+    try:
+        save_key = clean_save_key(body.save_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    save_fp = (
+        fingerprint_request_body(body, omit={"shortfalls_signature"}) if save_key else None
+    )
+    if save_key:
+        try:
+            prior = find_event_rows(conn, save_key, save_fp or "")
+            if prior:
+                require_event_rows_active(conn, prior)
+                edited_cnt = len(prior)
+                cached = _bulk_edit_undo_entry_for_save_key(request, scope, save_key)
+                if cached is not None:
+                    undo_token, entry = cached
+                    prior_applied = entry["applied_result"]
+                    unchanged_cnt = int(prior_applied.get("unchanged_count", 0))
+                    skipped_cnt = int(prior_applied.get("skipped_count", 0))
+                else:
+                    undo_token = None
+                    unchanged_cnt = 0
+                    skipped_cnt = len(set(body.excluded_event_ids))
+                return BulkEditEventsResponse(
+                    edited_events=edited_cnt,
+                    unchanged_events=unchanged_cnt,
+                    skipped_events=skipped_cnt,
+                    undo_token=undo_token,
+                    message=_bulk_edit_summary_message(edited_cnt, unchanged_cnt, skipped_cnt),
+                )
+        except SaveKeyConflict as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except SaveKeyGone as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    changes = body.changes.model_dump(exclude_none=True)
+    expected_by_id: dict[int, dict[str, Any]] = {}
+    for raw_k, exp_dto in body.expected_snapshots.items():
+        try:
+            expected_by_id[_check_sqlite_id(raw_k)] = exp_dto.model_dump()
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400, detail=f"Invalid expected snapshot key '{raw_k}'."
+            ) from exc
+    try:
+        ops, _ = build_bulk_edit_operations(
+            conn,
+            body.event_ids,
+            changes,
+            expected_by_id=expected_by_id,
+        )
+        excluded_set = set(body.excluded_event_ids)
+        excluded_indices = [i for i, eid in enumerate(body.event_ids) if eid in excluded_set]
+        with write_tx(conn):
+            applied = apply_change_set(
+                conn,
+                ops,
+                excluded_indices=excluded_indices,
+                confirm_shortfall=body.confirm_shortfall,
+                expected_shortfalls_signature=(
+                    (body.shortfalls_signature or "") if body.confirm_shortfall else None
+                ),
+                allow_noop=True,
+                action_source="web_bulk_edit",
+                save_key=save_key,
+                save_fingerprint=save_fp,
+            )
+    except ShortfallRequiredError as exc:
+        detail = exc.detail()
+        detail["shortfalls_signature"] = _shortfalls_signature(detail["shortfalls"])  # type: ignore[arg-type]
+        raise HTTPException(status_code=409, detail=detail) from exc
+    except ChangeSetStaleError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ChangeSetValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    schedule_price_refresh_if_needed(cfg, conn)
+    edited_cnt = int(applied.get("edited_count", 0))
+    unchanged_cnt = int(applied.get("unchanged_count", 0))
+    skipped_cnt = int(applied.get("skipped_count", 0))
+    undo_token = _store_bulk_edit_undo(request, scope, applied, save_key=save_key)
+    return BulkEditEventsResponse(
+        edited_events=edited_cnt,
+        unchanged_events=unchanged_cnt,
+        skipped_events=skipped_cnt,
+        undo_token=undo_token,
+        message=_bulk_edit_summary_message(edited_cnt, unchanged_cnt, skipped_cnt),
+    )
+
+
+@router.post(
+    "/api/events/bulk-edit/undo",
+    response_model=BulkEditUndoResponse,
+    tags=["portfolio"],
+)
+def undo_bulk_edit_events(
+    body: BulkEditUndoRequest,
+    request: Request,
+    data_ctx: DataContextDep,
+    conn: DbDep,
+) -> BulkEditUndoResponse:
+    cfg = get_config(request)
+    require_full_session(request, conn, cfg)
+    scope = (data_ctx.mode, data_ctx.generation)
+    with _BULK_EDIT_UNDO_LOCK:
+        bucket = _undo_store_map(request).get(scope)
+        entry = bucket.get(body.undo_token) if bucket else None
+    if entry is None:
+        raise HTTPException(
+            status_code=404, detail="This bulk edit is no longer available to undo."
+        )
+    try:
+        with write_tx(conn):
+            undone = undo_change_set(conn, entry["applied_result"])
+    except ChangeSetUndoBlockedError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    with _BULK_EDIT_UNDO_LOCK:
+        bucket = _undo_store_map(request).get(scope)
+        if bucket is not None:
+            bucket.pop(body.undo_token, None)
+    schedule_price_refresh_if_needed(cfg, conn)
+    restored = int(undone.get("restored_edits", 0))
+    return BulkEditUndoResponse(
+        restored_edits=restored,
+        message=f"Undid changes to {restored} transaction{'s' if restored != 1 else ''}.",
+    )
 
 
 

@@ -1,26 +1,7 @@
 import React from "react";
+import { formatIndianNumber } from "../../lib/indianFormat";
 
-export function formatIndianNumber(
-  num: number,
-  options: { decimals?: number; compact?: boolean } = {}
-): string {
-  const decimals = options.decimals ?? 0;
-  const abs = Math.abs(num);
-
-  if (options.compact) {
-    if (abs >= 1e7) {
-      return `${(abs / 1e7).toFixed(2)} Cr`;
-    }
-    if (abs >= 1e5) {
-      return `${(abs / 1e5).toFixed(2)} L`;
-    }
-  }
-
-  return abs.toLocaleString("en-IN", {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  });
-}
+export { formatIndianNumber };
 
 export interface MoneyProps {
   value: string | number | null | undefined;
@@ -133,9 +114,14 @@ export const Money: React.FC<MoneyProps> = ({
         minimumFractionDigits: decimals,
         maximumFractionDigits: decimals,
       });
+  const isAbbreviated =
+    compact && isInr && (formatted.endsWith(" L") || formatted.endsWith(" Cr"));
+  const exactTitle = isAbbreviated
+    ? `${signPrefix}${symbol}${formatIndianNumber(num, { decimals, compact: false })}`
+    : undefined;
 
   return (
-    <span className={`${lineClass} ${toneClass} ${className}`}>
+    <span className={`${lineClass} ${toneClass} ${className}`} title={exactTitle}>
       {join(`${arrow}${signPrefix}${symbol}${formatted}`)}
     </span>
   );

@@ -11,7 +11,7 @@ import pytest
 
 from chavanni.core.analytics.lookthrough import effective_stocks, overlap
 from chavanni.core.analytics.returns import xirr
-from chavanni.core.analytics.risk_notes import compute_risk_notes
+from chavanni.core.analytics.risk_notes import _fmt_inr_compact, compute_risk_notes
 from chavanni.core.config import Config
 from chavanni.core.db.connect import connect_rw, write_tx
 from chavanni.core.db.migrate import migrate
@@ -467,3 +467,62 @@ def test_xirr_of_a_sip_with_a_part_redemption_is_fast() -> None:
     assert (loss.rate_pct, loss.multi_root_warning) == (Decimal("-4.5"), False)
     # A page works this out for every holding.
     assert elapsed < 0.5, elapsed
+
+
+def test_fmt_inr_compact_boundaries_and_rounding() -> None:
+    assert _fmt_inr_compact(Decimal("0")) == "₹0"
+    assert _fmt_inr_compact(Decimal("-0.004")) == "₹0"
+    assert _fmt_inr_compact(Decimal("999")) == "₹999"
+    assert _fmt_inr_compact(Decimal("45230.40")) == "₹45,230"
+    assert _fmt_inr_compact(Decimal("45230.50")) == "₹45,231"
+    assert _fmt_inr_compact(Decimal("99999.49")) == "₹99,999"
+    assert _fmt_inr_compact(Decimal("99999.50")) == "₹1.00 L"
+    assert _fmt_inr_compact(Decimal("100000")) == "₹1.00 L"
+    assert _fmt_inr_compact(Decimal("100499.99")) == "₹1.00 L"
+    assert _fmt_inr_compact(Decimal("100500")) == "₹1.01 L"
+    assert _fmt_inr_compact(Decimal("101500")) == "₹1.02 L"
+    assert _fmt_inr_compact(Decimal("125500")) == "₹1.26 L"
+    assert _fmt_inr_compact(Decimal("1250000")) == "₹12.50 L"
+    assert _fmt_inr_compact(Decimal("9999499")) == "₹99.99 L"
+    assert _fmt_inr_compact(Decimal("9999499.99")) == "₹99.99 L"
+    assert _fmt_inr_compact(Decimal("9999500")) == "₹1.00 Cr"
+    assert _fmt_inr_compact(Decimal("9999999")) == "₹1.00 Cr"
+    assert _fmt_inr_compact(Decimal("10049999.99")) == "₹1.00 Cr"
+    assert _fmt_inr_compact(Decimal("10050000")) == "₹1.01 Cr"
+    assert _fmt_inr_compact(Decimal("10150000")) == "₹1.02 Cr"
+    assert _fmt_inr_compact(Decimal("35201215.20")) == "₹3.52 Cr"
+    assert _fmt_inr_compact(Decimal("38369815.20")) == "₹3.84 Cr"
+    assert _fmt_inr_compact(Decimal("-100500")) == "−₹1.01 L"
+    assert _fmt_inr_compact(Decimal("-150000")) == "−₹1.50 L"
+    assert _fmt_inr_compact(Decimal("-9999999")) == "−₹1.00 Cr"
+    assert _fmt_inr_compact(Decimal("-10050000")) == "−₹1.01 Cr"
+    assert _fmt_inr_compact(Decimal("-99999.50")) == "−₹1.00 L"
+    assert _fmt_inr_compact(Decimal("999999999999998000000000000000")).endswith(".00 Cr")
+
+
+def test_xirr_normalizes_zero_return_sign_across_cashflow_shapes() -> None:
+    """Flat 0% returns (including 2-cashflow >= 365 days) emit Decimal('0.0'), never '-0.0'."""
+    two_flow = xirr([
+        (date(2025, 1, 1), Decimal("-10000")),
+        (date(2026, 12, 29), Decimal("10000")),
+    ])
+    assert two_flow.annualised is True
+    assert two_flow.rate_pct == Decimal("0.0")
+    assert str(two_flow.rate_pct) == "0.0"
+    assert not two_flow.rate_pct.is_signed()
+
+    short_tiny_loss = xirr([
+        (date(2026, 1, 1), Decimal("-100000")),
+        (date(2026, 4, 1), Decimal("99999")),
+    ])
+    assert short_tiny_loss.annualised is False
+    assert str(short_tiny_loss.rate_pct) == "0.0"
+    assert not short_tiny_loss.rate_pct.is_signed()
+
+    long_tiny_loss = xirr([
+        (date(2025, 1, 1), Decimal("-100000")),
+        (date(2026, 12, 29), Decimal("99999")),
+    ])
+    assert long_tiny_loss.annualised is True
+    assert str(long_tiny_loss.rate_pct) == "0.0"
+    assert not long_tiny_loss.rate_pct.is_signed()

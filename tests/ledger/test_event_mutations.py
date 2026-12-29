@@ -775,3 +775,447 @@ def test_patch_event_uses_effective_kind_and_allows_legacy_fd_and_custom_edits(
             assert r.status_code == 200, (ev_id, r.text)
             assert r.json()["event_type"] == expected_type
             assert Decimal(r.json()["amount"]) == Decimal(new_amt)
+
+
+def test_bulk_edit_preview_apply_idempotency_and_undo(tmp_path: Path) -> None:
+    cfg, client = _auth_client(tmp_path)
+    hdrs = {"Origin": "https://localhost"}
+    ev1 = _insert_event(
+        cfg,
+        account_kind="demat",
+        inst_kind="equity",
+        name="Alpha Ltd",
+        event_type="BUY",
+        trade_date="2026-04-05",
+        quantity="10",
+        price="100.12345678",
+        amount="1001.23456780",
+        fees="15",
+    )
+    ev2 = _insert_event(
+        cfg,
+        account_kind="demat",
+        inst_kind="equity",
+        name="Beta Ltd",
+        event_type="BUY",
+        trade_date="2026-04-06",
+        quantity="5",
+        price="200",
+        amount="1000",
+        fees="0",
+    )
+    with client:
+        r_prev = client.post(
+            "/api/events/bulk-edit/preview",
+            json={"event_ids": [ev1, ev2], "changes": {"fees": "0"}},
+            headers=hdrs,
+        )
+        assert r_prev.status_code == 200, r_prev.text
+        prev_body = r_prev.json()
+        assert "ABCDE1234F" not in r_prev.text
+        assert prev_body["preview"]["can_apply"] is True
+        statuses = {op["event_id"]: op["status"] for op in prev_body["preview"]["operations"]}
+        assert statuses == {ev1: "ready", ev2: "unchanged"}
+
+        apply_payload = {
+            "event_ids": [ev1, ev2],
+            "changes": {"fees": "0"},
+            "expected_snapshots": prev_body["expected_snapshots"],
+            "save_key": "bulk-fees-test-key-1",
+        }
+        r_apply = client.post("/api/events/bulk-edit", json=apply_payload, headers=hdrs)
+        assert r_apply.status_code == 200, r_apply.text
+        applied = r_apply.json()
+        assert "ABCDE1234F" not in r_apply.text
+        assert applied["edited_events"] == 1
+        assert applied["unchanged_events"] == 1
+        assert applied["undo_token"]
+
+        # Untouched long-decimal price preserved with exact Decimal precision.
+        conn = connect_rw(cfg.db_path)
+        new_row = conn.execute(
+            """
+            SELECT id, price, fees FROM ledger_events
+            WHERE event_type = 'BUY' AND source_kind = 'manual_edit'
+              AND NOT EXISTS (SELECT 1 FROM ledger_events r WHERE r.related_event_id = ledger_events.id)
+            """
+        ).fetchone()
+        review_count = conn.execute("SELECT COUNT(*) FROM review_items").fetchone()[0]
+        conn.close()
+        assert new_row is not None
+        assert Decimal(new_row["price"]) == Decimal("100.12345678")
+        assert Decimal(new_row["fees"]) == Decimal("0")
+        assert review_count == 0
+
+        # Idempotent retry with same save_key returns same result without double-editing.
+        r_retry = client.post("/api/events/bulk-edit", json=apply_payload, headers=hdrs)
+        assert r_retry.status_code == 200, r_retry.text
+        assert r_retry.json()["edited_events"] == 1
+        assert r_retry.json()["undo_token"] == applied["undo_token"]
+
+        # Same save_key with different payload returns 400.
+        r_conflict = client.post(
+            "/api/events/bulk-edit",
+            json={**apply_payload, "changes": {"fees": "5"}},
+            headers=hdrs,
+        )
+        assert r_conflict.status_code == 400
+
+        # Undo restores original row and removes token.
+        r_undo = client.post(
+            "/api/events/bulk-edit/undo",
+            json={"undo_token": applied["undo_token"]},
+            headers=hdrs,
+        )
+        assert r_undo.status_code == 200, r_undo.text
+        assert r_undo.json()["restored_edits"] == 1
+        assert "ABCDE1234F" not in r_undo.text
+
+        # Reusing token returns 404.
+        r_reuse = client.post(
+            "/api/events/bulk-edit/undo",
+            json={"undo_token": applied["undo_token"]},
+            headers=hdrs,
+        )
+        assert r_reuse.status_code == 404
+
+        conn = connect_rw(cfg.db_path)
+        restored = conn.execute(
+            "SELECT fees FROM ledger_events WHERE id = ?", (ev1,)
+        ).fetchone()
+        conn.close()
+        assert Decimal(restored["fees"]) == Decimal("15")
+
+
+def test_bulk_edit_validation_shortfall_and_stale_conflicts(tmp_path: Path) -> None:
+    cfg, client = _auth_client(tmp_path)
+    hdrs = {"Origin": "https://localhost"}
+    buy_id = _insert_event(
+        cfg,
+        account_kind="demat",
+        inst_kind="equity",
+        name="Gamma Ltd",
+        event_type="BUY",
+        trade_date="2026-04-01",
+        quantity="10",
+        price="100",
+        amount="1000",
+        fees="0",
+    )
+    conn = connect_rw(cfg.db_path)
+    acc_id, inst_id = conn.execute(
+        "SELECT account_id, instrument_id FROM ledger_events WHERE id = ?", (buy_id,)
+    ).fetchone()
+    conn.execute(
+        """
+        INSERT INTO ledger_events(
+            account_id, instrument_id, event_type, trade_date,
+            quantity, price, amount, fees, source_kind, detail, dedup_key, created_at
+        ) VALUES (?, ?, 'SELL', '2026-04-02', -10, 110, 1100, 0, 'manual', '{}', 'test-sell-shortfall-1', '2026-01-01')
+        """,
+        (acc_id, inst_id),
+    )
+    conn.commit()
+    conn.close()
+
+    with client:
+        # Disallowed field rejected (extra="forbid" -> 422).
+        r_bad = client.post(
+            "/api/events/bulk-edit/preview",
+            json={"event_ids": [buy_id], "changes": {"quantity": "20"}},
+            headers=hdrs,
+        )
+        assert r_bad.status_code == 422
+
+        # Empty changes rejected.
+        r_empty = client.post(
+            "/api/events/bulk-edit/preview",
+            json={"event_ids": [buy_id], "changes": {}},
+            headers=hdrs,
+        )
+        assert r_empty.status_code == 400
+
+        # >200 rows rejected.
+        r_many = client.post(
+            "/api/events/bulk-edit/preview",
+            json={"event_ids": list(range(1, 202)), "changes": {"fees": "0"}},
+            headers=hdrs,
+        )
+        assert r_many.status_code == 422
+
+        # Shortfall 409 flow: changing BUY -> DIVIDEND leaves SELL unmatched.
+        r_prev = client.post(
+            "/api/events/bulk-edit/preview",
+            json={"event_ids": [buy_id], "changes": {"event_type": "DIVIDEND"}},
+            headers=hdrs,
+        )
+        assert r_prev.status_code == 200, r_prev.text
+        prev = r_prev.json()
+        assert prev["preview"]["requires_shortfall_confirmation"] is True
+        assert prev["preview"]["can_apply"] is False
+        sig = prev["preview"]["shortfalls_signature"]
+        assert sig
+
+        r_unconfirmed = client.post(
+            "/api/events/bulk-edit",
+            json={
+                "event_ids": [buy_id],
+                "changes": {"event_type": "DIVIDEND"},
+                "expected_snapshots": prev["expected_snapshots"],
+            },
+            headers=hdrs,
+        )
+        assert r_unconfirmed.status_code == 409
+        detail = r_unconfirmed.json()["detail"]
+        assert detail["shortfalls"]
+        assert detail["shortfalls_signature"] == sig
+
+        r_bad_sig = client.post(
+            "/api/events/bulk-edit",
+            json={
+                "event_ids": [buy_id],
+                "changes": {"event_type": "DIVIDEND"},
+                "expected_snapshots": prev["expected_snapshots"],
+                "confirm_shortfall": True,
+                "shortfalls_signature": "bad-sig",
+            },
+            headers=hdrs,
+        )
+        assert r_bad_sig.status_code == 409
+
+        # Stale row between preview and apply returns 409.
+        stale_snap = {
+            str(buy_id): {**prev["expected_snapshots"][str(buy_id)], "fees": "99"}
+        }
+        r_stale = client.post(
+            "/api/events/bulk-edit",
+            json={
+                "event_ids": [buy_id],
+                "changes": {"event_type": "DIVIDEND"},
+                "expected_snapshots": stale_snap,
+                "confirm_shortfall": True,
+                "shortfalls_signature": sig,
+            },
+            headers=hdrs,
+        )
+        assert r_stale.status_code == 409
+
+        # Confirming without shortfalls_signature must NOT bypass signature verification.
+        r_missing_sig = client.post(
+            "/api/events/bulk-edit",
+            json={
+                "event_ids": [buy_id],
+                "changes": {"event_type": "DIVIDEND"},
+                "expected_snapshots": prev["expected_snapshots"],
+                "confirm_shortfall": True,
+            },
+            headers=hdrs,
+        )
+        assert r_missing_sig.status_code == 409
+
+        # Confirming with matching signature succeeds.
+        r_ok = client.post(
+            "/api/events/bulk-edit",
+            json={
+                "event_ids": [buy_id],
+                "changes": {"event_type": "DIVIDEND"},
+                "expected_snapshots": prev["expected_snapshots"],
+                "confirm_shortfall": True,
+                "shortfalls_signature": sig,
+            },
+            headers=hdrs,
+        )
+        assert r_ok.status_code == 200, r_ok.text
+        assert r_ok.json()["edited_events"] == 1
+
+
+def test_bulk_edit_exclusions_retry_after_undo_and_undo_blocked(tmp_path: Path) -> None:
+    cfg, client = _auth_client(tmp_path)
+    hdrs = {"Origin": "https://localhost"}
+    ev1 = _insert_event(
+        cfg,
+        account_kind="demat",
+        inst_kind="equity",
+        name="Delta Ltd",
+        event_type="BUY",
+        trade_date="2026-04-05",
+        quantity="10",
+        price="100",
+        amount="1000",
+        fees="10",
+    )
+    ev2 = _insert_event(
+        cfg,
+        account_kind="demat",
+        inst_kind="equity",
+        name="Epsilon Ltd",
+        event_type="BUY",
+        trade_date="2026-04-06",
+        quantity="5",
+        price="200",
+        amount="1000",
+        fees="20",
+    )
+    ev3 = _insert_event(
+        cfg,
+        account_kind="demat",
+        inst_kind="equity",
+        name="Zeta Ltd",
+        event_type="BUY",
+        trade_date="2026-04-07",
+        quantity="3",
+        price="300",
+        amount="900",
+        fees="0",
+    )
+    with client:
+        r_prev = client.post(
+            "/api/events/bulk-edit/preview",
+            json={"event_ids": [ev1, ev2, ev3], "changes": {"fees": "0"}, "excluded_event_ids": [ev2]},
+            headers=hdrs,
+        )
+        assert r_prev.status_code == 200, r_prev.text
+        prev = r_prev.json()
+        assert {op["event_id"]: op["status"] for op in prev["preview"]["operations"]} == {
+            ev1: "ready",
+            ev2: "skipped",
+            ev3: "unchanged",
+        }
+        apply_body = {
+            "event_ids": [ev1, ev2, ev3],
+            "changes": {"fees": "0"},
+            "expected_snapshots": prev["expected_snapshots"],
+            "excluded_event_ids": [ev2],
+            "save_key": "bulk-excl-key-1",
+        }
+        r_apply = client.post("/api/events/bulk-edit", json=apply_body, headers=hdrs)
+        assert r_apply.status_code == 200, r_apply.text
+        applied = r_apply.json()
+        assert (applied["edited_events"], applied["unchanged_events"], applied["skipped_events"]) == (
+            1,
+            1,
+            1,
+        )
+
+        # Retry preserves unchanged/skipped counts.
+        r_retry = client.post("/api/events/bulk-edit", json=apply_body, headers=hdrs)
+        assert r_retry.status_code == 200, r_retry.text
+        retried = r_retry.json()
+        assert (retried["edited_events"], retried["unchanged_events"], retried["skipped_events"]) == (
+            1,
+            1,
+            1,
+        )
+        assert retried["message"] == applied["message"]
+
+        # Undo succeeds, then retrying save_key returns 409 (SaveKeyGone).
+        r_undo = client.post(
+            "/api/events/bulk-edit/undo",
+            json={"undo_token": applied["undo_token"]},
+            headers=hdrs,
+        )
+        assert r_undo.status_code == 200, r_undo.text
+        r_retry_after_undo = client.post("/api/events/bulk-edit", json=apply_body, headers=hdrs)
+        assert r_retry_after_undo.status_code == 409
+
+        # A later edit blocks undo with 409 (use ev2, since ev1's undo created a new active copy).
+        r_prev2 = client.post(
+            "/api/events/bulk-edit/preview",
+            json={"event_ids": [ev2], "changes": {"fees": "5"}},
+            headers=hdrs,
+        )
+        assert r_prev2.status_code == 200, r_prev2.text
+        r_apply2 = client.post(
+            "/api/events/bulk-edit",
+            json={
+                "event_ids": [ev2],
+                "changes": {"fees": "5"},
+                "expected_snapshots": r_prev2.json()["expected_snapshots"],
+            },
+            headers=hdrs,
+        )
+        assert r_apply2.status_code == 200, r_apply2.text
+        tok2 = r_apply2.json()["undo_token"]
+        conn = connect_rw(cfg.db_path)
+        new_ev2_id = int(
+            conn.execute(
+                """
+                SELECT id FROM ledger_events
+                WHERE event_type = 'BUY' AND instrument_id = (
+                    SELECT instrument_id FROM ledger_events WHERE id = ?
+                )
+                  AND NOT EXISTS (
+                      SELECT 1 FROM ledger_events r WHERE r.related_event_id = ledger_events.id
+                  )
+                """,
+                (ev2,),
+            ).fetchone()["id"]
+        )
+        conn.close()
+        r_later = client.patch(f"/api/events/{new_ev2_id}", json={"fees": "9"}, headers=hdrs)
+        assert r_later.status_code == 200
+        r_undo_blocked = client.post(
+            "/api/events/bulk-edit/undo", json={"undo_token": tok2}, headers=hdrs
+        )
+        assert r_undo_blocked.status_code == 409
+
+
+def test_bulk_edit_undo_store_lru_cap_and_generation_pruning(tmp_path: Path) -> None:
+    cfg, client = _auth_client(tmp_path)
+    hdrs = {"Origin": "https://localhost"}
+    ev_id = _insert_event(
+        cfg,
+        account_kind="demat",
+        inst_kind="equity",
+        name="Eta Ltd",
+        event_type="BUY",
+        trade_date="2026-04-05",
+        quantity="10",
+        price="100",
+        amount="1000",
+        fees="0",
+    )
+    with client:
+        tokens: list[str] = []
+        current_id = ev_id
+        for i in range(1, 23):
+            r_prev = client.post(
+                "/api/events/bulk-edit/preview",
+                json={"event_ids": [current_id], "changes": {"fees": str(i)}},
+                headers=hdrs,
+            )
+            assert r_prev.status_code == 200
+            r_apply = client.post(
+                "/api/events/bulk-edit",
+                json={
+                    "event_ids": [current_id],
+                    "changes": {"fees": str(i)},
+                    "expected_snapshots": r_prev.json()["expected_snapshots"],
+                },
+                headers=hdrs,
+            )
+            assert r_apply.status_code == 200
+            tokens.append(r_apply.json()["undo_token"])
+            conn = connect_rw(cfg.db_path)
+            current_id = int(
+                conn.execute(
+                    """
+                    SELECT id FROM ledger_events
+                    WHERE event_type = 'BUY'
+                      AND NOT EXISTS (
+                          SELECT 1 FROM ledger_events r WHERE r.related_event_id = ledger_events.id
+                      )
+                    ORDER BY id DESC LIMIT 1
+                    """
+                ).fetchone()["id"]
+            )
+            conn.close()
+
+        # Oldest 2 tokens were evicted past the 20-entry cap.
+        store = client.app.state.bulk_edit_undo_store  # type: ignore[attr-defined]
+        assert len(store) == 1
+        bucket = next(iter(store.values()))
+        assert len(bucket) == 20
+        assert tokens[0] not in bucket
+        assert tokens[1] not in bucket
+        assert tokens[-1] in bucket

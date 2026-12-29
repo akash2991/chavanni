@@ -28,6 +28,7 @@ from chavanni.core.egress import (
     parse_and_validate_egress_url,
     resolve_and_validate_addresses,
     safe_request,
+    validate_literal_ip_target,
 )
 
 
@@ -363,3 +364,47 @@ def test_real_tls_sni_cert_verification_redirect_and_debug_log_suppression(
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_validate_literal_ip_target_enforces_egress_policy_without_dns(monkeypatch):
+    monkeypatch.setattr(
+        "chavanni.core.egress.socket.getaddrinfo",
+        lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("unexpected DNS lookup")),
+    )
+
+    for always_bad in (
+        "https://169.254.169.254/latest/meta-data/",
+        "https://[fd00:ec2::254]/",
+        "https://[::ffff:169.254.169.254]/",
+        "https://[fe80::1]/",
+        "https://0.0.0.0/",
+        "https://0xa9fea9fe/",
+    ):
+        validated = parse_and_validate_egress_url(always_bad)
+        for allow_local in (False, True):
+            with pytest.raises(SafeEgressPolicyError) as exc_info:
+                validate_literal_ip_target(validated, allow_local_address=allow_local)
+            assert exc_info.value.code == "ip_refused"
+
+    for local_url in (
+        "https://127.0.0.1:8443/hook",
+        "https://[::1]:8443/hook",
+        "https://127.1/hook",
+        "https://[::ffff:127.0.0.1]/hook",
+        "https://192.168.1.10/hook",  # privacy-scan: allow
+    ):
+        validated = parse_and_validate_egress_url(local_url)
+        with pytest.raises(SafeEgressPolicyError) as exc_info:
+            validate_literal_ip_target(validated, allow_local_address=False)
+        assert exc_info.value.code == "local_address_refused"
+        validate_literal_ip_target(validated, allow_local_address=True)
+
+    # Hostnames and global IPs pass without DNS.
+    validate_literal_ip_target(
+        parse_and_validate_egress_url("https://hooks.example.test/alerts"),
+        allow_local_address=False,
+    )
+    validate_literal_ip_target(
+        parse_and_validate_egress_url("https://93.184.216.34/alerts"),
+        allow_local_address=False,
+    )

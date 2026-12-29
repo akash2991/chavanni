@@ -566,6 +566,106 @@ def test_discount_entered_as_the_employers_value_is_questioned(book: Book) -> No
     assert "not the discount alone" in row.foreign.warning
 
 
+def test_pack_surfaces_espp_below_price_paid_employer_value_warning(book: Book) -> None:
+    import html as html_mod
+
+    detail = {
+        "plan_type": "ESPP",
+        "purchase_date_fmv": "100",
+        "purchase_price": "85",
+        "employer_tax_inr_per_share": "1293",
+    }
+    _employee_sale(book, "BUY", "85", detail)
+    [row] = book.gains().rows
+    assert row.foreign is not None and row.foreign.warning is not None
+    warning = row.foreign.warning
+
+    pack = book.pack()
+    with zipfile.ZipFile(io.BytesIO(pack.zip_bytes)) as zf:
+        foreign_csv = zf.read("foreign_sales.csv").decode("utf-8")
+        summary_html = zf.read("summary.html").decode("utf-8")
+
+    sale_rows = [r for r in _csv_rows(pack, "foreign_sales.csv") if r["Row Type"] == "sale"]
+    assert len(sale_rows) == 1
+    assert warning in sale_rows[0]["Note"]
+    assert row.rule_note is not None and row.rule_note in sale_rows[0]["Note"]
+    comment_lines = [line for line in foreign_csv.splitlines() if line.startswith("# ")]
+    assert any(warning in line for line in comment_lines), comment_lines
+
+    cap_rows = _csv_rows(pack, "capital_gains.csv")
+    assert len(cap_rows) == 1
+    assert warning in cap_rows[0]["Rule Note"]
+
+    assert html_mod.escape(warning, quote=True) in summary_html
+    assert any("check employer value" in item for item in pack.unverified)
+    assert "check employer value" in summary_html
+
+
+def test_pack_espp_warning_does_not_inject_formula_cells_from_instrument_name(book: Book) -> None:
+    inst = book.share("Alpha,=1+1,Beta", company=None)
+    detail = {
+        "plan_type": "ESPP",
+        "purchase_date_fmv": "100",
+        "purchase_price": "85",
+        "employer_tax_inr_per_share": "1293",
+    }
+    book.add(inst, "BUY", "2025-02-20", "10", "85", detail=detail)
+    book.add(inst, "SELL", "2026-11-16", "10", "500")
+    # Also include incomplete foreign sales whose names appear in Other method totals comments,
+    # covering unquoted formulas, quoted formulas, quote-prefixed formulas, and unmatched quotes.
+    for bad_name in (
+        "Alpha,=1+1,Beta",
+        'Gamma,"=2+2",Delta',
+        'Epsilon," "=3+3,Zeta',
+        'Eta,"Theta',
+    ):
+        missing = book.share(bad_name)
+        book.add(missing, "BUY", "2015-02-20", "1", "50")
+        book.add(missing, "SELL", "2026-11-17", "1", "220")
+    book.resident()
+    [row] = book.gains().rows
+    assert row.foreign is not None and row.foreign.warning is not None
+    warning = row.foreign.warning
+
+    pack = book.pack()
+    with zipfile.ZipFile(io.BytesIO(pack.zip_bytes)) as zf:
+        foreign_csv = zf.read("foreign_sales.csv").decode("utf-8")
+        cap_csv = zf.read("capital_gains.csv").decode("utf-8")
+
+    for name, text in (("foreign_sales.csv", foreign_csv), ("capital_gains.csv", cap_csv)):
+        for skip in (False, True):
+            parsed_rows = list(csv.reader(io.StringIO(text), skipinitialspace=skip))
+            for csv_row in parsed_rows:
+                for cell in csv_row:
+                    stripped = cell.lstrip()
+                    assert not stripped.startswith(("=", "+", "@")), (name, skip, csv_row)
+                if csv_row and csv_row[0].startswith("#"):
+                    for cell in csv_row:
+                        assert not cell.lstrip().startswith(("=", "+", "-", "@")), (
+                            name,
+                            skip,
+                            csv_row,
+                        )
+            # Unmatched quotes in comments must never absorb later # Warning or # Status lines.
+            comment_rows = [r for r in parsed_rows if r and r[0].startswith("#")]
+            assert comment_rows[-2][0].startswith("# Status:"), (name, skip, comment_rows[-3:])
+            if name == "foreign_sales.csv":
+                assert any(r[0].startswith("# Warning (sell event ") for r in comment_rows), (
+                    skip,
+                    comment_rows,
+                )
+
+    sale_rows = [r for r in _csv_rows(pack, "foreign_sales.csv") if r["Row Type"] == "sale"]
+    assert sale_rows[0]["Instrument"] == "Alpha,=1+1,Beta"
+    assert warning in sale_rows[0]["Note"]
+    comment_lines = [line for line in foreign_csv.splitlines() if line.startswith("# ")]
+    assert any(warning in line for line in comment_lines)
+    assert any("Other method totals:" in line and "'=1+1" in line for line in comment_lines)
+    assert any("Other method totals:" in line and "'=2+2'" in line for line in comment_lines)
+    assert any("Other method totals:" in line and "' '=3+3" in line for line in comment_lines)
+    assert any("Other method totals:" in line and "Eta,'Theta" in line for line in comment_lines)
+
+
 def test_employers_value_needs_no_rate_unless_there_are_fees(book: Book) -> None:
     """The lot is older than every bundled rate, so any use of a rate would leave it out."""
     detail = {"rsu_vest_key": "v1", "vested_shares": "10", "employer_tax_inr_per_share": "3000"}

@@ -128,13 +128,11 @@ test("agent submits statement & corporate action via MCP, owner reviews, approve
   await expect(page.getByText("E2E Agent PPFAS").first()).toBeVisible();
   await expect(page.getByText("Transcribed by an agent")).toBeVisible();
 
+  const panSelect = page.getByLabel("PAN for Vault E2E-CUSTOM-1");
+  await expect(panSelect).toBeVisible();
   await runAxeLightAndDark(page, "Inbox To review");
 
-  // Confirm account owner PAN if requested, then approve the statement
-  const panSelect = page.getByLabel(/PAN for /);
-  if (await panSelect.isVisible()) {
-    await panSelect.selectOption({ index: 1 });
-  }
+  await panSelect.selectOption({ index: 1 });
   const approveBtn = page.getByRole("button", { name: "Approve" });
   await expect(approveBtn).toBeEnabled();
   await approveBtn.click();
@@ -271,8 +269,7 @@ test("on a phone, results and the opened item are on the screen", async ({ page 
   await page.goto(`${server.url}/#inbox`);
   await page.getByRole("button", { name: /Phone item 2/ }).click();
   await expect(page.getByRole("heading", { name: "Phone item 2" })).toBeInViewport();
-  const panSelect = page.getByLabel(/PAN for /);
-  if (await panSelect.isVisible()) await panSelect.selectOption({ index: 1 });
+  await page.getByLabel("PAN for Vault E2E-PHONE-1").selectOption({ index: 1 });
   const approve = page.getByRole("button", { name: "Approve" });
   await expect(approve).toBeEnabled();
   await approve.click();

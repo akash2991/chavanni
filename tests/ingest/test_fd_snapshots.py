@@ -197,3 +197,39 @@ def test_summary_fd_changes_use_csv_and_cannot_mix_tracking_modes(tmp_path):
         assert blocked_balance.status_code == 400 and "corrected FD snapshot" in blocked_balance.text
         assert Decimal(get_deposit(client, instrument_id)["balance"]) == 10150
     conn.close()
+
+
+def test_mixed_fd_allocation_row_flags_snapshot_balance_quality(tmp_path):
+    """Mixing costed and snapshot-only FDs flags the allocation row as incomplete, not exact."""
+    cfg, conn = setup(tmp_path)
+    day = today_ist() - timedelta(days=30)
+    next_year = (day + timedelta(days=365)).isoformat()
+    snap = snapshot(day, "313900", "7", day.isoformat(), next_year, "300000", "321000")
+    costed = (
+        "Test Bank", PAN, "fixed_deposit", "Costed FD", "CONTRIBUTION",
+        day.isoformat(), "500000", "FD-DETAIL-0009", "", "", "", "", "",
+    )
+    with conn, client_for(cfg, conn) as client:
+        import_file(conn, cfg, chavanni(snap, costed, header=HEADER), "mixed_fd.csv", pan=PAN)
+        overview = client.get("/api/overview").json()
+        fd_row = next(r for r in overview["allocation_rows"] if r["label"] == "Fixed Deposits")
+        assert fd_row["cost_basis"] == "500000.00"
+        assert fd_row["market_value"] == "813900.00"
+        assert fd_row["unrealized_gain"] == "0.00"
+        assert fd_row["cost_unknown_count"] == 1
+        assert fd_row["cost_unknown_value"] == "313900.00"
+        assert fd_row["quality"]["state"] == "incomplete"
+        assert fd_row["quality"]["reasons"] == [
+            {
+                "code": FD_SNAPSHOT_ONLY,
+                "label": fd_row["quality"]["reasons"][0]["label"],
+                "note": fd_row["quality"]["reasons"][0]["note"],
+                "count": 1,
+                "value": "313900.00",
+                "value_unknown": False,
+                "link_path": None,
+                "link_label": None,
+            }
+        ]
+        assert "left out of invested and gain" in fd_row["quality"]["note"].lower()
+    conn.close()

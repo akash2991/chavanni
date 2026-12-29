@@ -24,7 +24,7 @@ from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal, localcontext
+from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal, localcontext
 
 from chavanni.core.config import DEFAULT_STALENESS_DAYS
 from chavanni.core.ledger.disclosure_rows import (
@@ -71,6 +71,7 @@ from chavanni.core.ledger.quality import (
     unvalued_reason,
 )
 from chavanni.core.rounding import to_paisa
+from chavanni.core.tax.fund_class import company_share_answer
 
 CENT = Decimal("0.01")
 TENTH = Decimal("0.1")
@@ -92,6 +93,7 @@ STOCK_PCT_BASE = (
 )
 
 _BASE_KINDS = frozenset({"equity", "etf", "mutual_fund"})
+_FUND_TOP_HOLDINGS_LIMIT = 15
 _REIT_RE = re.compile(r"\b(?:reits?|real\s+estate\s+investment\s+trust)\b", re.IGNORECASE)
 _INVIT_RE = re.compile(r"\b(?:invits?|infrastructure\s+investment\s+trust)\b", re.IGNORECASE)
 _BOND_RE = re.compile(r"\b(?:bonds?|debentures?|ncds?)\b", re.IGNORECASE)
@@ -135,6 +137,15 @@ _HYBRID_WORDS = (
 
 
 @dataclass(frozen=True, slots=True)
+class ExposureSource:
+    source_kind: str  # "direct" | "fund"
+    instrument_id: int | None
+    name: str
+    value: Decimal
+    pct_of_company: Decimal
+
+
+@dataclass(frozen=True, slots=True)
 class UnderlyingExposure:
     isin: str | None
     name: str
@@ -149,6 +160,7 @@ class UnderlyingExposure:
     via_names: tuple[str, ...]
     no_isin: bool = False
     note: str | None = None
+    sources: tuple[ExposureSource, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,6 +175,15 @@ class UncoveredHolding:
     reason_label: str
     reason_detail: str | None = None
     disclosure_month: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class FundTopHolding:
+    isin: str | None
+    name: str
+    sector: str
+    weight_pct: Decimal
+    value: Decimal
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,6 +210,8 @@ class FundLookThrough:
     trust_units_weight_pct: Decimal | None = None
     trust_units_value: Decimal | None = None
     stocks_count: int = 0
+    top_holdings: tuple[FundTopHolding, ...] = ()
+    sector_breakdown: tuple[BreakdownSlice, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -268,9 +291,9 @@ class _ExposureAcc:
     market_cap: str | None = None
     direct_value: Decimal = ZERO
     fund_value: Decimal = ZERO
-    via_names: set[str] = field(default_factory=set)
     no_isin: bool = False
     note: str | None = None
+    source_values: dict[tuple[str, int | None, str], Decimal] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -434,9 +457,22 @@ def _lookthrough_isin(ledger: Ledger, isin: str | None) -> str | None:
     return cache.get(valid, valid)
 
 
-def _is_company_share(h: HoldingSummary) -> bool:
+def _is_marked_etf_or_fund(ledger: Ledger | None, h: HoldingSummary) -> bool:
+    """True when an equity holding is explicitly marked as an ETF or fund (company_share=False)."""
+    if ledger is None or h.kind != "equity":
+        return False
+    inst = ledger.instruments.get(h.instrument_id)
+    return inst is not None and company_share_answer(inst.metadata) is False
+
+
+def _lookthrough_kind(ledger: Ledger | None, h: HoldingSummary) -> str:
+    """Effective kind for look-through: an equity marked ETF/fund is treated as an ETF."""
+    return "etf" if _is_marked_etf_or_fund(ledger, h) else h.kind
+
+
+def _is_company_share(h: HoldingSummary, ledger: Ledger | None = None) -> bool:
     """A direct holding follows the same listed-row rule; no-ISIN direct shares keep the name check."""
-    if h.kind != "equity":
+    if h.kind != "equity" or _is_marked_etf_or_fund(ledger, h):
         return False
     kind = isin_security_kind(h.isin)
     if kind == "share":
@@ -453,15 +489,16 @@ def _is_company_share(h: HoldingSummary) -> bool:
     return True
 
 
-def _in_base(h: HoldingSummary) -> bool:
+def _in_base(h: HoldingSummary, ledger: Ledger | None = None) -> bool:
     """Whether look-through covers this holding. A bond, preference share or warrant that a broker
     lists as a share is not: `BASE_DESCRIPTION` leaves it out like every other bond."""
-    if h.kind not in _BASE_KINDS:
+    lt_kind = _lookthrough_kind(ledger, h)
+    if lt_kind not in _BASE_KINDS:
         return False
     return (
-        h.kind != "equity"
+        lt_kind != "equity"
         or is_fund_isin(h.isin)
-        or _is_company_share(h)
+        or _is_company_share(h, ledger)
         or _direct_non_company_class(h) == "trust units"
     )
 
@@ -551,10 +588,11 @@ def equity_market_cap_eligibility(
     unpriced = 0
     rate_missing = 0
     for h in holdings_list:
-        if h.kind == "equity":
-            if not _is_company_share(h):
+        lt_kind = _lookthrough_kind(ledger, h)
+        if lt_kind == "equity":
+            if not _is_company_share(h, ledger):
                 continue
-        elif h.kind in ("etf", "mutual_fund"):
+        elif lt_kind in ("etf", "mutual_fund"):
             asset_class, _source, _detail = _fund_asset_class(ledger, h)
             if not _fund_opens_lookthrough(asset_class) or asset_class == "other":
                 continue
@@ -595,22 +633,51 @@ def _disclosure_stale_limit(staleness_days: Mapping[str, int] | None) -> int:
 
 
 def _allocate_cents(value: Decimal, weights: list[Decimal]) -> list[Decimal]:
-    """Split a cent amount across weights; last slice keeps the rounding remainder."""
+    """Split a value across weights using the largest-remainder method in paise.
+
+    Preserves the exact total (including any sub-paisa residue on an unquantized `value`)
+    without piling rounding error onto the last slice: every non-negative weight gets a
+    non-negative share, zero weights stay zero, and negative weights (such as payables)
+    stay at or below zero.
+    """
     if not weights:
         return []
     if len(weights) == 1:
         return [value]
+    if value == ZERO:
+        return [ZERO] * len(weights)
+    if value < ZERO:
+        return [-x for x in _allocate_cents(-value, weights)]
     total_weight = sum(weights, ZERO)
     if total_weight <= ZERO:
         return [ZERO] * (len(weights) - 1) + [value]
-    out: list[Decimal] = []
-    allocated = ZERO
-    for w in weights[:-1]:
-        part = (value * w / total_weight).quantize(CENT, rounding=ROUND_HALF_UP)
-        out.append(part)
-        allocated += part
-    out.append(value - allocated)
-    return out
+    scaled = value * HUNDRED
+    value_cents = int(scaled.to_integral_value(rounding=ROUND_FLOOR))
+    exacts: list[Decimal] = []
+    floors: list[int] = []
+    remainders: list[tuple[Decimal, int]] = []
+    for idx, w in enumerate(weights):
+        exact = scaled * w / total_weight
+        floor_c = int(exact.to_integral_value(rounding=ROUND_FLOOR))
+        exacts.append(exact)
+        floors.append(floor_c)
+        remainders.append((exact - Decimal(floor_c), idx))
+    rem = value_cents - sum(floors)
+    if rem > 0:
+        for frac, idx in sorted(remainders, key=lambda item: (-item[0], item[1])):
+            if rem == 0 or frac <= ZERO:
+                break
+            floors[idx] += 1
+            rem -= 1
+    result = [Decimal(c) / HUNDRED for c in floors]
+    residue = value - sum(result, ZERO)
+    if residue != ZERO:
+        best_idx = max(
+            (idx for idx, w in enumerate(weights) if w > ZERO),
+            key=lambda idx: (exacts[idx] - Decimal(floors[idx]), -idx),
+        )
+        result[best_idx] += residue
+    return result
 
 
 def _make_uncovered(
@@ -619,6 +686,7 @@ def _make_uncovered(
     reason_code: str,
     *,
     asset_class: str,
+    kind: str | None = None,
     detail: str | None = None,
     disclosure_month: str | None = None,
 ) -> UncoveredHolding:
@@ -626,7 +694,7 @@ def _make_uncovered(
         instrument_id=h.instrument_id,
         name=h.name,
         isin=h.isin,
-        kind=h.kind,
+        kind=kind or h.kind,
         asset_class=asset_class,
         value=value,
         reason_code=reason_code,
@@ -643,6 +711,7 @@ def _make_fund(
     source: str,
     value: Decimal | None,
     status: str,
+    kind: str | None = None,
     reason_code: str | None = None,
     reason_detail: str | None = None,
     disclosure_month: str | None = None,
@@ -661,7 +730,7 @@ def _make_fund(
         instrument_id=h.instrument_id,
         name=h.name,
         isin=h.isin,
-        kind=h.kind,
+        kind=kind or h.kind,
         asset_class=asset_class,
         asset_class_source=source,
         market_value=value,
@@ -710,7 +779,6 @@ def _analyze_base(
         market_cap: str | None,
         no_isin: bool = False,
         note: str | None = None,
-        via: str | None = None,
     ) -> _ExposureAcc:
         acc = exposures.get(key)
         if acc is None:
@@ -731,8 +799,6 @@ def _analyze_base(
                 acc.market_cap = _clean_meta(market_cap)
             if note and not acc.note:
                 acc.note = note
-        if via:
-            acc.via_names.add(via)
         return acc
 
     def _uncovered_full_fund(
@@ -747,6 +813,7 @@ def _analyze_base(
         disclosure_source: str | None = None,
     ) -> None:
         nonlocal uncovered_value
+        lt_kind = _lookthrough_kind(ledger, h)
         funds.append(
             _make_fund(
                 h,
@@ -754,6 +821,7 @@ def _analyze_base(
                 source=source,
                 value=value,
                 status="uncovered",
+                kind=lt_kind,
                 reason_code=code,
                 reason_detail=detail,
                 disclosure_month=disclosure_month,
@@ -770,15 +838,17 @@ def _analyze_base(
                 value,
                 code,
                 asset_class=asset_class,
+                kind=lt_kind,
                 detail=detail,
                 disclosure_month=disclosure_month,
             )
         )
 
     for h in holdings_list:
-        if not _in_base(h):
+        if not _in_base(h, ledger):
             continue
         base_count += 1
+        lt_kind = _lookthrough_kind(ledger, h)
         if h.market_value is None:
             why = unvalued_reason(ledger, h)
             unpriced_reason = why.code
@@ -787,7 +857,7 @@ def _analyze_base(
                 "It is not counted in the base total."
             )
             unvalued[h.instrument_id] = replace(why, detail=unpriced_detail)
-            if h.kind in ("etf", "mutual_fund"):
+            if lt_kind in ("etf", "mutual_fund"):
                 asset_class, source, _detail = _fund_asset_class(ledger, h)
                 funds.append(
                     _make_fund(
@@ -796,19 +866,21 @@ def _analyze_base(
                         source=source,
                         value=None,
                         status="uncovered",
+                        kind=lt_kind,
                         reason_code=unpriced_reason,
                         covered_value=None,
                         uncovered_value=None,
                     )
                 )
             else:
-                asset_class = "company" if _is_company_share(h) else _direct_non_company_class(h)
+                asset_class = "company" if _is_company_share(h, ledger) else _direct_non_company_class(h)
             uncovered.append(
                 _make_uncovered(
                     h,
                     None,
                     unpriced_reason,
                     asset_class=asset_class,
+                    kind=lt_kind,
                     detail=unpriced_detail,
                 )
             )
@@ -826,8 +898,8 @@ def _analyze_base(
         ):
             stale_reasons.append(make_reason(PRICE_STALE, count=1, value=value))
 
-        if h.kind == "equity":
-            if _is_company_share(h):
+        if lt_kind == "equity":
+            if _is_company_share(h, ledger):
                 covered_value += value
                 raw_isin = h.isin.strip().upper() if h.isin and h.isin.strip() else None
                 valid_isin = _lookthrough_isin(ledger, h.isin)
@@ -851,6 +923,8 @@ def _analyze_base(
                     note=note,
                 )
                 acc.direct_value += value
+                src_key = ("direct", h.instrument_id, h.name)
+                acc.source_values[src_key] = acc.source_values.get(src_key, ZERO) + value
                 continue
 
             uncovered_value += value
@@ -1073,9 +1147,10 @@ def _analyze_base(
                     market_cap=row_obj.market_cap,
                     no_isin=bool(slot["no_isin"]),
                     note=slot["note"] if isinstance(slot["note"], str) else None,
-                    via=h.name,
                 )
                 acc.fund_value += contrib
+                src_key = ("fund", h.instrument_id, h.name)
+                acc.source_values[src_key] = acc.source_values.get(src_key, ZERO) + contrib
             elif kind_name == "trust":
                 trust_value_total += contrib
             else:
@@ -1116,6 +1191,7 @@ def _analyze_base(
                     uncovered_fund_value,
                     PARTIAL_DISCLOSURE,
                     asset_class=asset_class,
+                    kind=lt_kind,
                     detail=reason_detail,
                     disclosure_month=month,
                 )
@@ -1127,6 +1203,7 @@ def _analyze_base(
                 source=source,
                 value=value,
                 status=status,
+                kind=lt_kind,
                 reason_code=reason_code,
                 reason_detail=reason_detail,
                 disclosure_month=month,
@@ -1268,17 +1345,18 @@ def _merge_analyses(analyses: list[_BaseAnalysis]) -> _BaseAnalysis:
                     market_cap=acc.market_cap,
                     direct_value=acc.direct_value,
                     fund_value=acc.fund_value,
-                    via_names=set(acc.via_names),
                     no_isin=acc.no_isin,
                     note=acc.note,
+                    source_values=dict(acc.source_values),
                 )
             else:
                 prev.direct_value += acc.direct_value
                 prev.fund_value += acc.fund_value
-                prev.via_names.update(acc.via_names)
                 prev.sector = prev.sector or acc.sector
                 prev.market_cap = prev.market_cap or acc.market_cap
                 prev.note = prev.note or acc.note
+                for skey, sval in acc.source_values.items():
+                    prev.source_values[skey] = prev.source_values.get(skey, ZERO) + sval
     return _BaseAnalysis(
         total_value=total_value,
         covered_value=covered_value,
@@ -1497,6 +1575,7 @@ def _compute_look_through(
         val = h.market_value or ZERO
         if val <= ZERO:
             continue
+        inst = ledger.instruments.get(h.instrument_id)
         lbl = classify_asset_label(
             h.kind,
             h.scheme_basis,
@@ -1506,6 +1585,7 @@ def _compute_look_through(
             sub_category=h.sub_category,
             ticker=h.ticker,
             guessed=h.scheme_basis_source == "guess",
+            company_share=company_share_answer(inst.metadata) if inst is not None else None,
         )
         bucket_totals[lbl] += val
     asset_allocation = [
@@ -1528,6 +1608,21 @@ def _compute_look_through(
     company_total = sum((val for _, val in exposure_values), ZERO)
     underlying: list[UnderlyingExposure] = []
     for acc, total_val in exposure_values:
+        # `exposure_values` filters `total_val > ZERO`; keep every non-zero source (including any
+        # negative offset) so `sum(s.value) == total_val` and every `pct_of_company` divides by that total.
+        sources = tuple(
+            ExposureSource(
+                source_kind=skind,
+                instrument_id=inst_id,
+                name=sname,
+                value=sval,
+                pct_of_company=_pct(sval / total_val * HUNDRED),
+            )
+            for (skind, inst_id, sname), sval in sorted(
+                ((k, v) for k, v in acc.source_values.items() if v != ZERO),
+                key=lambda kv: (-kv[1], kv[0][0], kv[0][2], kv[0][1] or 0),
+            )
+        )
         underlying.append(
             UnderlyingExposure(
                 isin=acc.isin,
@@ -1546,9 +1641,10 @@ def _compute_look_through(
                 total_pct=_pct(total_val / company_total * HUNDRED)
                 if company_total > ZERO
                 else Decimal("0.0"),
-                via_names=tuple(sorted(acc.via_names)),
+                via_names=tuple(sorted({s.name for s in sources if s.source_kind == "fund"})),
                 no_isin=acc.no_isin,
                 note=acc.note,
+                sources=sources,
             )
         )
     underlying.sort(key=lambda u: (-u.total_value, u.isin or "", u.name))
@@ -1642,6 +1738,56 @@ def _compute_look_through(
                 )
             )
 
+    # Derive each fund/ETF's top holdings and sector mix from the same merged contribution data
+    # as UnderlyingExposure.sources so single-PAN and Family merges (including no_isin rows) agree.
+    fund_holdings: dict[int, list[tuple[_ExposureAcc, Decimal]]] = defaultdict(list)
+    for acc in base.exposures.values():
+        by_fund: dict[int, Decimal] = {}
+        for (skind, inst_id, _sname), sval in acc.source_values.items():
+            if skind == "fund" and inst_id is not None and sval != ZERO:
+                by_fund[inst_id] = by_fund.get(inst_id, ZERO) + sval
+        for inst_id, sval in by_fund.items():
+            if sval != ZERO:
+                fund_holdings[inst_id].append((acc, sval))
+
+    funds_with_details: list[FundLookThrough] = []
+    for f in base.funds:
+        if f.market_value is None or f.market_value <= ZERO:
+            funds_with_details.append(f)
+            continue
+        entries = fund_holdings.get(f.instrument_id, [])
+        if not entries:
+            funds_with_details.append(f)
+            continue
+        entries.sort(key=lambda item: (-item[1], item[0].isin or "", item[0].name))
+        top_holdings = tuple(
+            FundTopHolding(
+                isin=acc.isin,
+                name=acc.name,
+                sector=acc.sector or "Unclassified",
+                weight_pct=_pct(sval / f.market_value * HUNDRED),
+                value=sval,
+            )
+            for acc, sval in entries[:_FUND_TOP_HOLDINGS_LIMIT]
+        )
+        fund_sector_totals: dict[str, Decimal] = defaultdict(Decimal)
+        for acc, sval in entries:
+            fund_sector_totals[acc.sector or "Unclassified"] += sval
+        sector_breakdown = tuple(
+            BreakdownSlice(
+                label=label,
+                value=_money(val),
+                pct=_pct(val / f.market_value * HUNDRED),
+            )
+            for label, val in sorted(
+                ((k, v) for k, v in fund_sector_totals.items() if v != ZERO),
+                key=lambda x: (-x[1], x[0]),
+            )
+        )
+        funds_with_details.append(
+            replace(f, top_holdings=top_holdings, sector_breakdown=sector_breakdown)
+        )
+
     return LookThroughReport(
         total_value=total_value,
         covered_value=covered_value,
@@ -1655,7 +1801,7 @@ def _compute_look_through(
         effective_stocks=eff_stocks,
         top_10_concentration_pct=top_10,
         underlying_stocks=underlying,
-        funds=base.funds,
+        funds=funds_with_details,
         uncovered_holdings=base.uncovered,
         overlap_matrix=overlap_matrix,
         asset_allocation=asset_allocation,
@@ -1696,7 +1842,9 @@ def _ter_text(value: Decimal | None) -> str | None:
     return format(value, "f") if value is not None else None
 
 
-def lookthrough_payload(lt: LookThroughReport) -> dict[str, object]:
+def lookthrough_payload(
+    lt: LookThroughReport, *, include_fund_details: bool = True
+) -> dict[str, object]:
     """One JSON-ready shape shared by the Web API and MCP so their numbers match exactly."""
     return {
         "base_description": lt.base_description,
@@ -1725,6 +1873,16 @@ def lookthrough_payload(lt: LookThroughReport) -> dict[str, object]:
                 "via_names": list(u.via_names),
                 "no_isin": u.no_isin,
                 "note": u.note,
+                "sources": [
+                    {
+                        "source_kind": s.source_kind,
+                        "instrument_id": s.instrument_id,
+                        "name": s.name,
+                        "value": f"{to_paisa(s.value):.2f}",
+                        "pct_of_company": _pct_text(s.pct_of_company),
+                    }
+                    for s in u.sources
+                ],
             }
             for u in lt.underlying_stocks
         ],
@@ -1752,6 +1910,30 @@ def lookthrough_payload(lt: LookThroughReport) -> dict[str, object]:
                 "trust_units_weight_pct": _pct_text(f.trust_units_weight_pct),
                 "trust_units_value": _money_text(f.trust_units_value),
                 "stocks_count": f.stocks_count,
+                **(
+                    {
+                        "top_holdings": [
+                            {
+                                "isin": h.isin,
+                                "name": h.name,
+                                "sector": h.sector,
+                                "weight_pct": _pct_text(h.weight_pct),
+                                "value": f"{to_paisa(h.value):.2f}",
+                            }
+                            for h in f.top_holdings
+                        ],
+                        "sector_breakdown": [
+                            {
+                                "label": s.label,
+                                "value": f"{to_paisa(s.value):.2f}",
+                                "pct": _pct_text(s.pct),
+                            }
+                            for s in f.sector_breakdown
+                        ],
+                    }
+                    if include_fund_details
+                    else {}
+                ),
             }
             for f in lt.funds
         ],

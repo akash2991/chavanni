@@ -317,7 +317,11 @@ def test_coverage_adds_up_with_every_uncovered_reason_and_pan_scope(tmp_path: Pa
             "not_in_shares_value", "base_description", "coverage_quality",
         ):
             assert mcp[key] == api[key], key
-        assert mcp["funds"] == api["funds"]
+        assert all("top_holdings" not in f and "sector_breakdown" not in f for f in mcp["funds"])
+        assert mcp["funds"] == [
+            {k: v for k, v in f.items() if k not in ("top_holdings", "sector_breakdown")}
+            for f in api["funds"]
+        ]
         assert mcp["uncovered_holdings"] == api["uncovered_holdings"]
         assert mcp["underlying_stocks"] == api["underlying_stocks"]
 
@@ -325,7 +329,7 @@ def test_coverage_adds_up_with_every_uncovered_reason_and_pan_scope(tmp_path: Pa
         notes = [n for n in ov["risk_notes"] if n["note_key"].startswith("coverage:")]
         assert notes, "coverage warning must appear on Overview notes"
         body = notes[0]["body"]
-        assert "₹2,000.00" in body and "₹7,000.00" in body and "28.6%" in body
+        assert "₹2,000" in body and "₹2,000.00" not in body and "₹7,000" in body and "28.6%" in body
 
         # Every scope: bucket filters and as_of.
         stocks = client.get(
@@ -1270,11 +1274,13 @@ def test_overview_title_caps_at_99_9_when_something_is_uncovered_and_indian_grou
     notes = compute_risk_notes(ledger, cfg, dismissed={}, pan_ids=pan_ids(conn), pan=PAN_A)
     cov = next(n for n in notes if n.note_key.startswith("coverage:"))
     assert "99.9%" in cov.title and "100.0%" not in cov.title
-    # Indian digit grouping, not Western grouping.
-    assert "₹4,93,98,115.20" in cov.body
+    # Compact Indian formatting, not full paise or Western grouping.
+    assert "₹4.94 Cr" in cov.body
+    assert "₹4,93,98,115.20" not in cov.body
     assert "₹49,398,115.20" not in cov.body
     conc = next(n for n in notes if n.note_key.startswith("concentration:"))
-    assert "₹4,93,98,115.20" in conc.body
+    assert "₹4.94 Cr" in conc.body
+    assert "₹4,93,98,115.20" not in conc.body
     assert "₹49,398,115.20" not in conc.body
     conn.close()
 
@@ -2421,4 +2427,467 @@ def test_etf_overlap_in_matrix_mcp_and_risk_notes(tmp_path: Path) -> None:
         lookthrough=lt_band,
     )
     assert not any(n.note_key.startswith("overlap:high:") for n in still_hidden)
+    conn.close()
+
+
+def test_underlying_company_sources_direct_funds_and_family_merge(tmp_path: Path) -> None:
+    cfg, conn = _setup(tmp_path)
+    _pan(conn, PAN_A, "Primary")
+    _pan(conn, PAN_B, "Spouse")
+    demat_a = _account(conn, PAN_A, external_id="DEMAT-A", kind="demat")
+    demat_b = _account(conn, PAN_B, external_id="DEMAT-B", kind="demat")
+    mf_a = _account(conn, PAN_A, external_id="MF-A", kind="mf_folio")
+    mf_b = _account(conn, PAN_B, external_id="MF-B", kind="mf_folio")
+
+    hdfc = _inst(conn, isin=HDFC, name="HDFC Bank Ltd", ticker="HDFCBANK")
+    _event(conn, demat_a, hdfc, "4", "100")  # ₹400 direct (PAN_A)
+    _event(conn, demat_b, hdfc, "6", "100")  # ₹600 direct (PAN_B) -> ₹1,000 merged
+    _price(conn, hdfc, "100")
+
+    fund = _inst(
+        conn,
+        kind="mutual_fund",
+        isin="INF000A09101",
+        name="Shared Flexi Cap - Direct Growth",
+        category="Equity Scheme",
+        sub_category="Flexi Cap Fund",
+    )
+    _event(conn, mf_a, fund, "40", "100")  # ₹4,000 (PAN_A)
+    _event(conn, mf_b, fund, "60", "100")  # ₹6,000 (PAN_B) -> ₹10,000 merged
+    _price(conn, fund, "100")
+
+    etf = _inst(
+        conn,
+        kind="etf",
+        isin="INF000A09102",
+        name="Nifty Core ETF",
+        category="Exchange Traded Funds (ETFs)",
+        sub_category="Equity ETF",
+    )
+    _event(conn, demat_a, etf, "50", "100")  # ₹5,000 (PAN_A)
+    _price(conn, etf, "100")
+
+    _disclosure(conn, fund, [(HDFC, "HDFC Bank Ltd", "25"), (INFY, "Infosys Ltd", "75")])
+    _disclosure(conn, etf, [(HDFC, "HDFC Bank Ltd", "30"), (TCS, "TCS Ltd", "70")])
+
+    lt = _report(conn, pan=None)
+    by_isin = {u.isin: u for u in lt.underlying_stocks}
+    hdfc_exp = by_isin[HDFC]
+    assert hdfc_exp.direct_value == Decimal("1000.00")
+    assert hdfc_exp.fund_value == Decimal("4000.00")
+    assert hdfc_exp.total_value == Decimal("5000.00")
+    assert sum(s.value for s in hdfc_exp.sources) == hdfc_exp.total_value
+    assert [(s.source_kind, s.instrument_id, s.name, s.value, s.pct_of_company) for s in hdfc_exp.sources] == [
+        ("fund", fund, "Shared Flexi Cap - Direct Growth", Decimal("2500.00"), Decimal("50.0")),
+        ("fund", etf, "Nifty Core ETF", Decimal("1500.00"), Decimal("30.0")),
+        ("direct", hdfc, "HDFC Bank Ltd", Decimal("1000.00"), Decimal("20.0")),
+    ]
+
+    with _client(cfg, conn) as client:
+        api = client.get("/api/analytics/look-through").json()
+    mcp = _mcp(cfg, "get_look_through", {"top_n": 10})
+    assert api["underlying_stocks"] == mcp["underlying_stocks"]
+    api_hdfc = next(r for r in api["underlying_stocks"] if r["isin"] == HDFC)
+    assert api_hdfc["sources"] == [
+        {
+            "source_kind": "fund",
+            "instrument_id": fund,
+            "name": "Shared Flexi Cap - Direct Growth",
+            "value": "2500.00",
+            "pct_of_company": "50.0",
+        },
+        {
+            "source_kind": "fund",
+            "instrument_id": etf,
+            "name": "Nifty Core ETF",
+            "value": "1500.00",
+            "pct_of_company": "30.0",
+        },
+        {
+            "source_kind": "direct",
+            "instrument_id": hdfc,
+            "name": "HDFC Bank Ltd",
+            "value": "1000.00",
+            "pct_of_company": "20.0",
+        },
+    ]
+    conn.close()
+
+
+def test_allocate_cents_never_negative_and_preserves_sources_sum(tmp_path: Path) -> None:
+    from chavanni.core.analytics.lookthrough import _allocate_cents
+
+    # 10 paisa across 20 equal weights -> ten 0.01 slices, ten 0.00 slices, zero negatives.
+    alloc_20 = _allocate_cents(Decimal("0.10"), [Decimal("5")] * 20)
+    assert sum(alloc_20, Decimal("0")) == Decimal("0.10")
+    assert all(x >= Decimal("0") for x in alloc_20)
+    assert alloc_20.count(Decimal("0.01")) == 10
+    assert alloc_20.count(Decimal("0.00")) == 10
+
+    # 1 paisa across 100 equal weights -> exact sum, zero negatives.
+    alloc_100 = _allocate_cents(Decimal("0.01"), [Decimal("1")] * 100)
+    assert sum(alloc_100, Decimal("0")) == Decimal("0.01")
+    assert all(x >= Decimal("0") for x in alloc_100)
+    assert alloc_100.count(Decimal("0.01")) == 1
+
+    # Mixed signs with a negative payable: positive weights stay >= 0, negative stays <= 0.
+    mixed = _allocate_cents(Decimal("1.00"), [Decimal("60.4"), Decimal("41.4"), Decimal("-1.8")])
+    assert sum(mixed, Decimal("0")) == Decimal("1.00")
+    assert mixed[0] >= Decimal("0") and mixed[1] >= Decimal("0")
+    assert mixed[2] <= Decimal("0")
+
+    # Unrounded values preserve the exact sub-paisa total across multi-weight splits.
+    unrounded = _allocate_cents(Decimal("1234.5678"), [Decimal("60"), Decimal("40")])
+    assert sum(unrounded, Decimal("0")) == Decimal("1234.5678")
+    assert all(x > Decimal("0") for x in unrounded)
+
+    sub_paisa_equal = _allocate_cents(Decimal("0.004"), [Decimal("50"), Decimal("50")])
+    assert sum(sub_paisa_equal, Decimal("0")) == Decimal("0.004")
+    assert all(x >= Decimal("0") for x in sub_paisa_equal)
+    assert any(x > Decimal("0") for x in sub_paisa_equal)
+
+    sub_paisa_zero_w = _allocate_cents(Decimal("0.004"), [Decimal("0"), Decimal("100")])
+    assert sub_paisa_zero_w == [Decimal("0.00"), Decimal("0.004")]
+
+    unrounded_mixed = _allocate_cents(
+        Decimal("1.005"), [Decimal("60.4"), Decimal("41.4"), Decimal("-1.8")]
+    )
+    assert sum(unrounded_mixed, Decimal("0")) == Decimal("1.005")
+    assert unrounded_mixed[0] >= Decimal("0") and unrounded_mixed[1] >= Decimal("0")
+    assert unrounded_mixed[2] <= Decimal("0")
+
+    # End-to-end tiny ₹0.10 fund across 20 equal-weight shares: no negative source or exposure,
+    # and a direct holding whose fund slice rounds to ₹0.00 does not list the fund in via_names.
+    _cfg, conn = _setup(tmp_path)
+    _pan(conn, PAN_A, "Primary")
+    demat = _account(conn, PAN_A, external_id="DEMAT-TINY", kind="demat")
+    mf_acc = _account(conn, PAN_A, external_id="MF-TINY", kind="mf_folio")
+    tiny_fund = _inst(
+        conn,
+        kind="mutual_fund",
+        isin="INF000A09199",
+        name="Tiny Value Fund - Direct Growth",
+        category="Equity Scheme",
+        sub_category="Flexi Cap Fund",
+    )
+    _event(conn, mf_acc, tiny_fund, "0.01", "10")
+    _price(conn, tiny_fund, "10")  # market value ₹0.10
+    _disclosure(
+        conn,
+        tiny_fund,
+        [(f"INE{i:03d}A01011", f"Equal Co {i:02d}", "5") for i in range(1, 21)],
+    )
+    direct_20 = _inst(conn, isin="INE020A01011", name="Equal Co 20", ticker="EQ20")
+    _event(conn, demat, direct_20, "10", "100")
+    _price(conn, direct_20, "100")  # ₹1,000.00 direct; fund slice allocates ₹0.00
+
+    lt = _report(conn, pan=PAN_A)
+    assert lt.covered_value == Decimal("1000.10")
+    assert len(lt.underlying_stocks) == 11
+    for u in lt.underlying_stocks:
+        assert u.total_value > Decimal("0")
+        assert all(s.value > Decimal("0") for s in u.sources)
+        assert sum((s.value for s in u.sources), Decimal("0")) == u.total_value
+    co20 = next(u for u in lt.underlying_stocks if u.isin == "INE020A01011")
+    assert co20.total_value == Decimal("1000.00")
+    assert [(s.source_kind, s.value, s.pct_of_company) for s in co20.sources] == [
+        ("direct", Decimal("1000.00"), Decimal("100.0")),
+    ]
+    assert co20.via_names == ()
+    assert (
+        sum((u.total_value for u in lt.underlying_stocks), Decimal("0")) + lt.not_in_shares_value
+        == lt.covered_value
+    )
+    conn.close()
+
+
+def test_underlying_company_sources_keeps_negative_offset_and_reconciles(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from chavanni.core.ledger.engine import compute_holdings, replay_lots
+
+    _cfg, conn = _setup(tmp_path)
+    _pan(conn, PAN_A, "Primary")
+    demat = _account(conn, PAN_A, external_id="DEMAT-NEG", kind="demat")
+    mf_acc = _account(conn, PAN_A, external_id="MF-NEG", kind="mf_folio")
+
+    hdfc = _inst(conn, isin=HDFC, name="HDFC Bank Ltd", ticker="HDFCBANK")
+    _event(conn, demat, hdfc, "2", "100")
+    _price(conn, hdfc, "100")
+
+    fund = _inst(
+        conn,
+        kind="mutual_fund",
+        isin="INF000A09200",
+        name="Offset Flexi Cap - Direct Growth",
+        category="Equity Scheme",
+        sub_category="Flexi Cap Fund",
+    )
+    _event(conn, mf_acc, fund, "10", "100")
+    _price(conn, fund, "100")  # ₹1,000.00 -> 100% HDFC
+    _disclosure(conn, fund, [(HDFC, "HDFC Bank Ltd", "100")])
+
+    ledger = load_ledger(conn, as_of=TODAY)
+    base_holdings = compute_holdings(ledger, replay_lots(ledger), pan=PAN_A)
+
+    # Direct -200.00 + Fund +1000.00 -> net 800.00; keep the negative source so sums and % reconcile.
+    partial_offset = [
+        replace(h, market_value=Decimal("-200.00")) if h.instrument_id == hdfc else h
+        for h in base_holdings
+    ]
+    lt_offset = compute_look_through(ledger, pan=PAN_A, holdings_list=partial_offset)
+    hdfc_exp = next(u for u in lt_offset.underlying_stocks if u.isin == HDFC)
+    assert hdfc_exp.total_value == Decimal("800.00")
+    assert [(s.source_kind, s.value, s.pct_of_company) for s in hdfc_exp.sources] == [
+        ("fund", Decimal("1000.00"), Decimal("125.0")),
+        ("direct", Decimal("-200.00"), Decimal("-25.0")),
+    ]
+    assert sum((s.value for s in hdfc_exp.sources), Decimal("0")) == hdfc_exp.total_value
+    assert sum((s.pct_of_company for s in hdfc_exp.sources), Decimal("0")) == Decimal("100.0")
+
+    # Direct -1000.00 + Fund +1000.00 -> net 0.00; omitted rather than showing a made-up 0.0%.
+    full_offset = [
+        replace(h, market_value=Decimal("-1000.00")) if h.instrument_id == hdfc else h
+        for h in base_holdings
+    ]
+    lt_zero = compute_look_through(ledger, pan=PAN_A, holdings_list=full_offset)
+    assert not any(u.isin == HDFC for u in lt_zero.underlying_stocks)
+    conn.close()
+
+
+def test_fund_drilldown_top_holdings_sectors_family_merge_and_mcp_omission(tmp_path: Path) -> None:
+    cfg, conn = _setup(tmp_path)
+    _pan(conn, PAN_A, "Primary")
+    _pan(conn, PAN_B, "Spouse")
+    demat_a = _account(conn, PAN_A, external_id="DEMAT-A", kind="demat")
+    mf_a = _account(conn, PAN_A, external_id="MF-A", kind="mf_folio")
+    mf_b = _account(conn, PAN_B, external_id="MF-B", kind="mf_folio")
+
+    mf = _inst(
+        conn,
+        kind="mutual_fund",
+        isin="INF000A09301",
+        name="Family Flexi Cap - Direct Growth",
+        category="Equity Scheme",
+        sub_category="Flexi Cap Fund",
+    )
+    _event(conn, mf_a, mf, "40", "100")  # ₹4,000 (PAN_A)
+    _event(conn, mf_b, mf, "60", "100")  # ₹6,000 (PAN_B) -> ₹10,000 merged
+    _price(conn, mf, "100")
+
+    etf = _inst(
+        conn,
+        kind="etf",
+        isin="INF000A09302",
+        name="Core Index ETF",
+        category="Exchange Traded Funds (ETFs)",
+        sub_category="Equity ETF",
+    )
+    _event(conn, demat_a, etf, "50", "100")  # ₹5,000 (PAN_A)
+    _price(conn, etf, "100")
+
+    uncovered = _inst(
+        conn,
+        kind="mutual_fund",
+        isin="INF000A09303",
+        name="Missing Disclosure Fund - Direct Growth",
+        category="Equity Scheme",
+        sub_category="Large Cap Fund",
+    )
+    _event(conn, mf_a, uncovered, "10", "100")
+    _price(conn, uncovered, "100")
+
+    # 16 valid-ISIN equity holdings + 2 no-ISIN equity holdings = 18 shares summing to 90%,
+    # plus 10% listed cash/debt = 100%. Weights strictly descending so top-15 order is exact.
+    mf_rows: list[tuple[str, str, str, str | None, str]] = [
+        ("INE001A01011", "Alpha Bank Ltd", "12", "Financial Services", "equity"),
+        ("INE002A01011", "Beta Tech Ltd", "10", "IT", "equity"),
+        ("INE003A01011", "Gamma Energy Ltd", "8", "Energy", "equity"),
+        ("", "No ISIN One Ltd", "7", "Healthcare", "equity"),
+        ("", "No ISIN Two Ltd", "6", "Healthcare", "equity"),
+        ("INE004A01011", "Delta Co", "5", "Financial Services", "equity"),
+        ("INE005A01011", "Epsilon Co", "5", "IT", "equity"),
+        ("INE006A01011", "Zeta Co", "4", "Energy", "equity"),
+        ("INE007A01011", "Eta Co", "4", "Consumer", "equity"),
+        ("INE008A01011", "Theta Co", "4", "Consumer", "equity"),
+        ("INE009A01011", "Iota Co", "4", "Auto", "equity"),
+        ("INE010A01011", "Kappa Co", "3", "Auto", "equity"),
+        ("INE011A01011", "Lambda Co", "3", "Industrials", "equity"),
+        ("INE012A01011", "Mu Co", "3", "Industrials", "equity"),
+        ("INE013A01011", "Nu Co", "3", "Materials", "equity"),
+        ("INE014A01011", "Xi Co", "3", "Utilities", "equity"),
+        ("INE015A01011", "Omicron Co", "3", "Telecom", "equity"),
+        ("INE016A01011", "Pi Co", "3", None, "equity"),
+        ("", "Listed Cash", "10", None, "debt"),
+    ]
+    assert sum(Decimal(r[2]) for r in mf_rows) == Decimal("100")
+    with write_tx(conn):
+        for isin, name, weight, sector, asset_type in mf_rows:
+            conn.execute(
+                "INSERT INTO mf_portfolio_holdings "
+                "(scheme_id, month, holding_isin, holding_name, weight, asset_type, sector, market_cap, is_hedged, source) "
+                "VALUES (?, '2026-12', ?, ?, ?, ?, ?, NULL, 0, 'test')",
+                (mf, isin, name, weight, asset_type, sector),
+            )
+        conn.execute(
+            "INSERT INTO mf_portfolio_holdings "
+            "(scheme_id, month, holding_isin, holding_name, weight, asset_type, sector, market_cap, is_hedged, source) "
+            "VALUES (?, '2026-12', ?, 'HDFC Bank Ltd', '60', 'equity', 'Financial Services', NULL, 0, 'test')",
+            (etf, HDFC),
+        )
+        conn.execute(
+            "INSERT INTO mf_portfolio_holdings "
+            "(scheme_id, month, holding_isin, holding_name, weight, asset_type, sector, market_cap, is_hedged, source) "
+            "VALUES (?, '2026-12', ?, 'Infosys Ltd', '40', 'equity', 'IT', NULL, 0, 'test')",
+            (etf, INFY),
+        )
+
+    lt = _report(conn, pan=None)
+    funds_by_id = {f.instrument_id: f for f in lt.funds}
+    mf_lt = funds_by_id[mf]
+    assert mf_lt.market_value == Decimal("10000.00")
+    assert mf_lt.stocks_count == 18
+    assert len(mf_lt.top_holdings) == 15
+    assert mf_lt.top_holdings[0].name == "Alpha Bank Ltd"
+    assert mf_lt.top_holdings[0].value == Decimal("1200.00")
+    assert mf_lt.top_holdings[0].weight_pct == Decimal("12.0")
+
+    # Both no-ISIN rows stay distinct and merge cleanly across PAN_A + PAN_B.
+    by_name = {h.name: h for h in mf_lt.top_holdings}
+    assert by_name["No ISIN One Ltd"].value == Decimal("700.00")
+    assert by_name["No ISIN One Ltd"].weight_pct == Decimal("7.0")
+    assert by_name["No ISIN Two Ltd"].value == Decimal("600.00")
+    assert by_name["No ISIN Two Ltd"].weight_pct == Decimal("6.0")
+
+    # Every top holding matches the exact merged source stake in underlying_stocks.
+    source_by_isin_or_name: dict[tuple[str | None, str], Decimal] = {}
+    for u in lt.underlying_stocks:
+        for s in u.sources:
+            if s.source_kind == "fund" and s.instrument_id == mf:
+                source_by_isin_or_name[(u.isin, u.name)] = s.value
+    for h in mf_lt.top_holdings:
+        assert h.value == source_by_isin_or_name[(h.isin, h.name)]
+
+    # Sector breakdown covers ALL 18 equity rows (including the 3 outside top 15: Utilities, Telecom, Unclassified).
+    assert mf_lt.covered_value is not None and mf_lt.not_in_shares_value is not None
+    equity_total = mf_lt.covered_value - mf_lt.not_in_shares_value
+    assert equity_total == Decimal("9000.00")
+    assert sum((s.value for s in mf_lt.sector_breakdown), Decimal("0")) == equity_total
+    sector_map = {s.label: (s.value, s.pct) for s in mf_lt.sector_breakdown}
+    assert sector_map["Financial Services"] == (Decimal("1700.00"), Decimal("17.0"))
+    assert sector_map["Healthcare"] == (Decimal("1300.00"), Decimal("13.0"))
+    assert sector_map["Utilities"] == (Decimal("300.00"), Decimal("3.0"))
+    assert sector_map["Telecom"] == (Decimal("300.00"), Decimal("3.0"))
+    assert sector_map["Unclassified"] == (Decimal("300.00"), Decimal("3.0"))
+
+    # ETF drill-down populated; uncovered fund stays empty.
+    etf_lt = funds_by_id[etf]
+    assert [(h.name, h.value, h.weight_pct) for h in etf_lt.top_holdings] == [
+        ("HDFC Bank Ltd", Decimal("3000.00"), Decimal("60.0")),
+        ("Infosys Ltd", Decimal("2000.00"), Decimal("40.0")),
+    ]
+    assert [(s.label, s.value, s.pct) for s in etf_lt.sector_breakdown] == [
+        ("Financial Services", Decimal("3000.00"), Decimal("60.0")),
+        ("IT", Decimal("2000.00"), Decimal("40.0")),
+    ]
+    assert funds_by_id[uncovered].top_holdings == ()
+    assert funds_by_id[uncovered].sector_breakdown == ()
+
+    # REST includes top_holdings & sector_breakdown; MCP (and /api/ext/look-through) omit both while keeping sources.
+    with _client(cfg, conn) as client:
+        api = client.get("/api/analytics/look-through").json()
+    mcp = _mcp(cfg, "get_look_through", {"top_n": 10})
+    api_mf = next(f for f in api["funds"] if f["instrument_id"] == mf)
+    assert len(api_mf["top_holdings"]) == 15
+    assert api_mf["top_holdings"][0]["value"] == "1200.00"
+    assert len(api_mf["sector_breakdown"]) > 0
+    assert all("top_holdings" not in f and "sector_breakdown" not in f for f in mcp["funds"])
+    assert all("sources" in u for u in mcp["underlying_stocks"])
+    conn.close()
+
+
+def test_foreign_equity_marked_etf_or_fund_leaves_direct_stocks_in_lookthrough_and_overview(
+    tmp_path: Path,
+) -> None:
+    """A foreign equity marked company_share=False is an ETF/fund in Look-Through and Overview."""
+    from chavanni.core.ledger.listing import set_company_share_batch
+
+    cfg, conn = _setup(tmp_path)
+    _pan(conn)
+    acc = _account(conn, kind="broker", institution="Sample US Broker")
+    with write_tx(conn):
+        voo = int(
+            conn.execute(
+                "INSERT INTO instruments (kind, ticker, name, currency, exchange) "
+                "VALUES ('equity', 'VOO', 'Vanguard S&P 500', 'USD', 'NYSE')"
+            ).lastrowid
+        )
+        aapl = int(
+            conn.execute(
+                "INSERT INTO instruments (kind, isin, ticker, name, currency, exchange) "
+                "VALUES ('equity', 'US0378331005', 'AAPL', 'Apple Inc', 'USD', 'NASDAQ')"
+            ).lastrowid
+        )
+        conn.execute(
+            "INSERT INTO fx_rates (base, quote, as_of, rate, source) "
+            "VALUES ('USD', 'INR', '2025-05-10', '85.00', 'manual'), "
+            "('USD', 'INR', '2026-12-15', '86.00', 'manual')"
+        )
+        conn.execute(
+            "INSERT INTO ledger_events (event_type, account_id, instrument_id, trade_date, quantity, "
+            "price, amount, fees, currency, source_kind, dedup_key, occurrence_index, detail, created_at) "
+            "VALUES ('BUY', ?, ?, '2025-05-10', '2', '500', '1000', '0', 'USD', 'manual', 'k-voo', 0, '{}', '2026-12-15T00:00:00Z'), "
+            "('BUY', ?, ?, '2025-05-10', '1', '200', '200', '0', 'USD', 'manual', 'k-aapl', 0, '{}', '2026-12-15T00:00:00Z')",
+            (acc, voo, acc, aapl),
+        )
+        conn.execute(
+            "INSERT INTO prices (instrument_id, as_of, source, price, prev_close, currency) "
+            "VALUES (?, '2026-12-15', 'manual', '550', '550', 'USD'), "
+            "(?, '2026-12-15', 'manual', '250', '250', 'USD')",
+            (voo, aapl),
+        )
+
+    set_company_share_batch(conn, [(voo, False), (aapl, True)])
+
+    with _client(cfg, conn) as client:
+        lt_api = client.get("/api/analytics/look-through").json()
+        ov_api = client.get("/api/overview").json()
+
+    # VOO is excluded from direct underlying stocks and treated as an uncovered ETF; AAPL stays direct.
+    assert [u["name"] for u in lt_api["underlying_stocks"]] == ["Apple Inc"]
+    assert lt_api["effective_stocks"] == "1.0"
+    assert Decimal(lt_api["coverage_pct"]) < Decimal("100.0")
+    assert any(
+        f["instrument_id"] == voo
+        and f["kind"] == "etf"
+        and f["status"] == "uncovered"
+        and f["reason_code"] == "no_disclosure"
+        for f in lt_api["funds"]
+    )
+    assert any(
+        u["instrument_id"] == voo
+        and u["kind"] == "etf"
+        and u["reason_code"] == "no_disclosure"
+        for u in lt_api["uncovered_holdings"]
+    )
+
+    # Asset allocation and Overview Asset Mix bucket VOO into ETFs and AAPL into Direct Stocks.
+    lt_alloc = {s["label"]: s["value"] for s in lt_api["asset_allocation"]}
+    ov_alloc = {r["label"]: r["market_value"] for r in ov_api["allocation_rows"]}
+    ov_mix = {s["label"]: s["value"] for s in ov_api["asset_mix"]}
+    expected_voo = f"{Decimal('2') * Decimal('550') * Decimal('86'):.2f}"
+    expected_aapl = f"{Decimal('1') * Decimal('250') * Decimal('86'):.2f}"
+    assert lt_alloc == {"ETFs": expected_voo, "Direct Stocks": expected_aapl}
+    assert ov_alloc == {"ETFs": expected_voo, "Direct Stocks": expected_aapl}
+    assert ov_mix == {"ETFs": expected_voo, "Direct Stocks": expected_aapl}
+    assert ov_api["market_cap_eligible_count"] == 1
+
+    # When a monthly disclosure exists for VOO, look-through opens it rather than leaving it uncovered.
+    _disclosure(conn, voo, [("US0378331005", "Apple Inc", "100")], month="2026-11")
+    lt_with_disc = compute_look_through(load_ledger(conn, as_of=TODAY))
+    assert lt_with_disc.coverage_pct == Decimal("100.0")
+    assert any(f.instrument_id == voo and f.status == "covered" for f in lt_with_disc.funds)
+    assert len(lt_with_disc.underlying_stocks) == 1
+    assert lt_with_disc.underlying_stocks[0].fund_value == Decimal(expected_voo)
+    assert lt_with_disc.underlying_stocks[0].direct_value == Decimal(expected_aapl)
     conn.close()

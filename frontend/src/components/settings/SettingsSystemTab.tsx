@@ -29,6 +29,11 @@ const STALENESS_DEFAULTS: Record<string, string> = {
   staleness_mf_portfolios_days: "40",
 };
 
+/** Drops the edits that were just saved. Anything typed since then stays. */
+function withoutSaved(drafts: Record<string, string>, saved: Record<string, string>) {
+  return Object.fromEntries(Object.entries(drafts).filter(([key, value]) => value !== saved[key]));
+}
+
 export const SettingsSystemTab: React.FC<{
   summary: SettingsSummaryResponse | null;
   fxDate?: string | null;
@@ -189,6 +194,7 @@ export const SettingsSystemTab: React.FC<{
                                   setStatusMsg(null);
                                   try {
                                     await onUpdateSchedule(job.job_name, job.enabled, draft);
+                                    setCronDraft((d) => withoutSaved(d, { [job.job_name]: draft }));
                                     setStatusMsg(`Saved schedule for ${job.label}.`);
                                   } catch (err) {
                                     setErrMsg(
@@ -419,8 +425,8 @@ export const SettingsSystemTab: React.FC<{
                   try {
                     const changed: Record<string, string> = {};
                     for (const [k, fallback] of Object.entries(STALENESS_DEFAULTS)) {
-                      const next = prefDraft[k] ?? fallback;
                       const saved = summary?.preferences?.[k] ?? fallback;
+                      const next = prefDraft[k] ?? saved;
                       if (next !== saved) changed[k] = next;
                     }
                     if (Object.keys(changed).length === 0) {
@@ -428,6 +434,7 @@ export const SettingsSystemTab: React.FC<{
                       return;
                     }
                     await onUpdatePreferences(changed);
+                    setPrefDraft((d) => withoutSaved(d, changed));
                     setStatusMsg("Staleness thresholds updated.");
                   } catch (err) {
                     setErrMsg(err instanceof Error ? err.message : "Failed to save thresholds");
@@ -453,7 +460,7 @@ export const SettingsSystemTab: React.FC<{
                     <Input
                       type="number"
                       min={1}
-                      value={prefDraft[k] ?? STALENESS_DEFAULTS[k]}
+                      value={prefDraft[k] ?? summary?.preferences?.[k] ?? STALENESS_DEFAULTS[k]}
                       onChange={(e) => setPrefDraft({ ...prefDraft, [k]: e.target.value })}
                     />
                   </Field>

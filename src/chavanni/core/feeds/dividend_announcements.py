@@ -64,6 +64,17 @@ def dividend_per_share(purpose: str) -> Decimal | None:
     return sum(amounts, Decimal(0)) if all(amounts) else None
 
 
+def all_interim(purpose: str) -> bool:
+    """Whether NSE calls every dividend in the row interim. Only those need no shareholder vote."""
+    text = purpose.upper()
+    kinds = re.findall(_DIVIDEND, text)
+    return (
+        bool(kinds)
+        and all(kind.startswith(("INT", "NT")) for kind in kinds)
+        and re.search("FIN|ANN|SP", text) is None
+    )
+
+
 def dividend_files_read(conn: sqlite3.Connection) -> set[str]:
     """The days whose daily file was read in full for dividends."""
     return {

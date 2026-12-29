@@ -1,8 +1,14 @@
-import { Trash2 } from "../ui/icons";
+import { Pencil, Trash2 } from "../ui/icons";
 import React from "react";
 import { ApiError } from "../../lib/api";
+import {
+  bulkDeleteSuccessMessage,
+  singleDeleteConfirmPrompt,
+  singleDeleteSuccessMessage,
+} from "../../lib/eventSelection";
 import { EmptyState } from "../common/EmptyState";
 import { LedgerTable } from "../common/LedgerTable";
+import { BulkEditDialog } from "./BulkEditDialog";
 import { HoldingsEventEditForm } from "./HoldingsEventEditForm";
 import type { HoldingsEventsState } from "../../hooks/useHoldingsEvents";
 import type { EventEditPayload } from "../../lib/eventEdit";
@@ -13,11 +19,24 @@ export const HoldingsEventsTab: React.FC<{
   loaded: number;
   total: number;
   loadError: string | null;
+  privacy: boolean;
   onRetryLoad: () => void;
   onEditEvent: (eventId: number, payload: EventEditPayload) => Promise<void>;
   onSelectInstrument: (id: number | null) => void;
   onBulkDeleteEvents: (eventIds: number[], confirmShortfall?: boolean) => Promise<void>;
-}> = ({ ev, loaded, total, loadError, onRetryLoad, onEditEvent, onSelectInstrument, onBulkDeleteEvents }) => {
+  onDataChanged?: () => Promise<void>;
+}> = ({
+  ev,
+  loaded,
+  total,
+  loadError,
+  privacy,
+  onRetryLoad,
+  onEditEvent,
+  onSelectInstrument,
+  onBulkDeleteEvents,
+  onDataChanged,
+}) => {
   const {
     evFilter,
     setEvFilter,
@@ -25,6 +44,9 @@ export const HoldingsEventsTab: React.FC<{
     setSelectedEventIds,
     confirmBulkDelete,
     setConfirmBulkDelete,
+    bulkEditOpen,
+    setBulkEditOpen,
+    setBulkUndo,
     actionBusy,
     setActionBusy,
     setActionErr,
@@ -39,6 +61,10 @@ export const HoldingsEventsTab: React.FC<{
     setConfirmDeleteEvId,
     onDeleteEvent,
   } = ev;
+  const selectedEvents = React.useMemo(
+    () => allEvents.filter((row) => selectedEventIds.has(row.id)),
+    [allEvents, selectedEventIds]
+  );
   if (ev.evFilter === "all" && filteredEvents.length === 0) {
     return (
       <EmptyState title="No transactions yet">
@@ -97,27 +123,7 @@ export const HoldingsEventsTab: React.FC<{
             renderExpandedRow={(evRow) => (
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="font-semibold text-ink">
-                  {evRow.nps_scheme_change
-                    ? "Delete the whole NPS scheme change (all its rows)?"
-                    : evRow.event_type === "RSU_VEST" &&
-                      evRow.rsu_vest_key &&
-                      !allEvents.some(
-                        (other) =>
-                          other.id !== evRow.id &&
-                          other.event_type === "RSU_VEST" &&
-                          other.instrument_id === evRow.instrument_id &&
-                          (other.owner_pan ?? "") === (evRow.owner_pan ?? "") &&
-                          other.rsu_vest_key === evRow.rsu_vest_key
-                      ) &&
-                      allEvents.some(
-                        (other) =>
-                          other.event_type === "SELL" &&
-                          other.instrument_id === evRow.instrument_id &&
-                          (other.owner_pan ?? "") === (evRow.owner_pan ?? "") &&
-                          other.linked_vest_key === evRow.rsu_vest_key
-                      )
-                    ? "Delete this RSU vest and its linked cover sales?"
-                    : "Delete this transaction?"}
+                  {singleDeleteConfirmPrompt(evRow, allEvents)}
                 </span>
                 <Button
                   variant="danger"
@@ -127,6 +133,7 @@ export const HoldingsEventsTab: React.FC<{
                     setActionBusy(true);
                     setActionErr(null);
                     setDeleteShortfall(null);
+                    setBulkUndo(null);
                     try {
                       await onDeleteEvent(evRow.id);
                       setConfirmDeleteEvId(null);
@@ -135,11 +142,7 @@ export const HoldingsEventsTab: React.FC<{
                         next.delete(evRow.id);
                         return next;
                       });
-                      setActionMsg(
-                        evRow.nps_scheme_change
-                          ? "Deleted the whole NPS scheme change (all its rows)."
-                          : `Deleted transaction #${evRow.id}.`
-                      );
+                      setActionMsg(singleDeleteSuccessMessage(evRow));
                     } catch (err) {
                       if (
                         err instanceof ApiError &&
@@ -208,11 +211,28 @@ export const HoldingsEventsTab: React.FC<{
                       Clear
                     </Button>
                     {!confirmBulkDelete ? (
-                      <Button variant="danger-quiet" size="sm" icon={<Trash2 />} onClick={() => setConfirmBulkDelete(true)}>
-                        <span>
-                          Delete selected ({selectedEventIds.size + selectedLinkedCoverCount})
-                        </span>
-                      </Button>
+                      <>
+                        <Button
+                          size="sm"
+                          icon={<Pencil />}
+                          onClick={() => {
+                            setActionErr(null);
+                            setBulkEditOpen(true);
+                          }}
+                        >
+                          Edit selected ({selectedEventIds.size})
+                        </Button>
+                        <Button
+                          variant="danger-quiet"
+                          size="sm"
+                          icon={<Trash2 />}
+                          onClick={() => setConfirmBulkDelete(true)}
+                        >
+                          <span>
+                            Delete selected ({selectedEventIds.size + selectedLinkedCoverCount})
+                          </span>
+                        </Button>
+                      </>
                     ) : (
                       <span className="inline-flex flex-wrap items-center gap-1">
                         {selectedHasSchemeChange && (
@@ -234,17 +254,17 @@ export const HoldingsEventsTab: React.FC<{
                             setActionBusy(true);
                             setActionErr(null);
                             setDeleteShortfall(null);
+                            setBulkUndo(null);
                             try {
                               const ids = Array.from(selectedEventIds);
                               await onBulkDeleteEvents(ids);
                               setSelectedEventIds(new Set());
                               setConfirmBulkDelete(false);
                               setActionMsg(
-                                selectedHasSchemeChange
-                                  ? "Deleted the selected transactions, including every row of each NPS scheme change."
-                                  : selectedLinkedCoverCount > 0
-                                  ? `Deleted ${ids.length} selected transaction(s) and ${selectedLinkedCoverCount} linked cover sale(s).`
-                                  : `Deleted ${ids.length} selected transaction(s).`
+                                bulkDeleteSuccessMessage(ids.length, {
+                                  hasSchemeChange: selectedHasSchemeChange,
+                                  linkedCoverCount: selectedLinkedCoverCount,
+                                })
                               );
                             } catch (err) {
                               if (
@@ -270,7 +290,9 @@ export const HoldingsEventsTab: React.FC<{
                             }
                           }}
                         >
-                          {actionBusy ? "Deleting…" : `Confirm delete (${selectedEventIds.size})`}
+                          {actionBusy
+                            ? "Deleting…"
+                            : `Confirm delete (${selectedEventIds.size + selectedLinkedCoverCount})`}
                         </Button>
                         <Button size="sm" onClick={() => setConfirmBulkDelete(false)}>
                           Cancel
@@ -282,6 +304,21 @@ export const HoldingsEventsTab: React.FC<{
               </div>
             )}
           />
+      <BulkEditDialog
+        open={bulkEditOpen}
+        onOpenChange={setBulkEditOpen}
+        selectedEvents={selectedEvents}
+        allEvents={allEvents}
+        privacy={privacy}
+        onApplied={async ({ message, undoToken }) => {
+          setSelectedEventIds(new Set());
+          setConfirmBulkDelete(false);
+          setActionErr(null);
+          setActionMsg(message);
+          setBulkUndo(undoToken ? { token: undoToken, message } : null);
+          await onDataChanged?.();
+        }}
+      />
     </div>
   );
 };

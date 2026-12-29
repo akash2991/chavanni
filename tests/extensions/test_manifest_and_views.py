@@ -9,6 +9,7 @@ import zipfile
 from collections import Counter
 from dataclasses import fields
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -461,5 +462,79 @@ def test_views_privacy_and_aggressive_hybrid_classification(tmp_path: Path) -> N
         assert items_by_id[hyb_id]["asset_class"] == "hybrid"
         assert items_by_id[eqs_id]["asset_class"] == "hybrid"
         assert items_by_id[nps_id]["asset_class"] == "equity"
+    finally:
+        conn.close()
+
+
+def test_foreign_equity_marked_etf_or_fund_uses_etf_asset_class_in_plugin_views(
+    tmp_path: Path,
+) -> None:
+    """Foreign equities marked company_share=False route through ETF classification in plugin views."""
+    from chavanni.core.ledger.listing import set_company_share_batch
+
+    db_path = tmp_path / "views_foreign_etf.db"
+    migrate(db_path)
+    conn = connect_rw(db_path)
+    try:
+        with write_tx(conn):
+            conn.execute(
+                "INSERT INTO pans (pan, label, is_primary, created_at) "
+                "VALUES ('ABCDE1234F', 'Primary', 1, '2025-01-01')"
+            )
+            acc_id = int(
+                conn.execute(
+                    "INSERT INTO accounts (kind, institution, external_id, owner_pan, holding_pattern, status, created_at) "
+                    "VALUES ('broker', 'Sample US Broker', 'US-1', 'ABCDE1234F', 'single', 'active', '2025-01-01')"
+                ).lastrowid
+            )
+            voo_id = int(
+                conn.execute(
+                    "INSERT INTO instruments (kind, ticker, name, currency, exchange) "
+                    "VALUES ('equity', 'VOO', 'Vanguard S&P 500', 'USD', 'NYSE')"
+                ).lastrowid
+            )
+            gld_id = int(
+                conn.execute(
+                    "INSERT INTO instruments (kind, ticker, name, category, currency, exchange) "
+                    "VALUES ('equity', 'GLD', 'SPDR Gold Shares', 'Gold', 'USD', 'NYSE')"
+                ).lastrowid
+            )
+            aapl_id = int(
+                conn.execute(
+                    "INSERT INTO instruments (kind, isin, ticker, name, currency, exchange) "
+                    "VALUES ('equity', 'US0378331005', 'AAPL', 'Apple Inc', 'USD', 'NASDAQ')"
+                ).lastrowid
+            )
+            conn.execute(
+                "INSERT INTO fx_rates (base, quote, as_of, rate, source) "
+                "VALUES ('USD', 'INR', '2025-05-10', '85.00', 'manual'), "
+                "('USD', 'INR', '2026-06-15', '86.00', 'manual')"
+            )
+            for idx, (iid, px) in enumerate(((voo_id, "500"), (gld_id, "200"), (aapl_id, "150"))):
+                conn.execute(
+                    "INSERT INTO ledger_events ("
+                    "account_id, instrument_id, event_type, trade_date, quantity, price, amount, "
+                    "fees, currency, source_kind, dedup_key, created_at"
+                    ") VALUES (?, ?, 'BUY', '2025-05-10', '2', ?, ?, '0', 'USD', 'manual', ?, '2025-05-10T00:00:00Z')",
+                    (acc_id, iid, px, str(Decimal("2") * Decimal(px)), f"f-{idx}"),
+                )
+                conn.execute(
+                    "INSERT INTO prices (instrument_id, as_of, source, price, currency) "
+                    "VALUES (?, '2026-06-15', 'manual', ?, 'USD')",
+                    (iid, px),
+                )
+
+        set_company_share_batch(conn, [(voo_id, False), (gld_id, False), (aapl_id, True)])
+        views = build_plugin_views(conn, ["holdings", "overview"], as_of=date(2026, 6, 15))
+        items_by_id = {it["instrument_id"]: it for it in views["holdings"]["items"]}
+        assert items_by_id[voo_id]["allocation_label"] == "ETFs"
+        assert items_by_id[voo_id]["asset_class"] == "other"
+        assert items_by_id[gld_id]["allocation_label"] == "Gold & SGB"
+        assert items_by_id[gld_id]["asset_class"] == "gold"
+        assert items_by_id[aapl_id]["allocation_label"] == "Direct Stocks"
+        assert items_by_id[aapl_id]["asset_class"] == "equity"
+
+        ov_labels = {row["label"] for row in views["overview"]["allocation_rows"]}
+        assert ov_labels == {"ETFs", "Gold & SGB", "Direct Stocks"}
     finally:
         conn.close()

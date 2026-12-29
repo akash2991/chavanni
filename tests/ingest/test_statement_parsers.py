@@ -52,6 +52,7 @@ from chavanni.core.ledger.engine import (
 from chavanni.core.tax.gains import realized_gains
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
+from tests.support.mfcentral_pdf_builder import build_positioned_pdf
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
@@ -235,6 +236,121 @@ def test_unmocked_cams_detailed_and_summary_pdf_end_to_end(tmp_path: Path) -> No
     ledger = load_ledger(conn, as_of=date(2026, 3, 31))
     assert compute_holdings(ledger, replay_lots(ledger), pan="ABCDE1234F")[0].units == Decimal("100.000")
     conn.close()
+
+
+def _build_kfintech_detailed_pdf(page_rows: list[list[tuple[str, ...]]]) -> bytes:
+    """A KFintech statement with one list of transaction rows per page.
+
+    A row is (date, description, amount) or (date, description, amount, units, price, balance).
+    """
+    pages = []
+    for number, rows in enumerate(page_rows, start=1):
+        items = [
+            (240.0, 770.0, "Consolidated Account Statement", 10.0),
+            (240.0, 756.0, "01-Apr-2025 To 31-Mar-2026", 8.0),
+        ]
+        y = 740.0
+        if number == 1:
+            items.append((36.0, 780.0, "KFINCASWS-SYNTHETIC", 8.0))
+            for line in (
+                "Email Id: family@example.com",
+                "Aarav Sharma",
+                "10 Sample Road, Bengaluru 560001",
+                "Mobile: 9999999999",
+                "PPFAS Mutual Fund",
+                "Folio No : 12345678  PAN: ABCDE1234F KYC : OK PAN : OK",
+                "Aarav Sharma",
+                "PP001-Parag Parikh Flexi Cap Fund - Direct Plan - Growth - ISIN: INF879O01027 Registrar : KFINTECH",
+                "Opening Unit Balance 0.000",
+            ):
+                items.append((36.0, y, line, 8.0))
+                y -= 14.0
+        columns = (36.0, 110.0, 330.0, 400.0, 460.0, 520.0)
+        # KFintech stacks the column names over several lines.
+        items += [
+            (330.0, y, "Amount", 8.0),
+            (460.0, y, "Price", 8.0),
+            (520.0, y - 2.0, "Unit", 8.0),
+            (36.0, y - 5.0, "Date", 8.0),
+            (110.0, y - 5.0, "Transaction", 8.0),
+            (400.0, y - 5.0, "Units", 8.0),
+            (330.0, y - 10.0, "(INR)", 8.0),
+            (460.0, y - 10.0, "(INR)", 8.0),
+            (520.0, y - 10.0, "Balance", 8.0),
+        ]
+        y -= 22.0
+        for row in rows:
+            items.extend((x, y, text, 8.0) for x, text in zip(columns, row, strict=False))
+            y -= 14.0
+        if number == len(page_rows):
+            items.append((36.0, y, f"Closing Unit Balance: {rows[-2][5]}", 8.0))
+        items.append((280.0, 15.0, f"Page {number} of {len(page_rows)}", 8.0))
+        pages.append(items)
+    return build_positioned_pdf(pages)
+
+
+_DUTY = "*** Stamp Duty ***"
+
+
+@pytest.mark.parametrize(
+    ("page_rows", "fees"),
+    [
+        pytest.param(
+            [
+                [
+                    ("10-Apr-2025", "Purchase", "7,199.64", "100.000", "71.9964", "100.000"),
+                    ("10-Apr-2025", _DUTY, "0.36"),
+                ],
+                [
+                    ("10-Apr-2025", _DUTY, "0.36"),
+                    ("12-May-2025", "Purchase", "6,399.68", "80.000", "79.9960", "180.000"),
+                    ("12-May-2025", _DUTY, "0.32"),
+                ],
+            ],
+            ["0.36", "0.32"],
+            id="reprinted after the page break",
+        ),
+        pytest.param(
+            [
+                [
+                    ("10-Apr-2025", "Purchase", "7,199.64", "100.000", "71.9964", "100.000"),
+                    ("10-Apr-2025", _DUTY, "0.36"),
+                ],
+                [
+                    ("10-Apr-2025", _DUTY, "0.36"),
+                    ("10-Apr-2025", "Purchase", "6,399.68", "80.000", "79.9960", "180.000"),
+                    ("10-Apr-2025", _DUTY, "0.32"),
+                ],
+            ],
+            ["0.36", "0.32"],
+            id="reprinted with another purchase that day",
+        ),
+        pytest.param(
+            [
+                [
+                    ("10-Apr-2025", "Purchase", "7,199.64", "100.000", "71.9964", "100.000"),
+                    ("10-Apr-2025", "Purchase", "7,199.64", "100.000", "71.9964", "200.000"),
+                    ("10-Apr-2025", _DUTY, "0.36"),
+                ],
+                [
+                    ("10-Apr-2025", _DUTY, "0.36"),
+                    ("12-May-2025", "Purchase", "6,399.68", "80.000", "79.9960", "280.000"),
+                    ("12-May-2025", _DUTY, "0.32"),
+                ],
+            ],
+            ["0.36", "0.36", "0.32"],
+            id="two equal purchases keep both",
+        ),
+    ],
+)
+def test_kfintech_stamp_duty_reprinted_across_pages_counts_once(
+    page_rows: list[list[tuple[str, ...]]], fees: list[str]
+) -> None:
+    """KFintech can print a page's last stamp duty row again at the top of the next page."""
+    parsed = parse_cas_pdf(_build_kfintech_detailed_pdf(page_rows))
+    assert parsed.source_kind == "cas_kfintech"
+    assert [e.event_type for e in parsed.events] == ["BUY"] * len(fees)
+    assert [e.fees for e in parsed.events] == [Decimal(fee) for fee in fees]
 
 
 def test_casparser_pydantic_models_edge_cases(tmp_path: Path) -> None:

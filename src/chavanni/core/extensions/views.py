@@ -25,6 +25,7 @@ from chavanni.core.ledger.engine import (
 from chavanni.core.ledger.models import classify_asset_label, is_government_bond_saved_as_share
 from chavanni.core.log_redaction import mask_pans_in_text, redact_prans, redact_text
 from chavanni.core.nps import nps_details_for_instrument
+from chavanni.core.tax.fund_class import company_share_answer
 
 ZERO = Decimal("0")
 SAMPLE_FIXTURE_DATE = date(2026, 6, 15)
@@ -88,7 +89,11 @@ def classify_holding_asset_class(ledger: Ledger, holding: HoldingSummary) -> tup
     if is_government_bond_saved_as_share(kind, holding.isin):
         return ("debt", "isin")
     if kind == "equity":
-        return ("equity", "kind")
+        inst = ledger.instruments.get(holding.instrument_id)
+        if inst is not None and company_share_answer(inst.metadata) is False:
+            kind = "etf"
+        else:
+            return ("equity", "kind")
     if kind == "sgb":
         return ("gold", "kind")
     if kind in ("fixed_deposit", "epf", "ppf"):
@@ -189,6 +194,7 @@ def build_holdings_view(
             cost_unknown_count += 1
 
         asset_class, asset_class_source = classify_holding_asset_class(ledger, h)
+        inst = ledger.instruments.get(h.instrument_id)
         alloc_label = classify_asset_label(
             h.kind,
             h.scheme_basis,
@@ -198,6 +204,7 @@ def build_holdings_view(
             sub_category=h.sub_category,
             ticker=h.ticker,
             guessed=h.scheme_basis_source == "guess",
+            company_share=company_share_answer(inst.metadata) if inst is not None else None,
         )
         items.append(
             {
@@ -256,6 +263,7 @@ def build_overview_view(ledger: Ledger, holdings: list[HoldingSummary]) -> dict[
     alloc_map: dict[str, dict[str, Any]] = {}
 
     for h in holdings:
+        inst = ledger.instruments.get(h.instrument_id)
         lbl = classify_asset_label(
             h.kind,
             h.scheme_basis,
@@ -265,6 +273,7 @@ def build_overview_view(ledger: Ledger, holdings: list[HoldingSummary]) -> dict[
             sub_category=h.sub_category,
             ticker=h.ticker,
             guessed=h.scheme_basis_source == "guess",
+            company_share=company_share_answer(inst.metadata) if inst is not None else None,
         )
         entry = alloc_map.setdefault(
             lbl,

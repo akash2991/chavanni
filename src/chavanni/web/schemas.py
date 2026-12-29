@@ -14,6 +14,7 @@ from pydantic import (
     model_validator,
 )
 
+from chavanni.core.change_sets import MAX_BULK_CHANGE_ROWS
 from chavanni.core.settings import MCP_TOKEN_MAX_DAYS
 
 SQLITE_INT_MIN = -(1 << 63)
@@ -2314,6 +2315,43 @@ class GainsResponse(BaseModel):
         default="0.00",
         description="The three estimated capital-gains tax figures added once, shared with the tax pack.",
     )
+    carry_forward_stcg: str | None = Field(
+        default="0.00",
+        description=(
+            "Short-term capital loss of the year left after set-off, to carry forward (Schedule CFL). "
+            "Null while any sale is left out."
+        ),
+    )
+    carry_forward_ltcg: str | None = Field(
+        default="0.00",
+        description=(
+            "Long-term capital loss of the year left after set-off, to carry forward (Schedule CFL). "
+            "Null while any sale is left out."
+        ),
+    )
+    carry_forward_speculative: str | None = Field(
+        default="0.00",
+        description=(
+            "Net same-day speculative loss of the year left to carry forward (Schedule CFL). "
+            "Null while any sale is left out."
+        ),
+    )
+    carry_forward_unknown: bool = Field(
+        default=False,
+        description="True while any sale of the year has no known figure and could change carry-forward losses.",
+    )
+    carry_forward_capital_years: int = Field(
+        default=8,
+        description="Maximum number of years unused short-term or long-term capital losses can be carried forward.",
+    )
+    carry_forward_speculative_years: int = Field(
+        default=4,
+        description="Maximum number of years an unused speculation loss can be carried forward.",
+    )
+    carry_forward_note: str = Field(
+        default="",
+        description="Plain-language basis and Not verified note for carry-forward losses.",
+    )
     tax_pack_complete: bool = Field(
         default=True,
         description="True when the year-end tax pack has nothing missing for this PAN and FY.",
@@ -2602,6 +2640,14 @@ class TaxHarvestResponse(BaseModel):
     )
     quality: QualityDto
 
+class ExposureSourceDto(BaseModel):
+    source_kind: str = Field(description="direct or fund.")
+    instrument_id: int | None
+    name: str
+    value: str
+    pct_of_company: str
+
+
 class UnderlyingStockDto(BaseModel):
     isin: str | None
     name: str
@@ -2621,6 +2667,26 @@ class UnderlyingStockDto(BaseModel):
         description="True when a holding or disclosure row had no ISIN; it is never merged by name.",
     )
     note: str | None = Field(default=None, description="Plain note, for example a missing ISIN.")
+    sources: list[ExposureSourceDto] = Field(
+        default_factory=list,
+        description="Per-source value breakdown summing to total_value (direct holding and each fund/ETF).",
+    )
+
+
+class BreakdownSliceDto(BaseModel):
+    label: str
+    value: str
+    pct: str
+
+
+class FundTopHoldingDto(BaseModel):
+    isin: str | None
+    name: str
+    sector: str
+    weight_pct: str = Field(description="Share of the fund's market value (1 decimal).")
+    value: str = Field(
+        description="Rupee stake in this company held through the fund (2 decimals)."
+    )
 
 
 class FundLookThroughDto(BaseModel):
@@ -2650,6 +2716,14 @@ class FundLookThroughDto(BaseModel):
     trust_units_weight_pct: str | None = Field(description="Listed InvIT (23) / REIT (25) trust units weight; part of not in shares.")
     trust_units_value: str | None
     stocks_count: int
+    top_holdings: list[FundTopHoldingDto] = Field(
+        default_factory=list,
+        description="Top disclosed company holdings (up to 15) inside this fund or ETF.",
+    )
+    sector_breakdown: list[BreakdownSliceDto] = Field(
+        default_factory=list,
+        description="Disclosed share-sector mix inside this fund or ETF (% of fund value).",
+    )
 
 
 class UncoveredHoldingDto(BaseModel):
@@ -2674,12 +2748,6 @@ class OverlapCellDto(BaseModel):
     scheme_b_name: str
     overlap_pct: str
     common_stocks: int
-
-
-class BreakdownSliceDto(BaseModel):
-    label: str
-    value: str
-    pct: str
 
 
 class PlanAuditRowDto(BaseModel):
@@ -4630,6 +4698,72 @@ class BulkDeleteEventsResponse(BaseModel):
     message: str | None = None
 
 
+class BulkEditChangesDto(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_type: str | None = None
+    fees: str | None = None
+    cost_known: StrictBool | None = None
+    acquired_on: str | None = None
+    linked_vest_key: str | None = None
+    grant_number: str | None = None
+    dividend_tax_country: str | None = None
+
+
+class BulkEditExpectedDto(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_type: str
+    trade_date: str
+    quantity: str
+    price: str
+    amount: str
+    fees: str
+    cost_known: StrictBool | None = None
+    acquired_on: str | None = None
+    linked_vest_key: str | None = None
+    grant_number: str | None = None
+    dividend_tax_country: str | None = None
+
+
+class BulkEditEventsPreviewRequest(BaseModel):
+    event_ids: list[SqliteId] = Field(min_length=1, max_length=MAX_BULK_CHANGE_ROWS)
+    changes: BulkEditChangesDto
+    excluded_event_ids: list[SqliteId] = Field(default_factory=list, max_length=MAX_BULK_CHANGE_ROWS)
+
+
+class BulkEditEventsPreviewResponse(BaseModel):
+    preview: ReviewChangeSetPreviewDto
+    expected_snapshots: dict[str, BulkEditExpectedDto]
+
+
+class BulkEditEventsRequest(BaseModel):
+    event_ids: list[SqliteId] = Field(min_length=1, max_length=MAX_BULK_CHANGE_ROWS)
+    changes: BulkEditChangesDto
+    expected_snapshots: dict[str, BulkEditExpectedDto]
+    excluded_event_ids: list[SqliteId] = Field(default_factory=list, max_length=MAX_BULK_CHANGE_ROWS)
+    confirm_shortfall: StrictBool = False
+    shortfalls_signature: str | None = None
+    save_key: str | None = None
+
+
+class BulkEditEventsResponse(BaseModel):
+    edited_events: int
+    unchanged_events: int = 0
+    skipped_events: int = 0
+    undo_token: str | None = None
+    message: str
+
+
+class BulkEditUndoRequest(BaseModel):
+    undo_token: str = Field(min_length=1, max_length=128)
+
+
+class BulkEditUndoResponse(BaseModel):
+    restored_edits: int
+    message: str
+
+
 class RemoveInstrumentRequest(BaseModel):
     pan: str | None = None
     ignore_future_imports: bool = True
@@ -5145,3 +5279,84 @@ class ManualFxRateRequest(BaseModel):
 
 class DeleteManualFxRateResponse(BaseModel):
     deleted: bool
+
+
+class DividendCoverageGapDto(BaseModel):
+    after: str = Field(description="Date of the last NSE file read before the gap.")
+    before: str = Field(description="Date of the first NSE file read after the gap.")
+
+
+class DividendCoverageDto(BaseModel):
+    starts_on: str | None = Field(
+        description="Date of the earliest NSE file read for dividends; null when none was read."
+    )
+    last_file_on: str | None
+    gaps: list[DividendCoverageGapDto]
+
+
+class MatchedDividendDto(BaseModel):
+    event_id: int
+    received_on: str
+    amount: str
+    account_id: int
+
+
+class AnnouncedDividendDto(BaseModel):
+    announcement_id: int
+    account_id: int
+    account_label: str
+    pan_id: str | None
+    instrument_id: int
+    instrument_name: str
+    symbol: str
+    ex_date: str | None = Field(description="Null when NSE gave only a record date.")
+    record_date: str | None
+    raw_purpose: str = Field(description="NSE's own words.")
+    units: str | None = Field(description="Units held the day before the ex-date; null if unknown.")
+    amount_per_share: str | None
+    gross_amount: str | None
+    unknown_reason: str | None = Field(
+        description="Why the units, amount per share or gross amount is null."
+    )
+    may_need_approval: bool = Field(
+        description="True when shareholders may still have to approve the dividend."
+    )
+    status: Literal["recorded", "possibly_recorded", "not_recorded"]
+    dismissed: bool
+    matches: list[MatchedDividendDto]
+
+
+class AnnouncedDividendsResponse(BaseModel):
+    coverage: DividendCoverageDto
+    rows: list[AnnouncedDividendDto]
+
+
+class AnnouncedDividendRef(BaseModel):
+    announcement_id: SqliteId
+    account_id: SqliteId
+
+
+class RecordAnnouncedDividendRow(AnnouncedDividendRef):
+    instrument_id: SqliteId = Field(
+        description="The row's instrument_id as listed. If it has changed since, nothing is added."
+    )
+    received_on: str = Field(description="Date the money arrived, YYYY-MM-DD.")
+    gross_amount: str = Field(description="Amount before tax in rupees, plain decimal > 0.")
+    confirmed_event_ids: list[SqliteId] = Field(
+        default_factory=list,
+        description=(
+            "The row's possible matches that the user checked and says are other payments. A row "
+            "that may be recorded already is added only when every one of its matches is here."
+        ),
+    )
+
+
+class RecordAnnouncedDividendsRequest(BaseModel):
+    save_key: str = Field(
+        description="Random key for one attempt; repeating the same key and content returns the same answer and adds nothing."
+    )
+    rows: list[RecordAnnouncedDividendRow]
+
+
+class RecordAnnouncedDividendsResponse(BaseModel):
+    event_ids: list[int] = Field(description="The new dividends, in the order of the rows sent.")

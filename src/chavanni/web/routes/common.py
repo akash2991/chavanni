@@ -26,6 +26,22 @@ from chavanni.core.ledger.cache import LedgerCache
 _STAMP_SQL: dict[str, str] = {
     "app_settings": 'SELECT * FROM "app_settings" ORDER BY rowid',
     "dismissed_notes": 'SELECT * FROM "dismissed_notes" ORDER BY rowid',
+    "dismissed_dividends": 'SELECT * FROM "dismissed_dividends" ORDER BY rowid',
+    "dividend_announcements": 'SELECT * FROM "dividend_announcements" ORDER BY id',
+    "dividend_announcement_files": """
+        SELECT file_date FROM dividend_announcement_files ORDER BY file_date
+    """,
+    # An announcement without an ISIN finds its share by symbol, among shares not held as well.
+    # Every ticker is here as it was saved, so how a ticker is read doesn't matter.
+    "dividend_symbols": """
+        SELECT symbol, isin, NULL, NULL, NULL, NULL FROM nse_bhavcopy_isins
+        WHERE EXISTS (SELECT 1 FROM dividend_announcements WHERE isin IS NULL)
+        UNION ALL
+        SELECT ticker, isin, id, kind, name, metadata FROM instruments
+        WHERE kind IN ('equity', 'etf') AND ticker IS NOT NULL
+          AND EXISTS (SELECT 1 FROM dividend_announcements WHERE isin IS NULL)
+        ORDER BY 1, 2, 3
+    """,
     # Reports read each job's latest attempt and latest success; older rows are immutable history
     # (the second-backup history is carried forward in the latest backup summary). The count/max
     # hash below catches inserts/deletes while avoiding a scan of every old summary.
