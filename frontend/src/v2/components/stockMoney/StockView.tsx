@@ -136,6 +136,11 @@ export const Incomplete: React.FC<{ children: React.ReactNode }> = ({ children }
 export const Dot: React.FC<{ colour: string | undefined }> = ({ colour }) =>
   colour ? <span aria-hidden className="mr-2 inline-block size-2.5 shrink-0 rounded-full align-baseline" style={{ background: colour }} /> : null;
 
+/** `className` goes on every cell of the column. */
+export type Column = string | { name: string; className: string };
+const nameOf = (c: Column) => (typeof c === "string" ? c : c.name);
+const classOf = (c: Column | undefined) => typeof c === "object" && c.className;
+
 export interface GroupRow {
   key: string;
   label: string;
@@ -146,7 +151,7 @@ export interface GroupRow {
 }
 
 /** The chart's groups again, one line each, in its order. A row opens to what it is made of. */
-export const GroupTable: React.FC<{ name: string; columns: string[]; rows: GroupRow[]; total?: React.ReactNode[] }> = ({
+export const GroupTable: React.FC<{ name: string; columns: Column[]; rows: GroupRow[]; total?: React.ReactNode[] }> = ({
   name, columns, rows, total,
 }) => {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
@@ -161,7 +166,7 @@ export const GroupTable: React.FC<{ name: string; columns: string[]; rows: Group
       <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`${name} table`}>
         <table className="cv-ledger-table max-sm:text-xs max-sm:[&_:is(td,th)]:px-1.5!" aria-label={name}>
           <thead>
-            <tr>{columns.map((c, i) => <th key={c} className={i > 0 ? "num" : ""}>{c}</th>)}</tr>
+            <tr>{columns.map((c, i) => <th key={nameOf(c)} className={cx(i > 0 && "num", classOf(c))}>{nameOf(c)}</th>)}</tr>
           </thead>
           <tbody>
             {rows.map((row) => {
@@ -188,7 +193,7 @@ export const GroupTable: React.FC<{ name: string; columns: string[]; rows: Group
                         <span className="font-semibold"><Dot colour={row.colour} />{row.label}</span>
                       )}
                     </td>
-                    {row.cells.map((c, i) => <td key={i} className="num">{c}</td>)}
+                    {row.cells.map((c, i) => <td key={i} className={cx("num", classOf(columns[i + 1]))}>{c}</td>)}
                   </tr>
                   {shown && row.detail && (
                     <tr>
@@ -203,7 +208,7 @@ export const GroupTable: React.FC<{ name: string; columns: string[]; rows: Group
             <tfoot>
               <tr>
                 <td>Total</td>
-                {total.map((c, i) => <td key={i} className="num">{c}</td>)}
+                {total.map((c, i) => <td key={i} className={cx("num", classOf(columns[i + 1]))}>{c}</td>)}
               </tr>
             </tfoot>
           )}
@@ -224,8 +229,8 @@ export interface DetailRow {
 
 const FIRST = 10;
 
-/** What an open row is made of: the first few lines, then all of them. */
-export const DetailTable: React.FC<{ name: string; columns: string[]; rows: DetailRow[] }> = ({ name, columns, rows }) => {
+/** What an open row is made of: the first few lines, then all of them. `under`: its columns are those of the table it is in. */
+export const DetailTable: React.FC<{ name: string; columns: Column[]; rows: DetailRow[]; under?: boolean }> = ({ name, columns, rows, under }) => {
   const [all, setAll] = useState(false);
   if (rows.length === 0) return null;
   // One or two hidden rows aren't worth a button.
@@ -234,10 +239,10 @@ export const DetailTable: React.FC<{ name: string; columns: string[]; rows: Deta
     <div>
       <div className="overflow-x-auto">
         <table className="w-full text-sm max-sm:text-xs" aria-label={name}>
-          <thead>
+          <thead className={cx(under && "sr-only")}>
             <tr>
               {columns.map((c, i) => (
-                <th key={c} className={cx("py-1 text-xs font-normal text-ink-muted", i > 0 ? "pl-3 text-right" : "text-left")}>{c}</th>
+                <th key={nameOf(c)} className={cx("py-1 text-xs font-normal text-ink-muted", i > 0 ? "pl-3 text-right" : "text-left", classOf(c))}>{nameOf(c)}</th>
               ))}
             </tr>
           </thead>
@@ -249,7 +254,7 @@ export const DetailTable: React.FC<{ name: string; columns: string[]; rows: Deta
                     {row.label}
                     {row.note && <span className="text-ink-muted"> · {row.note}</span>}
                   </td>
-                  {row.cells.map((c, i) => <td key={i} className="py-1! pl-3 text-right whitespace-nowrap tabular-nums">{c}</td>)}
+                  {row.cells.map((c, i) => <td key={i} className={cx("py-1! pl-3 text-right whitespace-nowrap tabular-nums", classOf(columns[i + 1]))}>{c}</td>)}
                 </tr>
                 {row.under && <tr><td colSpan={columns.length} className="pb-2 whitespace-normal!">{row.under}</td></tr>}
               </React.Fragment>
