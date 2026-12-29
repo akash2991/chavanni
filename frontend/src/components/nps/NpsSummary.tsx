@@ -80,25 +80,26 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
     )}
 
     {holdings.length > 0 && (
-      <div className="border border-rule rounded-box overflow-x-auto" tabIndex={0}>
-        <table className="cv-ledger-table cv-ledger-table-compact text-sm w-full sm:min-w-[780px] [&_th]:px-1 [&_td]:px-1 sm:[&_th]:px-2 sm:[&_td]:px-2">
+      // The details panel can leave little room on a wide screen, so the columns follow this box.
+      <div className="@container border border-rule rounded-box overflow-x-auto" tabIndex={0}>
+        <table className="cv-ledger-table cv-ledger-table-compact text-sm w-full [&_th]:px-1 [&_td]:px-1 @min-[992px]:[&_th]:px-2 @min-[992px]:[&_td]:px-2">
           <thead>
             <tr>
               <th>Scheme</th>
-              <th className="hidden sm:table-cell">Tier</th>
-              <th className="num hidden sm:table-cell">Units</th>
-              <th className="num hidden sm:table-cell">Cost</th>
-              <th className="num hidden sm:table-cell">NAV</th>
+              <th className="hidden @min-[992px]:table-cell">Tier</th>
+              <th className="num hidden @min-[992px]:table-cell">Units</th>
+              <th className="num hidden @min-[992px]:table-cell">Cost</th>
+              <th className="num hidden @min-[992px]:table-cell">NAV</th>
               <th className="num">Value</th>
-              <th className="num hidden sm:table-cell">Gain</th>
-              <th className="num hidden sm:table-cell">XIRR</th>
+              <th className="num hidden @min-[992px]:table-cell">Gain</th>
+              <th className="num hidden @min-[992px]:table-cell">XIRR</th>
             </tr>
           </thead>
           <tbody>
             {holdings.map((h) => (
               <tr key={h.instrument_id}>
-                <td className="min-w-0 sm:min-w-[180px]">
-                  <div className="font-semibold text-sm sm:text-sm break-words">
+                <td className="min-w-0 @min-[992px]:min-w-[180px]">
+                  <div className="font-semibold text-sm break-words">
                     {h.name}
                   </div>
                   <div className="font-mono-figure text-xs text-ink-muted break-words">
@@ -111,7 +112,7 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
                       {h.nps_details.tax_note}
                     </div>
                   )}
-                  <div className="sm:hidden mt-1 space-y-0.5 text-xs text-ink-muted">
+                  <div className="@min-[992px]:hidden mt-1 space-y-0.5 text-xs text-ink-muted">
                     <div className="whitespace-nowrap">
                       <span className="font-semibold text-ink">
                         Tier {h.nps_details?.tier || "—"}
@@ -144,7 +145,7 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
                     </div>
                   </div>
                 </td>
-                <td className="hidden sm:table-cell whitespace-nowrap">
+                <td className="hidden @min-[992px]:table-cell whitespace-nowrap">
                   <span className="inline-flex items-center gap-1 text-xs whitespace-nowrap">
                     <span className="whitespace-nowrap">Tier {h.nps_details?.tier || "—"}</span>
                     {h.nps_details?.locked && (
@@ -154,11 +155,11 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
                     )}
                   </span>
                 </td>
-                <td className="num whitespace-nowrap hidden sm:table-cell">{formatUnits(h.units, 3)}</td>
-                <td className="num whitespace-nowrap hidden sm:table-cell">
+                <td className="num whitespace-nowrap hidden @min-[992px]:table-cell">{formatUnits(h.units, 3)}</td>
+                <td className="num whitespace-nowrap hidden @min-[992px]:table-cell">
                   <Money value={h.cost_basis} privacy={privacy} decimals={2} />
                 </td>
-                <td className="num whitespace-nowrap hidden sm:table-cell">
+                <td className="num whitespace-nowrap hidden @min-[992px]:table-cell">
                   <Money value={h.latest_price} privacy={privacy} decimals={4} />
                   {h.price_date && (
                     <div className="text-2xs text-ink-muted">{h.price_date}</div>
@@ -166,18 +167,20 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
                 </td>
                 <td className="num font-semibold whitespace-nowrap">
                   <Money value={h.market_value} privacy={privacy} decimals={2} />
-                  <div className="sm:hidden mt-0.5 text-xs font-normal">
+                  <div className="@min-[992px]:hidden mt-0.5 text-xs font-normal">
                     <span className="text-ink-muted">Gain </span>
                     <Money
                       value={h.unrealized_gain}
                       privacy={privacy}
                       signed
                       showArrow
+                      pct={h.unrealized_gain_pct}
+                      wrapPct
                       decimals={2}
                     />
                   </div>
                 </td>
-                <td className="num whitespace-nowrap hidden sm:table-cell">
+                <td className="num whitespace-nowrap hidden @min-[992px]:table-cell">
                   <Money
                     value={h.unrealized_gain}
                     privacy={privacy}
@@ -188,7 +191,7 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
                     inColumn
                   />
                 </td>
-                <td className="num whitespace-nowrap hidden sm:table-cell">
+                <td className="num whitespace-nowrap hidden @min-[992px]:table-cell">
                   <ReturnBadge
                     kind="XIRR"
                     ratePct={h.xirr_pct}

@@ -45,7 +45,9 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
         grid: { left: 138, right: 38, top: 10, bottom: 24 },
         xAxis: {
           type: "value" as const,
-          axisLabel: { color: tokens.inkMuted, fontSize: 11, formatter: "{value}%" },
+          // A phone has room for about four labels.
+          splitNumber: 4,
+          axisLabel: { color: tokens.inkMuted, fontSize: 11, formatter: "{value}%", hideOverlap: true },
           splitLine: { lineStyle: { color: tokens.rule, type: "dashed" as const } },
         },
         yAxis: {
@@ -79,7 +81,7 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
         grid: { left: 110, right: 38, top: 10, bottom: 24 },
         xAxis: {
           type: "value" as const,
-          axisLabel: { color: tokens.inkMuted, fontSize: 11, formatter: "{value}%" },
+          axisLabel: { color: tokens.inkMuted, fontSize: 11, formatter: "{value}%", hideOverlap: true },
           splitLine: { lineStyle: { color: tokens.rule, type: "dashed" as const } },
         },
         yAxis: {
