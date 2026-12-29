@@ -102,8 +102,8 @@ test("empty database: every page renders a neutral empty state", async ({ page }
   await expectMainReady(page);
   await page.getByRole("tab", { name: /^To review/ }).click();
   await expectMainReady(page);
-  await page.getByRole("tab", { name: /^History \(0\)/ }).click();
-  await expectMainReady(page);
+  await page.getByRole("link", { name: /Imported files/ }).click();
+  await expect(page.getByText("No files yet")).toBeVisible();
   await expectNoTechnicalTerms(page);
 
   await goTab(page, "Reconcile");
@@ -166,7 +166,7 @@ test("one PAN: every page loads and Tax selects the only person automatically", 
 
   await goTab(page, "Inbox");
   await expectMainReady(page);
-  await page.getByRole("tab", { name: /^History \(1\)/ }).click();
+  await page.getByRole("link", { name: /Imported files/ }).click();
   await expect(page.getByRole("row", { name: /one-pan\.csv/ })).toBeVisible();
   await expectNoTechnicalTerms(page);
 
@@ -214,7 +214,7 @@ test("two PANs: every page loads and Tax keeps the family picker", async ({ page
 
   await goTab(page, "Inbox");
   await expectMainReady(page);
-  await page.getByRole("tab", { name: /^History \(/ }).click();
+  await page.getByRole("link", { name: /Imported files/ }).click();
   await expect(page.getByRole("row", { name: /cams_kfintech_family_cas\.pdf/ })).toBeVisible();
   await expectNoTechnicalTerms(page);
 

@@ -18,6 +18,7 @@ This fork has its own look. Upstream's screens stay exactly as upstream has them
 | `v2/OriginalApp.tsx` | Upstream's whole app, sidebar included, under a strip with **Show new screens**. |
 | `v2/pages`, `v2/components`, `v2/hooks`, `v2/lib` | Screens and parts we wrote. |
 | `v2/adapted` | Copies of upstream files that must look different on our side, at the same path as upstream's. Our app is `v2/adapted/App.tsx`. |
+| `v2/components/files` | **Import & export → Files**, which stands in for upstream's **Inbox → History** (`InboxHistoryTab.tsx`) and has our files check in the same list. `movedTab` in `v2/lib/filesPage.ts` sends the old addresses there. |
 | `v2/upstream.json` | The upstream commit our copies hold, which upstream files each of our screens stands in for, and the decisions. |
 
 ## Pull upstream

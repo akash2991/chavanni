@@ -1,17 +1,15 @@
 import React from "react";
 import { Tabs } from "../../components/ui";
 import { BankMatches } from "../components/reconcile/BankMatches";
-import { SourceFiles } from "../components/reconcile/SourceFiles";
 
-export type ReconcileView = "bank" | "units" | "files";
+export type ReconcileView = "bank" | "units";
 
 const ABOUT: Record<ReconcileView, string> = {
   bank: "Every investment against the money that left or reached your bank.",
   units: "Units on your fund and demat statements against your transactions.",
-  files: "Your data against the files you imported.",
 };
 
-/** Do your records agree with your bank, your providers' statements and your own files? */
+/** Do your records agree with your bank and your providers' statements? */
 export const ReconcileV2: React.FC<{
   view: ReconcileView;
   onView: (view: ReconcileView) => void;
@@ -22,8 +20,7 @@ export const ReconcileV2: React.FC<{
   privacy: boolean;
   /** The person or HUF chosen in the sidebar, or "" for the family. */
   owner: string;
-  ownerLabel?: string;
-}> = ({ view, onView, unitMismatches, units, privacy, owner, ownerLabel }) => (
+}> = ({ view, onView, unitMismatches, units, privacy, owner }) => (
   <div className="space-y-4">
     <div>
       <h1 className="text-xl font-semibold tracking-tight">Reconcile</h1>
@@ -36,15 +33,12 @@ export const ReconcileV2: React.FC<{
       items={[
         { value: "bank", label: "Bank and investments" },
         { value: "units", label: "Units", count: unitMismatches || undefined },
-        { value: "files", label: "Source files" },
       ]}
     />
     {view === "bank" ? (
       <BankMatches key={owner} owner={owner} privacy={privacy} />
-    ) : view === "units" ? (
-      units
     ) : (
-      <SourceFiles ownerLabel={ownerLabel} privacy={privacy} />
+      units
     )}
   </div>
 );

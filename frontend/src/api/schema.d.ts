@@ -1771,7 +1771,7 @@ export interface paths {
         };
         /**
          * Get Source Files
-         * @description What the last check found. Reads no file.
+         * @description Every file, and what the last check found. Reads no file.
          */
         get: operations["get_source_files_api_source_files_get"];
         put?: never;
@@ -15773,6 +15773,31 @@ export interface components {
             /** Created At */
             created_at: string;
         };
+        /**
+         * SavedFileDto
+         * @description A file that data came from, checked or not, and also when its import was undone.
+         */
+        SavedFileDto: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "bank" | "broker" | "ledger" | "deposits" | "tax" | "insurance";
+            /** File Id */
+            file_id: string;
+            /** File Name */
+            file_name: string;
+            /** Owner */
+            owner: string;
+            /** Source */
+            source: string;
+            /** Imported At */
+            imported_at: string | null;
+            /** Period From */
+            period_from: string | null;
+            /** Period To */
+            period_to: string | null;
+        };
         /** ScheduleUpdateRequest */
         ScheduleUpdateRequest: {
             /** Enabled */
@@ -16144,6 +16169,8 @@ export interface components {
             keeps_originals: boolean;
             /** Files */
             files: components["schemas"]["SourceFileDto"][];
+            /** Saved */
+            saved: components["schemas"]["SavedFileDto"][];
             /** Typed By Hand */
             typed_by_hand: components["schemas"]["SourceTypedDto"][];
         };

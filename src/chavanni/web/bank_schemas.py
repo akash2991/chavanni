@@ -719,6 +719,22 @@ class SourceFileDto(BaseModel):
     file_id: str | None
 
 
+class SavedFileDto(BaseModel):
+    """A file that data came from, checked or not, and also when its import was undone."""
+
+    kind: Literal["bank", "broker", "ledger", "deposits", "tax", "insurance"]
+    # The same as in `files`; opens the original. A ledger file's is `import-` and the import's id.
+    file_id: str
+    file_name: str
+    # "" when the file doesn't say whose it is.
+    owner: str
+    source: str
+    # Null when that isn't known.
+    imported_at: str | None
+    period_from: str | None
+    period_to: str | None
+
+
 class SourceTypedDto(BaseModel):
     day: str | None
     owner: str
@@ -732,5 +748,8 @@ class SourceFilesResponse(BaseModel):
     # Data was added or changed after that check.
     changed_since: bool
     keeps_originals: bool
+    # What the last check read.
     files: list[SourceFileDto]
+    # Every file there is now.
+    saved: list[SavedFileDto]
     typed_by_hand: list[SourceTypedDto]

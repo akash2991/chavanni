@@ -32,6 +32,9 @@
     ],
     "v2/components/reconcile/Units.tsx": [
       "pages/ReconcilePage.tsx"
+    ],
+    "v2/components/files/ImportedFiles.tsx": [
+      "components/inbox/InboxHistoryTab.tsx"
     ]
   },
   "decisions": {

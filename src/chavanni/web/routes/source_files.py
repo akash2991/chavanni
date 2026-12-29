@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import sqlite3
 from threading import Lock
 
 from fastapi import APIRouter, HTTPException, Request
@@ -10,10 +11,16 @@ from fastapi import APIRouter, HTTPException, Request
 from chavanni.core.bank.schema import ensure_bank_schema
 from chavanni.core.log_redaction import redact_text
 from chavanni.core.source_files.model import SourceReport
+from chavanni.core.source_files.saved import saved_files
 from chavanni.core.source_files.verify import data_state, last_report, save_report, verify
 from chavanni.core.statement_files import keep_statements
 from chavanni.web.auth import require_full_session
-from chavanni.web.bank_schemas import SourceFileDto, SourceFilesResponse, SourceTypedDto
+from chavanni.web.bank_schemas import (
+    SavedFileDto,
+    SourceFileDto,
+    SourceFilesResponse,
+    SourceTypedDto,
+)
 from chavanni.web.routes.common import DbDep, get_config
 
 router = APIRouter(tags=["source-files"])
@@ -32,16 +39,19 @@ def _safe(value: object) -> object:
 
 
 def _response(
-    report: SourceReport | None, *, changed_since: bool, keeps_originals: bool
+    conn: sqlite3.Connection, report: SourceReport | None, *, changed_since: bool
 ) -> SourceFilesResponse:
+    keeps_originals = keep_statements(conn)
+    saved = [SavedFileDto.model_validate(_safe(dataclasses.asdict(f))) for f in saved_files(conn)]
     if report is None:
         return SourceFilesResponse(
             checked_at=None, changed_since=False, keeps_originals=keeps_originals, files=[],
-            typed_by_hand=[],
+            saved=saved, typed_by_hand=[],
         )
     return SourceFilesResponse(
         checked_at=report.checked_at, changed_since=changed_since, keeps_originals=keeps_originals,
         files=[SourceFileDto.model_validate(_safe(dataclasses.asdict(f))) for f in report.files],
+        saved=saved,
         typed_by_hand=[
             SourceTypedDto.model_validate(_safe(dataclasses.asdict(t))) for t in report.typed_by_hand
         ],
@@ -50,12 +60,11 @@ def _response(
 
 @router.get("/api/source-files", response_model=SourceFilesResponse)
 def get_source_files(request: Request, conn: DbDep) -> SourceFilesResponse:
-    """What the last check found. Reads no file."""
+    """Every file, and what the last check found. Reads no file."""
     require_full_session(request, conn, get_config(request))
     report = last_report(conn)
     return _response(
-        report, changed_since=report is not None and report.state != data_state(conn),
-        keeps_originals=keep_statements(conn),
+        conn, report, changed_since=report is not None and report.state != data_state(conn)
     )
 
 
@@ -72,4 +81,4 @@ def verify_source_files(request: Request, conn: DbDep) -> SourceFilesResponse:
         save_report(conn, report)
     finally:
         _CHECKING.release()
-    return _response(report, changed_since=False, keeps_originals=keep_statements(conn))
+    return _response(conn, report, changed_since=False)

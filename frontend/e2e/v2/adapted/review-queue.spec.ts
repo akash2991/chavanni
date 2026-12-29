@@ -139,8 +139,8 @@ test("agent submits statement & corporate action via MCP, owner reviews, approve
   await expect(page.getByRole("status").filter({ hasText: /Approved/ })).toBeVisible();
   await expect(inboxNavBtn).not.toHaveAttribute("title", /to review/);
 
-  // Check History shows Transcribed by an agent badge
-  await page.getByRole("tab", { name: /^History \(/ }).click();
+  // Check the list of files shows Transcribed by an agent badge
+  await page.goto(`${server.url}/#files?tab=files`);
   await expect(page.getByText("Transcribed by an agent")).toBeVisible();
 
   // Check Reconcile shows Transcribed by an agent badge

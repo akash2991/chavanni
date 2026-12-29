@@ -1,0 +1,32 @@
+/* One file on one line; on a narrow page on three, without headings to say what a date is for. */
+.v2-files { container-type: inline-size; }
+.v2-file-row {
+  display: grid;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr) auto;
+  grid-template-areas: "name name status" "person type actions" "period period added";
+  align-items: center;
+  column-gap: 0.75rem;
+  row-gap: 0.125rem;
+  padding: 0.5rem 0.75rem;
+}
+.v2-file-row > :nth-child(1) { grid-area: name; }
+.v2-file-row > :nth-child(2) { grid-area: person; padding-inline-start: 1.375rem; }
+.v2-file-row > :nth-child(3) { grid-area: type; }
+.v2-file-row > :nth-child(4) { grid-area: period; padding-inline-start: 1.375rem; }
+.v2-file-row > :nth-child(5) { grid-area: added; text-align: end; }
+.v2-file-row > :nth-child(6) { grid-area: status; justify-self: end; }
+.v2-file-row > :nth-child(7) { grid-area: actions; }
+@container (width < 62rem) {
+  .v2-file-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@container (width >= 62rem) {
+  .v2-file-row {
+    grid-template-columns: minmax(0, 1fr) 6rem 9rem 8.5rem 5rem 9.75rem 6rem;
+    grid-template-areas: "name person type period added status actions";
+    padding-block: 0.375rem;
+  }
+  .v2-file-row > :is(:nth-child(2), :nth-child(4)) { padding-inline-start: 0; }
+  .v2-file-row > :nth-child(5) { text-align: start; }
+  .v2-file-row > :nth-child(6) { justify-self: start; }
+  .v2-file-word { display: none; }
+}

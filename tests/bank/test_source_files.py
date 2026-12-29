@@ -16,12 +16,16 @@ from chavanni.core.bank.intake import read_file
 from chavanni.core.bank.intake import save as save_file
 from chavanni.core.broker_deposits import save_broker_deposits
 from chavanni.core.db.connect import write_tx
+from chavanni.core.ingest.pipeline import reverse_import
 from chavanni.core.ledger.mutations import delete_events
 from chavanni.core.source_files.model import FileCheck, SourceReport
 from chavanni.core.source_files.repair import repair
 from chavanni.core.source_files.verify import last_report, verify
+from chavanni.core.tax_docs.reader import read_tax_document
+from chavanni.core.tax_docs.store import save_document
 from tests.bank.test_routes import preview, save
-from tests.bank.world import World
+from tests.bank.world import ASHA, World
+from tests.support import tax_files
 from tests.support.app import client_for
 from tests.support.bank_files import Cells, funds_cells, hdfc_cells, sbi_cells, xlsx
 from tests.support.statement_import_helpers import HDFC, INFY, chavanni_file, import_file
@@ -257,6 +261,47 @@ def test_the_page_remembers_the_last_check(client: TestClient, world: World) -> 
     assert (again, last_report(world.conn) is not None) == (ran, True)
     keep(world, sbi_cells(ROWS), "ravi.xlsx")
     assert client.get("/api/source-files").json()["changed_since"] is True
+
+
+def test_every_file_is_listed_without_a_check_and_after_an_undo(client: TestClient, world: World) -> None:
+    _trades(world)
+    keep(world)
+    keep(world, funds_cells(FUNDS), "funds.xlsx")
+    deposit = {
+        "date": "2025-09-09", "owner_id": world.ids["Ravi"], "owner_label": "Ravi", "broker": "INDmoney",
+        "bank": None, "amount_inr": "9100", "gst_inr": None, "tcs_inr": None, "bank_fee_inr": None,
+        "usd": "100", "rate": None, "kind": None, "source_file": "deposits.xlsx",
+    }
+    save_broker_deposits(world.conn, [deposit])
+    paper = tax_files.computation(ASHA, "ASHA SAMPLE")
+    save_document(world.conn, world.cfg, "paper ABCDE1234F.pdf", paper, read_tax_document(paper))
+    with write_tx(world.conn):
+        world.conn.execute(
+            "INSERT INTO bank_policies (owner_id, details, imported_at) VALUES (?, '{}', '2026-01-02')",
+            (world.ids["Ravi"],),
+        )
+        world.conn.execute(
+            "INSERT INTO bank_policy_files (policy_id, file_name, kind, sha256) VALUES (1, 'policy.pdf', 'schedule', 'x')"
+        )
+    listed = client.get("/api/source-files").json()
+    saved = {f["kind"]: f for f in listed["saved"]}
+    assert (listed["checked_at"], len(listed["saved"])) == (None, 6)
+    assert {kind: f["owner"] for kind, f in saved.items()} == {
+        "ledger": "Asha", "bank": "Asha", "broker": "Asha", "deposits": "Ravi", "tax": "Asha", "insurance": "Ravi",
+    }
+    assert (saved["ledger"]["file_id"], saved["ledger"]["period_from"]) == ("import-1", "2025-04-01")
+    assert (saved["deposits"]["imported_at"], saved["insurance"]["period_from"]) == (None, None)
+    assert "ABCDE1234F" not in str(listed)
+    for f in listed["saved"]:
+        assert client.get(f"/api/originals/{f['file_id']}").status_code == 200
+    # A check names its files by the same ids.
+    ran = client.post("/api/source-files/verify").json()
+    assert {f["file_id"] for f in ran["files"]} == {
+        f["file_id"] for f in ran["saved"] if f["kind"] not in ("tax", "insurance")
+    }
+    reverse_import(world.conn, 1)
+    after = client.get("/api/source-files").json()["saved"]
+    assert next(f for f in after if f["kind"] == "ledger") == saved["ledger"]
 
 
 def test_the_command_prints_no_figures_and_fails_on_a_difference(

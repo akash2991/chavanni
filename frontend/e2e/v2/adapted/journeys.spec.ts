@@ -163,13 +163,13 @@ test("undo removes the trade from Ledger events and restores Holdings units", as
   const newUnits = HOLDING.initialUnits + HOLDING.addUnits;
   await expect(holdingRow).toContainText(unitsLabel(newUnits));
 
-  await primaryNav(page).getByRole("button", { name: "Inbox" }).click();
-  await page.getByRole("tab", { name: /^History \(/ }).click();
+  await primaryNav(page).getByRole("button", { name: "Import & export" }).click();
+  await page.getByRole("tab", { name: "Files", exact: true }).click();
   const importRow = page.getByRole("row", { name: /chavanni-e2e-add\.csv/ });
-  await expect(importRow).toContainText("committed");
-  await importRow.getByRole("button", { name: "Reverse" }).click();
-  await importRow.getByRole("button", { name: "Reverse import" }).click();
-  await expect(importRow).toContainText("reversed");
+  await expect(importRow).toContainText("Not checked yet");
+  await importRow.getByRole("button", { name: "Undo this import" }).click();
+  await page.getByRole("button", { name: "Undo import" }).click();
+  await expect(importRow).toContainText("Undone");
 
   await primaryNav(page).getByRole("button", { name: "Holdings" }).click();
   holdingRow = page.getByRole("row", { name: new RegExp(HOLDING.name) });
@@ -246,8 +246,8 @@ test("reading a file again shows the new units as soon as an answer changes", as
   await page.getByRole("button", { name: /Commit 0 transactions/ }).click();
   await expect(page.getByText(/Committed 1 file: 0 transactions inserted/)).toBeVisible();
 
-  await primaryNav(page).getByRole("button", { name: "Inbox" }).click();
-  await page.getByRole("tab", { name: /^History \(/ }).click();
+  await primaryNav(page).getByRole("button", { name: "Import & export" }).click();
+  await page.getByRole("tab", { name: "Files", exact: true }).click();
   await page
     .getByRole("row", { name: new RegExp(name) })
     .getByRole("button", { name: /Read .*again/ })
@@ -382,18 +382,18 @@ test("matches the columns of an unknown CSV by keyboard and imports it", async (
   ).toBeVisible();
 
   // Undo the mapped import from Import history, by keyboard.
-  await nav.getByRole("button", { name: "Inbox" }).focus();
+  await nav.getByRole("button", { name: "Import & export" }).focus();
   await page.keyboard.press("Enter");
-  await page.getByRole("tab", { name: /^History \(/ }).focus();
+  await page.getByRole("tab", { name: "Files", exact: true }).focus();
   await page.keyboard.press("Enter");
   const importRow = page.getByRole("row", { name: new RegExp(name) });
-  await expect(importRow).toContainText("committed");
-  await importRow.getByRole("button", { name: "Reverse" }).focus();
+  await expect(importRow).toContainText("Not checked yet");
+  await importRow.getByRole("button", { name: "Undo this import" }).focus();
   await page.keyboard.press("Enter");
-  await expect(importRow.getByRole("button", { name: "Reverse import" })).toBeVisible();
-  await importRow.getByRole("button", { name: "Reverse import" }).focus();
+  await expect(page.getByRole("button", { name: "Undo import" })).toBeVisible();
+  await page.getByRole("button", { name: "Undo import" }).focus();
   await page.keyboard.press("Enter");
-  await expect(importRow).toContainText("reversed");
+  await expect(importRow).toContainText("Undone");
   await nav.getByRole("button", { name: "Holdings" }).focus();
   await page.keyboard.press("Enter");
   await page.getByRole("tab", { name: /Ledger events \(/ }).focus();

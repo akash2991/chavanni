@@ -60,7 +60,7 @@ test.afterAll(async () => {
   }
 });
 
-test("both Schwab files import, the missing vest is asked for, and rows not added stay in History", async ({
+test("both Schwab files import, the missing vest is asked for, and rows not added stay with the file", async ({
   page,
 }) => {
   await signInWithCreateSession(server, page.context());
@@ -87,16 +87,18 @@ test("both Schwab files import, the missing vest is asked for, and rows not adde
   await expect(page.getByText(/Committed 2 files/)).toBeVisible({ timeout: 15000 });
 
   await page.goto(`${server.url}/inbox?tab=history`);
-  const toggle = page.getByRole("button", { name: "2 rows not added" });
+  // Its old address opens where it is now.
+  await expect(page).toHaveURL(/#files\?tab=files$/);
+  const toggle = page.getByRole("button", { name: /2 rows not added/ });
   await toggle.click();
   const listed = page.getByRole("list", { name: `Rows not added from ${BROKERAGE}` });
   await expect(listed.getByRole("listitem")).toHaveCount(2);
   await expect(listed).toContainText("Record the split for XMPL");
   const issues: string[] = [];
-  await addOverflowFailures(page, "History desktop", issues);
-  await addAxeFailures(page, "History desktop", issues);
+  await addOverflowFailures(page, "Files desktop", issues);
+  await addAxeFailures(page, "Files desktop", issues);
   await page.setViewportSize({ width: 390, height: 844 });
-  await addOverflowFailures(page, "History phone", issues);
+  await addOverflowFailures(page, "Files phone", issues);
   expect(issues).toEqual([]);
 
   await page.setViewportSize({ width: 1280, height: 850 });
