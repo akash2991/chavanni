@@ -26,9 +26,10 @@ from chavanni.core.analytics.us_transfers import (
     us_transfers,
 )
 from chavanni.core.bank.schema import bank_schema_version, get_meta
-from chavanni.core.bank.summary import BrokerCheck
+from chavanni.core.bank.summary import BrokerCheck, broker_total
 from chavanni.core.broker_deposits import BrokerDepositsError, load_broker_deposits
 from chavanni.core.clock import current_fy_label, indian_fy, today_ist
+from chavanni.core.ledger.cache import LedgerCache
 from chavanni.core.ledger.models import Ledger
 from chavanni.core.log_redaction import redact_text
 from chavanni.core.pans import pan_id_for
@@ -47,6 +48,7 @@ from chavanni.web.routes.common import (
 from chavanni.web.routes.contributions import _in_family_order, _owner_fields
 from chavanni.web.stock_money_schemas import (
     BrokerChargesDto,
+    BrokerTotalDto,
     DividendAverageDto,
     DividendMonthDto,
     DividendPaymentDto,
@@ -61,6 +63,7 @@ from chavanni.web.stock_money_schemas import (
     StockAmountDto,
     StockBucket,
     StockDividendsResponse,
+    StockViewsResponse,
     TradingFeesResponse,
     UsTransferDto,
     UsTransferGroupDto,
@@ -215,12 +218,16 @@ def _average(s: DividendSums, report: DividendReport, per: int = 1) -> DividendA
     )
 
 
-def _payment(d: Dividend, currency: str | None) -> DividendPaymentDto:
+def _payment(ledger: Ledger, d: Dividend, currency: str | None) -> DividendPaymentDto:
     one = DividendSums()
     one.add(d)
     return DividendPaymentDto(
+        **_owner_fields(ledger, d.owner_pan),
         event_id=d.event.id,
         day=d.day.isoformat(),
+        fy=indian_fy(d.day),
+        instrument_id=d.instrument.id,
+        name=redact_text(d.instrument.display_name),
         gross=_pair(d.gross, currency),
         tax=_pair(d.tax, currency) if d.tax else None,
         net=_amount(one.net, currency) if d.tax else None,
@@ -228,12 +235,22 @@ def _payment(d: Dividend, currency: str | None) -> DividendPaymentDto:
     )
 
 
-def _stock_dto(s: StockDividends, currency: str | None) -> DividendStockDto:
+def _dividend_people(
+    ledger: Ledger, people: dict[str | None, DividendSums], currency: str | None
+) -> list[DividendPersonDto]:
+    return [
+        DividendPersonDto(**_owner_fields(ledger, p), sums=_dividend_sums(people[p], currency))
+        for p in _in_family_order(ledger, people)
+    ]
+
+
+def _stock_dto(ledger: Ledger, s: StockDividends, currency: str | None) -> DividendStockDto:
     return DividendStockDto(
         instrument_id=s.instrument.id,
         name=redact_text(s.instrument.display_name),
+        share_pct=_s(s.share_pct),
         sums=_dividend_sums(s.sums, currency),
-        payments=[_payment(d, currency) for d in s.rows],
+        people=_dividend_people(ledger, s.people, currency),
     )
 
 
@@ -272,15 +289,9 @@ def get_stock_dividends(
                 DividendYearDto(fy=y.fy, sums=_dividend_sums(y.total, currency))
                 for y in grouped.years
             ],
-            people=[
-                DividendPersonDto(
-                    **_owner_fields(ledger, p),
-                    sums=_dividend_sums(grouped.people[p], currency),
-                    average_month=_average(grouped.people[p], report),
-                    stocks=[_stock_dto(s, currency) for s in report.stocks[p]],
-                )
-                for p in _in_family_order(ledger, grouped.people)
-            ],
+            people=_dividend_people(ledger, grouped.people, currency),
+            stocks=[_stock_dto(ledger, s, currency) for s in report.stocks],
+            payments=[_payment(ledger, d, currency) for d in report.rows],
             without_amount=report.without_amount,
         )
 
@@ -319,6 +330,27 @@ def _fee_people(
     ]
 
 
+def _broker_checks(
+    cache: LedgerCache, conn: sqlite3.Connection, pan: str | None
+) -> list[BrokerCheck]:
+    snapshot = bank_snapshot(cache, conn)
+    owner = pan_id_for(cache.get(), pan)
+    return [
+        c for c in (snapshot.broker_checks if snapshot else ())
+        if owner is None or c.owner_id == owner
+    ]
+
+
+def _broker_total_dto(checks: list[BrokerCheck]) -> BrokerTotalDto | None:
+    total = broker_total(checks)
+    return total and BrokerTotalDto(
+        period_from=total.period_from.isoformat(),
+        period_to=total.period_to.isoformat(),
+        trade_charges=_s(total.trade_charges),
+        other_charges=f"{to_paisa(total.other_charges):.2f}",
+    )
+
+
 def _charges_dto(ledger: Ledger, pan: str | None, check: BrokerCheck) -> BrokerChargesDto:
     return BrokerChargesDto(
         **_owner_fields(ledger, pan),
@@ -353,12 +385,7 @@ def get_trading_fees(
         report = trading_fees(ledger, days, bucket=bucket, pan=pan)
         grouped, currency = report.grouped, report.currency
         # The statements read are Indian brokers', in rupees.
-        snapshot = bank_snapshot(ledger_cache, conn) if indian else None
-        owner = pan_id_for(ledger, pan)
-        checks = [
-            c for c in (snapshot.broker_checks if snapshot else ())
-            if owner is None or c.owner_id == owner
-        ]
+        checks = _broker_checks(ledger_cache, conn, pan) if indian else []
         pan_of = {str(info.pan_id): info.pan for info in ledger.pans.values()}
         return TradingFeesResponse(
             range=range_dto(days, report.data_from),
@@ -375,6 +402,55 @@ def get_trading_fees(
                 for y in grouped.years
             ],
             broker_charges=[_charges_dto(ledger, pan_of.get(c.owner_id), c) for c in checks],
+            broker_total=_broker_total_dto(checks),
+        )
+
+    return ledger_cache.derived(ledger, key_fn(), build, key_check=key_fn)
+
+
+# --- What there is to show -------------------------------------------------------------------
+
+
+@router.get("/api/stock-views", response_model=StockViewsResponse)
+def get_stock_views(
+    request: Request,
+    conn: DbDep,
+    bucket: StockBucket,
+    pan_id: str | None = Query(default=None),
+) -> StockViewsResponse:
+    """Which views of the US stocks or India stocks tab have anything to show."""
+    require_full_session(request, conn, get_config(request))
+    ledger_cache = get_ledger_cache(request)
+    pan = _scope_pan(conn, pan_id)
+    ledger = ledger_cache.get()
+    days = date_range("ALL", today_ist())
+    foreign = bucket == "us_stocks"
+
+    def key_fn():
+        return (
+            "stock-views", pan, bucket, days, _bank_revision(conn),
+            table_stamp(conn, ("app_settings",)),
+        )
+
+    def sent() -> bool:
+        owner = pan_id_for(ledger, pan)
+        try:
+            saved = load_broker_deposits(conn)
+        except BrokerDepositsError:
+            # The view says what is wrong with the list.
+            return True
+        return any(owner is None or d.owner_id == owner for d in saved) or any(
+            pan is None or w.owner_pan == pan for w in ledger.us_wallets
+        )
+
+    def build() -> StockViewsResponse:
+        dividends = stock_dividends(ledger, days, bucket=bucket, pan=pan)
+        fees = trading_fees(ledger, days, bucket=bucket, pan=pan)
+        return StockViewsResponse(
+            sent=foreign and sent(),
+            dividends=dividends.data_from is not None or dividends.without_amount > 0,
+            fees=fees.data_from is not None
+            or (not foreign and bool(_broker_checks(ledger_cache, conn, pan))),
         )
 
     return ledger_cache.derived(ledger, key_fn(), build, key_check=key_fn)

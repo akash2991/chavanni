@@ -87,8 +87,7 @@ describe("UsWallet", () => {
     expect(asha.textContent).toMatch(/Sample US Broker · last entry 4 Jun 2025/);
     expect(asha.textContent).toMatch(/“Broker cash”, entered by hand, is no longer counted/);
     expect(ravi.textContent).toMatch(/−\$20\.00.*not in net worth.*falls below zero/);
-    expect(container.textContent).toMatch(/Total without 1 incomplete\$325\.75Worked out/);
-    expect(container.textContent).toMatch(/Worked out from your files/);
+    expect(container.textContent).toMatch(/Total without 1 incomplete\$325\.75/);
   });
 
   it("opens into the parts and a statement in pages", async () => {

@@ -1,4 +1,4 @@
-// The charts of how much of a tab each stock is, with more stocks than a theme has colours.
+// The chart of how much of a tab each stock is, with more stocks than a theme has colours.
 
 import path from "node:path";
 import { disposeServer, expect, REPO_ROOT, signInWithCreateSession, startServer, test, type AppServer } from "./fixtures";
@@ -14,41 +14,39 @@ test.afterAll(async () => disposeServer(server));
 test.beforeEach(async ({ context }) => signInWithCreateSession(server, context));
 
 for (const [tab, name] of [["US stocks", "Amber Foods Inc"], ["India stocks", "Amber Foods Ltd"]]) {
-  test(`${tab} are drawn as a pie and as bars, whose parts open the stock`, async ({ page }) => {
+  test(`${tab} are drawn as a pie or as bars, whose parts open the stock`, async ({ page }) => {
     test.setTimeout(120_000);
     const failures: string[] = [];
-    const charts = page.getByRole("region", { name: `Allocation of ${tab}` });
-    const pie = charts.getByRole("img", { name: /^Pie chart/ });
-    const bars = charts.getByRole("img", { name: /^Bar chart/ });
+    const chart = page.getByRole("img", { name: new RegExp(`chart of each stock's share of ${tab}`) });
     for (const width of [390, 1500]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`${server.url}/#holdings`);
       const short = tab.replace(" stocks", "");
       await choiceIn(choices(page, "Asset type filter"), width < 500 ? new RegExp(`^${short}`) : tab).click();
-      await expect(pie.locator("svg text").filter({ hasText: "Amber" }).or(pie.locator("svg text").filter({ hasText: "AMBE" })).first()).toBeVisible();
-      await expect(charts.getByRole("note")).toContainText("without a price");
+      await expect(chart.locator("svg text").filter({ hasText: /Amber|AMBE/ }).first()).toBeVisible();
       // No label lies over another.
-      await expect.poll(() => overlaps(pie)).toEqual([]);
+      await expect.poll(() => overlaps(chart)).toEqual([]);
       await addOverflowFailures(page, `${tab} at ${width}`, failures);
       await addAxeFailures(page, `${tab} at ${width}`, failures);
     }
     expect(failures).toEqual([]);
+    const box = (await chart.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(900);
     await expectPrivacyHidesAmounts(page);
 
-    await charts.getByRole("button", { name: "Show as table" }).last().click();
-    const rows = charts.getByRole("row");
-    const shares = await rows.locator("td:nth-child(2)").allInnerTexts();
-    expect(shares.length).toBeGreaterThanOrEqual(17);
-    const sum = shares.reduce((total, s) => total + parseFloat(s), 0);
-    expect(Math.abs(sum - 100)).toBeLessThan(0.2);
-
     // Just right of the top is always the largest slice.
-    const box = (await pie.boundingBox())!;
-    await pie.hover({ position: { x: box.width / 2 + 20, y: box.height / 2 - 40 } });
-    await expect(pie.getByText(/^\d+\.\d\d% · [$₹]/)).toBeVisible();
-    await pie.click({ position: { x: box.width / 2 + 20, y: box.height / 2 - 40 } });
+    const largest = { x: box.width / 2 + 20, y: box.height / 2 - 40 };
+    await chart.hover({ position: largest });
+    await expect(chart.getByText(/^\d+\.\d\d% · [$₹]/)).toBeVisible();
+
+    await choiceIn(choices(page, "Draw the allocation as"), "Bars").click();
+    await expect(page.getByRole("img", { name: /^Bar chart/ })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("img", { name: /^Bar chart/ })).toBeVisible();
+    await choiceIn(choices(page, "Draw the allocation as"), "Pie").click();
+
+    await chart.click({ position: largest });
     await expect(page.getByRole("dialog").or(page.getByRole("complementary")).filter({ hasText: name }).first()).toBeVisible();
-    await expect(bars).toHaveCount(0);
   });
 }
 

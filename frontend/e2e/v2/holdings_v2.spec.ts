@@ -21,7 +21,7 @@ test("our Holdings works on a phone and a desktop, and gives way to the original
     await addAxeFailures(page, `Holdings at ${width}`, failures);
   }
   expect(failures).toEqual([]);
-  await expectFiguresLineUp(page.getByRole("table", { name: "Mutual funds" }), ["Units", "Gain", "XIRR"]);
+  await expectFiguresLineUp(page.getByRole("table", { name: "Mutual funds" }), ["Value", "Gain", "XIRR"]);
   await expectPrivacyHidesAmounts(page);
   const funds = page.getByRole("group", { name: "Mutual funds" });
   await expect(funds.getByText("XIRR")).toBeVisible();

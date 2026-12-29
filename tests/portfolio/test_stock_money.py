@@ -182,6 +182,18 @@ def test_dividends_by_month_year_and_share(world: World) -> None:
     assert [m.isoformat() for m, s in got.months if s.count] == ["2025-10-01", "2026-03-01", "2026-04-01"]
 
 
+def test_a_share_is_added_up_across_people_largest_first(world: World) -> None:
+    alpha, beta = world.instrument(), world.instrument(name="Beta Ltd", isin="INE000B01011")
+    world.event(world.acc_a, beta, "DIVIDEND", "2026-05-01", "1", "400")
+    world.event(world.acc_a, alpha, "DIVIDEND", "2026-05-02", "1", "250")
+    world.event(world.acc_b, alpha, "DIVIDEND", "2026-06-02", "1", "350")
+    got = stock_dividends(load_ledger(world.conn, as_of=TODAY), ALL, bucket="india_stocks")
+    assert [(s.instrument.name, s.sums.gross.inr, s.share_pct) for s in got.stocks] == [
+        ("Alpha Ltd", 600, 60), ("Beta Ltd", 400, 40),
+    ]
+    assert {p: s.gross.inr for p, s in got.stocks[0].people.items()} == {PAN_A: 250, PAN_B: 350}
+
+
 def test_a_dividend_without_an_amount_is_counted_apart(world: World) -> None:
     world.event(world.acc_a, world.instrument(), "DIVIDEND", "2026-05-01", "1", "0")
     got = stock_dividends(load_ledger(world.conn, as_of=TODAY), ALL, bucket="india_stocks")
@@ -281,9 +293,10 @@ def test_dividends_api_averages(world: World) -> None:
     assert (body["currency"], body["months_counted"]) == ("USD", 15)
     assert body["average_month"]["gross"] == {"inr": "540.00", "native": "6.00"}
     assert body["average_year"]["gross"] == {"inr": "6480.00", "native": "72.00"}
-    (person,) = body["people"]
-    assert [p["day"] for p in person["stocks"][0]["payments"]] == ["2026-04-01", "2026-03-31", "2025-10-10"]
-    assert person["stocks"][0]["payments"][0]["tax"] is None
+    assert [(p["day"], p["fy"]) for p in body["payments"]] == [
+        ("2026-04-01", "2026-27"), ("2026-03-31", "2025-26"), ("2025-10-10", "2025-26"),
+    ]
+    assert body["payments"][0]["tax"] is None
     this_year = client.get("/api/stock-dividends?bucket=us_stocks&period=FY").json()
     # Nine months aren't a year, and the only payment's tax isn't on record.
     assert this_year["months_counted"] == 9 and this_year["average_year"] is None
@@ -313,11 +326,30 @@ def test_fees_api_takes_indian_charges_from_the_funds_statement(
     # A gap too large for charges means that the two sides hold different trades.
     assert (row["trade_charges"], row["other_charges"]) == (charges, "10.00")
     assert (row["label"], row["period_from"], row["period_to"]) == ("B", "2025-04-01", "2026-03-31")
+    assert body["broker_total"] == {
+        "period_from": "2025-04-01", "period_to": "2026-03-31", "trade_charges": charges, "other_charges": "10.00",
+    }
     assert client.get("/api/trading-fees?bucket=us_stocks").json()["broker_charges"] == []
+
+
+def test_only_views_with_something_in_them_are_offered(world: World) -> None:
+    _dividends(world)
+    save_broker_deposits(world.conn, [sent("2026-05-01", "9000", "100")])
+    client = world.client()
+
+    def views(bucket: str, pan: str = "") -> dict[str, bool]:
+        scope = f"&pan_id={world.pan_id(pan)}" if pan else ""
+        return client.get(f"/api/stock-views?bucket={bucket}{scope}").json()
+
+    nothing = {"sent": False, "dividends": False, "fees": False}
+    assert views("us_stocks") == {"sent": True, "dividends": True, "fees": False}
+    assert views("us_stocks", PAN_B) == nothing
+    # Money sent to a US broker has nothing to do with Indian stocks.
+    assert views("india_stocks") == nothing
 
 
 def test_the_reports_need_a_session(world: World) -> None:
     client = world.client()
     client.cookies.clear()
-    for path in ("us-transfers", "stock-dividends?bucket=us_stocks", "trading-fees?bucket=us_stocks"):
+    for path in ("stock-views?bucket=us_stocks", "us-transfers", "stock-dividends?bucket=us_stocks", "trading-fees?bucket=us_stocks"):
         assert client.get(f"/api/{path}").status_code == 401

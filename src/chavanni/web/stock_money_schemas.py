@@ -115,26 +115,30 @@ class DividendYearDto(BaseModel):
     sums: DividendSumsDto
 
 
-class DividendPaymentDto(BaseModel):
+class DividendPaymentDto(PersonDto):
     event_id: int
     day: str
+    fy: str
+    instrument_id: int
+    name: str
     gross: StockAmountDto
     tax: StockAmountDto | None
     net: StockAmountDto | None
     reinvested: bool
 
 
+class DividendPersonDto(PersonDto):
+    sums: DividendSumsDto
+
+
 class DividendStockDto(BaseModel):
     instrument_id: int
     name: str
+    share_pct: str | None = Field(
+        description="Of everything paid in the range. Null when an exchange rate is missing."
+    )
     sums: DividendSumsDto
-    payments: list[DividendPaymentDto]
-
-
-class DividendPersonDto(PersonDto):
-    sums: DividendSumsDto
-    average_month: DividendAverageDto | None
-    stocks: list[DividendStockDto]
+    people: list[DividendPersonDto]
 
 
 class StockDividendsResponse(BaseModel):
@@ -156,6 +160,8 @@ class StockDividendsResponse(BaseModel):
     months: list[DividendMonthDto] = Field(description="Oldest first.")
     years: list[DividendYearDto] = Field(description="Newest first.")
     people: list[DividendPersonDto]
+    stocks: list[DividendStockDto] = Field(description="Added up across people, largest first.")
+    payments: list[DividendPaymentDto] = Field(description="Newest first.")
     without_amount: int = Field(description="Payments with no amount on record. They are in no figure.")
 
 
@@ -203,6 +209,13 @@ class BrokerChargesDto(PersonDto):
     )
 
 
+class BrokerTotalDto(BaseModel):
+    period_from: str = Field(description="The first day of any of the statements.")
+    period_to: str
+    trade_charges: str | None = Field(description="Null when anyone's isn't known.")
+    other_charges: str
+
+
 class TradingFeesResponse(BaseModel):
     range: RangeDto
     partial_fy: str | None
@@ -212,3 +225,14 @@ class TradingFeesResponse(BaseModel):
     people: list[FeePersonDto]
     years: list[FeeYearDto] = Field(description="Newest first.")
     broker_charges: list[BrokerChargesDto]
+    broker_total: BrokerTotalDto | None = Field(
+        description="Those of everyone in view added up; null when no funds statement was imported."
+    )
+
+
+class StockViewsResponse(BaseModel):
+    """Which views of a stocks tab have anything to show, whatever range is chosen there."""
+
+    sent: bool = Field(description="Transfers to or from a US broker, or a US wallet.")
+    dividends: bool
+    fees: bool = Field(description="Trades, or a broker's funds statement.")

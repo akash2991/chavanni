@@ -25,25 +25,30 @@ export type ColumnId =
   | "gain"
   | "xirr";
 
-const TRADED: ColumnId[] = ["weight", "units", "avg_cost", "price", "invested", "value", "gain", "xirr"];
+const TRADED: ColumnId[] = ["value", "weight", "gain", "xirr", "units", "avg_cost", "price", "invested"];
 
 const COLUMNS: Record<string, ColumnId[]> = {
-  epf: ["weight", "invested", "value", "gain", "xirr"],
-  ppf: ["weight", "invested", "value", "gain", "xirr"],
-  pms: ["weight", "invested", "as_of", "value", "gain", "xirr"],
-  property: ["weight", "invested", "value", "gain", "xirr"],
+  epf: ["value", "weight", "gain", "xirr", "invested"],
+  ppf: ["value", "weight", "gain", "xirr", "invested"],
+  pms: ["as_of", "value", "weight", "gain", "xirr", "invested"],
+  property: ["value", "weight", "gain", "xirr", "invested"],
   fixed_deposits: ["weight", "principal", "rate", "maturity", "interest", "value"],
   cash: ["weight", "as_of", "value"],
 };
 
 export const columnsOf = (groupId: string): ColumnId[] => COLUMNS[groupId] ?? TRADED;
 
+/** Those a table keeps for an open row, so that a closed one is quick to read. */
+const INSIDE: readonly ColumnId[] = ["units", "avg_cost", "price", "invested"];
+export const tableColumns = (groupId: string): ColumnId[] => columnsOf(groupId).filter((id) => !INSIDE.includes(id));
+export const insideColumns = (groupId: string): ColumnId[] => columnsOf(groupId).filter((id) => INSIDE.includes(id));
+
 /** Funds and NPS schemes have a NAV where a share has a price. */
 export const hasNavs = (groupId: string): boolean => groupId === "mutual_funds" || groupId === "nps";
 
 export const COLUMN_NAMES: Record<ColumnId, string> = {
   name: "Holding",
-  weight: "Weight",
+  weight: "Share",
   units: "Units",
   avg_cost: "Average cost",
   price: "Price",

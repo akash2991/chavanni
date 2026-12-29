@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -50,6 +50,29 @@ class BrokerCheck:
     def trade_charges(self) -> Decimal | None:
         """Taxes and charges on all the trades; None when the two sides may hold different trades."""
         return self.trade_gap + self.recorded_fees if self.trade_gap is not None and self.same_trades else None
+
+
+@dataclass(frozen=True, slots=True)
+class BrokerTotal:
+    """What several funds statements charged in all."""
+
+    period_from: date
+    period_to: date
+    # None when any statement's isn't known, as a part of it would look like all of it.
+    trade_charges: Decimal | None
+    other_charges: Decimal
+
+
+def broker_total(checks: Sequence[BrokerCheck]) -> BrokerTotal | None:
+    if not checks:
+        return None
+    known = [c.trade_charges for c in checks if c.trade_charges is not None]
+    return BrokerTotal(
+        min(c.funds.period_from for c in checks),
+        max(c.funds.period_to for c in checks),
+        sum(known, ZERO) if len(known) == len(checks) else None,
+        sum((c.funds.charges for c in checks), ZERO),
+    )
 
 
 def broker_check(ledger: Ledger, saved: SavedBrokerFunds) -> BrokerCheck:

@@ -7,7 +7,6 @@ under way counts as the months it has had; with fewer than twelve there is no ye
 
 from __future__ import annotations
 
-from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -86,10 +85,13 @@ class DividendSums:
 
 @dataclass(frozen=True, slots=True)
 class StockDividends:
+    """One share, added up for everyone who holds it."""
+
     instrument: Instrument
     sums: DividendSums
-    # Newest first.
-    rows: list[Dividend]
+    people: dict[str | None, DividendSums]
+    # Of everything paid in the days asked for; None when an exchange rate is missing.
+    share_pct: Decimal | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,8 +101,10 @@ class DividendReport:
     months: list[tuple[date, DividendSums]]
     # What the averages divide by; None when nothing was ever paid.
     months_counted: int | None
-    # By person, largest first.
-    stocks: dict[str | None, list[StockDividends]]
+    # Largest first.
+    stocks: list[StockDividends]
+    # Every payment, newest first.
+    rows: list[Dividend]
     # The one currency of every payment, else None.
     currency: str | None
     # Payments with no amount on record. They are in no figure.
@@ -151,34 +155,46 @@ def stock_dividends(
         while month <= days.end:
             months[month] = DividendSums()
             month = add_months(month, 1)
-    by_stock: dict[str | None, dict[int, list[Dividend]]] = defaultdict(lambda: defaultdict(list))
     for d in rows:
         months[d.day.replace(day=1)].add(d)
-        by_stock[d.owner_pan][d.instrument.id].append(d)
 
     currencies = {d.event.raw_currency for d in rows}
+    currency = currencies.pop() if len(currencies) == 1 else None
+    grouped = group_by_year(
+        rows, DividendSums, day=lambda d: d.day, owner=lambda d: d.owner_pan, last_day=days.end
+    )
     return DividendReport(
-        grouped=group_by_year(
-            rows, DividendSums, day=lambda d: d.day, owner=lambda d: d.owner_pan, last_day=days.end
-        ),
+        grouped=grouped,
         months=list(months.items()),
         months_counted=counted,
-        stocks={
-            who: sorted((_stock(paid) for paid in held.values()), key=_size, reverse=True)
-            for who, held in by_stock.items()
-        },
-        currency=currencies.pop() if len(currencies) == 1 else None,
+        stocks=_by_stock(rows, grouped.total, currency),
+        rows=sorted(rows, key=lambda d: d.day, reverse=True),
+        currency=currency,
         without_amount=sum(days.has(d.day) for d in every) - len(rows),
         data_from=first,
     )
 
 
-def _stock(rows: list[Dividend]) -> StockDividends:
-    sums = DividendSums()
+def _by_stock(
+    rows: list[Dividend], whole: DividendSums, currency: str | None
+) -> list[StockDividends]:
+    def size(sums: DividendSums) -> Decimal | None:
+        """In the one currency of every payment, else in rupees."""
+        return sums.gross.inr if currency is None else sums.gross.native
+
+    everything = size(whole)
+    held: dict[int, Instrument] = {}
+    sums_of: dict[int, DividendSums] = {}
+    people_of: dict[int, dict[str | None, DividendSums]] = {}
     for d in rows:
-        sums.add(d)
-    return StockDividends(rows[0].instrument, sums, sorted(rows, key=lambda d: d.day, reverse=True))
-
-
-def _size(stock: StockDividends) -> tuple[Decimal, Decimal]:
-    return stock.sums.gross.inr or ZERO, stock.sums.gross.native
+        sums_of.setdefault(d.instrument.id, DividendSums()).add(d)
+        people_of.setdefault(d.instrument.id, {}).setdefault(d.owner_pan, DividendSums()).add(d)
+        held.setdefault(d.instrument.id, d.instrument)
+    found: list[StockDividends] = []
+    for key, sums in sums_of.items():
+        own = size(sums)
+        share = own / everything * 100 if own is not None and everything else None
+        found.append(StockDividends(held[key], sums, people_of[key], share))
+    return sorted(
+        found, key=lambda s: (size(s.sums) or ZERO, s.sums.gross.native), reverse=True
+    )
