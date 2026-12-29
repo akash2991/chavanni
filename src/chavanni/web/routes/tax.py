@@ -80,6 +80,7 @@ from chavanni.core.tax.gains import (
     SPECULATIVE_NOTE,
     SPECULATIVE_RULE_REF,
     SPECULATIVE_RULE_STATUS,
+    carry_forward_note,
     export_schedule_112a_csv,
     gain_section_totals_display,
     gains_unknown_figures,
@@ -91,7 +92,9 @@ from chavanni.core.tax.gains import (
 from chavanni.core.tax.pack import build_tax_pack, missing_items
 from chavanni.core.tax.residency import set_tax_residency
 from chavanni.core.tax.rules import (
+    CAPITAL_LOSS_CARRY_FORWARD_YEARS,
     RULES_DISCLAIMER,
+    SPECULATIVE_LOSS_CARRY_FORWARD_YEARS,
     fy_tax_labels,
     rules_payload,
 )
@@ -882,6 +885,27 @@ def get_gains(
             estimated_ltcg_112a_tax=_s(rep.estimated_ltcg_112a_tax) or "0.00",
             estimated_ltcg_112_tax=_s(rep.estimated_ltcg_112_tax) or "0.00",
             estimated_total_tax=_s(rep.estimated_total_tax) or "0.00",
+            carry_forward_stcg=(
+                None
+                if "carry_forward_stcg" in unknown_figures
+                else (_s(rep.carry_forward_stcg) or "0.00")
+            ),
+            carry_forward_ltcg=(
+                None
+                if "carry_forward_ltcg" in unknown_figures
+                else (_s(rep.carry_forward_ltcg) or "0.00")
+            ),
+            carry_forward_speculative=(
+                None
+                if "carry_forward_speculative" in unknown_figures
+                else (_s(rep.carry_forward_speculative) or "0.00")
+            ),
+            carry_forward_unknown=(
+                rep.carry_forward_unknown or "carry_forward_stcg" in unknown_figures
+            ),
+            carry_forward_capital_years=CAPITAL_LOSS_CARRY_FORWARD_YEARS,
+            carry_forward_speculative_years=SPECULATIVE_LOSS_CARRY_FORWARD_YEARS,
+            carry_forward_note=carry_forward_note(rep.fy),
             tax_pack_complete=not pack_missing,
             tax_pack_missing_count=len(pack_missing),
             foreign_worksheets=foreign_assets is not None or rep.foreign_tax is not None,

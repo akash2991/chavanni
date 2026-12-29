@@ -262,3 +262,72 @@ describe("TaxIncompleteSection sale waiting on an exchange rate", () => {
     expect(screen.queryByText("Enter it in Holdings")).toBeNull();
   });
 });
+
+describe("TaxRealizedTab carry-forward losses", () => {
+  const renderTab = (overrides: Partial<GainsResponse>, privacy = false) =>
+    render(
+      <TaxRealizedTab
+        gains={{ ...gains, ...overrides } as GainsResponse}
+        privacy={privacy}
+        selectedFy={SAMPLE_TAX_YEAR}
+        scopeName="Member 1111A"
+        expandedSaleKey={null}
+        rowsFiltered={false}
+        expandedSpecKey={null}
+        setExpandedSpecKey={() => {}}
+        costEntryKey={null}
+        setCostEntryKey={() => {}}
+        costEntryBusy={false}
+        setCostEntryBusy={() => {}}
+        onEditEvent={async () => {}}
+        onOpenTaxClass={() => {}}
+      />
+    );
+
+  it("shows carry-forward amounts, years from core, and Not verified badge when a loss remains", () => {
+    renderTab({
+      carry_forward_stcg: "2075.00",
+      carry_forward_ltcg: "0.00",
+      carry_forward_speculative: "350.00",
+      carry_forward_unknown: false,
+      carry_forward_capital_years: 8,
+      carry_forward_speculative_years: 4,
+      carry_forward_note: "Not verified: follows set-off order.",
+    });
+    const section = screen.getByTestId("carry-forward-section");
+    expect(section.textContent).toContain("Not verified");
+    expect(screen.getByTestId("carry-forward-stcg").textContent).toContain("2,075.00");
+    expect(screen.getByTestId("carry-forward-stcg").textContent).toContain("Up to 8 years");
+    expect(screen.getByTestId("carry-forward-speculative").textContent).toContain("350.00");
+    expect(screen.getByTestId("carry-forward-speculative").textContent).toContain("Up to 4 years");
+  });
+
+  it("shows dashes when carry-forward is unknown", () => {
+    renderTab({
+      carry_forward_stcg: null,
+      carry_forward_ltcg: null,
+      carry_forward_speculative: null,
+      carry_forward_unknown: true,
+      carry_forward_capital_years: 8,
+      carry_forward_speculative_years: 4,
+      unknown_figures: [
+        "carry_forward_stcg",
+        "carry_forward_ltcg",
+        "carry_forward_speculative",
+      ],
+    });
+    expect(screen.getByTestId("carry-forward-stcg").textContent).toContain("—");
+    expect(screen.getByTestId("carry-forward-ltcg").textContent).toContain("—");
+    expect(screen.getByTestId("carry-forward-speculative").textContent).toContain("—");
+  });
+
+  it("hides the section when no carry-forward loss remains and figures are known", () => {
+    renderTab({
+      carry_forward_stcg: "0.00",
+      carry_forward_ltcg: "0.00",
+      carry_forward_speculative: "0.00",
+      carry_forward_unknown: false,
+    });
+    expect(screen.queryByTestId("carry-forward-section")).toBeNull();
+  });
+});
