@@ -836,8 +836,8 @@ def get_holding_detail(
                     isin=h.isin,
                     kind=h.kind,
                     event_type=lot.event_type,
-                    original_units=f"{lot.original_units:.4f}",
-                    remaining_units=f"{lot.remaining_units:.4f}",
+                    original_units=format_event_decimal(lot.original_units, 4),
+                    remaining_units=format_event_decimal(lot.remaining_units, 4),
                     **_lot_figures(
                         ledger,
                         lot,
@@ -1228,8 +1228,8 @@ def get_lots(
                     isin=h.isin,
                     kind=h.kind,
                     event_type=lot.event_type,
-                    original_units=f"{lot.original_units:.4f}",
-                    remaining_units=f"{lot.remaining_units:.4f}",
+                    original_units=format_event_decimal(lot.original_units, 4),
+                    remaining_units=format_event_decimal(lot.remaining_units, 4),
                     **_lot_figures(
                         ledger,
                         lot,

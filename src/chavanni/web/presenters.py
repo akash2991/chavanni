@@ -599,7 +599,7 @@ def _holding_quality(
     return {
         "cost_known": h.cost_known,
         "acquired_known": h.acquired_known,
-        "cost_unknown_units": f"{h.cost_unknown_units:.4f}",
+        "cost_unknown_units": format_event_decimal(h.cost_unknown_units, 4),
         "quality_reasons": list(h.quality_reasons),
         "quality_note": h.quality_note,
         "quality": quality_payload(
@@ -629,7 +629,7 @@ def _unmatched_sale_dto(s: UnmatchedSale) -> UnmatchedSaleDto:
         account_id=s.account_id,
         account_label=s.account_label,
         sell_date=s.sell_date.isoformat(),
-        units=f"{s.units:.4f}",
+        units=format_event_decimal(s.units, 4),
         event_type=s.event_type,
         cause=s.cause,
         still_held=s.still_held,
@@ -716,7 +716,7 @@ def _holding_dto(
         sector=h.sector,
         market_cap=h.market_cap,
         ter=_s(h.ter),
-        units=f"{h.units:.4f}",
+        units=format_event_decimal(h.units, 4),
         avg_cost=_s(h.avg_cost),
         cost_basis=_s(h.cost_basis),
         latest_price=_s(h.latest_price),

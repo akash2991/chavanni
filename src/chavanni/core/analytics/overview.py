@@ -60,6 +60,7 @@ from chavanni.core.ledger.quality import (
     UNRECORDED_US_SPLIT,
     figure_quality,
     holding_quality,
+    make_reason,
     mismatch_reasons,
     provenance_dates,
     reasons_except,
@@ -70,6 +71,7 @@ from chavanni.core.log_redaction import redact_text
 from chavanni.core.pans import pan_ids
 from chavanni.core.rounding import to_paisa
 from chavanni.core.settings import effective_staleness_days, source_staleness_limit
+from chavanni.core.tax.fund_class import company_share_answer
 
 _MAX_CHART_POINTS = 400
 
@@ -693,6 +695,7 @@ def compute_overview(
             continue
         hm = next((h for h in holdings_list if h.instrument_id == r.instrument_id), None)
         if hm is not None:
+            inst_hm = ledger.instruments.get(hm.instrument_id)
             lbl = classify_asset_label(
                 hm.kind,
                 hm.scheme_basis,
@@ -701,6 +704,9 @@ def compute_overview(
                 category=hm.category,
                 sub_category=hm.sub_category,
                 ticker=hm.ticker,
+                company_share=(
+                    company_share_answer(inst_hm.metadata) if inst_hm is not None else None
+                ),
             )
         else:
             inst = ledger.instruments.get(r.instrument_id)
@@ -714,6 +720,7 @@ def compute_overview(
                 category=inst.category,
                 sub_category=inst.sub_category,
                 ticker=inst.ticker,
+                company_share=company_share_answer(inst.metadata),
             )
         scope_mismatches_by_label.setdefault(lbl, []).extend(
             mismatch_reasons(ledger, [r], pan=pan or None)
@@ -721,6 +728,7 @@ def compute_overview(
     alloc_map: dict[str, dict[str, Decimal]] = {}
     alloc_holdings: dict[str, list] = {}
     for h in holdings_list:
+        inst_h = ledger.instruments.get(h.instrument_id)
         lbl = classify_asset_label(
             h.kind,
             h.scheme_basis,
@@ -730,6 +738,7 @@ def compute_overview(
             sub_category=h.sub_category,
             ticker=h.ticker,
             guessed=h.scheme_basis_source == "guess",
+            company_share=company_share_answer(inst_h.metadata) if inst_h is not None else None,
         )
         alloc_holdings.setdefault(lbl, []).append(h)
         entry = alloc_map.setdefault(
@@ -780,15 +789,37 @@ def compute_overview(
         ug = (d["known_val"] - tax_cost) if any_known else None
         ug_pct = (ug / tax_cost * HUNDRED) if ug is not None and tax_cost > ZERO else None
         pct = (d["val"] / tot_v * HUNDRED) if d["priced"] > ZERO and tot_v > ZERO else None
-        row_quality = figure_quality(
-            "allocation",
+        row_holdings = alloc_holdings.get(lbl, ())
+        row_parts = (
             reasons_except(
-                (hq_by_inst[h.instrument_id] for h in alloc_holdings.get(lbl, ())),
+                (hq_by_inst[h.instrument_id] for h in row_holdings),
                 {UNITS_MISMATCH},
             )
-            + scope_mismatches_by_label.get(lbl, []),
-            figure_known=bool(alloc_holdings.get(lbl))
-            and any(h.market_value is not None for h in alloc_holdings.get(lbl, ())),
+            + scope_mismatches_by_label.get(lbl, [])
+        )
+        fd_snapshot_holdings = [
+            h for h in row_holdings if h.balance_only and h.market_value is not None
+        ]
+        if fd_snapshot_holdings:
+            row_parts.append(
+                make_reason(
+                    FD_SNAPSHOT_ONLY,
+                    count=len(fd_snapshot_holdings),
+                    value=sum(
+                        (
+                            h.market_value
+                            for h in fd_snapshot_holdings
+                            if h.market_value is not None
+                        ),
+                        ZERO,
+                    ),
+                )
+            )
+        row_quality = figure_quality(
+            "allocation",
+            row_parts,
+            figure_known=bool(row_holdings)
+            and any(h.market_value is not None for h in row_holdings),
         )
         alloc_rows.append(
             AllocationRowData(

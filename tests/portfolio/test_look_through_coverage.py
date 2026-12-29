@@ -2804,3 +2804,90 @@ def test_fund_drilldown_top_holdings_sectors_family_merge_and_mcp_omission(tmp_p
     assert all("top_holdings" not in f and "sector_breakdown" not in f for f in mcp["funds"])
     assert all("sources" in u for u in mcp["underlying_stocks"])
     conn.close()
+
+
+def test_foreign_equity_marked_etf_or_fund_leaves_direct_stocks_in_lookthrough_and_overview(
+    tmp_path: Path,
+) -> None:
+    """A foreign equity marked company_share=False is an ETF/fund in Look-Through and Overview."""
+    from chavanni.core.ledger.listing import set_company_share_batch
+
+    cfg, conn = _setup(tmp_path)
+    _pan(conn)
+    acc = _account(conn, kind="broker", institution="Sample US Broker")
+    with write_tx(conn):
+        voo = int(
+            conn.execute(
+                "INSERT INTO instruments (kind, ticker, name, currency, exchange) "
+                "VALUES ('equity', 'VOO', 'Vanguard S&P 500', 'USD', 'NYSE')"
+            ).lastrowid
+        )
+        aapl = int(
+            conn.execute(
+                "INSERT INTO instruments (kind, isin, ticker, name, currency, exchange) "
+                "VALUES ('equity', 'US0378331005', 'AAPL', 'Apple Inc', 'USD', 'NASDAQ')"
+            ).lastrowid
+        )
+        conn.execute(
+            "INSERT INTO fx_rates (base, quote, as_of, rate, source) "
+            "VALUES ('USD', 'INR', '2025-05-10', '85.00', 'manual'), "
+            "('USD', 'INR', '2026-12-15', '86.00', 'manual')"
+        )
+        conn.execute(
+            "INSERT INTO ledger_events (event_type, account_id, instrument_id, trade_date, quantity, "
+            "price, amount, fees, currency, source_kind, dedup_key, occurrence_index, detail, created_at) "
+            "VALUES ('BUY', ?, ?, '2025-05-10', '2', '500', '1000', '0', 'USD', 'manual', 'k-voo', 0, '{}', '2026-12-15T00:00:00Z'), "
+            "('BUY', ?, ?, '2025-05-10', '1', '200', '200', '0', 'USD', 'manual', 'k-aapl', 0, '{}', '2026-12-15T00:00:00Z')",
+            (acc, voo, acc, aapl),
+        )
+        conn.execute(
+            "INSERT INTO prices (instrument_id, as_of, source, price, prev_close, currency) "
+            "VALUES (?, '2026-12-15', 'manual', '550', '550', 'USD'), "
+            "(?, '2026-12-15', 'manual', '250', '250', 'USD')",
+            (voo, aapl),
+        )
+
+    set_company_share_batch(conn, [(voo, False), (aapl, True)])
+
+    with _client(cfg, conn) as client:
+        lt_api = client.get("/api/analytics/look-through").json()
+        ov_api = client.get("/api/overview").json()
+
+    # VOO is excluded from direct underlying stocks and treated as an uncovered ETF; AAPL stays direct.
+    assert [u["name"] for u in lt_api["underlying_stocks"]] == ["Apple Inc"]
+    assert lt_api["effective_stocks"] == "1.0"
+    assert Decimal(lt_api["coverage_pct"]) < Decimal("100.0")
+    assert any(
+        f["instrument_id"] == voo
+        and f["kind"] == "etf"
+        and f["status"] == "uncovered"
+        and f["reason_code"] == "no_disclosure"
+        for f in lt_api["funds"]
+    )
+    assert any(
+        u["instrument_id"] == voo
+        and u["kind"] == "etf"
+        and u["reason_code"] == "no_disclosure"
+        for u in lt_api["uncovered_holdings"]
+    )
+
+    # Asset allocation and Overview Asset Mix bucket VOO into ETFs and AAPL into Direct Stocks.
+    lt_alloc = {s["label"]: s["value"] for s in lt_api["asset_allocation"]}
+    ov_alloc = {r["label"]: r["market_value"] for r in ov_api["allocation_rows"]}
+    ov_mix = {s["label"]: s["value"] for s in ov_api["asset_mix"]}
+    expected_voo = f"{Decimal('2') * Decimal('550') * Decimal('86'):.2f}"
+    expected_aapl = f"{Decimal('1') * Decimal('250') * Decimal('86'):.2f}"
+    assert lt_alloc == {"ETFs": expected_voo, "Direct Stocks": expected_aapl}
+    assert ov_alloc == {"ETFs": expected_voo, "Direct Stocks": expected_aapl}
+    assert ov_mix == {"ETFs": expected_voo, "Direct Stocks": expected_aapl}
+    assert ov_api["market_cap_eligible_count"] == 1
+
+    # When a monthly disclosure exists for VOO, look-through opens it rather than leaving it uncovered.
+    _disclosure(conn, voo, [("US0378331005", "Apple Inc", "100")], month="2026-11")
+    lt_with_disc = compute_look_through(load_ledger(conn, as_of=TODAY))
+    assert lt_with_disc.coverage_pct == Decimal("100.0")
+    assert any(f.instrument_id == voo and f.status == "covered" for f in lt_with_disc.funds)
+    assert len(lt_with_disc.underlying_stocks) == 1
+    assert lt_with_disc.underlying_stocks[0].fund_value == Decimal(expected_voo)
+    assert lt_with_disc.underlying_stocks[0].direct_value == Decimal(expected_aapl)
+    conn.close()

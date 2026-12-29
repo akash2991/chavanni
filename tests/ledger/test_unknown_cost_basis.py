@@ -826,6 +826,8 @@ def test_overview_allocation_adds_up_to_invested_and_says_what_is_left_out(tmp_p
         assert stocks["cost_unknown_count"] == 2
         assert stocks["cost_unknown_value"] == "27750.00"  # 10 x 1,800 + 5 x 1,950
         assert stocks["market_value"] == "62750.00"
+        assert stocks["quality"]["state"] == "incomplete"
+        assert "cost_unknown" in {r["code"] for r in stocks["quality"]["reasons"]}
     conn.close()
 
 

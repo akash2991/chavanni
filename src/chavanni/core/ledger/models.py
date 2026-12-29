@@ -304,6 +304,7 @@ def classify_asset_label(
     sub_category: str | None = None,
     ticker: str | None = None,
     guessed: bool = False,
+    company_share: bool | None = None,
 ) -> str:
     """Map an instrument kind and tax basis to a human-readable asset allocation label.
 
@@ -319,7 +320,7 @@ def classify_asset_label(
         return "NPS (Retirement)"
     if kind == "sgb":
         return "Gold & SGB"
-    if kind == "etf":
+    if kind == "etf" or (kind == "equity" and company_share is False):
         return "Gold & SGB" if ("gold" in text or "silver" in text) else "ETFs"
     if is_government_bond_saved_as_share(kind, isin):
         return "Other Assets"
