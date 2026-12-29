@@ -664,11 +664,37 @@ class MonthlyCashflowDto(BaseModel):
     net: str
     unclear: bool = Field(
         default=False,
-        description="True when unmatched transfers between family members in this month are left out.",
+        description=(
+            "True when unmatched family transfers, missing exchange rates, known-date/unknown-cost "
+            "inflows, or unvalued outflows in this month are left out."
+        ),
     )
     note: str | None = Field(
         default=None,
         description="Plain note shown with an unclear month's cashflows.",
+    )
+
+
+class AnnualCashflowDto(BaseModel):
+    fy: str = Field(description="Indian financial year key (April to March).")
+    label: str = Field(description="Display label for the Indian financial year.")
+    inflow: str
+    outflow: str
+    net: str
+    is_current: bool = Field(
+        default=False,
+        description="True when this row is the current financial year (year to date).",
+    )
+    unclear: bool = Field(
+        default=False,
+        description=(
+            "True when unmatched family transfers, missing exchange rates, known-date/unknown-cost "
+            "inflows, or unvalued outflows in this financial year are left out."
+        ),
+    )
+    note: str | None = Field(
+        default=None,
+        description="Plain note shown with an unclear financial year's cashflows.",
     )
 
 
@@ -939,6 +965,14 @@ class OverviewResponse(BaseModel):
     top_gainers: list[OverviewHoldingDto] = Field(default_factory=list)
     top_losers: list[OverviewHoldingDto] = Field(default_factory=list)
     monthly_cashflows: list[MonthlyCashflowDto] = Field(default_factory=list)
+    annual_cashflows: list[AnnualCashflowDto] = Field(default_factory=list)
+    cashflow_notes: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Scope-level notes for cashflow items whose financial year cannot be placed "
+            "(unknown purchase dates, summary fixed deposits, or unplaced provident fund balances)."
+        ),
+    )
     cost_unknown_count: int = Field(
         default=0,
         description=(
