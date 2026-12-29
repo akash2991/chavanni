@@ -287,16 +287,18 @@ def test_statements_the_saved_copy_could_not_hold_are_refused_first(tmp_path: Pa
         with pytest.raises(RestoreError, match="link.pdf.*Nothing was changed"):
             restore_full_backup(cfg, backup, PASS, allow_overwrite=True)
         bad.unlink()
-    bad = cfg.imports_dir / "a\\b.pdf"
-    bad.write_bytes(b"x")
-    with pytest.raises(RestoreError, match="Rename it"):
-        restore_full_backup(cfg, backup, PASS, allow_overwrite=True)
-    conn = connect_rw(cfg.db_path)
-    try:
-        with pytest.raises(BackupError, match="a.*b.pdf.*Rename it"):
-            create_full_backup_bytes(cfg, conn, PASS)
-    finally:
-        conn.close()
+    if os.name != "nt":
+        # Backslash is a directory separator on Windows, so it cannot exist inside a filename.
+        bad = cfg.imports_dir / "a\\b.pdf"
+        bad.write_bytes(b"x")
+        with pytest.raises(RestoreError, match="Rename it"):
+            restore_full_backup(cfg, backup, PASS, allow_overwrite=True)
+        conn = connect_rw(cfg.db_path)
+        try:
+            with pytest.raises(BackupError, match="a.*b.pdf.*Rename it"):
+                create_full_backup_bytes(cfg, conn, PASS)
+        finally:
+            conn.close()
 
 
 def test_backups_on_another_drive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
