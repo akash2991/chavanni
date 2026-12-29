@@ -872,6 +872,13 @@ def test_parse_standalone_synthetic_fixture_csv() -> None:
     assert divs["IE0000000012"].detail["dividend_tax_country"] == "IE"
     joined = "\n".join(stmt.warnings)
     assert "cancelled trade (Ca)" in joined
+    assert "option assignment (A)" in joined
+    assert "option exercise (Ex)" in joined
+    assert "rebate" in joined
     assert "only USD trades" in joined
+    assert "only USD positions" in joined
+    assert "short/negative positions" in joined
+    assert "found EUR" in joined
+    assert "found GBP" in joined
     assert "Forex" in joined
     assert "corporate action" in joined.lower()
