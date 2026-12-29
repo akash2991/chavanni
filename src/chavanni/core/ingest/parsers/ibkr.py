@@ -117,6 +117,7 @@ _TRADE_CODE_LABELS = {
     "EX": "option exercise (Ex)",
 }
 _DATE_FORMATS = ("%Y-%m-%d", "%Y%m%d", "%m/%d/%Y", "%d-%b-%Y", "%B %d, %Y", "%b %d, %Y")
+_TIME_FORMATS = ("%H:%M:%S", "%H:%M", "%H%M%S", "%H%M")
 _DEFAULT_COUNTRY_BY_CURRENCY = {"USD": "US", "INR": "IN", "GBP": "GB"}
 
 
@@ -149,6 +150,7 @@ class _IbkrTrade:
     description: str
     line: int
     discriminator: str = "order"
+    exec_time: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,6 +190,7 @@ class _IbkrStatementData:
     period_start: date | None = None
     period_end: date | None = None
     instruments: dict[str, _IbkrInstrumentInfo] = field(default_factory=dict)
+    instrument_isin_conflicts: set[str] = field(default_factory=set)
     trades: list[_IbkrTrade] = field(default_factory=list)
     dividends: list[_IbkrCashEvent] = field(default_factory=list)
     withholding_taxes: list[_IbkrCashEvent] = field(default_factory=list)
@@ -235,6 +238,34 @@ def _parse_date(raw: str, *, field_name: str, line: int, allow_blank: bool = Fal
     raise IngestionError(f"IBKR CSV line {line}: unrecognized {field_name} format.")
 
 
+def _parse_trade_datetime(raw: str, *, field_name: str, line: int) -> tuple[date, str | None]:
+    """Parse an IBKR trade `Date/Time` cell into `(trade_date, iso_exec_time_or_None)`."""
+    text = raw.strip()
+    if not text or text in ("-", "--"):
+        raise IngestionError(f"IBKR CSV line {line}: missing {field_name}.")
+    sep = "," if "," in text else ";" if ";" in text else None
+    if sep is not None:
+        date_part, time_part = text.split(sep, 1)
+        trade_date = _parse_date(date_part, field_name=field_name, line=line)
+        time_raw = time_part.strip()
+    else:
+        parts = text.split(None, 1)
+        trade_date = _parse_date(parts[0], field_name=field_name, line=line)
+        time_raw = parts[1].strip() if len(parts) > 1 else ""
+    assert trade_date is not None
+    if not time_raw:
+        return trade_date, None
+    # Strip trailing timezone abbreviation or fractional seconds if present.
+    time_token = time_raw.split()[0].split(".", 1)[0].strip()
+    for fmt in _TIME_FORMATS:
+        try:
+            parsed_t = datetime.strptime(time_token, fmt).time()
+            return trade_date, f"{trade_date.isoformat()}T{parsed_t.strftime('%H:%M:%S')}"
+        except ValueError:
+            continue
+    return trade_date, None
+
+
 def _parse_period(raw: str) -> tuple[date | None, date | None]:
     matches = _PERIOD_DATE_RE.findall(raw or "")
     parsed: list[date] = []
@@ -270,12 +301,77 @@ def _is_equity_category(category: str) -> bool:
     return norm_heading(category) in _EQUITY_CATEGORIES
 
 
+def _code_tokens(order_codes: str) -> set[str]:
+    return {tok.upper() for tok in re.split(r"[;,\s]+", order_codes.strip()) if tok}
+
+
 def _special_trade_code(order_codes: str) -> str | None:
     for token in re.split(r"[;,\s]+", order_codes.strip()):
         up = token.upper()
         if up in _HELD_OUT_TRADE_CODES:
             return up
     return None
+
+
+def _cancel_dividend_reversals(
+    divs: list[_IbkrCashEvent],
+) -> tuple[list[_IbkrCashEvent], bool]:
+    """Cancel exact `(pos, neg)` dividend reversals; return `(survivors, ambiguous)`."""
+    if not any(d.amount < _ZERO for d in divs):
+        return list(divs), False
+    positives = [d for d in divs if d.amount > _ZERO]
+    negatives = [d for d in divs if d.amount < _ZERO]
+    used_pos: set[int] = set()
+    for neg in negatives:
+        target = -neg.amount
+        match_idx = next(
+            (i for i, pos in enumerate(positives) if i not in used_pos and pos.amount == target),
+            None,
+        )
+        if match_idx is None:
+            return [], True
+        used_pos.add(match_idx)
+    survivors = [pos for i, pos in enumerate(positives) if i not in used_pos]
+    return survivors, False
+
+
+def _select_active_trades(
+    trades: list[_IbkrTrade],
+    warnings: list[str],
+) -> list[_IbkrTrade]:
+    """Suppress `Trade` fills only when matching `Order` rows cover them."""
+    grouped: dict[tuple[str, date, str, int], list[_IbkrTrade]] = defaultdict(list)
+    active_ids: set[int] = set()
+    for trade in trades:
+        if not _is_equity_category(trade.asset_category):
+            active_ids.add(id(trade))
+            continue
+        side = 1 if trade.quantity > _ZERO else -1 if trade.quantity < _ZERO else 0
+        key = (trade.symbol.upper(), trade.trade_date, trade.currency.upper(), side)
+        grouped[key].append(trade)
+
+    for key, group in grouped.items():
+        orders = [t for t in group if t.discriminator == "order"]
+        fills = [t for t in group if t.discriminator != "order"]
+        if not orders or not fills:
+            for t in group:
+                active_ids.add(id(t))
+            continue
+        for t in orders:
+            active_ids.add(id(t))
+        order_total = sum((t.quantity for t in orders), _ZERO)
+        fill_total = sum((t.quantity for t in fills), _ZERO)
+        if order_total != fill_total:
+            symbol, trade_date, currency, _side = key
+            for t in fills:
+                if currency == "USD":
+                    warnings.append(
+                        f"Line {t.line} ({symbol} on {trade_date.isoformat()}) was held out: "
+                        "individual Trade fill does not match the day's Order total; check for "
+                        "missing or extra fills by hand."
+                    )
+
+    return [t for t in trades if id(t) in active_ids]
 
 
 def _resolve_instrument(
@@ -375,43 +471,62 @@ def _build_statement(data: _IbkrStatementData) -> ParsedStatement:
             return inst
         return existing
 
-    # Seed any ISIN found in USD dividend/withholding descriptions into missing instrument info so
-    # trades, dividends, and open positions for the same symbol share one instrument_key.
-    for cash_ev in (*data.dividends, *data.withholding_taxes):
-        if cash_ev.currency.upper() != "USD":
+    # Detect conflicting valid ISINs across Financial Instrument Information and USD cash rows
+    # before registering instruments or attributing dividends/withholding tax.
+    conflicting_symbols: set[str] = set(data.instrument_isin_conflicts)
+    info_isins: dict[str, str] = {}
+    for sym_key, info in data.instruments.items():
+        if sym_key in conflicting_symbols:
             continue
-        if cash_ev.symbol and cash_ev.isin:
-            sym = cash_ev.symbol.upper()
-            info = data.instruments.get(sym)
-            if info is None:
-                data.instruments[sym] = _IbkrInstrumentInfo(
-                    symbol=sym,
-                    description=sym,
-                    conid=None,
-                    security_id=cash_ev.isin,
-                    listing_exchange=None,
-                    asset_category="Stocks",
-                )
-            elif not info.security_id:
-                data.instruments[sym] = _IbkrInstrumentInfo(
-                    symbol=info.symbol,
-                    description=info.description,
-                    conid=info.conid,
-                    security_id=cash_ev.isin,
-                    listing_exchange=info.listing_exchange,
-                    asset_category=info.asset_category,
-                    security_type=info.security_type,
-                )
+        isin = valid_isin(info.security_id) if info.security_id else None
+        if isin:
+            info_isins[sym_key] = isin
 
-    # When IBKR emits both `Order` summary lines and individual `Trade` fill lines for equity rows,
-    # use `Order` lines only so fills are never double-counted.
-    equity_trades = [t for t in data.trades if _is_equity_category(t.asset_category)]
-    has_equity_orders = any(t.discriminator == "order" for t in equity_trades)
-    active_trades = [
-        t
-        for t in data.trades
-        if not (_is_equity_category(t.asset_category) and has_equity_orders and t.discriminator != "order")
-    ]
+    cash_isins_by_symbol: dict[str, set[str]] = defaultdict(set)
+    for cash_ev in (*data.dividends, *data.withholding_taxes):
+        if cash_ev.currency.upper() == "USD" and cash_ev.symbol and cash_ev.isin:
+            cash_isins_by_symbol[cash_ev.symbol.upper()].add(cash_ev.isin)
+
+    cash_conflict_symbols: set[str] = set()
+    for sym, cash_isins in sorted(cash_isins_by_symbol.items()):
+        known_isin = info_isins.get(sym)
+        all_isins = set(cash_isins)
+        if known_isin:
+            all_isins.add(known_isin)
+        if len(all_isins) > 1:
+            cash_conflict_symbols.add(sym)
+            warnings.append(
+                f"Conflicting ISINs found for {sym} ({', '.join(sorted(all_isins))}); "
+                "affected dividend and withholding tax rows were held out for manual review."
+            )
+            continue
+        if sym in conflicting_symbols:
+            continue
+        only_isin = next(iter(cash_isins))
+        info = data.instruments.get(sym)
+        if info is None:
+            data.instruments[sym] = _IbkrInstrumentInfo(
+                symbol=sym,
+                description=sym,
+                conid=None,
+                security_id=only_isin,
+                listing_exchange=None,
+                asset_category="Stocks",
+            )
+        elif not info.security_id:
+            data.instruments[sym] = _IbkrInstrumentInfo(
+                symbol=info.symbol,
+                description=info.description,
+                conid=info.conid,
+                security_id=only_isin,
+                listing_exchange=info.listing_exchange,
+                asset_category=info.asset_category,
+                security_type=info.security_type,
+            )
+
+    # Suppress `Trade` fills only when matching `Order` rows on the same
+    # (symbol, trade_date, currency, side) cover them.
+    active_trades = _select_active_trades(data.trades, warnings)
 
     for trade in active_trades:
         if not _is_equity_category(trade.asset_category):
@@ -424,6 +539,12 @@ def _build_statement(data: _IbkrStatementData) -> ParsedStatement:
             warnings.append(
                 f"Line {trade.line} (trade on {trade.trade_date.isoformat()}) was not imported: "
                 "unrecognized symbol."
+            )
+            continue
+        if trade.symbol.upper() in conflicting_symbols:
+            warnings.append(
+                f"Line {trade.line} ({trade.symbol} on {trade.trade_date.isoformat()}) was held "
+                "out: conflicting ISINs in Financial Instrument Information."
             )
             continue
         if trade.currency.upper() != "USD":
@@ -446,14 +567,41 @@ def _build_statement(data: _IbkrStatementData) -> ParsedStatement:
                 "imported: zero quantity."
             )
             continue
+        codes = _code_tokens(trade.order_codes)
+        has_o = "O" in codes
+        has_c = "C" in codes
+        if has_o and has_c:
+            warnings.append(
+                f"Line {trade.line} ({trade.symbol} on {trade.trade_date.isoformat()}) was held "
+                "out: mixed opening and closing codes (C;O) should be entered by hand."
+            )
+            continue
+        if trade.quantity < _ZERO and has_o:
+            warnings.append(
+                f"Line {trade.line} ({trade.symbol} on {trade.trade_date.isoformat()}) was held "
+                "out: short sale (O) is not supported."
+            )
+            continue
+        if trade.quantity > _ZERO and has_c:
+            warnings.append(
+                f"Line {trade.line} ({trade.symbol} on {trade.trade_date.isoformat()}) was held "
+                "out: buy-to-cover trade (C) is not supported."
+            )
+            continue
         if trade.commission > _ZERO:
             warnings.append(
                 f"Line {trade.line} ({trade.symbol} on {trade.trade_date.isoformat()}) was held "
                 "out: positive commission/fee rebate needs to be entered by hand."
             )
             continue
+        if trade.price <= _ZERO:
+            warnings.append(
+                f"Line {trade.line} ({trade.symbol} on {trade.trade_date.isoformat()}) was not "
+                "imported: non-positive trade price."
+            )
+            continue
         qty = abs(trade.quantity)
-        price = abs(trade.price)
+        price = trade.price
         # In IBKR statements, commissions paid are negative (e.g. -1.70); normalize to positive fees.
         fees = -trade.commission
         if qty > _MAX_QUANTITY or price > _MAX_PRICE or fees > _MAX_MONEY:
@@ -469,13 +617,14 @@ def _build_statement(data: _IbkrStatementData) -> ParsedStatement:
                 "imported: trade total out of range."
             )
             continue
-        if trade.proceeds is not None and abs(abs(trade.proceeds) - computed_amount) > _PROCEEDS_TOLERANCE:
+        expected_proceeds = -trade.quantity * trade.price
+        if trade.proceeds is not None and abs(trade.proceeds - expected_proceeds) > _PROCEEDS_TOLERANCE:
             warnings.append(
                 f"Line {trade.line} ({trade.symbol} on {trade.trade_date.isoformat()}) was not "
-                "imported: quantity × price does not match reported proceeds."
+                "imported: reported proceeds do not match -quantity × price."
             )
             continue
-        # Prefer IBKR's exact reported Proceeds when present and consistent with qty × price,
+        # Prefer IBKR's exact reported Proceeds when present and consistent with -qty × price,
         # so totals match Cash Report and Cost Basis even when T. Price is rounded.
         amount = abs(trade.proceeds) if trade.proceeds is not None else computed_amount
         event_type = "BUY" if trade.quantity > _ZERO else "SELL"
@@ -483,13 +632,15 @@ def _build_statement(data: _IbkrStatementData) -> ParsedStatement:
         detail: dict[str, Any] = {}
         if trade.order_codes:
             detail["ibkr_codes"] = trade.order_codes
+        if trade.exec_time:
+            detail["order_execution_time"] = trade.exec_time
         dedup = compute_dedup_key(
             event_type=event_type,
             instrument_key=inst.instrument_key,
             trade_date=trade.trade_date,
             quantity=qty,
             amount=amount,
-            external_ref=f"IBKR:{acc_id}",
+            external_ref=f"IBKR:{acc_id}:FEES:{normalized_decimal(fees)}",
             currency=trade.currency.upper(),
         )
         occ = occurrences[dedup]
@@ -525,7 +676,10 @@ def _build_statement(data: _IbkrStatementData) -> ParsedStatement:
             )
             continue
         if tax.symbol:
-            tax_groups[(tax.symbol.upper(), tax.pay_date, ccy)].append(tax)
+            sym = tax.symbol.upper()
+            if sym in conflicting_symbols or sym in cash_conflict_symbols:
+                continue
+            tax_groups[(sym, tax.pay_date, ccy)].append(tax)
         else:
             unmatched_taxes.append(tax)
 
@@ -545,17 +699,34 @@ def _build_statement(data: _IbkrStatementData) -> ParsedStatement:
                 "could not identify the symbol from its description."
             )
             continue
-        if div.amount <= _ZERO or div.amount > _MAX_MONEY:
+        sym = div.symbol.upper()
+        if sym in conflicting_symbols or sym in cash_conflict_symbols:
+            continue
+        if div.amount == _ZERO or abs(div.amount) > _MAX_MONEY:
             warnings.append(
                 f"Line {div.line} ({div.symbol} dividend on {div.pay_date.isoformat()}) was not "
-                "imported: non-positive or out-of-range dividend amount."
+                "imported: zero or out-of-range dividend amount."
             )
             continue
-        div_groups[(div.symbol.upper(), div.pay_date, ccy)].append(div)
+        div_groups[(sym, div.pay_date, ccy)].append(div)
 
-    for key, divs in sorted(div_groups.items(), key=lambda kv: (kv[0][1], kv[0][0], kv[0][2])):
+    for key, raw_divs in sorted(div_groups.items(), key=lambda kv: (kv[0][1], kv[0][0], kv[0][2])):
         symbol, pay_date, currency = key
         taxes = tax_groups.get(key, [])
+        divs, ambiguous = _cancel_dividend_reversals(raw_divs)
+        if ambiguous:
+            if taxes:
+                used_tax_keys.add(key)
+            warnings.append(
+                f"Dividend reversal for {symbol} on {pay_date.isoformat()} could not be matched "
+                "cleanly; the affected dividend and tax rows were held out for manual review."
+            )
+            continue
+        if not divs:
+            # All dividend rows cancelled out exactly. If tax also nets to zero, consume it cleanly.
+            if taxes and sum((t.amount for t in taxes), _ZERO) == _ZERO:
+                used_tax_keys.add(key)
+            continue
         if taxes:
             used_tax_keys.add(key)
         # In IBKR statements, withholding tax is negative and reversals/refunds are positive.
@@ -658,6 +829,12 @@ def _build_statement(data: _IbkrStatementData) -> ParsedStatement:
                     "short/negative positions are not supported."
                 )
                 continue
+            if pos.symbol.upper() in conflicting_symbols:
+                warnings.append(
+                    f"Line {pos.line} (open position for {pos.symbol.upper()}) was held out: "
+                    "conflicting ISINs in Financial Instrument Information."
+                )
+                continue
             inst = ensure_instrument(pos.symbol, ccy)
             snapshots.append(
                 ParsedSnapshot(
@@ -721,8 +898,9 @@ def _parse_trades_row(row: dict[str, str], line: int, warnings: list[str]) -> _I
             f"{f' on {dt.isoformat()}' if dt else ''}) was not imported: only stocks and ETFs are supported."
         )
         return None
-    trade_date = _parse_date(row.get("date/time", ""), field_name="trade date", line=line)
-    assert trade_date is not None
+    trade_date, exec_time = _parse_trade_datetime(
+        row.get("date/time", ""), field_name="trade date", line=line
+    )
     qty = _parse_decimal(row.get("quantity", ""), field_name="quantity", line=line)
     assert qty is not None
     price = _parse_decimal(row.get("t. price", "") or row.get("price", ""), field_name="price", line=line)
@@ -752,6 +930,7 @@ def _parse_trades_row(row: dict[str, str], line: int, warnings: list[str]) -> _I
         description=_clean_text(f"{asset_category} {symbol} {order_codes}".strip()),
         line=line,
         discriminator=disc or "trade",
+        exec_time=exec_time,
     )
 
 
@@ -768,6 +947,7 @@ def _read_activity_csv(data: bytes, filename: str) -> _IbkrStatementData:
     period_start: date | None = None
     period_end: date | None = None
     instruments: dict[str, _IbkrInstrumentInfo] = {}
+    instrument_isin_conflicts: set[str] = set()
     trades: list[_IbkrTrade] = []
     dividends: list[_IbkrCashEvent] = []
     withholding_taxes: list[_IbkrCashEvent] = []
@@ -810,7 +990,7 @@ def _read_activity_csv(data: bytes, filename: str) -> _IbkrStatementData:
             symbol = _clean_text(row.get("symbol", "")).upper()
             if not symbol:
                 continue
-            instruments[symbol] = _IbkrInstrumentInfo(
+            incoming = _IbkrInstrumentInfo(
                 symbol=symbol,
                 description=_clean_text(row.get("description", "")) or symbol,
                 conid=_clean_text(row.get("conid", "")) or None,
@@ -819,6 +999,30 @@ def _read_activity_csv(data: bytes, filename: str) -> _IbkrStatementData:
                 asset_category=_clean_text(row.get("asset category", "")),
                 security_type=_clean_text(row.get("type", "")) or None,
             )
+            prev = instruments.get(symbol)
+            if prev is None:
+                instruments[symbol] = incoming
+                continue
+            prev_isin = valid_isin(prev.security_id) if prev.security_id else None
+            new_isin = valid_isin(incoming.security_id) if incoming.security_id else None
+            if prev_isin and new_isin and prev_isin != new_isin:
+                if symbol not in instrument_isin_conflicts:
+                    instrument_isin_conflicts.add(symbol)
+                    warnings.append(
+                        f"Line {rec.line} ({symbol}) has conflicting ISINs in Financial Instrument "
+                        f"Information ({prev_isin} vs {new_isin}); rows for {symbol} were held out."
+                    )
+                continue
+            if not prev.security_id and incoming.security_id:
+                instruments[symbol] = _IbkrInstrumentInfo(
+                    symbol=prev.symbol,
+                    description=prev.description,
+                    conid=prev.conid or incoming.conid,
+                    security_id=incoming.security_id,
+                    listing_exchange=prev.listing_exchange or incoming.listing_exchange,
+                    asset_category=prev.asset_category or incoming.asset_category,
+                    security_type=prev.security_type or incoming.security_type,
+                )
         elif section_key == "trades":
             parsed_trade = _parse_trades_row(row, rec.line, warnings)
             if parsed_trade is not None:
@@ -929,6 +1133,7 @@ def _read_activity_csv(data: bytes, filename: str) -> _IbkrStatementData:
         period_start=period_start,
         period_end=period_end,
         instruments=instruments,
+        instrument_isin_conflicts=instrument_isin_conflicts,
         trades=trades,
         dividends=dividends,
         withholding_taxes=withholding_taxes,

@@ -882,3 +882,276 @@ def test_parse_standalone_synthetic_fixture_csv() -> None:
     assert "found GBP" in joined
     assert "Forex" in joined
     assert "corporate action" in joined.lower()
+
+
+def test_preserves_execution_time_for_same_day_fifo(tmp_path: Path) -> None:
+    cfg, conn = _fresh_db(tmp_path)
+    try:
+        rows = [
+            ["Statement", "Header", "Field Name", "Field Value"],
+            ["Statement", "Data", "BrokerName", "Interactive Brokers LLC"],
+            ["Statement", "Data", "Title", "Activity Statement"],
+            ["Statement", "Data", "Period", "January 1, 2026 - December 31, 2026"],
+            ["Account Information", "Header", "Field Name", "Field Value"],
+            ["Account Information", "Data", "Account", ACCOUNT_ID],
+            [
+                "Trades",
+                "Header",
+                "DataDiscriminator",
+                "Asset Category",
+                "Currency",
+                "Symbol",
+                "Date/Time",
+                "Quantity",
+                "T. Price",
+                "Proceeds",
+                "Comm/Fee",
+                "Code",
+            ],
+            ["Trades", "Data", "Order", "Stocks", "USD", "ACME", "2026-02-10, 09:30:00", "1", "120.00", "-120.00", "0", "O"],
+            ["Trades", "Data", "Order", "Stocks", "USD", "ACME", "2026-02-10, 14:00:00", "1", "100.00", "-100.00", "0", "O"],
+            ["Trades", "Data", "Order", "Stocks", "USD", "ACME", "2026-02-11, 10:00:00", "-1", "130.00", "130.00", "0", "C"],
+        ]
+        raw = _csv_bytes(rows)
+        stmt = parse(detect(raw, "fifo.csv"), raw, "fifo.csv")
+        buys = [e for e in stmt.events if e.event_type == "BUY"]
+        assert buys[0].detail["order_execution_time"] == "2026-02-10T09:30:00"
+        assert buys[1].detail["order_execution_time"] == "2026-02-10T14:00:00"
+
+        prev = preview_import(conn, raw, "fifo.csv", pan_confirmations=CONFIRMATIONS)
+        done = commit_import(conn, cfg, prev, raw, pan_confirmations=CONFIRMATIONS)
+        assert done.inserted_events == 3
+        ledger = load_ledger(conn, as_of=date(2026, 12, 31))
+        result = replay_lots(ledger)
+        assert len(result.closed_matches) == 1
+        match = result.closed_matches[0]
+        by_id = {ev.id: ev for ev in ledger.events}
+        assert by_id[match.lot_id].detail["order_execution_time"] == "2026-02-10T09:30:00"
+        lot_row = conn.execute("SELECT amount FROM ledger_events WHERE id = ?", (match.lot_id,)).fetchone()
+        sell_row = conn.execute("SELECT amount FROM ledger_events WHERE id = ?", (match.sell_event_id,)).fetchone()
+        assert Decimal(lot_row[0]) == Decimal("120.00")
+        assert Decimal(sell_row[0]) - Decimal(lot_row[0]) == Decimal("10.00")
+    finally:
+        conn.close()
+
+
+def test_holds_out_short_sales_covers_and_mixed_codes() -> None:
+    rows = [
+        ["Statement", "Header", "Field Name", "Field Value"],
+        ["Statement", "Data", "BrokerName", "Interactive Brokers LLC"],
+        ["Statement", "Data", "Title", "Activity Statement"],
+        ["Statement", "Data", "Period", "January 1, 2026 - December 31, 2026"],
+        ["Account Information", "Header", "Field Name", "Field Value"],
+        ["Account Information", "Data", "Account", ACCOUNT_ID],
+        [
+            "Trades",
+            "Header",
+            "DataDiscriminator",
+            "Asset Category",
+            "Currency",
+            "Symbol",
+            "Date/Time",
+            "Quantity",
+            "T. Price",
+            "Proceeds",
+            "Comm/Fee",
+            "Code",
+        ],
+        ["Trades", "Data", "Order", "Stocks", "USD", "SHRT", "2026-03-01, 10:00:00", "-1", "50.00", "50.00", "-1.00", "O"],
+        ["Trades", "Data", "Order", "Stocks", "USD", "SHRT", "2026-03-02, 10:00:00", "1", "48.00", "-48.00", "-1.00", "C"],
+        ["Trades", "Data", "Order", "Stocks", "USD", "MIXD", "2026-03-03, 10:00:00", "2", "40.00", "-80.00", "-1.00", "C;O"],
+    ]
+    raw = _csv_bytes(rows)
+    stmt = parse(detect(raw, "short.csv"), raw, "short.csv")
+    assert stmt.events == []
+    assert stmt.instruments == {}
+    joined = "\n".join(stmt.warnings)
+    assert "short sale (O)" in joined
+    assert "buy-to-cover trade (C)" in joined
+    assert "mixed opening and closing codes (C;O)" in joined
+
+
+def test_cancels_exact_dividend_reversals_and_holds_out_ambiguous_ones() -> None:
+    rows = [
+        ["Statement", "Header", "Field Name", "Field Value"],
+        ["Statement", "Data", "BrokerName", "Interactive Brokers LLC"],
+        ["Statement", "Data", "Title", "Activity Statement"],
+        ["Statement", "Data", "Period", "January 1, 2026 - December 31, 2026"],
+        ["Account Information", "Header", "Field Name", "Field Value"],
+        ["Account Information", "Data", "Account", ACCOUNT_ID],
+        ["Dividends", "Header", "Currency", "Date", "Description", "Amount"],
+        # Exact reversal + corrected payout -> keep only $8 and pair $1.20 tax.
+        ["Dividends", "Data", "USD", "2026-04-15", "ACME(US0000000010) Cash Dividend", "10.00"],
+        ["Dividends", "Data", "USD", "2026-04-15", "ACME(US0000000010) Cash Dividend", "-10.00"],
+        ["Dividends", "Data", "USD", "2026-04-15", "ACME(US0000000010) Cash Dividend", "8.00"],
+        # Ambiguous partial reversal -> hold out whole group.
+        ["Dividends", "Data", "USD", "2026-05-15", "ACME(US0000000010) Cash Dividend", "10.00"],
+        ["Dividends", "Data", "USD", "2026-05-15", "ACME(US0000000010) Cash Dividend", "-4.00"],
+        ["Withholding Tax", "Header", "Currency", "Date", "Description", "Amount", "Code"],
+        ["Withholding Tax", "Data", "USD", "2026-04-15", "ACME(US0000000010) US Tax", "-1.20", ""],
+        ["Withholding Tax", "Data", "USD", "2026-05-15", "ACME(US0000000010) US Tax", "-1.50", ""],
+    ]
+    raw = _csv_bytes(rows)
+    stmt = parse(detect(raw, "div_rev.csv"), raw, "div_rev.csv")
+    divs = [e for e in stmt.events if e.event_type == "DIVIDEND"]
+    assert len(divs) == 1
+    assert divs[0].trade_date == date(2026, 4, 15)
+    assert divs[0].amount == Decimal("8.00")
+    assert divs[0].detail["foreign_tax_withheld"] == "1.2"
+    assert any("2026-05-15" in w and "held out" in w for w in stmt.warnings)
+
+
+def test_holds_out_conflicting_isins_in_instrument_info_and_cash_rows() -> None:
+    rows = [
+        ["Statement", "Header", "Field Name", "Field Value"],
+        ["Statement", "Data", "BrokerName", "Interactive Brokers LLC"],
+        ["Statement", "Data", "Title", "Activity Statement"],
+        ["Statement", "Data", "Period", "January 1, 2026 - December 31, 2026"],
+        ["Account Information", "Header", "Field Name", "Field Value"],
+        ["Account Information", "Data", "Account", ACCOUNT_ID],
+        [
+            "Financial Instrument Information",
+            "Header",
+            "Asset Category",
+            "Symbol",
+            "Description",
+            "Conid",
+            "Security ID",
+            "Listing Exch",
+            "Type",
+        ],
+        ["Financial Instrument Information", "Data", "Stocks", "CONFL", "US SHARE", "10010", "US0000000010", "NASDAQ", "COMMON"],
+        ["Financial Instrument Information", "Data", "Stocks", "DUP", "DUP ONE", "10011", "US0000000010", "NASDAQ", "COMMON"],
+        ["Financial Instrument Information", "Data", "Stocks", "DUP", "DUP TWO", "10012", "IE0000000012", "LSEETF", "ETF"],
+        [
+            "Trades",
+            "Header",
+            "DataDiscriminator",
+            "Asset Category",
+            "Currency",
+            "Symbol",
+            "Date/Time",
+            "Quantity",
+            "T. Price",
+            "Proceeds",
+            "Comm/Fee",
+            "Code",
+        ],
+        ["Trades", "Data", "Order", "Stocks", "USD", "DUP", "2026-02-01", "1", "100.00", "-100.00", "-1.00", "O"],
+        ["Dividends", "Header", "Currency", "Date", "Description", "Amount"],
+        ["Dividends", "Data", "USD", "2026-04-15", "CONFL(IE0000000012) Cash Dividend", "5.00"],
+        ["Withholding Tax", "Header", "Currency", "Date", "Description", "Amount", "Code"],
+        ["Withholding Tax", "Data", "USD", "2026-04-15", "CONFL(IE0000000012) IE Tax", "-0.75", ""],
+    ]
+    raw = _csv_bytes(rows)
+    stmt = parse(detect(raw, "isin_conflict.csv"), raw, "isin_conflict.csv")
+    assert stmt.events == []
+    joined = "\n".join(stmt.warnings)
+    assert "Conflicting ISINs found for CONFL" in joined
+    assert "DUP" in joined and "conflicting ISINs" in joined
+
+
+def test_fee_change_on_reimport_changes_dedup_key() -> None:
+    def make_csv(fee: str) -> bytes:
+        return _csv_bytes([
+            ["Statement", "Header", "Field Name", "Field Value"],
+            ["Statement", "Data", "BrokerName", "Interactive Brokers LLC"],
+            ["Statement", "Data", "Title", "Activity Statement"],
+            ["Statement", "Data", "Period", "January 1, 2026 - December 31, 2026"],
+            ["Account Information", "Header", "Field Name", "Field Value"],
+            ["Account Information", "Data", "Account", ACCOUNT_ID],
+            [
+                "Trades",
+                "Header",
+                "DataDiscriminator",
+                "Asset Category",
+                "Currency",
+                "Symbol",
+                "Date/Time",
+                "Quantity",
+                "T. Price",
+                "Proceeds",
+                "Comm/Fee",
+                "Code",
+            ],
+            ["Trades", "Data", "Order", "Stocks", "USD", "ACME", "2026-02-10, 10:00:00", "2", "100.00", "-200.00", fee, "O"],
+        ])
+
+    s1 = parse(detect(make_csv("-1.55"), "f1.csv"), make_csv("-1.55"), "f1.csv")
+    s1_dup = parse(detect(make_csv("-1.55"), "f1b.csv"), make_csv("-1.55"), "f1b.csv")
+    s2 = parse(detect(make_csv("-1.75"), "f2.csv"), make_csv("-1.75"), "f2.csv")
+    assert s1.events[0].dedup_key == s1_dup.events[0].dedup_key
+    assert s1.events[0].dedup_key != s2.events[0].dedup_key
+
+
+def test_order_suppression_is_scoped_and_ambiguous_fills_held_out() -> None:
+    rows = [
+        ["Statement", "Header", "Field Name", "Field Value"],
+        ["Statement", "Data", "BrokerName", "Interactive Brokers LLC"],
+        ["Statement", "Data", "Title", "Activity Statement"],
+        ["Statement", "Data", "Period", "January 1, 2026 - December 31, 2026"],
+        ["Account Information", "Header", "Field Name", "Field Value"],
+        ["Account Information", "Data", "Account", ACCOUNT_ID],
+        [
+            "Trades",
+            "Header",
+            "DataDiscriminator",
+            "Asset Category",
+            "Currency",
+            "Symbol",
+            "Date/Time",
+            "Quantity",
+            "T. Price",
+            "Proceeds",
+            "Comm/Fee",
+            "Code",
+        ],
+        # EUR Order must NOT suppress a standalone USD Trade fill.
+        ["Trades", "Data", "Order", "Stocks", "EUR", "EURO", "2026-02-10, 10:00:00", "2", "50.00", "-100.00", "-1.00", "O"],
+        ["Trades", "Data", "Trade", "Stocks", "USD", "ACME", "2026-02-10, 10:00:00", "3", "100.00", "-300.00", "-1.00", "O"],
+        # Mismatched Order + Trade on the same key -> keep Order, hold out fill with warning.
+        ["Trades", "Data", "Order", "Stocks", "USD", "MISM", "2026-02-11, 10:00:00", "10", "50.00", "-500.00", "-1.00", "O"],
+        ["Trades", "Data", "Trade", "Stocks", "USD", "MISM", "2026-02-11, 10:00:00", "4", "50.00", "-200.00", "-0.50", "O"],
+    ]
+    raw = _csv_bytes(rows)
+    stmt = parse(detect(raw, "scoped.csv"), raw, "scoped.csv")
+    buys = {(e.instrument_key, e.quantity) for e in stmt.events if e.event_type == "BUY"}
+    assert buys == {("EQUITY:ACME", Decimal("3")), ("EQUITY:MISM", Decimal("10"))}
+    assert any("does not match the day's Order total" in w for w in stmt.warnings)
+
+
+def test_rejects_negative_price_and_wrong_proceeds_sign() -> None:
+    rows = [
+        ["Statement", "Header", "Field Name", "Field Value"],
+        ["Statement", "Data", "BrokerName", "Interactive Brokers LLC"],
+        ["Statement", "Data", "Title", "Activity Statement"],
+        ["Statement", "Data", "Period", "January 1, 2026 - December 31, 2026"],
+        ["Account Information", "Header", "Field Name", "Field Value"],
+        ["Account Information", "Data", "Account", ACCOUNT_ID],
+        [
+            "Trades",
+            "Header",
+            "DataDiscriminator",
+            "Asset Category",
+            "Currency",
+            "Symbol",
+            "Date/Time",
+            "Quantity",
+            "T. Price",
+            "Proceeds",
+            "Comm/Fee",
+            "Code",
+        ],
+        # Buy with positive proceeds (wrong sign).
+        ["Trades", "Data", "Order", "Stocks", "USD", "ACME", "2026-02-10", "1", "100.00", "100.00", "-1.00", "O"],
+        # Sell with negative proceeds (wrong sign).
+        ["Trades", "Data", "Order", "Stocks", "USD", "ACME", "2026-02-11", "-1", "100.00", "-100.00", "-1.00", "C"],
+        # Negative price.
+        ["Trades", "Data", "Order", "Stocks", "USD", "ACME", "2026-02-12", "1", "-100.00", "100.00", "-1.00", "O"],
+    ]
+    raw = _csv_bytes(rows)
+    stmt = parse(detect(raw, "signs.csv"), raw, "signs.csv")
+    assert stmt.events == []
+    joined = "\n".join(stmt.warnings)
+    assert joined.count("reported proceeds do not match -quantity × price") == 2
+    assert "non-positive trade price" in joined
