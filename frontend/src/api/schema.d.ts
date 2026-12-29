@@ -594,6 +594,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/us-transfers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Us Transfers
+         * @description Money sent from a bank to a US broker by financial year and person, and money sent back.
+         */
+        get: operations["get_us_transfers_api_us_transfers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stock-dividends": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Stock Dividends
+         * @description Dividends on Indian or US shares and ETFs, by month, year, person and share, with averages.
+         */
+        get: operations["get_stock_dividends_api_stock_dividends_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/trading-fees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Trading Fees
+         * @description Fees on buying and selling Indian or US shares and ETFs, by financial year and person.
+         */
+        get: operations["get_trading_fees_api_trading_fees_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/net-worth-notes": {
         parameters: {
             query?: never;
@@ -6201,6 +6261,32 @@ export interface components {
             /** Pct */
             pct: string;
         };
+        /**
+         * BrokerChargesDto
+         * @description From a broker's funds statement, for all of its days. They can't be split by year.
+         */
+        BrokerChargesDto: {
+            /** Pan Id */
+            pan_id: string | null;
+            /** Label */
+            label: string;
+            /** Broker */
+            broker: string;
+            /** Period From */
+            period_from: string;
+            /** Period To */
+            period_to: string;
+            /**
+             * Trade Charges
+             * @description Taxes and charges on trades: what the broker settled less the trades on record. Null when the two may not hold the same trades.
+             */
+            trade_charges: string | null;
+            /**
+             * Other Charges
+             * @description Charges booked on their own, such as account fees, less what was given back.
+             */
+            other_charges: string;
+        };
         /** BrokerRecipeDeleteResponse */
         BrokerRecipeDeleteResponse: {
             /**
@@ -8181,6 +8267,12 @@ export interface components {
              */
             skipped_before: boolean;
         };
+        /** DividendAverageDto */
+        DividendAverageDto: {
+            gross: components["schemas"]["StockAmountDto"];
+            tax: components["schemas"]["StockAmountDto"] | null;
+            net: components["schemas"]["StockAmountDto"] | null;
+        };
         /** DividendCoverageDto */
         DividendCoverageDto: {
             /**
@@ -8206,6 +8298,38 @@ export interface components {
              */
             before: string;
         };
+        /** DividendMonthDto */
+        DividendMonthDto: {
+            /**
+             * Month
+             * @description YYYY-MM.
+             */
+            month: string;
+            sums: components["schemas"]["DividendSumsDto"];
+        };
+        /** DividendPaymentDto */
+        DividendPaymentDto: {
+            /** Event Id */
+            event_id: number;
+            /** Day */
+            day: string;
+            gross: components["schemas"]["StockAmountDto"];
+            tax: components["schemas"]["StockAmountDto"] | null;
+            net: components["schemas"]["StockAmountDto"] | null;
+            /** Reinvested */
+            reinvested: boolean;
+        };
+        /** DividendPersonDto */
+        DividendPersonDto: {
+            /** Pan Id */
+            pan_id: string | null;
+            /** Label */
+            label: string;
+            sums: components["schemas"]["DividendSumsDto"];
+            average_month: components["schemas"]["DividendAverageDto"] | null;
+            /** Stocks */
+            stocks: components["schemas"]["DividendStockDto"][];
+        };
         /** DividendQuarterDto */
         DividendQuarterDto: {
             /** Quarter */
@@ -8222,6 +8346,42 @@ export interface components {
             exempt_dividend: string | null;
             /** Total Dividend */
             total_dividend: string | null;
+        };
+        /** DividendStockDto */
+        DividendStockDto: {
+            /** Instrument Id */
+            instrument_id: number;
+            /** Name */
+            name: string;
+            sums: components["schemas"]["DividendSumsDto"];
+            /** Payments */
+            payments: components["schemas"]["DividendPaymentDto"][];
+        };
+        /** DividendSumsDto */
+        DividendSumsDto: {
+            /** Count */
+            count: number;
+            /** @description Before tax. */
+            gross: components["schemas"]["StockAmountDto"];
+            /** @description Tax withheld; null when no payment's record says. */
+            tax: components["schemas"]["StockAmountDto"] | null;
+            /** @description What arrived, of the payments whose tax is on record. */
+            net: components["schemas"]["StockAmountDto"] | null;
+            /** Tax Unknown */
+            tax_unknown: number;
+            /** @description Before tax, of the payments whose tax isn't on record. They are in neither `tax` nor `net`. */
+            tax_unknown_gross: components["schemas"]["StockAmountDto"];
+            /**
+             * Reinvested
+             * @description Payments that bought more shares instead of arriving as cash.
+             */
+            reinvested: number;
+        };
+        /** DividendYearDto */
+        DividendYearDto: {
+            /** Fy */
+            fy: string;
+            sums: components["schemas"]["DividendSumsDto"];
         };
         /**
          * EventUpdateRequest
@@ -8742,6 +8902,46 @@ export interface components {
              * @description No payment seen, and the statements don't cover them.
              */
             unknown_months: string[];
+        };
+        /** FeePersonDto */
+        FeePersonDto: {
+            /** Pan Id */
+            pan_id: string | null;
+            /** Label */
+            label: string;
+            sums: components["schemas"]["FeeSumsDto"];
+        };
+        /** FeeSideDto */
+        FeeSideDto: {
+            /** Trades */
+            trades: number;
+            /** @description Before fees; null when no trade has an amount. */
+            traded: components["schemas"]["StockAmountDto"] | null;
+            /** Amount Unknown */
+            amount_unknown: number;
+            /** @description Null when no trade's fee is on record. */
+            fees: components["schemas"]["StockAmountDto"] | null;
+            /** Fees Unknown */
+            fees_unknown: number;
+            /**
+             * Pct
+             * @description The known fees as a percentage of the amount of just those trades.
+             */
+            pct: string | null;
+        };
+        /** FeeSumsDto */
+        FeeSumsDto: {
+            buys: components["schemas"]["FeeSideDto"];
+            sales: components["schemas"]["FeeSideDto"];
+            total: components["schemas"]["FeeSideDto"];
+        };
+        /** FeeYearDto */
+        FeeYearDto: {
+            /** Fy */
+            fy: string;
+            total: components["schemas"]["FeeSumsDto"];
+            /** People */
+            people: components["schemas"]["FeePersonDto"][];
         };
         /** FixedDepositChangeResponse */
         FixedDepositChangeResponse: {
@@ -16238,6 +16438,61 @@ export interface components {
             name: string;
         };
         /**
+         * StockAmountDto
+         * @description One amount in rupees and in the holdings' own currency.
+         */
+        StockAmountDto: {
+            /**
+             * Inr
+             * @description Null when an exchange rate is missing.
+             */
+            inr: string | null;
+            /**
+             * Native
+             * @description In the report's `currency`; null for rupee holdings.
+             */
+            native: string | null;
+        };
+        /** StockDividendsResponse */
+        StockDividendsResponse: {
+            range: components["schemas"]["RangeDto"];
+            /** Partial Fy */
+            partial_fy: string | null;
+            /** Current Fy */
+            current_fy: string;
+            /**
+             * Currency
+             * @description What `native` amounts are in; null for rupee holdings.
+             */
+            currency: string | null;
+            total: components["schemas"]["DividendSumsDto"];
+            /**
+             * Months Counted
+             * @description What the averages divide by: calendar months from the first dividend, or the start of the range if later, to today, with those that had none.
+             */
+            months_counted: number | null;
+            average_month: components["schemas"]["DividendAverageDto"] | null;
+            /** @description Twelve times a month's. Null with fewer than twelve months. */
+            average_year: components["schemas"]["DividendAverageDto"] | null;
+            /**
+             * Months
+             * @description Oldest first.
+             */
+            months: components["schemas"]["DividendMonthDto"][];
+            /**
+             * Years
+             * @description Newest first.
+             */
+            years: components["schemas"]["DividendYearDto"][];
+            /** People */
+            people: components["schemas"]["DividendPersonDto"][];
+            /**
+             * Without Amount
+             * @description Payments with no amount on record. They are in no figure.
+             */
+            without_amount: number;
+        };
+        /**
          * SummaryPersonDto
          * @description One person's headline figures: the same as `/api/overview` gives for that person.
          */
@@ -16777,6 +17032,26 @@ export interface components {
              */
             unsupported: boolean;
         };
+        /** TradingFeesResponse */
+        TradingFeesResponse: {
+            range: components["schemas"]["RangeDto"];
+            /** Partial Fy */
+            partial_fy: string | null;
+            /** Current Fy */
+            current_fy: string;
+            /** Currency */
+            currency: string | null;
+            total: components["schemas"]["FeeSumsDto"];
+            /** People */
+            people: components["schemas"]["FeePersonDto"][];
+            /**
+             * Years
+             * @description Newest first.
+             */
+            years: components["schemas"]["FeeYearDto"][];
+            /** Broker Charges */
+            broker_charges: components["schemas"]["BrokerChargesDto"][];
+        };
         /** TwrPointDto */
         TwrPointDto: {
             /** As Of */
@@ -17224,6 +17499,139 @@ export interface components {
             gst_inr: string | null;
             /** Gst Unknown Count */
             gst_unknown_count: number;
+        };
+        /** UsTransferDto */
+        UsTransferDto: {
+            /** Pan Id */
+            pan_id: string | null;
+            /** Label */
+            label: string;
+            /**
+             * Direction
+             * @description Into the broker, or back out of it.
+             * @enum {string}
+             */
+            direction: "in" | "out";
+            /** Day */
+            day: string;
+            /** Fy */
+            fy: string;
+            /** Bank */
+            bank: string | null;
+            /** Broker */
+            broker: string;
+            /** Rupees */
+            rupees: string;
+            /** Gst */
+            gst: string | null;
+            /** Dollars */
+            dollars: string | null;
+            /** Rate */
+            rate: string | null;
+            /**
+             * How
+             * @description `sip_pattern` is an estimate, from equal amounts at regular dates.
+             */
+            how: ("sip" | "sip_pattern" | "lump_sum") | null;
+            /**
+             * Bank Txn Id
+             * @description The bank payment Reconcile matched with it.
+             */
+            bank_txn_id: number | null;
+            /**
+             * Bank Note
+             * @description Why there is none, or what else it paid for.
+             */
+            bank_note: string | null;
+        };
+        /** UsTransferGroupDto */
+        UsTransferGroupDto: {
+            total: components["schemas"]["UsTransferSumsDto"];
+            /** People */
+            people: components["schemas"]["UsTransferPersonDto"][];
+            /**
+             * Years
+             * @description Newest first, with the years in between that had no transfer.
+             */
+            years: components["schemas"]["UsTransferYearDto"][];
+        };
+        /** UsTransferPersonDto */
+        UsTransferPersonDto: {
+            /** Pan Id */
+            pan_id: string | null;
+            /** Label */
+            label: string;
+            sums: components["schemas"]["UsTransferSumsDto"];
+        };
+        /** UsTransferSumsDto */
+        UsTransferSumsDto: {
+            /** Count */
+            count: number;
+            /**
+             * Rupees
+             * @description What left the bank, GST included and known TCS not. Money back: what reached it.
+             */
+            rupees: string;
+            /**
+             * Dollars
+             * @description Null when no transfer gives its dollars.
+             */
+            dollars: string | null;
+            /** Dollars Unknown */
+            dollars_unknown: number;
+            /**
+             * Rate
+             * @description All the rupees divided by all the dollars, over transfers whose dollars are known.
+             */
+            rate: string | null;
+            /**
+             * Rate Before Gst
+             * @description The same without GST, over transfers whose GST is known.
+             */
+            rate_before_gst: string | null;
+            /** Gst */
+            gst: string | null;
+            /** Gst Unknown */
+            gst_unknown: number;
+            /** Tcs */
+            tcs: string | null;
+            /** Tcs Unknown */
+            tcs_unknown: number;
+            /** Bank Fee */
+            bank_fee: string | null;
+            /** Bank Fee Unknown */
+            bank_fee_unknown: number;
+        };
+        /** UsTransferYearDto */
+        UsTransferYearDto: {
+            /** Fy */
+            fy: string;
+            total: components["schemas"]["UsTransferSumsDto"];
+            /** People */
+            people: components["schemas"]["UsTransferPersonDto"][];
+        };
+        /** UsTransfersResponse */
+        UsTransfersResponse: {
+            range: components["schemas"]["RangeDto"];
+            /**
+             * Partial Fy
+             * @description The year the range starts in the middle of.
+             */
+            partial_fy: string | null;
+            /** Current Fy */
+            current_fy: string;
+            sent: components["schemas"]["UsTransferGroupDto"];
+            returned: components["schemas"]["UsTransferGroupDto"];
+            /**
+             * Transfers
+             * @description Newest first.
+             */
+            transfers: components["schemas"]["UsTransferDto"][];
+            /**
+             * Errors
+             * @description What is wrong with the saved list. Then nothing is shown.
+             */
+            errors: string[];
         };
         /**
          * UsWalletCashDto
@@ -18685,6 +19093,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UsWalletStatementResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_us_transfers_api_us_transfers_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+                /** @description 1M, 6M, 1Y, 5Y, FY, CY or ALL, up to today. */
+                period?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsTransfersResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_stock_dividends_api_stock_dividends_get: {
+        parameters: {
+            query: {
+                bucket: "us_stocks" | "india_stocks";
+                pan_id?: string | null;
+                /** @description 1M, 6M, 1Y, 5Y, FY, CY or ALL, up to today. */
+                period?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockDividendsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_trading_fees_api_trading_fees_get: {
+        parameters: {
+            query: {
+                bucket: "us_stocks" | "india_stocks";
+                pan_id?: string | null;
+                /** @description 1M, 6M, 1Y, 5Y, FY, CY or ALL, up to today. */
+                period?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TradingFeesResponse"];
                 };
             };
             /** @description Validation Error */

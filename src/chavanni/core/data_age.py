@@ -23,7 +23,6 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date
-from decimal import Decimal
 from itertools import islice
 from typing import Any
 
@@ -72,8 +71,6 @@ _DEPOSITS = "broker_deposits"
 _HAND_LIMIT = "chavanni_csv"
 # What a broker's export may state above its table. Every other kind keeps its period when imported.
 _READ_AGAIN = (_ZERODHA, "column_mapping", _DEPOSITS)
-# Taxes and charges on share trades are well under this part of what was traded.
-_CHARGES_PART = Decimal("0.01")
 
 _MONTHS = {m: i for i, m in enumerate(
     ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1
@@ -343,12 +340,10 @@ def _checked_ends(conn: sqlite3.Connection, ledger: Ledger) -> dict[tuple[str, s
     }
     out: dict[tuple[str, str], _Funds] = {}
     for saved in load_broker_funds(conn):
-        funds, gap = saved.funds, broker_check(ledger, saved).trade_gap
-        turnover = funds.purchases + funds.sales
+        funds, check = saved.funds, broker_check(ledger, saved)
         # No trades on either side leaves nothing to compare, and nothing missing.
-        if gap is None and turnover:
-            continue
-        if gap is None or ZERO <= gap <= turnover * _CHARGES_PART:
+        nothing = check.traded is None and not funds.purchases + funds.sales
+        if nothing or check.same_trades:
             file_id, name = files[(saved.owner_id, funds.broker, funds.period_to.isoformat())]
             out[(saved.owner_id, funds.broker.casefold())] = _Funds(
                 funds.period_from, funds.period_to, file_id, name

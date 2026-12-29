@@ -38,7 +38,7 @@ from chavanni.core.bank.providers import (
     house_paid,
 )
 from chavanni.core.bank.store import covers
-from chavanni.core.broker_deposits import BrokerDepositsError, load_broker_deposits
+from chavanni.core.broker_deposits import BrokerDeposit, BrokerDepositsError, load_broker_deposits
 from chavanni.core.clock import indian_fy
 from chavanni.core.ledger.asset_types import PMS
 from chavanni.core.ledger.cash import DEPOSIT_TDS_KEY, FIXED_DEPOSIT_KIND
@@ -325,6 +325,17 @@ def _event_movement(ledger: Ledger, ev: LedgerEvent) -> Movement | None:
     )
 
 
+def deposit_keys(deposits: Iterable[BrokerDeposit]) -> list[str]:
+    """The `Movement.key` of each saved transfer to or from a US broker; equal ones are numbered."""
+    twins: dict[object, int] = defaultdict(int)
+    keys: list[str] = []
+    for d in deposits:
+        same = d.same_transfer_key()
+        keys.append("us:" + _key(*same, twins[same]))
+        twins[same] += 1
+    return keys
+
+
 def load_movements(conn: sqlite3.Connection, ledger: Ledger) -> tuple[list[Movement], tuple[str, ...]]:
     """Every investment movement that has a bank side, and what kept some from being read."""
     # Interest a deposit paid out is recorded as earned and withdrawn on one day.
@@ -347,12 +358,10 @@ def load_movements(conn: sqlite3.Connection, ledger: Ledger) -> tuple[list[Movem
         deposits = load_broker_deposits(conn)
     except BrokerDepositsError as exc:
         deposits, problems = (), exc.problems
-    twins: dict[object, int] = defaultdict(int)
-    for d in deposits:
-        same = d.same_transfer_key()
+    for d, key in zip(deposits, deposit_keys(deposits), strict=True):
         found.append(
             Movement(
-                key="us:" + _key(*same, twins[same]),
+                key=key,
                 channel=cat.US,
                 provider=d.broker,
                 owner_id=d.owner_id,
@@ -364,7 +373,6 @@ def load_movements(conn: sqlite3.Connection, ledger: Ledger) -> tuple[list[Movem
                 other_amounts=(to_paisa(d.amount_inr + d.gst_inr),) if d.gst_inr else (),
             )
         )
-        twins[same] += 1
     for t in load_broker_transfers(conn):
         going_in = t.direction == TO_BROKER
         found.append(
