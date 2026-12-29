@@ -10,23 +10,14 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from chavanni.core.analytics.overview import compute_overview
-from chavanni.core.config import Config
-from chavanni.core.db.connect import connect_rw, write_tx
-from chavanni.core.db.migrate import migrate
+from chavanni.core.db.connect import write_tx
 from chavanni.core.ledger.engine import load_ledger
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
+from tests.support.app import fresh_db
 
 PAN_A = "ABCDE1234F"
 PAN_B = "FGHIJ5678K"
-
-
-def _setup(tmp_path: Path):
-    cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
-    cfg.ensure_dirs()
-    migrate(cfg.db_path)
-    conn = connect_rw(cfg.db_path)
-    return cfg, conn
 
 
 def _add_pan(conn, pan: str, label: str, primary: int = 0) -> None:
@@ -119,7 +110,7 @@ def _add_ev(
 def test_annual_cashflows_groups_indian_fys_continuously_and_matches_monthly_parity(
     tmp_path: Path,
 ) -> None:
-    cfg, conn = _setup(tmp_path)
+    cfg, conn = fresh_db(tmp_path)
     try:
         with write_tx(conn):
             _add_pan(conn, PAN_A, "Primary", 1)
@@ -184,7 +175,7 @@ def test_annual_cashflows_groups_indian_fys_continuously_and_matches_monthly_par
 
 
 def test_annual_cashflows_marks_unclear_fys_and_surfaces_scope_notes(tmp_path: Path) -> None:
-    cfg, conn = _setup(tmp_path)
+    cfg, conn = fresh_db(tmp_path)
     try:
         with write_tx(conn):
             _add_pan(conn, PAN_A, "A", 1)

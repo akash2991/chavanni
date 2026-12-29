@@ -285,20 +285,24 @@ export const OverviewTopHoldings: React.FC<{
                 tableRows={cashflowTableRows}
               />
               {unclearPeriods.length > 0 && (
-                <ul role="note" className="mt-1.5 space-y-0.5 text-xs text-warning leading-snug">
-                  {unclearPeriods.map((u) => (
-                    <li key={u.key}>
-                      <strong>{u.label}:</strong> {u.note}
-                    </li>
-                  ))}
-                </ul>
+                <div role="note" className="mt-1.5">
+                  <ul className="space-y-0.5 text-xs text-warning leading-snug">
+                    {unclearPeriods.map((u) => (
+                      <li key={u.key}>
+                        <strong>{u.label}:</strong> {u.note}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
               {cashflowNotes.length > 0 && (
-                <ul role="note" className="mt-1 space-y-0.5 text-xs text-ink-muted leading-snug">
-                  {cashflowNotes.map((note) => (
-                    <li key={note}>{note}</li>
-                  ))}
-                </ul>
+                <div role="note" className="mt-1">
+                  <ul className="space-y-0.5 text-xs text-ink-muted leading-snug">
+                    {cashflowNotes.map((note) => (
+                      <li key={note}>{note}</li>
+                    ))}
+                  </ul>
+                </div>
               )}
             </div>
           </div>

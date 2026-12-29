@@ -3465,12 +3465,12 @@ export interface components {
         AnnualCashflowDto: {
             /**
              * Fy
-             * @description Indian financial year key, e.g. '2024-25'.
+             * @description Indian financial year key (April to March).
              */
             fy: string;
             /**
              * Label
-             * @description Display label, e.g. 'FY 2024-25'.
+             * @description Display label for the Indian financial year.
              */
             label: string;
             /** Inflow */

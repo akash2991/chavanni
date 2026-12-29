@@ -676,8 +676,8 @@ class MonthlyCashflowDto(BaseModel):
 
 
 class AnnualCashflowDto(BaseModel):
-    fy: str = Field(description="Indian financial year key, e.g. '2024-25'.")
-    label: str = Field(description="Display label, e.g. 'FY 2024-25'.")
+    fy: str = Field(description="Indian financial year key (April to March).")
+    label: str = Field(description="Display label for the Indian financial year.")
     inflow: str
     outflow: str
     net: str
