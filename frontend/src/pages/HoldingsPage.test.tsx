@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../api/schema";
+import { ApiError } from "../lib/api";
 import { HoldingsPage } from "./HoldingsPage";
 import { pickOption } from "../test/select";
 
@@ -29,12 +30,16 @@ const page = (
     accounts = [],
     bucket = "all",
     privacy = false,
+    onDeleteEvent,
+    onBulkDeleteEvents,
   }: {
     lots?: components["schemas"]["LotDto"][];
     events?: components["schemas"]["RecentEventDto"][];
     accounts?: components["schemas"]["AccountDto"][];
     bucket?: string;
     privacy?: boolean;
+    onDeleteEvent?: (eventId: number, confirmShortfall?: boolean) => Promise<void>;
+    onBulkDeleteEvents?: (eventIds: number[], confirmShortfall?: boolean) => Promise<void>;
   } = {}
 ) => {
   const done = vi.fn().mockResolvedValue(undefined);
@@ -51,8 +56,8 @@ const page = (
       onOpenManualPanel={vi.fn()}
       onOpenInbox={vi.fn()}
       onEditEvent={done}
-      onDeleteEvent={done}
-      onBulkDeleteEvents={done}
+      onDeleteEvent={onDeleteEvent ?? done}
+      onBulkDeleteEvents={onBulkDeleteEvents ?? done}
     />
   );
 };
@@ -84,6 +89,18 @@ describe("HoldingsPage positions", () => {
 
     page([], { bucket: "nps" });
     expect(screen.getByRole("region", { name: "NPS holdings" })).toBeTruthy();
+  });
+
+  it("shows the NPS panel only on Positions, also when NPS is held", () => {
+    page([{ ...holding(3, "SBI NPS Scheme E Tier I", "0"), kind: "nps" } as unknown as HoldingDto]);
+    const panel = () => screen.queryByRole("region", { name: "NPS holdings" });
+    expect(panel()).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: /Open lots/ }));
+    expect(panel()).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: /Ledger events/ }));
+    expect(panel()).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: /^Positions/ }));
+    expect(panel()).toBeTruthy();
   });
 
   it("shows the owner next to same-named accounts in open lots and ledger events", () => {
@@ -231,5 +248,81 @@ describe("HoldingsPage positions", () => {
     unmount();
     page([]);
     expect(screen.queryByText("· click row")).toBeNull();
+  });
+});
+
+describe("HoldingsPage delete shortfall", () => {
+  const originalScroll = Element.prototype.scrollIntoView;
+  afterEach(() => {
+    Element.prototype.scrollIntoView = originalScroll;
+  });
+
+  const buy = {
+    id: 7,
+    trade_date: "2024/04/15",
+    event_type: "BUY",
+    instrument_id: 1,
+    instrument_name: "Winner Ltd",
+    account_label: "Manual · HOME-1",
+    owner_pan: "ABCDE1234F",
+    quantity: "10",
+    price: "100",
+    amount: "1000",
+    fees: "0",
+    source_kind: "manual",
+    quality: exact,
+  } as unknown as components["schemas"]["RecentEventDto"];
+
+  const refuse = () => {
+    const message = "Deleting leaves a shortfall.";
+    return vi.fn().mockRejectedValue(
+      new ApiError(
+        409,
+        message,
+        {
+          message,
+          shortfalls: [
+            {
+              instrument_id: 1,
+              instrument_name: "Winner Ltd",
+              account_id: 1,
+              account_label: "Manual · HOME-1",
+              trade_date: "2026/01/20",
+              units_short: "2.0000",
+            },
+          ],
+        },
+        null
+      )
+    );
+  };
+
+  it.each([
+    {
+      name: "one transaction",
+      ask: () => {
+        fireEvent.click(screen.getByRole("button", { name: "Delete event 7" }));
+        fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+      },
+    },
+    {
+      name: "selected transactions",
+      ask: () => {
+        fireEvent.click(screen.getByRole("checkbox", { name: "Select transaction 7" }));
+        fireEvent.click(screen.getByRole("button", { name: "Delete selected (1)" }));
+        fireEvent.click(screen.getByRole("button", { name: "Confirm delete (1)" }));
+      },
+    },
+  ])("brings the notice into view and focuses it after deleting $name", async ({ ask }) => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    page([], { events: [buy], onDeleteEvent: refuse(), onBulkDeleteEvents: refuse() });
+    fireEvent.click(screen.getByRole("tab", { name: /Ledger events/ }));
+    scroll.mockClear();
+    ask();
+    const notice = await screen.findByRole("alert");
+    expect(notice.textContent).toContain("Deleting leaves a shortfall.");
+    await waitFor(() => expect(document.activeElement).toBe(notice));
+    expect(scroll.mock.contexts).toEqual([notice]);
   });
 });

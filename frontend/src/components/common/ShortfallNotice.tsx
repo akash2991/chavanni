@@ -3,6 +3,8 @@ import type { Shortfall } from "../../lib/api";
 import { Button, Callout } from "../ui";
 
 export interface ShortfallNoticeProps {
+  /** For a caller that has to bring the notice into view and focus it. */
+  ref?: React.Ref<HTMLDivElement>;
   shortfalls: Shortfall[];
   message?: string | null;
   busy?: boolean;
@@ -16,6 +18,7 @@ export interface ShortfallNoticeProps {
  * unmatched sale units. Lists the shortfall and lets the user confirm it anyway.
  */
 export const ShortfallNotice: React.FC<ShortfallNoticeProps> = ({
+  ref,
   shortfalls,
   message,
   busy = false,
@@ -24,7 +27,7 @@ export const ShortfallNotice: React.FC<ShortfallNoticeProps> = ({
   onCancel,
 }) => (
   // The warning is announced as soon as it appears; Callout announces only errors on its own.
-  <div role="alert">
+  <div ref={ref} role="alert" tabIndex={-1} className="outline-none">
     <Callout
       tone="warning"
       title={message || "This would leave sales with no matching purchase on record."}
