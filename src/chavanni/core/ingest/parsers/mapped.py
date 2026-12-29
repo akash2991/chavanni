@@ -158,12 +158,20 @@ def _cut_cell(text: str) -> str:
 _NO_ID_WORDS = frozenset({"na", "nan", "nil", "none", "null", "notavailable", "notapplicable"})
 # A long ID that a spreadsheet saved as 1.3E+15 has lost digits, so different trades share it.
 _ROUNDED_ID = re.compile(r"\d+(?:\.\d+)?E\+?\d{2,}", re.IGNORECASE)
+_EXCEL_EXACT_DIGITS = 15
 
 
 def _is_usable_id(txn_id: str) -> bool:
     """Whether a Transaction ID cell holds an ID, unlike "-", "N/A" or "0"."""
     word = "".join(ch for ch in txn_id.casefold() if ch.isalnum())
     return bool(word.strip("0")) and word not in _NO_ID_WORDS
+
+
+def _may_be_rounded_id(txn_id: str, file_kind: str) -> bool:
+    # The Excel reader writes a rounded number out in full, so only its length shows the loss.
+    return bool(_ROUNDED_ID.fullmatch(txn_id)) or (
+        file_kind == "excel" and txn_id.isdecimal() and len(txn_id) > _EXCEL_EXACT_DIGITS
+    )
 
 
 def _is_order_heading(heading: str) -> bool:
@@ -1887,7 +1895,7 @@ def _evaluate(
                 if not (
                     id_is_an_order
                     or row_number in rows_with_cuts
-                    or _ROUNDED_ID.fullmatch(rec["txn_id"])
+                    or _may_be_rounded_id(rec["txn_id"], table.kind)
                 ):
                     cells = tuple(
                         _cell(row, idx) for idx in range(max(len(columns), len(row.cells)))

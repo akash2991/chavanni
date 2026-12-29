@@ -913,6 +913,30 @@ def test_equal_rows_whose_id_does_not_prove_a_repeat_are_kept_and_named(
     conn.close()
 
 
+@pytest.mark.parametrize(
+    ("txn_ids", "new_count"),
+    [
+        pytest.param((123456789012345671, 123456789012345672), 2, id="rounded"),
+        pytest.param((123456789012345, 123456789012345), 1, id="exact"),
+    ],
+)
+def test_excel_number_ids_too_long_to_be_exact_do_not_prove_a_repeat(
+    tmp_path: Path, txn_ids: tuple[int, int], new_count: int
+) -> None:
+    _cfg, conn = setup(tmp_path)
+    add_instrument(conn, kind="equity", isin=REL, ticker="MADEUP", name="Made Up Ltd")
+    rows = [["2026-04-10", REL, "Buy", 10, 100, float(txn_id)] for txn_id in txn_ids]
+    raw = _workbook(("Trades", [["Date", "ISIN", "Type", "Qty", "Price", "Trade ID"], *rows], None))
+    mapping = unique_mapping(
+        plan_file(conn, raw, "trades.xlsx"), kind="shares_etf", account_name="Made Up Broker"
+    )
+    mapping["fields"][-1] = "transaction_id"
+    prev = preview_mapped(conn, raw, "trades.xlsx", mapping)
+    assert prev.new_count == new_count
+    assert any("'Trade ID'" in w and "rows 2, 3" in w for w in prev.warnings) is (new_count == 2)
+    conn.close()
+
+
 def test_long_text_that_differs_past_the_cut_does_not_make_rows_equal(tmp_path: Path) -> None:
     _cfg, conn = setup(tmp_path)
     long_text = "x" * MAX_FIELD_CHARS
