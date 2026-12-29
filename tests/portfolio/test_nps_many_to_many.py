@@ -6,12 +6,15 @@ All PRANs, PANs, schemes and figures are made up.
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from itertools import permutations
 from pathlib import Path
+from types import SimpleNamespace
+from uuid import UUID
 
 import pytest
 
@@ -22,8 +25,12 @@ from chavanni.core.analytics.returns import (
     xirr,
 )
 from chavanni.core.db.connect import connect_rw
+from chavanni.core.ingest import statement_schema
 from chavanni.core.ingest.models import IngestionError
+from chavanni.core.ingest.parsers.chavanni_csv import parse_chavanni_csv
 from chavanni.core.ingest.pipeline import commit, preview_import
+from chavanni.core.ingest.pipeline.preview import preview_statement
+from chavanni.core.ledger import moves
 from chavanni.core.ledger.engine import load_ledger, replay_lots
 from chavanni.core.ledger.models import Ledger
 from chavanni.core.ledger.quality import event_facts_with_replay, event_quality
@@ -337,17 +344,32 @@ CHANGE_HEADER = NPS_CSV_HEADER.rstrip("\n") + ",change_id,change_amount\n"
 
 
 @pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
+    "extra", ["none", "later_credit", "missing_purchase", "missing_source", "returned_to_source"],
+)
 def test_funded_same_day_splits_use_available_credits_before_breaking_cycles(
-    tmp_path: Path, reverse: bool,
+    tmp_path: Path, reverse: bool, extra: str,
 ) -> None:
     cfg = _cfg(tmp_path)
     client = _client(cfg)
-    _contribute(client, day="2025-01-01", qty="10", price="10")
+    bought = 4 if extra in ("missing_source", "returned_to_source") else 10
+    _contribute(client, day="2025-01-01", qty=str(bought), price="10")
     changes = [
         _switch("first", {"E": -50, "G": 20, "C": 30}),
         _switch("second", {"G": -20, "E": 10, "C": 10}),
         _switch("third", {"C": -40, "G": 30, "E": 10}),
     ]
+    expected = {"E": 7, "G": 3}
+    if extra == "later_credit":
+        changes.append(_switch("later", {"E": -70}) + _switch("later", {"A": 70}, day="2025-02-03"))
+        expected = {"A": 7, "G": 3}
+    missing = {"missing_purchase": 1, "missing_source": 6, "returned_to_source": 6}.get(extra, 0)
+    if missing:
+        changes.append(_switch("missing", {"A": -10 * missing, "E": 10 * missing}))
+        expected = {"E": bought + missing - 3, "G": 3}
+    if extra == "returned_to_source":
+        changes[2] = _switch("third", {"C": -40, "G": 20, "E": 10, "A": 10})
+        expected = {"E": 7, "G": 2, "A": 1}
     if reverse:
         changes.reverse()
     _csv_import(client, CHANGE_HEADER + "".join(changes), "chain.csv")
@@ -357,11 +379,79 @@ def test_funded_same_day_splits_use_available_credits_before_breaking_cycles(
     finally:
         conn.close()
     rep = replay_lots(ledger)
-    assert not rep.unmatched_disposals
-    assert all(lot.cost_known and lot.acquired_known for lot in rep.open_lots)
-    assert sum(lot.remaining_cost for lot in rep.open_lots) == 100
+    assert [
+        (ledger.instruments[row.instrument_id].ticker, row.units) for row in rep.unmatched_disposals
+    ] == ([(SCHEMES["A"][0], missing)] if missing else [])
+    assert sum(lot.remaining_units for lot in rep.open_lots if not lot.cost_known) == missing
+    assert sum(lot.remaining_units for lot in rep.open_lots if not lot.acquired_known) == missing
+    assert sum(lot.remaining_cost for lot in rep.open_lots if lot.cost_known) == bought * 10
     assert {h["ticker"]: D(h["units"]) for h in _holdings(client).values()} == {
-        SCHEMES["E"][0]: 7, SCHEMES["G"][0]: 3,
+        SCHEMES[asset][0]: qty for asset, qty in expected.items()
+    }
+    if extra == "later_credit":
+        gap = replay_lots(ledger, as_of=date(2025, 2, 2))
+        assert not gap.unmatched_disposals
+        assert sum(lot.remaining_units for lot in gap.open_lots) == 3
+        assert sum(lot.remaining_cost for lot in gap.open_lots if lot.cost_known) == 30
+
+
+def test_shortfall_search_cannot_crowd_out_a_fully_funded_order(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    client = _client(cfg)
+    _contribute(client, day="2025-01-01", qty="27", price="10")
+    changes = [
+        {"C": -10, "E": 10},
+        {"C": -20, "E": 10, "G": 10},
+        {"C": -170, "G": 30, "E": 140},
+        {"E": -190, "A": 170, "G": 20},
+        {"E": -80, "C": 80},
+        {"G": -30, "A": 10, "E": 20},
+        {"E": -180, "C": 110, "A": 70},
+        {"G": -10, "E": 10},
+        {"G": -10, "E": 10},
+        {"E": -10, "C": 10},
+        {"C": -10, "E": 10},
+        {"E": -20, "A": 10, "C": 10},
+        {"G": -10, "E": 10},
+        {"E": -10, "G": 10},
+    ]
+    text = CHANGE_HEADER + "".join(_switch(f"move-{i:02}", legs) for i, legs in enumerate(changes))
+    _csv_import(client, text, "busy-day.csv")
+    conn = connect_rw(cfg.db_path)
+    try:
+        ledger = load_ledger(conn)
+    finally:
+        conn.close()
+    rep = replay_lots(ledger)
+    assert not rep.unmatched_disposals
+    assert sum(lot.remaining_cost for lot in rep.open_lots if lot.cost_known) == 270
+    assert sum(lot.remaining_units for lot in rep.open_lots if lot.cost_known) == 27
+
+
+def test_missing_split_can_fund_a_second_debit_from_the_returned_units(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    client = _client(cfg)
+    _contribute(client, day="2025-01-01", qty="10", price="10")
+    text = (
+        CHANGE_HEADER
+        + _switch("split", {"C": -40, "A": 20, "G": 20})
+        + _switch("second", {"C": -10, "E": 10})
+        + _switch("return", {"G": -20, "C": 20})
+    )
+    _csv_import(client, text, "missing-split.csv")
+    conn = connect_rw(cfg.db_path)
+    try:
+        ledger = load_ledger(conn)
+    finally:
+        conn.close()
+    rep = replay_lots(ledger)
+    assert [
+        (ledger.instruments[row.instrument_id].ticker, row.units) for row in rep.unmatched_disposals
+    ] == [(SCHEMES["C"][0], 4)]
+    assert sum(lot.remaining_units for lot in rep.open_lots if not lot.cost_known) == 4
+    assert sum(lot.remaining_cost for lot in rep.open_lots if lot.cost_known) == 100
+    assert {h["ticker"]: D(h["units"]) for h in _holdings(client).values()} == {
+        SCHEMES["E"][0]: 11, SCHEMES["A"][0]: 2, SCHEMES["C"][0]: 1,
     }
 
 
@@ -403,21 +493,66 @@ def test_balanced_subset_cannot_split_a_change(tmp_path: Path, action: str) -> N
 
 
 @pytest.mark.parametrize("order", list(permutations(range(3))))
+@pytest.mark.parametrize("extra", ["none", "later_credit", "unfunded"])
 def test_same_day_debits_competing_for_the_same_purchase(
-    tmp_path: Path, order: tuple[int, ...],
+    tmp_path: Path, order: tuple[int, ...], extra: str,
 ) -> None:
-    client = _client(_cfg(tmp_path))
+    cfg = _cfg(tmp_path)
+    client = _client(cfg)
     _contribute(client, day="2025-01-01", qty="4", price="10")
     changes = [
         _switch("to-a", {"E": -20, "A": 20}),
         _switch("back", {"A": -20, "E": 10, "G": 10}),
-        _switch("last", {"E": -30, "C": 20, "G": 10}),
+        _switch("last", {"E": -30}) + _switch(
+            "last", {"C": 20, "G": 10}, day="2025-02-02" if extra == "later_credit" else "2025-02-01",
+        ),
     ]
     text = CHANGE_HEADER + "".join(changes[i] for i in order)
+    if extra == "unfunded":
+        source = _csv_row(
+            scheme_code="SM008002", name="HDFC NPS Scheme G Tier I", manager="HDFC Pension",
+            asset_class="G", event_type="TRANSFER_OUT", day="2025-02-01", qty="1", price="0", amount="0",
+        )
+        text += source.rstrip("\n") + ",other,10\n" + _switch("other", {"C": 10})
     _csv_import(client, text, "competing.csv")
-    assert {
-        h["ticker"]: (D(h["units"]), h["cost_basis"]) for h in _holdings(client).values()
-    } == {SCHEMES[asset][0]: (2, "20.00") for asset in ("G", "C")}
+    holdings = {h["ticker"]: h for h in _holdings(client).values()}
+    assert set(holdings) == {SCHEMES[asset][0] for asset in ("G", "C")}
+    assert holdings[SCHEMES["G"][0]]["cost_basis"] == "20.00"
+    assert D(holdings[SCHEMES["G"][0]]["units"]) == 2
+    assert D(holdings[SCHEMES["C"][0]]["units"]) == (3 if extra == "unfunded" else 2)
+    conn = connect_rw(cfg.db_path)
+    try:
+        ledger = load_ledger(conn)
+    finally:
+        conn.close()
+    rep = replay_lots(ledger)
+    assert sum(lot.remaining_cost for lot in rep.open_lots if lot.cost_known) == 40
+    assert [
+        (ledger.instruments[row.instrument_id].ticker, row.units) for row in rep.unmatched_disposals
+    ] == ([("SM008002", 1)] if extra == "unfunded" else [])
+
+
+def test_random_id_for_unkeyed_pair_cannot_change_fifo_costs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    text = (
+        CHANGE_HEADER
+        + _switch("1", {"E": -40, "C": 40})
+        + _switch("8", {"E": -30, "G": 20, "A": 10})
+        + _switch("9", {"G": -20, "E": 20})
+        + _switch("", {"E": -10, "A": 10}).replace(",,10\n", ",,\n")
+    )
+    costs = []
+    for digit in ("0", "f"):
+        uid = UUID(hex=digit * 32)
+        monkeypatch.setattr(statement_schema, "uuid", SimpleNamespace(uuid4=lambda uid=uid: uid))
+        client = _client(_cfg(tmp_path, digit))
+        _contribute(client, day="2025-01-01", qty="1", price="10")
+        _contribute(client, day="2025-01-02", qty="5", price="20")
+        _csv_import(client, text, "same.csv")
+        costs.append({h["ticker"]: D(h["cost_basis"]) for h in _holdings(client).values()})
+    assert costs[0] == costs[1]
+    assert sum(costs[0].values()) == 110
 
 
 def test_pair_loop_can_draw_on_an_earlier_split_without_losing_cost(tmp_path: Path) -> None:
@@ -485,10 +620,16 @@ def test_legacy_change_corrected_in_another_file_survives_archive_and_undo(
     assert sum(D(h["cost_basis"]) for h in _holdings(client).values()) == (120 if multiple_debits else 100)
 
 
-def test_preview_reused_legacy_id_does_not_join_debits_across_files(tmp_path: Path) -> None:
-    client = _client(_cfg(tmp_path))
+@pytest.mark.parametrize("opening", [False, True])
+def test_preview_reused_legacy_id_does_not_join_debits_across_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, opening: bool,
+) -> None:
+    cfg = _cfg(tmp_path)
+    client = _client(cfg)
     _setup(client)
-    legacy = _switch("shared", {"E": -60, "C": 60}).replace(",shared,60", ",shared,")
+    legacy = _switch("shared", {"E": -60, "C": 60})
+    if not opening:
+        legacy = legacy.replace(",shared,60", ",shared,")
     _contribute(
         client, day="2025-01-03", qty="4", price="10", scheme_code=SCHEMES["G"][0],
         asset_class="G", name=SCHEMES["G"][1],
@@ -497,6 +638,33 @@ def test_preview_reused_legacy_id_does_not_join_debits_across_files(tmp_path: Pa
     _csv_import(client, CHANGE_HEADER + legacy + other, "legacy.csv")
     revised = _switch("shared", {"E": -60}, day="2025-01-31")
     revised += _switch("shared", {"C": 30, "A": 30})
+    if opening:
+        # Statement balances trigger replay inside load_ledger, before it returns.
+        balance = _csv_row(
+            scheme_code=SCHEMES["E"][0], name=SCHEMES["E"][1], manager="SBI Pension Funds",
+            asset_class="E", event_type="OPENING_LOT", day="2025-01-10", qty="10", price="0", amount="0",
+        )
+        data = (CHANGE_HEADER + balance.rstrip("\n") + ",,\n" + revised).encode()
+        parsed = parse_chavanni_csv(data)
+        parsed.events[0].detail["opening_balance_only"] = True
+        match = moves.match_nps_scheme_changes
+        pooled = []
+
+        def observe(ledger, cutoff=None):
+            result = match(ledger, cutoff)
+            group = [ev for ev in ledger.events if ev.detail.get("change_id") == "shared"]
+            if len({ev.import_file_id for ev in group}) > 1:
+                pooled.append(any(ev.id in result.out_to_ins for ev in group))
+            return result
+
+        monkeypatch.setattr(moves, "match_nps_scheme_changes", observe)
+        conn = connect_rw(cfg.db_path)
+        try:
+            preview_statement(conn, parsed, hashlib.sha256(data).hexdigest(), "revised.csv")
+        finally:
+            conn.close()
+        assert pooled and not any(pooled)
+        return
     response = client.post(
         "/api/imports/preview",
         files={"file": ("revised.csv", (CHANGE_HEADER + revised).encode(), "text/csv")},

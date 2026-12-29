@@ -2694,13 +2694,14 @@ def _preview_depository_groups(
                     if row is not None:
                         ids.add(int(row["id"]))
                 ids = _with_corporate_action_counterparts(conn, ids)
+                file_id = out.result.import_file_id
                 after_ledger = (
-                    load_ledger(conn, as_of=as_of, instrument_ids=sorted(ids)) if ids else None
+                    load_ledger(
+                        conn, as_of=as_of, instrument_ids=sorted(ids), preview_import_file_id=file_id
+                    )
+                    if ids else None
                 )
                 new_rows: dict[int, int] = {}
-                file_id = out.result.import_file_id
-                if after_ledger is not None:
-                    after_ledger.preview_import_file_id = file_id
                 for r in conn.execute(
                     "SELECT id, origin FROM ledger_events WHERE import_file_id = ? "
                     "AND event_type = 'OPENING_LOT'",

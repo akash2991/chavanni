@@ -755,6 +755,7 @@ def load_ledger(
     *,
     instrument_ids: list[int] | tuple[int, ...] | set[int] | None = None,
     basis: str = LEDGER_BASIS_BOOK,
+    preview_import_file_id: int | None = None,
 ) -> Ledger:
     """Load all facts and reference data as of `as_of` in a single read transaction.
 
@@ -1608,6 +1609,7 @@ def load_ledger(
     )
     ledger = Ledger(
         as_of=effective_as_of,
+        preview_import_file_id=preview_import_file_id,
         pans=pans,
         accounts=accounts,
         instruments=instruments,
@@ -7652,11 +7654,11 @@ def _replay_core(
                         total_stt = _stt_from_detail(ev.detail)
                     if qty_to_close <= ZERO:
                         continue
-                    if matches.credit_shares and instrument_kind == "nps" and ev.id in same_day_ids:
+                    if matches.credit_shares and matches.kinds.get(ev.id) == "nps_scheme_change":
                         pool = (day, aid, instrument_id)
                         if pool not in nps_opening:
-                            # Same-day switches can spend these units before any other
-                            # switch settles. A credit from an earlier day is available too.
+                            # Count units before the first debit, even if it settles later.
+                            # Credits from earlier debit dates are already available.
                             nps_opening[pool] = sum(
                                 (
                                     lot.remaining_units

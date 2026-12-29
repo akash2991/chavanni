@@ -902,59 +902,108 @@ def combine_nps_lots(lots: list[OpenLot]) -> list[OpenLot]:
 _NpsPool = tuple[date, int, int]
 
 
+def _nps_row_order(ledger: Ledger, ev: LedgerEvent) -> tuple[bool, str, Decimal, str]:
+    return (
+        ev.event_type == "TRANSFER_IN",
+        ledger.instruments[ev.instrument_id].ticker or "",
+        abs(ev.quantity),
+        str(ev.detail.get("change_amount") or ""),
+    )
+
+
 def _funded_order(
     changes: Mapping[str, Mapping[_NpsPool, LedgerEvent]],
     opening: Mapping[_NpsPool, Decimal],
-) -> tuple[str, ...] | None:
-    """Find an order in which every debit can be paid before its credits arrive."""
-    # Only competing debits need alternatives. Two paths through the same set
-    # of changes leave identical units, so never explore that set twice.
+    *,
+    allow_shortfall: bool = False,
+) -> tuple[str, ...]:
+    """Prefer a fully funded order; otherwise compare shortfalls over complete orders."""
     balances = {pool: opening.get(pool, ZERO) for rows in changes.values() for pool in rows}
-    stack: list[tuple[tuple[str, ...], dict[_NpsPool, Decimal]]] = [((), balances)]
-    seen: set[frozenset[str]] = set()
+    debits = {
+        cid: {p: abs(ev.quantity) for p, ev in rows.items() if ev.event_type == "TRANSFER_OUT"}
+        for cid, rows in changes.items()
+    }
+    # Units of different schemes aren't interchangeable. Compare the fraction
+    # of each scheme's total debit left uncovered, then the number of short rows.
+    total: dict[_NpsPool, Decimal] = defaultdict(Decimal)
+    for amounts in debits.values():
+        for pool, units in amounts.items():
+            total[pool] += units
+    stack: list[tuple[tuple[str, ...], dict[_NpsPool, Decimal], Decimal, int]] = [
+        ((), balances, ZERO, 0)
+    ]
+    seen: dict[tuple[frozenset[str], tuple[Decimal, ...]], int] = {}
+    best: tuple[str, ...] = ()
+    best_score: tuple[Decimal, int] | None = None
     while stack and len(seen) < 4096:
-        order, balances = stack.pop()
+        order, balances, missing, shorts = stack.pop()
+        if best_score is not None and (missing, shorts) >= best_score:
+            continue
         done = frozenset(order)
         if len(done) == len(changes):
-            return order
-        if done in seen:
+            if not shorts:
+                return order
+            best, best_score = order, (missing, shorts)
             continue
-        seen.add(done)
-        pending = sorted(changes.keys() - done)
+        # A short debit consumes only the available units. Different orders
+        # through the same changes can therefore leave different balances.
+        state = (done, tuple(balances.values()))
+        if state in seen and seen[state] <= shorts:
+            continue
+        seen[state] = shorts
+        pending = [cid for cid in changes if cid not in done]
         demand: dict[_NpsPool, Decimal] = defaultdict(Decimal)
         for cid in pending:
-            for pool, ev in changes[cid].items():
-                if ev.event_type == "TRANSFER_OUT":
-                    demand[pool] += abs(ev.quantity)
+            for pool, units in debits[cid].items():
+                demand[pool] += units
+        choices = []
         for cid in pending:
-            rows = changes[cid]
-            debits = [pool for pool, ev in rows.items() if ev.event_type == "TRANSFER_OUT"]
-            if any(balances[p] < abs(rows[p].quantity) for p in debits):
+            if all(balances[p] >= demand[p] for p in debits[cid]):
+                # No other debit needs these units. This step can safely run first.
+                choices = [(ZERO, 0, cid)]
+                break
+            gaps = [
+                (units - balances[p]) / total[p]
+                for p, units in debits[cid].items() if balances[p] < units
+            ]
+            if gaps and not allow_shortfall:
+                continue
+            choices.append((sum(gaps, ZERO), len(gaps), cid))
+        if allow_shortfall:
+            choices.sort(key=lambda choice: choice[:2], reverse=True)
+        for gap, count, cid in choices:
+            if best_score is not None and (missing + gap, shorts + count) >= best_score:
                 continue
             after = balances.copy()
-            for pool, ev in rows.items():
+            for pool, ev in changes[cid].items():
                 units = abs(ev.quantity)
-                after[pool] += -units if ev.event_type == "TRANSFER_OUT" else units
-            stack.append(((*order, cid), after))
-            if all(balances[p] >= demand[p] for p in debits):
-                break
-    return None
+                if ev.event_type == "TRANSFER_OUT":
+                    after[pool] = max(ZERO, after[pool] - units)
+                else:
+                    # Missing history affects cost, not the credited quantity.
+                    after[pool] += units
+            stack.append(((*order, cid), after, missing + gap, shorts + count))
+    return best
 
 
 def _funded_nps_edges(
+    ledger: Ledger,
     matches: EventPairMatches,
     opening: Mapping[_NpsPool, Decimal],
     events: Mapping[int, LedgerEvent],
     fallback: set[tuple[int, int]],
 ) -> set[tuple[int, int]]:
-    """Replace each cycle break with a funded order if its connected changes permit one."""
+    """Prefer fully funded orders and let later-settling debits use the remaining units."""
     changes: dict[str, dict[_NpsPool, LedgerEvent]] = defaultdict(dict)
     by_pool: dict[_NpsPool, set[str]] = defaultdict(set)
+    later: dict[_NpsPool, set[int]] = defaultdict(set)
     for out_id, in_id in matches.links():
         if matches.kinds[out_id] != "nps_scheme_change":
             continue
         debit, credit = events[out_id], events[in_id]
         if debit.trade_date != credit.trade_date:
+            # This debit competes for units but cannot fund any change today.
+            later[debit.trade_date, debit.account_id, debit.instrument_id].add(out_id)
             continue
         cid = str(debit.detail["change_id"])
         for row in (debit, credit):
@@ -979,8 +1028,18 @@ def _funded_nps_edges(
                     stack.extend(by_pool[pool] - visited)
         if not any(row.id in matches.credit_shares for rows in component.values() for row in rows.values()):
             continue
-        order = _funded_order(component, opening)
-        if order is None:
+        # Legacy pairs get a random ID on each read. Only their content can
+        # decide which change gets the oldest purchase when both are funded.
+        component = dict(sorted(
+            component.items(),
+            key=lambda item: sorted(_nps_row_order(ledger, ev) for ev in item[1].values()),
+        ))
+        # A short path can have thousands of continuations. Don't let those
+        # use up the search budget before trying the other fully funded paths.
+        order = _funded_order(component, opening) or _funded_order(
+            component, opening, allow_shortfall=True
+        )
+        if not order:
             edges.update(
                 edge for edge in fallback if str(events[edge[0]].detail["change_id"]) in component
             )
@@ -991,6 +1050,10 @@ def _funded_nps_edges(
                 if pool in last:
                     edges.add((last[pool], ev.id))
                 last[pool] = ev.id
+        for rows in component.values():
+            for pool, ev in rows.items():
+                for out_id in later.get(pool, ()):
+                    edges.add((ev.id, out_id))
     return edges
 
 
@@ -1014,8 +1077,8 @@ def circular_nps_credits(
         funding,
         key=lambda d: (
             len(matches.out_to_ins[d]) == 1,
-            ledger.instruments[events[d].instrument_id].ticker or "",
-            str(events[d].detail["change_id"]),
+            _nps_row_order(ledger, events[d]),
+            tuple(_nps_row_order(ledger, events[c]) for c in matches.out_to_ins[d]),
         ),
     )
     deferred: set[tuple[int, int]] = set()
@@ -1035,7 +1098,7 @@ def circular_nps_credits(
                 deferred.add((debit, credit))
                 for source in sources:
                     consumers[source].discard(debit)
-    return _funded_nps_edges(matches, opening, events, deferred) if deferred else set()
+    return _funded_nps_edges(ledger, matches, opening, events, deferred) if deferred else set()
 
 
 def carried_incoming_lots(
