@@ -65,6 +65,7 @@ from chavanni.core.sgb import (
 from chavanni.core.tax.foreign import foreign_lot_no_term_reason, is_foreign_currency
 from chavanni.web.schemas import (
     AllocationRowDto,
+    AnnualCashflowDto,
     BreakdownSliceDto,
     CorporateActionDto,
     CorporateActionEffectDto,
@@ -983,6 +984,20 @@ def overview_response(data, ledger: Ledger, *, replay=None) -> OverviewResponse:
             )
             for m in data.monthly_cashflows
         ],
+        annual_cashflows=[
+            AnnualCashflowDto(
+                fy=y.fy,
+                label=y.label,
+                inflow=y.inflow,
+                outflow=y.outflow,
+                net=y.net,
+                is_current=y.is_current,
+                unclear=y.unclear,
+                note=y.note,
+            )
+            for y in data.annual_cashflows
+        ],
+        cashflow_notes=list(data.cashflow_notes),
         cost_unknown_count=data.cost_unknown_count,
         cost_unknown_value=data.cost_unknown_value,
         fd_snapshot_value=data.fd_snapshot_value,
