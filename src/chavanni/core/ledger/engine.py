@@ -4076,9 +4076,9 @@ def _reorder_matched_day(
 
     for out_id, in_id in links:
         add_edge(out_id, in_id)
-    for debit, credit in deferred:
-        if debit in day_ids and credit in day_ids:
-            add_edge(debit, credit)
+    for earlier, later in deferred:
+        if earlier in day_ids and later in day_ids:
+            add_edge(earlier, later)
     for in_id in dict.fromkeys(in_id for _, in_id in links):
         in_ev = by_id[in_id]
         for out_id in day_ids.intersection(matches.out_to_ins):
@@ -6124,6 +6124,7 @@ def _replay_core(
             seg_dates_by_parent[parent_id][seg_ev.account_id].add(seg_ev.trade_date)
     carried_slices: dict[int, list[CarriedSlice]] = {}
     nps_funding: dict[int, set[int]] = defaultdict(set)
+    nps_opening: dict[tuple[date, int, int], Decimal] = {}
     preset_slices = preset_nps_slices or {}
 
     # All accounts of one PAN and instrument are replayed on one timeline, so a statement
@@ -7651,6 +7652,19 @@ def _replay_core(
                         total_stt = _stt_from_detail(ev.detail)
                     if qty_to_close <= ZERO:
                         continue
+                    if matches.credit_shares and instrument_kind == "nps" and ev.id in same_day_ids:
+                        pool = (day, aid, instrument_id)
+                        if pool not in nps_opening:
+                            # Same-day switches can spend these units before any other
+                            # switch settles. A credit from an earlier day is available too.
+                            nps_opening[pool] = sum(
+                                (
+                                    lot.remaining_units
+                                    for lot in lots_by_acc[aid]
+                                    if lot.queue_date != day or lot.moved_in not in same_day_ids
+                                ),
+                                ZERO,
+                            )
                     if broker_assigned and _account_role(ledger.accounts[aid]) == "broker":
                         # The sold units may have come out of any demat, so each one's last
                         # statement promises that many fewer units now.
@@ -8345,7 +8359,9 @@ def _replay_core(
                 )
 
     if nps_deferred is not None and nps_funding:
-        nps_deferred.update(circular_nps_credits(ledger, matches, nps_funding, events_by_id))
+        nps_deferred.update(
+            circular_nps_credits(ledger, matches, nps_funding, nps_opening, events_by_id)
+        )
     if nps_slice_sink is not None:
         for out_id in matches.out_to_ins:
             if matches.kinds.get(out_id) == "nps_scheme_change":

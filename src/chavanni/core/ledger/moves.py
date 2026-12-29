@@ -521,19 +521,34 @@ def match_nps_scheme_changes(ledger: Ledger, cutoff: date | None = None) -> Even
     for group in groups.values():
         if not group["in"] or not group["out"]:
             continue
+        # A preview can mix a legacy pair with a new debit. Older releases also
+        # allowed a valid single-credit change to be corrected in another file.
+        rows = (*group["out"], *group["in"])
+        files = {ev.import_file_id for ev in rows}
+        if len(files) > 1:
+            if len(group["in"]) > 1 or (
+                ledger.preview_import_file_id is not None and ledger.preview_import_file_id in files
+            ):
+                continue
+            if len(group["out"]) > 1 and any(not ev.detail.get("change_amount") for ev in rows):
+                continue
         credits = sorted(
             group["in"],
             key=lambda ev: (ledger.instruments[ev.instrument_id].ticker or "", ev.instrument_id),
         )
         credit_ids = tuple(credit.id for credit in credits)
         if len(credits) > 1:
-            # A preview can temporarily contain two files with the same ID before validation.
-            if len({ev.import_file_id for ev in (*group["out"], *credits)}) > 1:
-                continue
             amounts = tuple(Decimal(str(ev.detail["change_amount"])) for ev in credits)
             for index, credit_id in enumerate(credit_ids):
                 shares[credit_id] = _CreditShare(index, amounts)
-        for debit in group["out"]:
+        # EventPairMatches preserves this order in in_to_outs. The last source
+        # takes the rounding remainder, regardless of the order schemes were created.
+        for debit in sorted(
+            group["out"],
+            key=lambda ev: (
+                ev.trade_date, ledger.instruments[ev.instrument_id].ticker or "", ev.instrument_id
+            ),
+        ):
             out_to_ins[debit.id] = credit_ids
     result = EventPairMatches(
         kinds={out_id: "nps_scheme_change" for out_id in out_to_ins},
@@ -838,9 +853,7 @@ def incoming_sources(
         # An own transfer and a merger can overlap. Keep the last match as before.
         debit = events.get(ids[-1])
         return [(debit, qty)] if debit is not None else []
-    debits = sorted(
-        (events[i] for i in ids), key=lambda ev: (ev.trade_date, ev.instrument_id)
-    )
+    debits = [events[i] for i in ids]
     weights = [Decimal(str(ev.detail["change_amount"])) for ev in debits]
     return list(zip(debits, _split_nps_units(qty, weights), strict=True))
 
@@ -886,32 +899,127 @@ def combine_nps_lots(lots: list[OpenLot]) -> list[OpenLot]:
     return list(combined.values())
 
 
+_NpsPool = tuple[date, int, int]
+
+
+def _funded_order(
+    changes: Mapping[str, Mapping[_NpsPool, LedgerEvent]],
+    opening: Mapping[_NpsPool, Decimal],
+) -> tuple[str, ...] | None:
+    """Find an order in which every debit can be paid before its credits arrive."""
+    # Only competing debits need alternatives. Two paths through the same set
+    # of changes leave identical units, so never explore that set twice.
+    balances = {pool: opening.get(pool, ZERO) for rows in changes.values() for pool in rows}
+    stack: list[tuple[tuple[str, ...], dict[_NpsPool, Decimal]]] = [((), balances)]
+    seen: set[frozenset[str]] = set()
+    while stack and len(seen) < 4096:
+        order, balances = stack.pop()
+        done = frozenset(order)
+        if len(done) == len(changes):
+            return order
+        if done in seen:
+            continue
+        seen.add(done)
+        pending = sorted(changes.keys() - done)
+        demand: dict[_NpsPool, Decimal] = defaultdict(Decimal)
+        for cid in pending:
+            for pool, ev in changes[cid].items():
+                if ev.event_type == "TRANSFER_OUT":
+                    demand[pool] += abs(ev.quantity)
+        for cid in pending:
+            rows = changes[cid]
+            debits = [pool for pool, ev in rows.items() if ev.event_type == "TRANSFER_OUT"]
+            if any(balances[p] < abs(rows[p].quantity) for p in debits):
+                continue
+            after = balances.copy()
+            for pool, ev in rows.items():
+                units = abs(ev.quantity)
+                after[pool] += -units if ev.event_type == "TRANSFER_OUT" else units
+            stack.append(((*order, cid), after))
+            if all(balances[p] >= demand[p] for p in debits):
+                break
+    return None
+
+
+def _funded_nps_edges(
+    matches: EventPairMatches,
+    opening: Mapping[_NpsPool, Decimal],
+    events: Mapping[int, LedgerEvent],
+    fallback: set[tuple[int, int]],
+) -> set[tuple[int, int]]:
+    """Replace each cycle break with a funded order if its connected changes permit one."""
+    changes: dict[str, dict[_NpsPool, LedgerEvent]] = defaultdict(dict)
+    by_pool: dict[_NpsPool, set[str]] = defaultdict(set)
+    for out_id, in_id in matches.links():
+        if matches.kinds[out_id] != "nps_scheme_change":
+            continue
+        debit, credit = events[out_id], events[in_id]
+        if debit.trade_date != credit.trade_date:
+            continue
+        cid = str(debit.detail["change_id"])
+        for row in (debit, credit):
+            pool = (row.trade_date, row.account_id, row.instrument_id)
+            changes[cid][pool] = row
+            by_pool[pool].add(cid)
+
+    edges: set[tuple[int, int]] = set()
+    visited: set[str] = set()
+    for debit_id, _ in fallback:
+        seed = str(events[debit_id].detail["change_id"])
+        if seed in visited:
+            continue
+        component: dict[str, dict[_NpsPool, LedgerEvent]] = {}
+        stack = [seed]
+        while stack:
+            cid = stack.pop()
+            if cid not in visited:
+                visited.add(cid)
+                component[cid] = changes[cid]
+                for pool in changes[cid]:
+                    stack.extend(by_pool[pool] - visited)
+        if not any(row.id in matches.credit_shares for rows in component.values() for row in rows.values()):
+            continue
+        order = _funded_order(component, opening)
+        if order is None:
+            edges.update(
+                edge for edge in fallback if str(events[edge[0]].detail["change_id"]) in component
+            )
+            continue
+        last: dict[_NpsPool, int] = {}
+        for cid in order:
+            for pool, ev in component[cid].items():
+                if pool in last:
+                    edges.add((last[pool], ev.id))
+                last[pool] = ev.id
+    return edges
+
+
 def circular_nps_credits(
     ledger: Ledger,
     matches: EventPairMatches,
     funding: Mapping[int, set[int]],
+    opening: Mapping[_NpsPool, Decimal],
     events: Mapping[int, LedgerEvent],
 ) -> set[tuple[int, int]]:
-    """Debits that must run before a same-day credit they indirectly paid for."""
-    # Use actual FIFO consumption, not just links between schemes. A funded round trip
-    # has no circular dependency, even when every row has the same trade date.
+    """Order same-day rows when FIFO would let a split indirectly fund itself."""
     consumers: dict[int, set[int]] = defaultdict(set)
     for debit, credits in funding.items():
         for credit in credits:
             for source in matches.in_to_outs[credit]:
                 consumers[source].add(debit)
 
-    # Only break loops through a split. Process competing splits in scheme order,
-    # independent of the order in which their rows were imported.
-    splits = sorted(
-        (d for d in funding if len(matches.out_to_ins[d]) > 1),
+    # A loop of pairs can use units from a split on the same day. Consider the
+    # whole connected group, preferring the split as a fallback for missing history.
+    debits = sorted(
+        funding,
         key=lambda d: (
+            len(matches.out_to_ins[d]) == 1,
             ledger.instruments[events[d].instrument_id].ticker or "",
             str(events[d].detail["change_id"]),
         ),
     )
     deferred: set[tuple[int, int]] = set()
-    for debit in splits:
+    for debit in debits:
         downstream: set[int] = set()
         stack = list(consumers[debit])
         while stack:
@@ -927,7 +1035,7 @@ def circular_nps_credits(
                 deferred.add((debit, credit))
                 for source in sources:
                     consumers[source].discard(debit)
-    return deferred
+    return _funded_nps_edges(matches, opening, events, deferred) if deferred else set()
 
 
 def carried_incoming_lots(

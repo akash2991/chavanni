@@ -841,7 +841,10 @@ def parse_change_amount(value: object) -> Decimal:
 
 
 def validate_nps_scheme_change_events(
-    rows: list[Mapping[str, object]], *, allow_pending_pan: bool = False
+    rows: list[Mapping[str, object]],
+    *,
+    allow_pending_pan: bool = False,
+    require_single_file: bool = False,
 ) -> None:
     """Check complete scheme changes at statement, commit and archive boundaries."""
     groups: dict[str, list[Mapping[str, object]]] = {}
@@ -924,12 +927,12 @@ def validate_nps_scheme_change_events(
                 "An NPS scheme change needs at least one TRANSFER_OUT and at least one "
                 "TRANSFER_IN; a half change is refused."
             )
+        if (require_single_file or len(ins) > 1) and len({r.get("import_file_id") for r in group}) > 1:
+            raise ValueError(
+                "This change_id is already in use. Give each NPS scheme change a unique "
+                "change_id and import all its rows in one file."
+            )
         if len(ins) > 1:
-            if len({r.get("import_file_id") for r in group}) > 1:
-                raise ValueError(
-                    "This change_id is already in use. Give each NPS scheme change a unique "
-                    "change_id and import all its rows in one file."
-                )
             if {str(r.get("tier")).upper() for r in group} not in ({"I"}, {"II"}):
                 raise ValueError("An NPS scheme change with multiple credits must stay in one tier.")
             if any(len({r.get("trade_date") for r in side}) != 1 for side in (outs, ins)):

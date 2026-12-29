@@ -2699,6 +2699,8 @@ def _preview_depository_groups(
                 )
                 new_rows: dict[int, int] = {}
                 file_id = out.result.import_file_id
+                if after_ledger is not None:
+                    after_ledger.preview_import_file_id = file_id
                 for r in conn.execute(
                     "SELECT id, origin FROM ledger_events WHERE import_file_id = ? "
                     "AND event_type = 'OPENING_LOT'",
