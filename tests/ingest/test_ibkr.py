@@ -1146,15 +1146,74 @@ def test_rejects_negative_price_and_wrong_proceeds_sign() -> None:
         ["Trades", "Data", "Order", "Stocks", "USD", "ACME", "2026-02-10", "1", "100.00", "100.00", "-1.00", "O"],
         # Sell with negative proceeds (wrong sign).
         ["Trades", "Data", "Order", "Stocks", "USD", "ACME", "2026-02-11", "-1", "100.00", "-100.00", "-1.00", "C"],
+        # Fractional buy with inverted sign within $0.05 tolerance (-0.01 vs +0.02).
+        ["Trades", "Data", "Order", "Stocks", "USD", "ACME", "2026-02-12", "0.0001", "100.00", "0.02", "0", "O"],
         # Negative price.
-        ["Trades", "Data", "Order", "Stocks", "USD", "ACME", "2026-02-12", "1", "-100.00", "100.00", "-1.00", "O"],
+        ["Trades", "Data", "Order", "Stocks", "USD", "ACME", "2026-02-13", "1", "-100.00", "100.00", "-1.00", "O"],
     ]
     raw = _csv_bytes(rows)
     stmt = parse(detect(raw, "signs.csv"), raw, "signs.csv")
     assert stmt.events == []
     joined = "\n".join(stmt.warnings)
-    assert joined.count("reported proceeds do not match -quantity × price") == 2
+    assert joined.count("reported proceeds do not match -quantity × price") == 3
     assert "non-positive trade price" in joined
+
+
+def test_out_of_range_order_does_not_suppress_valid_fill_and_invalid_security_id_does_not_hide_isin_conflict() -> None:
+    rows = [
+        ["Statement", "Header", "Field Name", "Field Value"],
+        ["Statement", "Data", "BrokerName", "Interactive Brokers LLC"],
+        ["Statement", "Data", "Title", "Activity Statement"],
+        ["Statement", "Data", "Period", "January 1, 2026 - December 31, 2026"],
+        ["Account Information", "Header", "Field Name", "Field Value"],
+        ["Account Information", "Data", "Account", ACCOUNT_ID],
+        [
+            "Financial Instrument Information",
+            "Header",
+            "Asset Category",
+            "Symbol",
+            "Description",
+            "Conid",
+            "Security ID",
+            "Listing Exch",
+            "Type",
+        ],
+        # Leading non-ISIN Security ID ("-" / CUSIP) must not block later ISIN conflict detection.
+        ["Financial Instrument Information", "Data", "Stocks", "DUP", "DUP ZERO", "10009", "-", "NASDAQ", "COMMON"],
+        ["Financial Instrument Information", "Data", "Stocks", "DUP", "DUP ONE", "10010", "US0000000010", "NASDAQ", "COMMON"],
+        ["Financial Instrument Information", "Data", "Stocks", "DUP", "DUP TWO", "10011", "IE0000000012", "LSEETF", "ETF"],
+        # Leading non-ISIN Security ID must still allow valid cash-row ISIN enrichment.
+        ["Financial Instrument Information", "Data", "Stocks", "CUSIP", "CUSIP CORP", "10012", "037833100", "NASDAQ", "COMMON"],
+        [
+            "Trades",
+            "Header",
+            "DataDiscriminator",
+            "Asset Category",
+            "Currency",
+            "Symbol",
+            "Date/Time",
+            "Quantity",
+            "T. Price",
+            "Proceeds",
+            "Comm/Fee",
+            "Code",
+        ],
+        # Out-of-range Order price (> 1e7) must not suppress a valid Trade fill on the same key.
+        ["Trades", "Data", "Order", "Stocks", "USD", "ACME", "2026-02-10, 09:30:00", "1", "10000001", "-10000001", "-1.00", "O"],
+        ["Trades", "Data", "Trade", "Stocks", "USD", "ACME", "2026-02-10, 10:00:00", "1", "100.00", "-100.00", "-1.00", "O"],
+        ["Trades", "Data", "Order", "Stocks", "USD", "DUP", "2026-02-10, 10:00:00", "1", "50.00", "-50.00", "-1.00", "O"],
+        ["Trades", "Data", "Order", "Stocks", "USD", "CUSIP", "2026-02-10, 10:00:00", "2", "50.00", "-100.00", "-1.00", "O"],
+        ["Dividends", "Header", "Currency", "Date", "Description", "Amount"],
+        ["Dividends", "Data", "USD", "2026-04-15", "CUSIP(US0000000028) Cash Dividend", "5.00"],
+    ]
+    raw = _csv_bytes(rows)
+    stmt = parse(detect(raw, "edges_range_isin.csv"), raw, "edges_range_isin.csv")
+    buys = {(e.instrument_key, e.price) for e in stmt.events if e.event_type == "BUY"}
+    assert buys == {("EQUITY:ACME", Decimal("100.00")), ("US0000000028", Decimal("50.00"))}
+    assert "US0000000028" in stmt.instruments
+    joined = "\n".join(stmt.warnings)
+    assert "amount or quantity out of range" in joined
+    assert "DUP" in joined and "conflicting ISINs" in joined
 
 
 def test_cancelled_order_does_not_suppress_valid_fill_and_month_date_parses() -> None:

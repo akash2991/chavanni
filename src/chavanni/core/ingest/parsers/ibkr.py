@@ -333,8 +333,22 @@ def _special_trade_code(order_codes: str) -> str | None:
     return None
 
 
+def _proceeds_matches(trade: _IbkrTrade) -> bool:
+    if trade.proceeds is None:
+        return True
+    expected = -trade.quantity * trade.price
+    # Check sign independently of tolerance so tiny fractional trades cannot pass inverted.
+    if (expected < _ZERO and trade.proceeds >= _ZERO) or (
+        expected > _ZERO and trade.proceeds <= _ZERO
+    ):
+        return False
+    return abs(trade.proceeds - expected) <= _PROCEEDS_TOLERANCE
+
+
 def _is_suppressing_order(trade: _IbkrTrade) -> bool:
     """Return True if an `Order` row is valid enough to suppress matching `Trade` fills."""
+    if not _SYMBOL_RE.fullmatch(trade.symbol.upper()):
+        return False
     if _special_trade_code(trade.order_codes) is not None:
         return False
     if trade.quantity == _ZERO or trade.commission > _ZERO or trade.price <= _ZERO:
@@ -344,11 +358,16 @@ def _is_suppressing_order(trade: _IbkrTrade) -> bool:
     has_c = "C" in codes
     if (has_o and has_c) or (trade.quantity < _ZERO and has_o) or (trade.quantity > _ZERO and has_c):
         return False
-    if trade.proceeds is not None:
-        expected = -trade.quantity * trade.price
-        if abs(trade.proceeds - expected) > _PROCEEDS_TOLERANCE:
-            return False
-    return True
+    qty = abs(trade.quantity)
+    fees = -trade.commission
+    if (
+        qty > _MAX_QUANTITY
+        or trade.price > _MAX_PRICE
+        or fees > _MAX_MONEY
+        or qty * trade.price > _MAX_MONEY
+    ):
+        return False
+    return _proceeds_matches(trade)
 
 
 def _cancel_dividend_reversals(
@@ -558,7 +577,7 @@ def _build_statement(data: _IbkrStatementData) -> ParsedStatement:
                 listing_exchange=None,
                 asset_category="Stocks",
             )
-        elif not info.security_id:
+        elif sym not in info_isins:
             data.instruments[sym] = _IbkrInstrumentInfo(
                 symbol=info.symbol,
                 description=info.description,
@@ -662,8 +681,7 @@ def _build_statement(data: _IbkrStatementData) -> ParsedStatement:
                 "imported: trade total out of range."
             )
             continue
-        expected_proceeds = -trade.quantity * trade.price
-        if trade.proceeds is not None and abs(trade.proceeds - expected_proceeds) > _PROCEEDS_TOLERANCE:
+        if not _proceeds_matches(trade):
             warnings.append(
                 f"Line {trade.line} ({trade.symbol} on {trade.trade_date.isoformat()}) was not "
                 "imported: reported proceeds do not match -quantity × price."
@@ -1058,12 +1076,12 @@ def _read_activity_csv(data: bytes, filename: str) -> _IbkrStatementData:
                         f"Information ({prev_isin} vs {new_isin}); rows for {symbol} were held out."
                     )
                 continue
-            if not prev.security_id and incoming.security_id:
+            if not prev_isin and new_isin:
                 instruments[symbol] = _IbkrInstrumentInfo(
                     symbol=prev.symbol,
                     description=prev.description,
                     conid=prev.conid or incoming.conid,
-                    security_id=incoming.security_id,
+                    security_id=new_isin,
                     listing_exchange=prev.listing_exchange or incoming.listing_exchange,
                     asset_category=prev.asset_category or incoming.asset_category,
                     security_type=prev.security_type or incoming.security_type,
