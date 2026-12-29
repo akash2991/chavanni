@@ -132,6 +132,37 @@ def test_risk_note_keys_and_links_use_the_opaque_id(tmp_path: Path) -> None:
     assert key not in {n["note_key"] for n in client.get("/api/overview").json()["risk_notes"]}
 
 
+@pytest.mark.parametrize(
+    ("label", "expected_title_part"),
+    [
+        ("FGHIJ.5678.K", "••••••678K"),
+        ("FGHIJ 5678K", "••••••678K"),
+        ("Joint ABCDE-1234-F", "Joint ••••••234F"),
+    ],
+)
+def test_risk_notes_mask_separator_and_other_member_pans_in_labels(
+    tmp_path: Path, label: str, expected_title_part: str
+) -> None:
+    client, _cfg = _client(tmp_path)
+    ids = _ids(client)
+    pid = ids[SPOUSE]
+    r = client.patch(f"/api/settings/pans/{pid}", json={"label": label, "is_primary": False})
+    assert r.status_code == 200, r.text
+    notes = client.get(f"/api/overview?pan_id={pid}").json()["risk_notes"]
+    tax_notes = [
+        n
+        for n in notes
+        if n["note_key"].startswith(("tax:headroom:", "tax:headroom_unknown:"))
+    ]
+    assert tax_notes, notes
+    title = tax_notes[0]["title"]
+    assert expected_title_part in title
+    assert PRIMARY not in title
+    assert SPOUSE not in title
+    assert "ABCDE" not in title and "FGHIJ" not in title
+    assert "******" not in title
+
+
 def test_csv_file_names_do_not_contain_the_pan(tmp_path: Path) -> None:
     client, _cfg = _client(tmp_path)
     pid = _ids(client)[PRIMARY]

@@ -1588,7 +1588,12 @@ def test_staleness_precedence_maps_config_and_saved_settings(tmp_path: Path) -> 
         ("Aarav (Primary)", "Aarav (Primary) · ••••••234F"),
         ("", "••••••234F"),
         ("ABCDE1234F", "••••••234F"),
+        ("ABCDE.1234.F", "••••••234F"),
+        ("ABCDE 1234F", "••••••234F"),
         ("Joint ABCDE1234F", "Joint ••••••234F"),
+        ("Joint ABCDE.1234.F", "Joint ••••••234F"),
+        ("Joint FGHIJ5678K", "Joint ••••••678K · ••••••234F"),
+        ("Joint FGHIJ-5678-K", "Joint ••••••678K · ••••••234F"),
     ],
 )
 def test_data_health_scope_formats_member_label_and_masked_pan(
@@ -1596,8 +1601,12 @@ def test_data_health_scope_formats_member_label_and_masked_pan(
 ) -> None:
     cfg, conn = _setup(tmp_path)
     pan = "ABCDE1234F"
+    other_pan = "FGHIJ5678K"
     _pan(conn, pan, label, primary=True)
+    _pan(conn, other_pan, "Meera (Spouse)")
     health = data_health_mod.build_data_health(load_ledger(conn), conn, cfg, pan=pan)
     assert health["scope"] == expected
     assert pan not in health["scope"]
+    assert other_pan not in health["scope"]
+    assert "******" not in health["scope"]
     conn.close()

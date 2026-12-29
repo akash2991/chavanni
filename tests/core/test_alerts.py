@@ -11,6 +11,7 @@ import pytest
 
 from chavanni.core.alerts import (
     BUILTIN_SOURCE,
+    SECRET_CUSTOM_URL,
     AlertInput,
     AlertValidationError,
     PrivacyGuardError,
@@ -1005,5 +1006,103 @@ def test_webhook_save_validates_literal_ip_targets_without_dns(tmp_path, monkeyp
             },
         )
         assert host_dto["enabled"] is True
+
+        # Unreadable saved custom URL must fail closed when enabled (preserving existing config),
+        # while still permitting the user to disable the webhook.
+        with write_tx(conn):
+            conn.execute(
+                "UPDATE secrets SET ciphertext = ? WHERE name = ?",
+                (b"corrupted-ciphertext-bytes", SECRET_CUSTOM_URL),
+            )
+        prev_rev = conn.execute(
+            "SELECT config_revision FROM alert_webhook_config WHERE id = 1"
+        ).fetchone()["config_revision"]
+        with pytest.raises(AlertValidationError, match="could not be decrypted") as exc_info:
+            save_webhook_config(
+                conn,
+                cfg,
+                {
+                    "enabled": True,
+                    "preset": "custom",
+                    "min_severity": "warning",
+                    "allow_local_address": False,
+                },
+            )
+        assert "corrupted-ciphertext-bytes" not in str(exc_info.value)
+        after_row = conn.execute(
+            "SELECT min_severity, config_revision FROM alert_webhook_config WHERE id = 1"
+        ).fetchone()
+        assert after_row["min_severity"] == "info"
+        assert after_row["config_revision"] == prev_rev
+
+        disabled_corrupt = save_webhook_config(
+            conn,
+            cfg,
+            {
+                "enabled": False,
+                "preset": "custom",
+                "min_severity": "info",
+                "allow_local_address": False,
+            },
+        )
+        assert disabled_corrupt["enabled"] is False
+
+        # ntfy matches custom: disabling an unchanged saved local/disallowed destination succeeds,
+        # while keeping it enabled with allow_local_address=False or supplying a new disallowed
+        # destination is still rejected.
+        ntfy_saved = save_webhook_config(
+            conn,
+            cfg,
+            {
+                "enabled": True,
+                "preset": "ntfy",
+                "min_severity": "info",
+                "server_url": "https://127.0.0.1:8443",
+                "ntfy_topic": "my-alerts",
+                "allow_local_address": True,
+            },
+        )
+        assert ntfy_saved["enabled"] is True
+        assert ntfy_saved["allow_local_address"] is True
+
+        with pytest.raises(AlertValidationError, match="Allow local address"):
+            save_webhook_config(
+                conn,
+                cfg,
+                {
+                    "enabled": True,
+                    "preset": "ntfy",
+                    "min_severity": "info",
+                    "server_url": "https://127.0.0.1:8443",
+                    "allow_local_address": False,
+                },
+            )
+
+        ntfy_disabled = save_webhook_config(
+            conn,
+            cfg,
+            {
+                "enabled": False,
+                "preset": "ntfy",
+                "min_severity": "info",
+                "server_url": "https://127.0.0.1:8443",
+                "allow_local_address": False,
+            },
+        )
+        assert ntfy_disabled["enabled"] is False
+        assert ntfy_disabled["allow_local_address"] is False
+
+        with pytest.raises(AlertValidationError):
+            save_webhook_config(
+                conn,
+                cfg,
+                {
+                    "enabled": False,
+                    "preset": "ntfy",
+                    "min_severity": "info",
+                    "server_url": "https://169.254.169.254",
+                    "allow_local_address": True,
+                },
+            )
     finally:
         conn.close()

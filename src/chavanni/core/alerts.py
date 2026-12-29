@@ -1686,9 +1686,10 @@ def save_webhook_config(
         # Reject literal IP destinations that violate the effective egress policy on save
         # (delivery-time DNS resolution + IP classification still run for hostnames).
         if preset == "ntfy":
-            _validate_egress_url_for_config(
-                new_cfg["server_url"], allow_local_address=bool(allow_local)
-            )
+            if enabled or destination_changed:
+                _validate_egress_url_for_config(
+                    new_cfg["server_url"], allow_local_address=bool(allow_local)
+                )
         elif preset == "custom":
             effective_custom_url: str | None = secret_updates.get(SECRET_CUSTOM_URL)
             if (
@@ -1699,8 +1700,10 @@ def save_webhook_config(
             ):
                 try:
                     effective_custom_url = get_secret(conn, config, SECRET_CUSTOM_URL)
-                except (SecretKeyError, InvalidTag, ValueError):
-                    effective_custom_url = None
+                except (SecretKeyError, InvalidTag, ValueError) as exc:
+                    raise AlertValidationError(
+                        "Saved custom webhook URL could not be decrypted. Enter a new URL or disable the webhook."
+                    ) from exc
             if effective_custom_url:
                 _validate_egress_url_for_config(
                     effective_custom_url, allow_local_address=bool(allow_local)

@@ -91,10 +91,10 @@ from chavanni.core.ledger.quality import (
 )
 from chavanni.core.ledger.reported_sales import missing_reported_sales, vest_requests
 from chavanni.core.ledger.settlement import find_possible_double_counts
-from chavanni.core.log_redaction import redact_text
+from chavanni.core.log_redaction import mask_member_label_for_display, redact_text
 from chavanni.core.pans import pan_id_for as _pan_id_for
 from chavanni.core.rsu import WHERE_SCHWAB_VESTS_ARE
-from chavanni.core.secrets import mask_pan, mask_pan_display, master_key_path
+from chavanni.core.secrets import mask_pan_display, master_key_path
 from chavanni.core.settings import (
     effective_staleness_days,
     get_app_settings,
@@ -1688,10 +1688,8 @@ def _pan_scope_label(ledger: Ledger, pan: str) -> str:
     """Format one person's scope with member label alongside masked PAN (`Label · ••••••XXXX`)."""
     masked = mask_pan_display(pan)
     info = ledger.pans.get(pan)
-    raw_label = info.label.strip() if info and info.label else ""
-    if not raw_label:
-        return masked
-    label = redact_text(raw_label).replace(mask_pan(pan), masked)
+    raw_label = info.label if info and info.label else ""
+    label = mask_member_label_for_display(raw_label, known_pans=ledger.pans.keys())
     if not label or label == masked:
         return masked
     if masked in label:

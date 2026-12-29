@@ -18,10 +18,10 @@ from chavanni.core.ledger.engine import compute_holdings, compute_reconcile, ind
 from chavanni.core.ledger.models import HUNDRED, ZERO, HoldingSummary, Ledger, ReplayResult
 from chavanni.core.ledger.quality import FX_RATE_MISSING
 from chavanni.core.ledger.settlement import find_possible_double_counts
-from chavanni.core.log_redaction import redact_text
+from chavanni.core.log_redaction import mask_member_label_for_display
 from chavanni.core.number_format import format_inr
 from chavanni.core.rounding import without_noise
-from chavanni.core.secrets import mask_pan, mask_pan_display
+from chavanni.core.secrets import mask_pan_display
 from chavanni.core.settings import source_staleness_limit
 from chavanni.core.tax.gains import has_approaching_ltcg_lot, realized_gains
 from chavanni.core.tax.rules import section_label
@@ -318,11 +318,10 @@ def compute_risk_notes(
         if pid is None:
             continue  # no opaque id, so no key or link that keeps the PAN out of URLs
         masked_pan = mask_pan_display(p)
-        raw_label = ledger.pans[p].label.strip() if p in ledger.pans and ledger.pans[p].label else ""
+        raw_label = ledger.pans[p].label if p in ledger.pans and ledger.pans[p].label else ""
         label = (
-            redact_text(raw_label).replace(mask_pan(p), masked_pan)
-            if raw_label
-            else f"PAN {masked_pan}"
+            mask_member_label_for_display(raw_label, known_pans=ledger.pans.keys())
+            or f"PAN {masked_pan}"
         )
         if not g.totals_complete:
             # A sale with an unknown cost or date may hold a gain or a loss, so the room left is

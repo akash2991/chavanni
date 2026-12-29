@@ -525,6 +525,15 @@ def masking_known_pans(pans: Iterable[str]) -> Iterator[None]:
         _KNOWN_PANS.reset(token)
 
 
+def _mask_pans_in_text(value: object, *, prefix: str) -> str:
+    text = unicodedata.normalize("NFKC", "" if value is None else str(value))
+    for pan in _KNOWN_PANS.get():
+        spelled = r"[^A-Za-z0-9]{0,3}".join(pan)
+        text = re.sub(spelled, prefix + pan[-4:].upper(), text, flags=re.IGNORECASE)
+    text = _PAN_WORD.sub(lambda m: prefix + m.group(0)[-4:].upper(), text)
+    return redact_prans(redact_secrets(text))
+
+
 def mask_pans_in_text(value: object) -> str:
     """The PAN masker for texts in a file: names, rule sentences and dates.
 
@@ -532,12 +541,7 @@ def mask_pans_in_text(value: object) -> str:
     "Before 1 April 2026 a gold bond" and "Kotak Nifty 1000 G" are ordinary words, so nothing
     else is joined across spaces.
     """
-    text = unicodedata.normalize("NFKC", "" if value is None else str(value))
-    for pan in _KNOWN_PANS.get():
-        spelled = r"[^A-Za-z0-9]{0,3}".join(pan)
-        text = re.sub(spelled, "******" + pan[-4:].upper(), text, flags=re.IGNORECASE)
-    text = _PAN_WORD.sub(lambda m: "******" + m.group(0)[-4:].upper(), text)
-    return redact_prans(redact_secrets(text))
+    return _mask_pans_in_text(value, prefix="******")
 
 
 def mask_pans_in_filename(value: object, known_pans: Iterable[str] = ()) -> str:
@@ -560,21 +564,36 @@ def mask_pans_in_filename_keep_example(
     return mask_pans_in_filename(protected, known_pans).replace(marker, "ABCDE1234F")
 
 
+def _mask_pans_in_label(value: object, *, prefix: str) -> str:
+    text = _mask_pans_in_text(value, prefix=prefix)
+    parts: list[str] = []
+    last = 0
+    for start, end, compact in _separator_pan_spans(text):
+        parts.append(text[last:start])
+        parts.append(prefix + compact[-4:].upper())
+        last = end
+    parts.append(text[last:])
+    return "".join(parts)
+
+
 def mask_pans_in_label(value: object) -> str:
     """The stricter masker for a person's label (part of a file name) and an account number.
 
     Every run that gives a PAN once spaces and separators are gone is masked. That can hit
     ordinary words, so it is never used for names of shares or for the app's own texts.
     """
-    text = mask_pans_in_text(value)
-    parts: list[str] = []
-    last = 0
-    for start, end, compact in _separator_pan_spans(text):
-        parts.append(text[last:start])
-        parts.append("******" + compact[-4:].upper())
-        last = end
-    parts.append(text[last:])
-    return "".join(parts)
+    return _mask_pans_in_label(value, prefix="******")
+
+
+def mask_member_label_for_display(
+    value: object, *, known_pans: Iterable[str] = ()
+) -> str:
+    """Mask PANs (including separator-formatted and glued forms), PRANs, and secrets in a
+    member label for UI display, using six bullets (`••••••XXXX`) for PANs."""
+    with masking_known_pans(known_pans):
+        text = _mask_pans_in_label(value, prefix="••••••")
+    text = _PAN_COMPACT_RE.sub(lambda m: "••••••" + m.group(0)[-4:].upper(), text)
+    return redact_prans(redact_secrets(text)).strip()
 
 
 def contains_pan_like(value: object) -> bool:
