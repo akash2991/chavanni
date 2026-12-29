@@ -134,12 +134,19 @@ SUPPORTED_FORMATS: tuple[SupportedFormat, ...] = (
         "account; for stock awards, choose Equity Award Center. Set the longest date range, leave "
         "all transaction types on, then Search → Export → CSV. Upload each file as downloaded.",
     ),
+    SupportedFormat(
+        "Interactive Brokers",
+        "CSV",
+        "IBKR Client Portal → Performance & Reports → Statements → Activity: pick Annual or a "
+        "custom range up to 365 days and export as CSV. Upload each file as downloaded.",
+    ),
 )
 
 _BY_NAME = {f.name: f for f in SUPPORTED_FORMATS}
 _KNOWN_BRANDS = (
     "E*TRADE",
     "Schwab",
+    "Interactive Brokers",
     "Groww",
     "Zerodha",
     "Upstox",

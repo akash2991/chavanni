@@ -210,6 +210,7 @@ export const InboxUploadTab: React.FC<{
                     { value: "etrade_cash_transactions", label: "E*TRADE Stock Plan Cash Transactions (XLSX)" },
                     { value: "schwab_awards_transactions", label: "Schwab Equity Awards transactions (CSV)" },
                     { value: "schwab_brokerage", label: "Schwab brokerage history (CSV)" },
+                    { value: "ibkr_activity_csv", label: "Interactive Brokers Activity Statement (CSV)" },
                     { value: "chavanni_csv", label: "Chavanni Universal CSV" },
                   ]}
                 />
@@ -340,6 +341,18 @@ export const InboxUploadTab: React.FC<{
                     types, then <strong>Search → Export → CSV</strong>. Drop both files in any order,
                     as downloaded. Trades and dividends are added. Vests, ESPP purchases, share
                     transfers and splits are listed for you to enter.
+                  </p>
+                </div>
+                <div className="p-3 rounded-box bg-surface border border-rule space-y-1">
+                  <div className="font-semibold text-ink">
+                    Interactive Brokers (Activity Statement)
+                  </div>
+                  <p className="text-ink-muted leading-relaxed">
+                    In <strong>Performance &amp; Reports → Statements → Activity</strong>, pick{" "}
+                    <strong>Annual</strong> (one file per past year) or a custom range up to 365
+                    days, and export as <strong>CSV</strong>. Drop each file as downloaded. Stock
+                    and ETF trades, dividends, withholding tax and open positions are added; options,
+                    forex and corporate actions are listed for you to enter.
                   </p>
                 </div>
                 <div className="p-3 rounded-box bg-surface border border-rule space-y-1">

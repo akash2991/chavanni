@@ -122,6 +122,7 @@ SOURCE_LABELS: dict[str, str] = {
     "chavanni_csv": "Chavanni CSV",
     "schwab_awards_transactions": "Schwab Equity Awards transactions",
     "schwab_brokerage": "Schwab brokerage history",
+    "ibkr_activity_csv": "Interactive Brokers Activity Statement",
     "etrade_benefit_history": "E*TRADE Benefit History",
     "etrade_gl": "E*TRADE Gains & Losses",
     "etrade_cash_transactions": "E*TRADE Cash Transactions",

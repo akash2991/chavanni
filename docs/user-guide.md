@@ -53,6 +53,14 @@ Brokerage sales and the Cash, Qualified and Non-Qualified dividend rows were bui
 
 Chavanni can't import Schwab's **Equity Details** or **Positions** reports, or its JSON and XML files. Two of one person's brokerage accounts that end in the same three digits are read as one account. If two files each hold only part of the same day, an equal trade in the second can be taken for a repeat, so download whole days.
 
+### Interactive Brokers (IBKR) files
+
+In IBKR Client Portal, open **Performance & Reports → Statements → Activity**. Export **Annual** (one file per past calendar year) or a **Custom Date Range** (up to 365 days) as **CSV**, and upload each file as downloaded. Export one account per CSV.
+
+Stock and ETF trades in **USD** (`Order` summary rows, or `Trade` rows if no `Order` rows exist), dividends paired with withholding tax (including reversal/corrected-rate rows), and long USD `Open Positions` summaries (when the statement `Period` end date is present) are added. Non-USD rows (EUR, GBP, etc.), short positions, positive commission rebates, special trade codes (`Ca`, `A`, `Ex`), corporate actions, non-equity trades (such as options or forex), and unmatched or negative-netting withholding tax rows are listed in the import notices for you to check or enter by hand.
+
+Flex Query XML/CSV files are not supported in this version.
+
 ### E\*TRADE files
 
 On E\*TRADE's site, open **At Work → My Account** and download these Excel files:

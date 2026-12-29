@@ -155,6 +155,7 @@ _SOURCE_LABELS = {
     "etrade_cash_transactions": "E*TRADE Cash Transactions",
     "schwab_awards_transactions": "Schwab Equity Awards transactions",
     "schwab_brokerage": "Schwab brokerage history",
+    "ibkr_activity_csv": "Interactive Brokers Activity Statement",
 }
 
 _WHAT_TO_ENTER = {

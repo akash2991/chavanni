@@ -51,6 +51,7 @@ SOURCE_KINDS = (
     "etrade_cash_transactions",
     "schwab_awards_transactions",
     "schwab_brokerage",
+    "ibkr_activity_csv",
 )
 
 
