@@ -104,11 +104,11 @@ const NAV_GROUPS: Array<{
     title: "Portfolio",
     items: [
       { id: "overview", label: "Summary", shortLabel: "Summary", icon: LayoutDashboard },
-      { id: "attention", label: "Attention", shortLabel: "Attention", icon: CircleAlert },
       { id: "holdings", label: "Holdings", shortLabel: "Holdings", icon: Layers },
-      { id: "loans", label: "Loans", shortLabel: "Loans", icon: HandCoins },
-      { id: "health", label: "Quality", shortLabel: "Quality", icon: Activity },
       { id: "overlap", label: "Look-through", shortLabel: "Look", icon: PieChart },
+      { id: "health", label: "Quality", shortLabel: "Quality", icon: Activity },
+      { id: "attention", label: "Attention", shortLabel: "Attention", icon: CircleAlert },
+      { id: "loans", label: "Loans", shortLabel: "Loans", icon: HandCoins },
     ],
   },
   {
@@ -407,71 +407,86 @@ export const AppShell: React.FC<AppShellProps> = ({
         </div>
 
         <nav className="min-h-24 flex-1 py-3 px-2 space-y-0.5 overflow-y-auto" aria-label="Primary">
-          {FLAT_NAV.map((item, index) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            const badge = badges[item.id];
-            return (
-              <button
-                key={item.id}
-                type="button"
-                title={
-                  badge && badge.count > 0
-                    ? `${item.label} — ${badge.label ?? `${badge.count} ${badge.count === 1 ? "item needs" : "items need"} attention`}`
-                    : item.label
-                }
-                onClick={() => onSelectTab(item.id)}
-                aria-current={active ? "page" : undefined}
-                className={`cv-nav-item relative w-full flex items-center justify-between gap-2 px-2 py-1.5 text-base motion-colors ${
-                  active
-                    ? "text-ink font-semibold"
-                    : "text-ink-muted hover:text-ink"
-                }`}
+          {NAV_GROUPS.map((group) => (
+            <div
+              key={group.title}
+              role="group"
+              aria-label={group.title}
+              className="space-y-0.5 not-first:mt-2 not-first:border-t not-first:border-rule not-first:pt-2"
+            >
+              <div
+                aria-hidden="true"
+                className="hidden px-2 pb-0.5 font-label text-2xs label-case tracking-label font-semibold text-ink-muted xl:block"
               >
-                {active && (
-                  <span
-                    aria-hidden="true"
-                    className="cv-nav-mark forced-colors:hidden absolute left-0 top-1.5 bottom-1.5 w-[2px] bg-indicator"
-                  />
-                )}
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <span className="cv-nav-index hidden xl:inline font-mono-figure text-2xs text-ink-muted w-4 shrink-0" aria-hidden="true">
-                    {String(index + 1).padStart(2, "0")}
-                  </span>
-                  <Icon className="cv-nav-icon w-4 h-4 shrink-0 xl:hidden" aria-hidden="true" />
-                  <span className="cv-nav-label hidden xl:inline truncate font-serif-display text-md">
-                    {item.label}
-                  </span>
-                  <span className="sr-only xl:hidden">{item.label}</span>
-                </span>
-                {badge && badge.count > 0 && (
-                  <>
-                    <span
-                      className={`hidden xl:inline font-mono-figure text-2xs shrink-0 ${
-                        badge.tone === "warning"
-                          ? "text-warning"
-                          : "text-accent"
-                      }`}
-                    >
-                      {badge.count > 99 ? "99+" : badge.count}
+                {group.title}
+              </div>
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                const badge = badges[item.id];
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    title={
+                      badge && badge.count > 0
+                        ? `${item.label} — ${badge.label ?? `${badge.count} ${badge.count === 1 ? "item needs" : "items need"} attention`}`
+                        : item.label
+                    }
+                    onClick={() => onSelectTab(item.id)}
+                    aria-current={active ? "page" : undefined}
+                    className={`cv-nav-item relative w-full flex items-center justify-between gap-2 px-2 py-1.5 text-base motion-colors ${
+                      active
+                        ? "text-ink font-semibold"
+                        : "text-ink-muted hover:text-ink"
+                    }`}
+                  >
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="cv-nav-mark forced-colors:hidden absolute left-0 top-1.5 bottom-1.5 w-[2px] bg-indicator"
+                      />
+                    )}
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <span className="cv-nav-index hidden xl:inline font-mono-figure text-2xs text-ink-muted w-4 shrink-0" aria-hidden="true">
+                        {String(FLAT_NAV.indexOf(item) + 1).padStart(2, "0")}
+                      </span>
+                      <Icon className="cv-nav-icon w-4 h-4 shrink-0 xl:hidden" aria-hidden="true" />
+                      <span className="cv-nav-label hidden xl:inline truncate font-serif-display text-md">
+                        {item.label}
+                      </span>
+                      <span className="sr-only xl:hidden">{item.label}</span>
                     </span>
-                    <span
-                      className={`absolute top-0.5 right-0.5 xl:hidden inline-flex items-center justify-center min-w-[15px] h-[15px] px-1 rounded-badge text-2xs font-semibold ${
-                        badge.tone === "warning"
-                          ? "bg-warning-soft text-warning"
-                          : "bg-accent-soft text-accent"
-                      }`}
-                    >
-                      {badge.count > 99 ? "99+" : badge.count}
-                    </span>
-                    <span className="sr-only">
-                      {" "}{badge.label ?? `${badge.count === 1 ? "item needs" : "items need"} attention`}
-                    </span>
-                  </>
-                )}
-              </button>
-            );
-          })}
+                    {badge && badge.count > 0 && (
+                      <>
+                        <span
+                          className={`hidden xl:inline font-mono-figure text-2xs shrink-0 ${
+                            badge.tone === "warning"
+                              ? "text-warning"
+                              : "text-accent"
+                          }`}
+                        >
+                          {badge.count > 99 ? "99+" : badge.count}
+                        </span>
+                        <span
+                          className={`absolute top-0.5 right-0.5 xl:hidden inline-flex items-center justify-center min-w-[15px] h-[15px] px-1 rounded-badge text-2xs font-semibold ${
+                            badge.tone === "warning"
+                              ? "bg-warning-soft text-warning"
+                              : "bg-accent-soft text-accent"
+                          }`}
+                        >
+                          {badge.count > 99 ? "99+" : badge.count}
+                        </span>
+                        <span className="sr-only">
+                          {" "}{badge.label ?? `${badge.count === 1 ? "item needs" : "items need"} attention`}
+                        </span>
+                      </>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
         {sidebar && (
