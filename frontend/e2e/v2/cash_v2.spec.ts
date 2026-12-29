@@ -20,11 +20,17 @@ test.beforeEach(async ({ context, page }) => {
 const filter = (page: Page, name: string) => choiceIn(page.getByRole("region", { name: "Asset type filter" }), name).click();
 const hand = (page: Page) => page.getByRole("region", { name: "Cash in hand" });
 
-/** The first amount in it, once nothing on the page is still loading. */
+/** The first exact amount in it, once nothing on the page is still loading. */
 async function amount(page: Page, place: Locator): Promise<string> {
   await expect(place).toContainText(/[₹$][\d,]/);
   await expect(page.locator("[aria-busy=true]")).toHaveCount(0);
-  return (await place.innerText()).match(/[₹$][\d,]+(\.\d+)?/)![0];
+  const said = await place.evaluate((el) => {
+    const copy = el.cloneNode(true) as HTMLElement;
+    // A short amount is only to look at.
+    copy.querySelectorAll("[aria-hidden]").forEach((short) => short.remove());
+    return copy.textContent ?? "";
+  });
+  return said.match(/[₹$][\d,]+(\.\d+)?/)![0];
 }
 
 async function addCash(page: Page, rupees: string) {

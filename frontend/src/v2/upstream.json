@@ -44,16 +44,16 @@
       "reason": "Our Tax page shows upstream's list of announced dividends under Dividends & Interest."
     },
     "e174e5112f6be0fd61cf5d715669d8a860c1e81d": {
-      "decision": "waiting",
-      "reason": "Visual: short amounts (L and Cr) with the exact one on hover, on Summary's cards and lists."
+      "decision": "carried",
+      "reason": "Accepted by the user: our Summary's cards and lists show short amounts, with the exact one on hover, focus and for screen readers."
     },
     "129853636d4482f2fc67c83bb9ca25e695404ea2": {
       "decision": "carried",
       "reason": "Our Look-through and Quality are upstream's pages, so they show its short amounts too."
     },
     "5c14945f86231dd021a4809cc77788b8dec3ee29": {
-      "decision": "waiting",
-      "reason": "Visual: goes with the short amounts on Summary. Our Summary has no Asset Mix ring."
+      "decision": "not_needed",
+      "reason": "Skipped by the user: our Summary has no Asset Mix ring."
     }
   },
   "changed": {
@@ -68,7 +68,7 @@
     "frontend/src/components/holdings/ManualEventPanel.tsx": 15,
     "frontend/src/components/inbox/InboxPreviewItem.tsx": 5,
     "frontend/src/components/inbox/InboxReviewTab.tsx": 5,
-    "frontend/src/components/money/Money.tsx": 35,
+    "frontend/src/components/money/Money.tsx": 31,
     "frontend/src/hooks/useLedgerData.ts": 7,
     "frontend/src/lib/api.ts": 6,
     "frontend/src/lib/duplicateEvent.ts": 1,

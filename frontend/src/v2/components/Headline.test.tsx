@@ -156,7 +156,7 @@ describe("The headline's one mark", () => {
 describe("Net worth and returns", () => {
   it("tells gain on what is held apart from profit on what was sold", () => {
     render(headline(report(MONEY), report(SOLD)));
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("₹2,50,000");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("₹2.50 L₹2,50,000");
     expect(tile("Gain on what you hold")).toContain("▲ +₹50,000 (+25.0%)");
     expect(tile("Gain on what you hold")).toContain("₹2,00,000 paid");
     expect(tile("Profit on what you sold")).toContain("▲ +₹12,500");

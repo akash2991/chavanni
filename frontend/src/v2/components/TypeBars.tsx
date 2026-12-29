@@ -1,9 +1,9 @@
 import React from "react";
 import type { components } from "../../api/schema";
 import { QualityBadge } from "../../components/common/QualityBadge";
-import { Money } from "../../components/money/Money";
 import { Button } from "../../components/ui";
 import { showsNative, useCurrency, type CurrencyView } from "../lib/currency";
+import { ShortMoney } from "./money/ShortMoney";
 import { TypeGain, TypeValue } from "./TypeAmounts";
 import "./typeBars.css";
 
@@ -32,14 +32,6 @@ const GainBar: React.FC<{ pct: number; most: number }> = ({ pct, most }) => {
     </span>
   );
 };
-
-/** Short to look at, and in full for a screen reader. */
-const Short: React.FC<{ children: (compact: boolean) => React.ReactNode }> = ({ children }) => (
-  <>
-    <span aria-hidden>{children(true)}</span>
-    <span className="sr-only">{children(false)}</span>
-  </>
-);
 
 /**
  * Every type as a thick bar in its colour of the ring, the longest being the largest. A table to a
@@ -100,7 +92,7 @@ export const TypeBars: React.FC<{
             </span>
           </span>
           <span role="cell" className="v2-type-amount text-base font-semibold tabular-nums">
-            <Short>{(compact) => <TypeValue of={row} privacy={privacy} compact={compact} />}</Short>
+            <TypeValue of={row} privacy={privacy} short />
           </span>
           <span role="cell" className="v2-type-share text-sm tabular-nums text-ink-muted">
             {row.pct === null ? "—" : `${row.pct}%`}
@@ -110,7 +102,7 @@ export const TypeBars: React.FC<{
             <span aria-hidden className="v2-type-word text-ink-muted">Gain</span>
             {row.unrealized_gain !== null && <GainBar pct={gainPct(row, view)} most={most} />}
             <span className="v2-type-figure">
-              <Short>{(compact) => <TypeGain of={row} privacy={privacy} compact={compact} />}</Short>
+              <TypeGain of={row} privacy={privacy} short />
             </span>
           </span>
           {Number(row.pct ?? 0) > 0 && (
@@ -126,12 +118,12 @@ export const TypeBars: React.FC<{
       <div role="row" className="v2-type-row border-t border-rule font-semibold">
         <span role="rowheader" className="v2-type-name">Total</span>
         <span role="cell" className="v2-type-amount v2-type-total text-base tabular-nums">
-          <Money value={total.value} privacy={privacy} />
+          <ShortMoney reach value={total.value} privacy={privacy} />
         </span>
         <span role="cell" className="v2-type-share" />
         <span role="cell" className="v2-type-gain flex items-center gap-2 text-sm">
           <span aria-hidden className="v2-type-word font-normal text-ink-muted">Gain</span>
-          <Money value={total.gain} privacy={privacy} signed showArrow pct={total.gainPct} />
+          <ShortMoney reach value={total.gain} privacy={privacy} signed showArrow pct={total.gainPct} />
         </span>
       </div>
     </div>

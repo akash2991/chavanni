@@ -1,6 +1,6 @@
 import React from "react";
 import type { components } from "../../api/schema";
-import { Money } from "../../components/money/Money";
+import { ShortMoney } from "./money/ShortMoney";
 import { Card } from "../../components/ui";
 import { ShareBar } from "./drawings";
 
@@ -41,7 +41,7 @@ const MixTable: React.FC<{ title: string; about: string; slices: Slice[]; empty:
                   <ShareBar pct={Number(s.pct)} />
                 </td>
                 <td className="num">
-                  <Money value={s.value} privacy={privacy} />
+                  <ShortMoney reach value={s.value} privacy={privacy} />
                 </td>
                 <td className="num font-semibold">{s.pct}%</td>
               </tr>

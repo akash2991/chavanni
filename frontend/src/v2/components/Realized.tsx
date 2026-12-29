@@ -164,7 +164,7 @@ const Headline: React.FC<{ data: RealizedProfitResponse; total: Row; privacy: bo
           <dt className="text-sm text-ink-muted">{label}</dt>
           <dd className={`font-semibold tabular-nums ${key === WHOLE ? "text-2xl" : "text-lg"}`}>
             {period ? (
-              <RealizedMoney period={period} currency={row.native_currency} privacy={privacy} />
+              <RealizedMoney period={period} currency={row.native_currency} privacy={privacy} short />
             ) : (
               <span className="text-sm font-normal text-ink-muted">No sales</span>
             )}

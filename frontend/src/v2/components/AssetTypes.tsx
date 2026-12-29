@@ -3,13 +3,12 @@ import { flushSync } from "react-dom";
 import type { components } from "../../api/schema";
 import { LoadError } from "./LoadError";
 import { Button, Card, SegmentedControl } from "../../components/ui";
-import { useCurrency } from "../lib/currency";
 import type { ScopedReport } from "../hooks/useLoaded";
 import { chartSwatches } from "../../lib/overview";
 import type { OverviewNavigate } from "../lib/navigate";
 import { BANK_ACCOUNTS } from "../lib/assetTypes";
-import { fmtCompactInr } from "../lib/compact";
 import { ShareRing } from "./drawings";
+import { ShortMoney } from "./money/ShortMoney";
 import { TypeGain, TypeValue } from "./TypeAmounts";
 import { TypeBars } from "./TypeBars";
 import { UpdatedOn } from "./UpdatedOn";
@@ -85,7 +84,6 @@ export const AssetTypes: React.FC<AssetTypesProps> = ({
   const [pointed, setPointed] = useState<string | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const view = useCurrency();
   const section = SECTIONS[by];
   const rows = data[section.rows];
   const at = rows.findIndex((row) => row.label === opened);
@@ -189,16 +187,14 @@ export const AssetTypes: React.FC<AssetTypesProps> = ({
       <span className={`font-semibold tabular-nums ${detail ? "text-lg" : "text-xl lg:text-2xl"}`}>
         {shown ? (
           <TypeValue of={shown} privacy={privacy} />
-        ) : total === null ? (
-          "—"
         ) : (
-          fmtCompactInr(Number(total), privacy, view)
+          <ShortMoney value={total} privacy={privacy} />
         )}
       </span>
       {shown && <span className="text-sm tabular-nums text-ink-muted">{shown.pct === null ? "—" : `${shown.pct}%`}</span>}
       {shown?.unrealized_gain && !detail && (
         <span className="text-sm">
-          <TypeGain of={shown} privacy={privacy} compact />
+          <TypeGain of={shown} privacy={privacy} short />
         </span>
       )}
     </ShareRing>

@@ -24,6 +24,12 @@ test("our Summary works on a phone and a desktop, and gives way to the original"
     await addAxeFailures(page, `Summary at ${width}`, failures);
   }
   expect(failures).toEqual([]);
+  // Net worth is short until it is reached by the keyboard or a tap.
+  const worth = page.getByRole("heading", { level: 1 }).filter({ hasText: "₹" });
+  await expect(worth.getByText(/^₹[\d.]+ (L|Cr)$/)).toBeVisible();
+  await worth.locator("[tabindex='0']").click();
+  await expect(worth.getByText(/^₹[\d.]+ (L|Cr)$/)).toBeHidden();
+  await expect(worth.getByText(/^₹[\d,]{6,}$/)).toBeVisible();
   const bars = page.getByRole("table", { name: "By investment type" });
   await expect(bars.getByRole("row", { name: /^Total/ })).toContainText("₹");
   await expectPrivacyHidesAmounts(page);
