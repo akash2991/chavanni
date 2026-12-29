@@ -1219,11 +1219,14 @@ def _import_transaction(
         target = int(diff.conflicting_event_id) if diff.conflicting_event_id in candidates else candidates[0]
         if len(candidates) > 1:
             partners = [diff_by_event[id(p)] for p in event_partners.get(id(diff.event), ())]
-            # A "new" debit may be an old debit with a corrected date. Ignoring it
-            # could make a smaller, unrelated change look like the only exact match.
-            if diff.event.event_type == "TRANSFER_IN" and any(p.status == "new" for p in partners):
+            # A "new" row on the other side may be an old row with a corrected date. Ignoring
+            # it could make a smaller, unrelated change look like the only exact match.
+            if any(
+                p.status == "new" and p.event.event_type != diff.event.event_type
+                for p in partners
+            ):
                 raise IngestionError(
-                    "More than one NPS scheme change could match this credit. "
+                    "More than one NPS scheme change could match this row. "
                     "Delete the change you want to correct and import it again. Nothing was saved."
                 )
             partner_candidates = [
@@ -1810,7 +1813,9 @@ def _import_transaction(
             settled_events += 1
 
     if not dry_run:
-        _validate_committed_nps(conn, inserted_event_ids, replaced_ids)
+        _validate_committed_nps(
+            conn, preview, inserted_event_ids, replaced_here, replaying=not record
+        )
 
     if record and not dry_run:
         _store_skipped_conflict_decisions(
@@ -1872,8 +1877,11 @@ def _import_transaction(
 
 def _validate_committed_nps(
     conn: sqlite3.Connection,
+    preview: ImportPreview,
     inserted_event_ids: Mapping[int, int],
-    replaced_ids: frozenset[int] = frozenset(),
+    replaced_ids: set[int],
+    *,
+    replaying: bool,
 ) -> None:
     """Refuse an import that leaves an NPS scheme change it touches half-present.
 
@@ -1881,7 +1889,7 @@ def _validate_committed_nps(
     (plus changes whose rows this import replaces). An odd NPS row already in the ledger that the
     file does not touch never blocks it.
     """
-    from chavanni.core.nps import validate_nps_scheme_change_events
+    from chavanni.core.nps import nps_change_id, validate_nps_scheme_change_events
 
     inserted = {int(eid) for eid in inserted_event_ids.values()}
     if not inserted and not replaced_ids:
@@ -1889,7 +1897,7 @@ def _validate_committed_nps(
     rows = conn.execute(
         """
         SELECT le.id, le.event_type, le.quantity, le.price, le.amount, le.fees,
-               le.trade_date, le.detail, le.account_id, le.instrument_id,
+               le.trade_date, le.detail, le.account_id, le.instrument_id, le.import_file_id,
                i.kind AS instrument_kind, i.metadata AS instrument_metadata,
                a.kind AS account_kind, a.owner_pan, a.external_id AS pran
         FROM ledger_events le
@@ -1915,35 +1923,43 @@ def _validate_committed_nps(
             return {}
         return parsed if isinstance(parsed, dict) else {}
 
+    # A subset can balance by itself. Check actual inserts and reversals, not
+    # just conflict answers: deduplication can still suppress an answered row.
+    partial = (
+        "Import refused: an NPS scheme change cannot be split. Keep the whole change "
+        "together. Skip it or replace all its rows (both rows for a pair). Nothing was saved."
+    )
     touched_changes: set[str] = set()
-    for r in rows:
-        if int(r["id"]) not in inserted:
-            continue
-        detail = _detail(r["detail"])
-        if detail.get("nps_scheme_change"):
-            cid = str(detail.get("change_id") or "").strip()
-            if cid:
-                touched_changes.add(cid)
+    skipped_changes: set[str] = set()
+    for diff in preview.diff_events:
+        if cid := nps_change_id(diff.event.detail):
+            target = touched_changes if diff.row_index in inserted_event_ids else skipped_changes
+            target.add(cid)
+    # Undo replays saved decisions. Older releases allowed correcting just
+    # one side of a pair; validate the resulting group, not the old decision.
+    if not replaying and touched_changes & skipped_changes:
+        raise IngestionError(partial)
+    replaced_changes: set[str] = set()
     if replaced_ids:
         marks = ",".join("?" for _ in replaced_ids)
         for r in conn.execute(
             f"SELECT detail FROM ledger_events WHERE id IN ({marks})",
             tuple(sorted(replaced_ids)),
         ):
-            detail = _detail(r["detail"])
-            if detail.get("nps_scheme_change"):
-                cid = str(detail.get("change_id") or "").strip()
-                if cid:
-                    touched_changes.add(cid)
-    if not touched_changes and not inserted:
+            if cid := nps_change_id(_detail(r["detail"])):
+                replaced_changes.add(cid)
+    if not replaced_changes and not inserted:
         return
 
     mapped = []
     for r in rows:
         detail = _detail(r["detail"])
-        cid = str(detail.get("change_id") or "").strip()
-        if int(r["id"]) not in inserted and cid not in touched_changes:
-            continue
+        cid = nps_change_id(detail)
+        if int(r["id"]) not in inserted:
+            if not replaying and cid in replaced_changes:
+                raise IngestionError(partial)
+            if cid not in touched_changes and cid not in replaced_changes:
+                continue
         tier = None
         try:
             meta = json.loads(r["instrument_metadata"] or "{}")
@@ -1961,6 +1977,7 @@ def _validate_committed_nps(
                 "fees": r["fees"],
                 "trade_date": r["trade_date"],
                 "detail": r["detail"],
+                "import_file_id": r["import_file_id"],
                 "account_id": r["account_id"],
                 "instrument_id": r["instrument_id"],
                 "owner_pan": r["owner_pan"],
@@ -1972,7 +1989,7 @@ def _validate_committed_nps(
             }
         )
     try:
-        validate_nps_scheme_change_events(mapped)
+        validate_nps_scheme_change_events(mapped, require_single_file=not replaying)
     except ValueError as exc:
         message = str(exc)
         if "scheme change" in message.lower():

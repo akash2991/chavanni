@@ -1494,6 +1494,7 @@ def _validate_archive_nps(tables: dict[str, list[dict[str, Any]]]) -> None:
                 "fees": row["fees"],
                 "trade_date": row["trade_date"],
                 "detail": row["detail"],
+                "import_file_id": row.get("import_file_id"),
                 "account_id": aid,
                 "instrument_id": iid,
                 "owner_pan": acc_owner.get(aid),
