@@ -100,6 +100,10 @@
   @media (max-width: 767px) {
     .cv-ledger-table .num:not(.hidden):has(+ .hidden) { @apply pe-inset; }
   }
+  /* The NPS table hides them by its own width, which is narrow beside the details panel too. */
+  @container (max-width: 991px) {
+    .cv-ledger-table .num:not(.hidden):has(+ .hidden) { @apply pe-inset; }
+  }
   /* Nine columns beside the side rail: on a laptop, XIRR must fit without scrolling. */
   @media (max-width: 1439px) {
     .cv-ledger-table.cv-positions-table :is(th, td) { padding-inline: 7px 0; }
