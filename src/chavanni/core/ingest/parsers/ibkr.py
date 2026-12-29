@@ -49,7 +49,6 @@ NAME = "ibkr"
 IBKR_ACTIVITY_CSV = "ibkr_activity_csv"
 PARSER_VERSION = "ibkr-activity-csv-v1"
 IBKR_ACCOUNT_KIND = "broker"
-IBKR_SOURCE_KINDS = frozenset({IBKR_ACTIVITY_CSV})
 
 _MAX_BYTES = 5 * 1024 * 1024
 _ZERO = Decimal("0")
