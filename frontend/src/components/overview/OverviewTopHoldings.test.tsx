@@ -48,7 +48,7 @@ describe("OverviewTopHoldings unified Cashflows card", () => {
     );
 
     expect(screen.getByRole("heading", { name: "Cashflows" })).toBeTruthy();
-    expect(screen.getByText(/excludes unplaced items/)).toBeTruthy();
+    expect(screen.getByText(/excludes unplaced or unclear items/)).toBeTruthy();
     expect(screen.getByText(/exchange rate is missing/)).toBeTruthy();
     expect(screen.queryByText(/could not be matched between family members/)).toBeNull();
     expect(screen.getByText(/unknown purchase date/)).toBeTruthy();
@@ -87,7 +87,7 @@ describe("OverviewTopHoldings unified Cashflows card", () => {
     expect(screen.getByText("FY 2020-21")).toBeTruthy();
   });
 
-  it("hides 5Y/All when <=5 FYs and shows emptyMessage when annual_cashflows is empty", () => {
+  it("hides 5Y/All when <=5 FYs, omits ₹0 subtitle, and shows emptyMessage when annual_cashflows is empty", () => {
     render(
       <OverviewTopHoldings
         data={makeData({ annual_cashflows: [], cashflow_notes: [] })}
@@ -99,6 +99,21 @@ describe("OverviewTopHoldings unified Cashflows card", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "By FY" }));
     expect(screen.queryByRole("button", { name: "5Y" })).toBeNull();
+    expect(screen.queryByText(/All-time net flow/)).toBeNull();
     expect(screen.getByText("No financial-year cashflows recorded yet.")).toBeTruthy();
+  });
+
+  it("qualifies subtitle when a period is unclear even with no scope-level notes", () => {
+    render(
+      <OverviewTopHoldings
+        data={makeData({ cashflow_notes: [] })}
+        privacy={false}
+        themeKey="passbook"
+        onNavigate={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "By FY" }));
+    expect(screen.getByText(/excludes unclear items/)).toBeTruthy();
   });
 });

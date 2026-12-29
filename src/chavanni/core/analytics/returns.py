@@ -1459,10 +1459,9 @@ def own_moves_with_uncounted_money(ledger: Ledger, cutoff: date) -> frozenset[in
     units, _sources = _units_with_counted_money(ledger, cutoff)
     quantities = {ev.id: abs(ev.quantity) for ev in ledger.events}
     return frozenset(
-        eid
+        mv.in_event_id
         for mv in moves
         if units[mv.out_event_id] < quantities.get(mv.out_event_id, ZERO)
-        for eid in (mv.out_event_id, mv.in_event_id)
     )
 
 

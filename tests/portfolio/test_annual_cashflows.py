@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from chavanni.core.analytics.overview import compute_overview
 from chavanni.core.db.connect import write_tx
 from chavanni.core.ledger.engine import load_ledger
+from chavanni.core.ledger.settlement import DEPOSITORY_TXN_KEY
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 from tests.support.app import fresh_db
@@ -218,7 +219,7 @@ def test_annual_cashflows_marks_unclear_fys_and_surfaces_scope_notes(tmp_path: P
                 ref="kc1",
                 detail={"acquired_known": True, "cost_known": False},
             )
-            # FY 2023-24: unvalued TRANSFER_OUT (zero amount) + unpriced market sale
+            # FY 2023-24: unvalued TRANSFER_OUT (zero amount)
             _add_ev(
                 conn,
                 event_type="TRANSFER_OUT",
@@ -230,17 +231,18 @@ def test_annual_cashflows_marks_unclear_fys_and_surfaces_scope_notes(tmp_path: P
                 amount="0",
                 ref="to1",
             )
+            # FY 2024-25: unpriced market sale (non-zero amount so only is_market_sale triggers)
             _add_ev(
                 conn,
                 event_type="TRANSFER_OUT",
                 account_id=acc_a,
                 instrument_id=eq_out,
-                trade_date="2023-09-10",
+                trade_date="2024-09-10",
                 quantity="-2",
                 price="0",
-                amount="0",
+                amount="500",
                 ref="ms1",
-                detail={"depository_txn": True, "narration": "BY MARKET SALE ON NSE"},
+                detail={DEPOSITORY_TXN_KEY: True, "narration": "BY MARKET SALE ON NSE"},
             )
             # FY 2019-20: missing FX rate (before bundled rates start in 2020)
             _add_ev(
@@ -323,6 +325,8 @@ def test_annual_cashflows_marks_unclear_fys_and_surfaces_scope_notes(tmp_path: P
         assert "no known cost" in (by_fy["2022-23"].note or "")
         assert by_fy["2023-24"].unclear is True
         assert "no known value" in (by_fy["2023-24"].note or "")
+        assert by_fy["2024-25"].unclear is True
+        assert "no known value" in (by_fy["2024-25"].note or "")
         assert by_fy["2025-26"].unclear is True
         assert "family members" in (by_fy["2025-26"].note or "")
         # Unknown purchase-date lot must NOT blame FY 2026-27; it surfaces in cashflow_notes instead.

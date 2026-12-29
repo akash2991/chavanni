@@ -197,6 +197,8 @@ export function buildMonthlyCashflowOption(
   return (tokens: ChartTokens) => ({
     tooltip: {
       trigger: "axis" as const,
+      confine: true,
+      extraCssText: "white-space: normal; max-width: 280px;",
       backgroundColor: tokens.surfaceRaised,
       borderColor: tokens.rule,
       textStyle: { color: tokens.ink, fontSize: 12 },
@@ -288,6 +290,8 @@ export function buildAnnualCashflowOption(
   return (tokens: ChartTokens) => ({
     tooltip: {
       trigger: "axis" as const,
+      confine: true,
+      extraCssText: "white-space: normal; max-width: 280px;",
       backgroundColor: tokens.surfaceRaised,
       borderColor: tokens.rule,
       textStyle: { color: tokens.ink, fontSize: 12 },

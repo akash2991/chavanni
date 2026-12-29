@@ -76,15 +76,22 @@ export const OverviewTopHoldings: React.FC<{
         note: m.note || "Some amounts in this month could not be determined.",
       }));
   }, [cashflowView, annualCfs, monthlyCfs]);
-  const hasScopeCaveat = cashflowNotes.length > 0;
+  const subtitleCaveat =
+    cashflowNotes.length > 0 && unclearPeriods.length > 0
+      ? " (excludes unplaced or unclear items)"
+      : cashflowNotes.length > 0
+        ? " (excludes unplaced items)"
+        : unclearPeriods.length > 0
+          ? " (excludes unclear items)"
+          : "";
   const cashflowSubtitle =
     cashflowView === "fy"
-      ? `All-time net flow: ${fmtCompactInr(netAllTimeInflow, privacy)}${
-          hasScopeCaveat ? " (excludes unplaced items)" : ""
-        }`
-      : `Net 12M flow: ${fmtCompactInr(net12mInflow, privacy)}${
-          hasScopeCaveat ? " (excludes unplaced items)" : ""
-        }`;
+      ? annualCfs.length === 0
+        ? undefined
+        : `All-time net flow: ${fmtCompactInr(netAllTimeInflow, privacy)}${subtitleCaveat}`
+      : monthlyCfs.length === 0
+        ? undefined
+        : `Net 12M flow: ${fmtCompactInr(net12mInflow, privacy)}${subtitleCaveat}`;
   const cashflowTableHeaders =
     cashflowView === "fy"
       ? ["Financial Year", "Inflows (₹)", "Outflows (₹)", "Net (₹)"]
