@@ -2,7 +2,7 @@ import React from "react";
 import type { components } from "../../api/schema";
 import { QualityBadge } from "../common/QualityBadge";
 import { Money } from "../money/Money";
-import { chartSwatches } from "../../lib/overview";
+import { chartSwatches, fmtCompactInr } from "../../lib/overview";
 import { Card } from "../ui";
 
 type OverviewResponse = components["schemas"]["OverviewResponse"];
@@ -26,7 +26,30 @@ export const OverviewAllocationTable: React.FC<{
                   </tr>
                 </thead>
                 <tbody>
-                  {data.allocation_rows.map((row, idx) => (
+                  {data.allocation_rows.map((row, idx) => {
+                    const hasUnknownCost = row.cost_unknown_count > 0;
+                    const unknownVal =
+                      row.cost_unknown_value !== null && row.cost_unknown_value !== undefined
+                        ? fmtCompactInr(Number(row.cost_unknown_value), privacy)
+                        : null;
+                    const reasons = row.quality?.reasons ?? [];
+                    const isFdSnapshotOnly =
+                      reasons.some((r) => r.code === "fd_snapshot_only") &&
+                      !reasons.some(
+                        (r) =>
+                          r.code === "cost_unknown" ||
+                          r.code === "provident_invested_unknown"
+                      );
+                    const excludedNote = hasUnknownCost
+                      ? unknownVal
+                        ? isFdSnapshotOnly
+                          ? `Leaves out ${unknownVal} of FD snapshot balance from invested and gain`
+                          : `Leaves out ${unknownVal} with unknown cost from invested and gain`
+                        : `${row.cost_unknown_count} ${
+                            row.cost_unknown_count === 1 ? "holding" : "holdings"
+                          } left out of invested and gain`
+                      : null;
+                    return (
                     <tr key={row.label}>
                       <td className="font-semibold">
                         <span className="inline-flex items-center gap-2">
@@ -43,6 +66,11 @@ export const OverviewAllocationTable: React.FC<{
                             compact
                           />
                         </div>
+                        {excludedNote && (
+                          <div className="pl-4 text-xs font-normal text-ink-muted">
+                            {excludedNote}
+                          </div>
+                        )}
                       </td>
                       <td className="num hidden md:table-cell">
                         <span className="inline-flex items-center justify-end gap-1 flex-wrap">
@@ -64,6 +92,11 @@ export const OverviewAllocationTable: React.FC<{
                             showArrow
                             pct={row.unrealized_gain_pct}
                           />
+                          {hasUnknownCost && row.unrealized_gain !== null && (
+                            <div className="text-2xs font-normal text-ink-muted">
+                              Costed holdings only
+                            </div>
+                          )}
                         </div>
                       </td>
                       <td className="num hidden md:table-cell">{row.pct !== null ? `${row.pct}%` : "—"}</td>
@@ -76,9 +109,15 @@ export const OverviewAllocationTable: React.FC<{
                           pct={row.unrealized_gain_pct}
                           inColumn
                         />
+                        {hasUnknownCost && row.unrealized_gain !== null && (
+                          <div className="text-2xs font-normal text-ink-muted">
+                            Costed holdings only
+                          </div>
+                        )}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
                 <tfoot>
                   <tr>
