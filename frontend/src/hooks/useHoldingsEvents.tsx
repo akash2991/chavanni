@@ -10,6 +10,7 @@ import {
   hidesEventUnitsAndPrice,
   showsEventAmount,
 } from "../lib/holdingsPanel";
+import { selectionDeleteExpansion } from "../lib/eventSelection";
 import { QualityBadge } from "../components/common/QualityBadge";
 import { Money } from "../components/money/Money";
 import { accountNameWithOwner } from "../lib/pan";
@@ -61,6 +62,8 @@ export function useHoldingsEvents({
   });
   const [confirmDeleteEvId, setConfirmDeleteEvId] = useState<number | null>(null);
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [bulkEditOpen, setBulkEditOpen] = useState(false);
+  const [bulkUndo, setBulkUndo] = useState<{ token: string; message: string } | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
   const [actionErr, setActionErr] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
@@ -90,6 +93,8 @@ export function useHoldingsEvents({
     setActionErr(null);
     setConfirmDeleteEvId(null);
     setConfirmBulkDelete(false);
+    setBulkEditOpen(false);
+    setBulkUndo(null);
   }, [subTab]);
 
   // A different PAN/bucket has different events: clear selections, drafts and confirmations so
@@ -103,42 +108,27 @@ export function useHoldingsEvents({
     setActionMsg(null);
     setConfirmDeleteEvId(null);
     setConfirmBulkDelete(false);
+    setBulkEditOpen(false);
+    setBulkUndo(null);
   }, [scopeKey]);
 
-  const selectedHasSchemeChange = useMemo(
-    () => events.some((e) => selectedEventIds.has(e.id) && e.nps_scheme_change),
-    [events, selectedEventIds]
-  );
-
-  const selectedLinkedCoverCount = useMemo(() => {
-    const coverIds = new Set<number>();
-    for (const e of events) {
-      if (!selectedEventIds.has(e.id) || e.event_type !== "RSU_VEST" || !e.rsu_vest_key) continue;
-      const key = e.rsu_vest_key;
-      const pan = e.owner_pan ?? "";
-      const hasSurvivingVest = events.some(
-        (other) =>
-          !selectedEventIds.has(other.id) &&
-          other.event_type === "RSU_VEST" &&
-          other.instrument_id === e.instrument_id &&
-          (other.owner_pan ?? "") === pan &&
-          other.rsu_vest_key === key
-      );
-      if (hasSurvivingVest) continue;
-      for (const other of events) {
-        if (
-          !selectedEventIds.has(other.id) &&
-          other.event_type === "SELL" &&
-          other.instrument_id === e.instrument_id &&
-          (other.owner_pan ?? "") === pan &&
-          other.linked_vest_key === key
-        ) {
-          coverIds.add(other.id);
-        }
+  // Drop IDs that vanished after a single edit or expanded delete (e.g. linked cover sales).
+  useEffect(() => {
+    const liveIds = new Set(events.map((e) => e.id));
+    setSelectedEventIds((prev) => {
+      if (prev.size === 0) return prev;
+      let changed = false;
+      const next = new Set<number>();
+      for (const id of prev) {
+        if (liveIds.has(id)) next.add(id);
+        else changed = true;
       }
-    }
-    return coverIds.size;
-  }, [events, selectedEventIds]);
+      return changed ? next : prev;
+    });
+  }, [events]);
+
+  const { hasSchemeChange: selectedHasSchemeChange, linkedCoverCount: selectedLinkedCoverCount } =
+    useMemo(() => selectionDeleteExpansion(events, selectedEventIds), [events, selectedEventIds]);
 
   const filteredEvents = useMemo(() => {
     if (evFilter === "all") return events;
@@ -337,6 +327,7 @@ export function useHoldingsEvents({
                   setConfirmDeleteEvId(null);
                   setActionErr(null);
                   setActionMsg(null);
+                  setBulkUndo(null);
                   setEditShortfall(null);
                   setDeleteShortfall(null);
                   setEditingEv(ev);
@@ -354,6 +345,7 @@ export function useHoldingsEvents({
                   setEditingEv(null);
                   setActionErr(null);
                   setActionMsg(null);
+                  setBulkUndo(null);
                   setConfirmDeleteEvId(ev.id);
                 }}
                 className="p-1 rounded-item border border-rule text-ink-muted hover:text-loss hover:border-loss"
@@ -390,6 +382,10 @@ export function useHoldingsEvents({
     setConfirmDeleteEvId,
     confirmBulkDelete,
     setConfirmBulkDelete,
+    bulkEditOpen,
+    setBulkEditOpen,
+    bulkUndo,
+    setBulkUndo,
     actionBusy,
     setActionBusy,
     actionErr,
