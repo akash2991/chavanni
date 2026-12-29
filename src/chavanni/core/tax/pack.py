@@ -710,13 +710,14 @@ def _status_line(complete: bool, missing_count: int) -> str:
     return f"# Status: Incomplete — {missing_count} {noun} missing"
 
 
-_COMMENT_FORMULA_CELL_RE = re.compile(r'(,\s*"*\s*)(?=[=+\-@])')
-
-
 def _safe_csv_comment(comment: str) -> str:
-    """Single-line, PAN-masked CSV comment that cannot split on commas into a formula cell."""
+    """Single-line, PAN-masked CSV comment safe against quote absorption and formula cells."""
     single_line = " ".join(mask_pans_in_text(comment).split())
-    return _COMMENT_FORMULA_CELL_RE.sub(r"\1'", single_line)
+    # Double quotes in an unquoted `#` comment line put CSV parsers into quoted-field mode
+    # (absorbing later `#` lines or hiding formula prefixes); replace them and guard each
+    # comma-separated segment with `_csv_safe`.
+    parts = single_line.replace('"', "'").split(",")
+    return ",".join([parts[0], *(_csv_safe(part) for part in parts[1:])])
 
 
 def _csv_text(
