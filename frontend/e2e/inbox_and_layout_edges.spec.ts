@@ -55,6 +55,11 @@ test("at 390px every holding gain stays inside its card", async ({ page }) => {
     });
     expect(result.offenders, JSON.stringify(result)).toEqual([]);
   }
+  const npsHidden = await page
+    .getByRole("region", { name: "NPS holdings" })
+    .locator("table")
+    .evaluate((el) => el.parentElement!.scrollWidth - el.parentElement!.clientWidth);
+  expect(npsHidden).toBeLessThanOrEqual(1);
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth
   );
@@ -394,20 +399,19 @@ test("on a phone the sign-in theme menu stays on screen, with light and dark in 
 test("at 390px the sector chart's percentages don't run into each other", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openApp(page, "/#overlap");
-  const card = page.locator("article, section, div").filter({ has: page.getByRole("heading", { name: "Look-through Sector Exposure" }) }).last();
-  const ticks = page.locator("svg text").filter({ hasText: /^\d+%$/ });
+  const chart = page.getByRole("img", { name: /company sector exposure/ });
+  const ticks = chart.locator("svg text").filter({ hasText: /^\d+%$/ });
   await expect(ticks.first()).toBeAttached();
-  await card.scrollIntoViewIfNeeded();
   const labels = await ticks.evaluateAll((nodes) =>
     nodes.map((node) => {
       const r = node.getBoundingClientRect();
-      return { text: node.textContent, svg: Array.from(document.querySelectorAll("svg")).indexOf(node.closest("svg")!), left: r.left, right: r.right };
+      return { text: node.textContent, left: r.left, right: r.right };
     })
   );
   expect(labels.length).toBeGreaterThan(2);
   const touching = labels.filter((a, i) => {
     const next = labels[i + 1];
-    return next && next.svg === a.svg && next.left - a.right < 4;
+    return next && next.left - a.right < 4;
   });
   expect(touching, JSON.stringify(labels)).toEqual([]);
 });
@@ -442,6 +446,7 @@ test("on a laptop Holdings and NPS show every column without scrolling, in every
     await expect.poll(() => hidden(npsTable), { message: `${theme.name} NPS beside the panel` }).toBeLessThanOrEqual(1);
     await expect(npsTable.getByText(/^Gain/).filter({ visible: true }).first()).toBeVisible();
     await expect(npsTable.getByText(/^XIRR/).filter({ visible: true }).first()).toBeVisible();
+    await expect(npsTable.getByText(/\d{4}-\d{2}-\d{2}/).filter({ visible: true }).first()).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(panel).toHaveCount(0);
   }

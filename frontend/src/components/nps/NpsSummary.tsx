@@ -128,7 +128,8 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
                       Cost{" "}
                       <Money value={h.cost_basis} privacy={privacy} decimals={2} />
                       {" · "}NAV{" "}
-                      <Money value={h.latest_price} privacy={privacy} decimals={4} />
+                      <Money value={h.latest_price} privacy={privacy} decimals={4} />{" "}
+                      {h.price_date && <span className="whitespace-nowrap">({h.price_date})</span>}
                     </div>
                     <div>
                       XIRR{" "}
@@ -167,8 +168,8 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
                 </td>
                 <td className="num font-semibold whitespace-nowrap">
                   <Money value={h.market_value} privacy={privacy} decimals={2} />
-                  <div className="@min-[992px]:hidden mt-0.5 text-xs font-normal">
-                    <span className="text-ink-muted">Gain </span>
+                  <div className="@min-[992px]:hidden mt-0.5 flex flex-wrap justify-end gap-x-1 text-xs font-normal">
+                    <span className="text-ink-muted">Gain</span>
                     <Money
                       value={h.unrealized_gain}
                       privacy={privacy}
@@ -176,6 +177,7 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
                       showArrow
                       pct={h.unrealized_gain_pct}
                       wrapPct
+                      className="justify-end"
                       decimals={2}
                     />
                   </div>
