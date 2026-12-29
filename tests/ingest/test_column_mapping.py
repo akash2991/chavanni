@@ -891,6 +891,8 @@ def test_same_transaction_id_on_differing_rows_keeps_both_and_names_them(
     [
         pytest.param("Order ID", "ORD-1", id="order-id"),
         pytest.param("Exch Ord No", "ORD-1", id="short-order-heading"),
+        pytest.param("Trade Order No", "ORD-1", id="trade-order-heading"),
+        pytest.param("Reference No", "BATCH17", id="reference"),
         pytest.param("Trade ID", "1.3E+15", id="rounded"),
         pytest.param("Trade ID", "13E14", id="rounded-other-form"),
     ],
@@ -898,7 +900,7 @@ def test_same_transaction_id_on_differing_rows_keeps_both_and_names_them(
 def test_equal_rows_whose_id_does_not_prove_a_repeat_are_kept_and_named(
     tmp_path: Path, heading: str, txn_id: str
 ) -> None:
-    """An order can be filled in equal parts, and a spreadsheet can round two IDs to one."""
+    """Equal fills can share an order or reference, and a spreadsheet can round two IDs to one."""
     _cfg, conn = setup(tmp_path)
     add_instrument(conn, kind="equity", isin=REL, ticker="MADEUP", name="Made Up Ltd")
     row = f"2026-04-10,{REL},Buy,10,100,{txn_id}\n"

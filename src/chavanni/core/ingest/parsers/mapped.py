@@ -174,9 +174,12 @@ def _may_be_rounded_id(txn_id: str, file_kind: str) -> bool:
     )
 
 
-def _is_order_heading(heading: str) -> bool:
-    # Also "Exch Ord No" and "OrdNo".
-    return any(word.startswith("ord") or "order" in word for word in _unicode_words(heading))
+def _heading_names_a_trade(heading: str) -> bool:
+    """Whether an ID column identifies one trade, unlike "Exch Ord No" or "Reference No"."""
+    words = _unicode_words(heading)
+    return any(word.startswith(("trade", "txn", "transaction")) for word in words) and not any(
+        word.startswith("ord") or "order" in word for word in words
+    )
 
 
 def _shared_id_warning(heading: str, groups: list[list[int]]) -> str:
@@ -1723,8 +1726,8 @@ def _evaluate(
     events: list[ParsedEvent] = []
     sample_rows: list[dict[str, Any]] = []
     seen_occ: dict[tuple[str, str], int] = defaultdict(int)
-    # An order can be filled in equal parts, so its ID can't show that a row is a repeat.
-    id_is_an_order = txn_col is not None and _is_order_heading(columns[txn_col])
+    # Equal fills can share an order or batch reference, so only a trade's own ID shows a repeat.
+    id_names_a_trade = txn_col is not None and _heading_names_a_trade(columns[txn_col])
     rows_by_id: dict[tuple[object, ...], list[int]] = defaultdict(list)
     seen_rows: set[tuple[str, ...]] = set()
     can_finalize = not basis_error and (not basis_needed or amount_basis is not None)
@@ -1892,10 +1895,10 @@ def _evaluate(
             if txn_col is not None and _is_usable_id(rec["txn_id"]):
                 # Every cell is compared, not only the mapped ones: separate trades may differ
                 # only in a time or exchange column left unmapped. A cut cell can hide that.
-                if not (
-                    id_is_an_order
-                    or row_number in rows_with_cuts
-                    or _may_be_rounded_id(rec["txn_id"], table.kind)
+                if (
+                    id_names_a_trade
+                    and row_number not in rows_with_cuts
+                    and not _may_be_rounded_id(rec["txn_id"], table.kind)
                 ):
                     cells = tuple(
                         _cell(row, idx) for idx in range(max(len(columns), len(row.cells)))
