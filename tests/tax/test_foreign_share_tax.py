@@ -601,6 +601,41 @@ def test_pack_surfaces_espp_below_price_paid_employer_value_warning(book: Book) 
     assert "check employer value" in summary_html
 
 
+def test_pack_espp_warning_does_not_inject_formula_cells_from_instrument_name(book: Book) -> None:
+    inst = book.share("Alpha,=1+1,Beta", company=None)
+    detail = {
+        "plan_type": "ESPP",
+        "purchase_date_fmv": "100",
+        "purchase_price": "85",
+        "employer_tax_inr_per_share": "1293",
+    }
+    book.add(inst, "BUY", "2025-02-20", "10", "85", detail=detail)
+    book.add(inst, "SELL", "2026-11-16", "10", "500")
+    book.resident()
+    [row] = book.gains().rows
+    assert row.foreign is not None and row.foreign.warning is not None
+    warning = row.foreign.warning
+
+    pack = book.pack()
+    with zipfile.ZipFile(io.BytesIO(pack.zip_bytes)) as zf:
+        foreign_csv = zf.read("foreign_sales.csv").decode("utf-8")
+        cap_csv = zf.read("capital_gains.csv").decode("utf-8")
+
+    for name, text in (("foreign_sales.csv", foreign_csv), ("capital_gains.csv", cap_csv)):
+        for csv_row in csv.reader(io.StringIO(text)):
+            for cell in csv_row:
+                stripped = cell.lstrip()
+                assert not stripped.startswith(("=", "+", "@")), (name, csv_row)
+            if csv_row and csv_row[0].startswith("#"):
+                for cell in csv_row:
+                    assert not cell.lstrip().startswith(("=", "+", "-", "@")), (name, csv_row)
+
+    sale_rows = [r for r in _csv_rows(pack, "foreign_sales.csv") if r["Row Type"] == "sale"]
+    assert sale_rows[0]["Instrument"] == "Alpha,=1+1,Beta"
+    assert warning in sale_rows[0]["Note"]
+    assert any(warning in line for line in foreign_csv.splitlines() if line.startswith("# "))
+
+
 def test_employers_value_needs_no_rate_unless_there_are_fees(book: Book) -> None:
     """The lot is older than every bundled rate, so any use of a rate would leave it out."""
     detail = {"rsu_vest_key": "v1", "vested_shares": "10", "employer_tax_inr_per_share": "3000"}

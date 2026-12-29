@@ -1637,9 +1637,11 @@ def _build_foreign_sales_csv(gains: GainsReport, complete: bool, missing_count: 
             total[other_at + 1] = term
             total[header.index("Evidence")] = "Not verified"
             rows.append(total)
+    # Omit free-text instrument names from unquoted CSV comment lines so commas cannot split
+    # into formula cells when opened in a spreadsheet; each row's CSV-safe cells carry the name.
     warning_comments = list(
         dict.fromkeys(
-            f"Warning ({r.instrument_name} sold on {r.sell_date.isoformat()}): {r.foreign.warning}"
+            f"Warning (sell event {r.sell_event_id} on {r.sell_date.isoformat()}): {r.foreign.warning}"
             for r in gains.rows
             if r.foreign is not None and r.foreign.warning
         )
