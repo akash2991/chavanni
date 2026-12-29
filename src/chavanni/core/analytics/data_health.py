@@ -91,10 +91,10 @@ from chavanni.core.ledger.quality import (
 )
 from chavanni.core.ledger.reported_sales import missing_reported_sales, vest_requests
 from chavanni.core.ledger.settlement import find_possible_double_counts
-from chavanni.core.log_redaction import redact_text
+from chavanni.core.log_redaction import mask_member_label_for_display, redact_text
 from chavanni.core.pans import pan_id_for as _pan_id_for
 from chavanni.core.rsu import WHERE_SCHWAB_VESTS_ARE
-from chavanni.core.secrets import mask_pan, master_key_path
+from chavanni.core.secrets import mask_pan_display, master_key_path
 from chavanni.core.settings import (
     effective_staleness_days,
     get_app_settings,
@@ -1684,6 +1684,19 @@ def _etrade_companion_file_items(
     return items
 
 
+def _pan_scope_label(ledger: Ledger, pan: str) -> str:
+    """Format one person's scope with member label alongside masked PAN (`Label · ••••••XXXX`)."""
+    masked = mask_pan_display(pan)
+    info = ledger.pans.get(pan)
+    raw_label = info.label if info and info.label else ""
+    label = mask_member_label_for_display(raw_label, known_pans=ledger.pans.keys())
+    if not label or label == masked:
+        return masked
+    if masked in label:
+        return label
+    return f"{label} · {masked}"
+
+
 def build_data_health(
     ledger: Ledger,
     conn: sqlite3.Connection,
@@ -1707,7 +1720,7 @@ def build_data_health(
     if pan_id is None and pan:
         info = ledger.pans.get(pan)
         pan_id = info.pan_id if info and info.pan_id else None
-    scope = mask_pan(pan) if pan else family_scope
+    scope = _pan_scope_label(ledger, pan) if pan else family_scope
 
     rep = replay if replay is not None else replay_lots(ledger)
     holdings = compute_holdings(ledger, rep, pan=pan, bucket=bucket)

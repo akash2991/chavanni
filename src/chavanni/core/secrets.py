@@ -197,6 +197,16 @@ def mask_pan(pan: str | None) -> str:
     return f"******{cleaned[-4:]}"
 
 
+def mask_pan_display(pan: str | None) -> str:
+    """Mask PAN for UI copy using the design-language convention (`••••••XXXX`)."""
+    if not pan:
+        return "••••"
+    cleaned = pan.strip().upper()
+    if len(cleaned) <= 4:
+        return "••••"
+    return f"••••••{cleaned[-4:]}"
+
+
 def mask_pran(pran: str | None) -> str:
     """Mask a PRAN (or other personal account number) the same way as a PAN: `******XXXX`."""
     if not pran:

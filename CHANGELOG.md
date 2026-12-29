@@ -57,6 +57,9 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **E\*TRADE imports:** universal CSV and `statement-v1` rows for `E*TRADE` / `STOCK-PLAN` now reuse the existing `broker` account instead of creating a duplicate `demat` account, by [Jatin Rungta](https://github.com/urdarinda) (#523).
 - **Schedule 112A CSV:** the standalone download now masks PANs in share names and rounds amounts to paise (`ROUND_HALF_UP`) the same way as the tax pack (#550).
 - **Tax pack ESPP warning:** when an ESPP employer value is below the price paid, the warning shown on **Tax** now also appears in `foreign_sales.csv`, `capital_gains.csv`, and `summary.html` (#551).
+- **Secret and sign-in validation errors:** HTTP 422 responses no longer echo submitted values or validation context, keeping secrets, recovery keys, sign-in codes, and passphrases out of error replies (#552).
+- **Phone webhook URL validation:** saving a custom or `ntfy` webhook now rejects disallowed literal IP targets (such as cloud metadata addresses, or local IPs when **Allow local address** is off) immediately instead of storing them (#552).
+- **Consistent masked PAN display:** **Quality** now shows the household member's label alongside a six-bullet masked PAN (`••••••XXXX`), matching **Summary** margin notes and the rest of the app (#553).
 - **Settings:** saving, pausing or running one job in **Sync & Backups** no longer throws away the other schedules and day limits you've changed but not saved, by [AjanRaj](https://github.com/ajanraj) (#534).
 - **Indian prices after a wrong split or bonus:** daily syncs no longer raise saved Yahoo closes when Yahoo Finance omits an earlier consolidation or shifts a split's date by a few days (#513).
 

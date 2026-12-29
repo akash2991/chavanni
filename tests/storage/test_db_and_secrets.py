@@ -12,7 +12,14 @@ from cryptography.exceptions import InvalidTag
 from chavanni.core.config import Config
 from chavanni.core.db.connect import SchemaVersionError, connect_rw, write_tx
 from chavanni.core.db.migrate import migrate
-from chavanni.core.secrets import SecretKeyError, get_secret, load_master_key, mask_pan, set_secret
+from chavanni.core.secrets import (
+    SecretKeyError,
+    get_secret,
+    load_master_key,
+    mask_pan,
+    mask_pan_display,
+    set_secret,
+)
 
 
 def test_ledger_events_append_only_triggers(tmp_path: Path) -> None:
@@ -103,3 +110,10 @@ def test_secrets_aes_gcm_and_0600_enforcement(tmp_path: Path) -> None:
 def test_mask_pan() -> None:
     assert mask_pan("ABCDE1234F") == "******234F"
     assert mask_pan(None) == "****"
+
+
+def test_mask_pan_display() -> None:
+    assert mask_pan_display("ABCDE1234F") == "••••••234F"
+    assert mask_pan_display("  abcde1234f  ") == "••••••234F"
+    assert mask_pan_display("1234") == "••••"
+    assert mask_pan_display(None) == "••••"

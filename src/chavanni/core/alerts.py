@@ -36,6 +36,7 @@ from chavanni.core.egress import (
     SafeHttpPolicy,
     parse_and_validate_egress_url,
     safe_request,
+    validate_literal_ip_target,
 )
 from chavanni.core.file_lock import lock_file, unlock_file
 from chavanni.core.log_redaction import (
@@ -512,9 +513,16 @@ def _encode_rfc2047_header(value: str) -> str:
         return f"=?utf-8?b?{b64}?="
 
 
-def _validate_egress_url_for_config(raw: str):
+def _validate_egress_url_for_config(
+    raw: str,
+    *,
+    allow_local_address: bool | None = None,
+):
     try:
-        return parse_and_validate_egress_url(raw)
+        validated = parse_and_validate_egress_url(raw)
+        if allow_local_address is not None:
+            validate_literal_ip_target(validated, allow_local_address=allow_local_address)
+        return validated
     except SafeEgressPolicyError as exc:
         raise AlertValidationError(exc.safe_message) from exc
 
@@ -1674,6 +1682,32 @@ def save_webhook_config(
                 allow_local = 0
             else:
                 allow_local = 1 if requested_local else 0
+
+        # Reject literal IP destinations that violate the effective egress policy on save
+        # (delivery-time DNS resolution + IP classification still run for hostnames).
+        if preset == "ntfy":
+            if enabled or destination_changed:
+                _validate_egress_url_for_config(
+                    new_cfg["server_url"], allow_local_address=bool(allow_local)
+                )
+        elif preset == "custom":
+            effective_custom_url: str | None = secret_updates.get(SECRET_CUSTOM_URL)
+            if (
+                effective_custom_url is None
+                and enabled
+                and SECRET_CUSTOM_URL in existing_secrets
+                and SECRET_CUSTOM_URL not in secret_deletes
+            ):
+                try:
+                    effective_custom_url = get_secret(conn, config, SECRET_CUSTOM_URL)
+                except (SecretKeyError, InvalidTag, ValueError) as exc:
+                    raise AlertValidationError(
+                        "Saved custom webhook URL could not be decrypted. Enter a new URL or disable the webhook."
+                    ) from exc
+            if effective_custom_url:
+                _validate_egress_url_for_config(
+                    effective_custom_url, allow_local_address=bool(allow_local)
+                )
 
         # Apply secret updates & deletes inside the same outer write_tx (nested savepoints).
         for k in secret_deletes:
