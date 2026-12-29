@@ -1026,7 +1026,17 @@ def _funded_nps_edges(
                 component[cid] = changes[cid]
                 for pool in changes[cid]:
                     stack.extend(by_pool[pool] - visited)
-        if not any(row.id in matches.credit_shares for rows in component.values() for row in rows.values()):
+        has_split = any(
+            row.id in matches.credit_shares
+            for rows in component.values()
+            for row in rows.values()
+        ) or any(
+            len(matches.out_to_ins[out_id]) > 1
+            for rows in component.values()
+            for pool in rows
+            for out_id in later.get(pool, ())
+        )
+        if not has_split:
             continue
         # Legacy pairs get a random ID on each read. Only their content can
         # decide which change gets the oldest purchase when both are funded.

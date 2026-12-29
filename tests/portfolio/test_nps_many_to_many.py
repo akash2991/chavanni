@@ -573,6 +573,35 @@ def test_pair_loop_can_draw_on_an_earlier_split_without_losing_cost(tmp_path: Pa
     }
 
 
+def test_pair_loop_with_later_settling_split_keeps_known_cost(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    client = _client(cfg)
+    _contribute(client, day="2025-01-01", qty="6", price="10")
+    text = (
+        CHANGE_HEADER
+        + _switch("first", {"E": -30, "A": 30})
+        + _switch("second", {"A": -10, "E": 10})
+        + _switch("split", {"E": -40})
+        + _switch("split", {"C": 30, "G": 10}, day="2025-02-02")
+    )
+    _csv_import(client, text, "delayed-split-and-pairs.csv")
+    assert {
+        h["ticker"]: (D(h["units"]), h["cost_basis"]) for h in _holdings(client).values()
+    } == {
+        SCHEMES["A"][0]: (2, "20.00"),
+        SCHEMES["C"][0]: (3, "30.00"),
+        SCHEMES["G"][0]: (1, "10.00"),
+    }
+    conn = connect_rw(cfg.db_path)
+    try:
+        ledger = load_ledger(conn)
+    finally:
+        conn.close()
+    rep = replay_lots(ledger)
+    assert not rep.unmatched_disposals
+    assert sum(lot.remaining_cost for lot in rep.open_lots if lot.cost_known) == 60
+
+
 @pytest.mark.parametrize("multiple_debits", [False, True])
 def test_legacy_change_corrected_in_another_file_survives_archive_and_undo(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, multiple_debits: bool,
