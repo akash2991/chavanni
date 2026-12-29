@@ -15,6 +15,7 @@ export function sourceKindLabel(kind: string): string {
   if (k === "etrade_cash_transactions") return "E*TRADE Cash Transactions";
   if (k === "schwab_awards_transactions") return "Schwab Equity Awards transactions";
   if (k === "schwab_brokerage") return "Schwab brokerage history";
+  if (k === "ibkr_activity_csv") return "Interactive Brokers Activity Statement";
   if (k === "manual") return "Entered by hand";
   if (k === "manual_edit") return "Edited by hand";
   if (k === "imported_ledger_export") return "Ledger archive";
