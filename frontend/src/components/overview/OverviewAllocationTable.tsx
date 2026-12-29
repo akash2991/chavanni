@@ -43,11 +43,11 @@ export const OverviewAllocationTable: React.FC<{
                     const excludedNote = hasUnknownCost
                       ? unknownVal
                         ? isFdSnapshotOnly
-                          ? `Leaves out ${unknownVal} of FD snapshot balance`
-                          : `Leaves out ${unknownVal} with unknown cost`
+                          ? `Leaves out ${unknownVal} of FD snapshot balance from invested and gain`
+                          : `Leaves out ${unknownVal} with unknown cost from invested and gain`
                         : `${row.cost_unknown_count} ${
                             row.cost_unknown_count === 1 ? "holding" : "holdings"
-                          } left out of cost and gain`
+                          } left out of invested and gain`
                       : null;
                     return (
                     <tr key={row.label}>
@@ -92,6 +92,11 @@ export const OverviewAllocationTable: React.FC<{
                             showArrow
                             pct={row.unrealized_gain_pct}
                           />
+                          {hasUnknownCost && row.unrealized_gain !== null && (
+                            <div className="text-2xs font-normal text-ink-muted">
+                              Costed holdings only
+                            </div>
+                          )}
                         </div>
                       </td>
                       <td className="num hidden md:table-cell">{row.pct !== null ? `${row.pct}%` : "—"}</td>

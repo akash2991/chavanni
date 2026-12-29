@@ -89,7 +89,11 @@ def classify_holding_asset_class(ledger: Ledger, holding: HoldingSummary) -> tup
     if is_government_bond_saved_as_share(kind, holding.isin):
         return ("debt", "isin")
     if kind == "equity":
-        return ("equity", "kind")
+        inst = ledger.instruments.get(holding.instrument_id)
+        if inst is not None and company_share_answer(inst.metadata) is False:
+            kind = "etf"
+        else:
+            return ("equity", "kind")
     if kind == "sgb":
         return ("gold", "kind")
     if kind in ("fixed_deposit", "epf", "ppf"):

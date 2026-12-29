@@ -429,10 +429,15 @@ describe("OverviewAllocationTable partial cost basis cues", () => {
 
     const { rerender } = render(<OverviewAllocationTable data={data} privacy={false} />);
     expect(screen.getAllByText("FD snapshot only").length).toBeGreaterThan(0);
-    expect(screen.getByText(/Leaves out ₹3\.14 L of FD snapshot balance/)).toBeTruthy();
-    expect(screen.getByText(/Costed holdings only/)).toBeTruthy();
+    expect(
+      screen.getByText(/Leaves out ₹3\.14 L of FD snapshot balance from invested and gain/)
+    ).toBeTruthy();
+    // Shown on both mobile and desktop unrealized-gain cells so partial 0% gain never looks complete.
+    expect(screen.getAllByText(/Costed holdings only/)).toHaveLength(2);
 
     rerender(<OverviewAllocationTable data={data} privacy={true} />);
-    expect(screen.getByText(/Leaves out ₹•••• of FD snapshot balance/)).toBeTruthy();
+    expect(
+      screen.getByText(/Leaves out ₹•••• of FD snapshot balance from invested and gain/)
+    ).toBeTruthy();
   });
 });

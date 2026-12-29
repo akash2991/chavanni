@@ -1557,22 +1557,22 @@ def _figure_note(
     # An estimated figure counts everything, so it has no "left out" sentence.
     if figure and figure in _FIGURE_LEFTOUT_SENTENCE and state in (INCOMPLETE, UNKNOWN):
         sentence = _FIGURE_LEFTOUT_SENTENCE[figure]
-        if (
-            figure == "allocation"
-            and reasons
-            and all(
-                r.code in {COST_UNKNOWN, PROVIDENT_INVESTED_UNKNOWN, FD_SNAPSHOT_ONLY}
-                or _REASON_SPECS[r.code].state == ESTIMATED
+        if figure == "allocation" and reasons:
+            cost_only_codes = {COST_UNKNOWN, PROVIDENT_INVESTED_UNKNOWN, FD_SNAPSHOT_ONLY}
+            has_cost_only = any(r.code in cost_only_codes for r in reasons)
+            has_valuation_exclusion = any(
+                r.code not in cost_only_codes and _REASON_SPECS[r.code].state != ESTIMATED
                 for r in reasons
             )
-            and any(
-                r.code in {COST_UNKNOWN, PROVIDENT_INVESTED_UNKNOWN, FD_SNAPSHOT_ONLY}
-                for r in reasons
-            )
-        ):
-            sentence = (
-                "Affected holdings count toward current value, and are left out of invested and gain."
-            )
+            if has_cost_only and not has_valuation_exclusion:
+                sentence = (
+                    "Affected holdings count toward current value, and are left out of invested and gain."
+                )
+            elif has_cost_only and has_valuation_exclusion:
+                sentence = (
+                    "Holdings with valuation issues follow net worth and are left out where unusable; "
+                    "priced holdings without cost count toward current value, and are left out of invested and gain."
+                )
         if figure in ("realized_gains", "tax_totals") and any(
             r.code == DEMAT_LINK_UNVERIFIED for r in reasons
         ):
