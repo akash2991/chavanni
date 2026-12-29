@@ -127,9 +127,9 @@ def _known_pran_pattern(prans: Iterable[object] | None = None) -> re.Pattern[str
     )
 
 
-def _mask(match: re.Match[str]) -> str:
+def _mask_with_prefix(match: re.Match[str], prefix: str) -> str:
     compact = re.sub(r"[ +-]", "", match.group(0))
-    return "******" + compact[-4:].upper()
+    return prefix + compact[-4:].upper()
 
 
 _HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
@@ -372,6 +372,16 @@ def _mask_spans(
     return "".join(parts)
 
 
+def _redact_pans_with_prefix(text: str, *, prefix: str) -> str:
+    return _mask_spans(
+        text,
+        _PAN_SHAPED,
+        lambda match: _mask_with_prefix(match, prefix),
+        need_decode=True,
+        allowed_decode_chars=_PAN_CHARS,
+    )
+
+
 def redact_pans(text: str) -> str:
     """Replace PAN-shaped substrings with `******` plus their last four characters.
 
@@ -379,9 +389,7 @@ def redact_pans(text: str) -> str:
     each full decoding round (up to four), so a PAN split by an escape (`ABCDE%31234F`) is caught
     too. Only the matched span is changed; the rest of the line keeps its original encoding.
     """
-    return _mask_spans(
-        text, _PAN_SHAPED, _mask, need_decode=True, allowed_decode_chars=_PAN_CHARS
-    )
+    return _redact_pans_with_prefix(text, prefix="******")
 
 
 _PAN_EXAMPLE = re.compile(
@@ -526,12 +534,13 @@ def masking_known_pans(pans: Iterable[str]) -> Iterator[None]:
 
 
 def _mask_pans_in_text(value: object, *, prefix: str) -> str:
-    text = unicodedata.normalize("NFKC", "" if value is None else str(value))
+    # Redact credentials before PAN matching so a token containing a known PAN is never split.
+    text = redact_secrets(unicodedata.normalize("NFKC", "" if value is None else str(value)))
     for pan in _KNOWN_PANS.get():
         spelled = r"[^A-Za-z0-9]{0,3}".join(pan)
         text = re.sub(spelled, prefix + pan[-4:].upper(), text, flags=re.IGNORECASE)
     text = _PAN_WORD.sub(lambda m: prefix + m.group(0)[-4:].upper(), text)
-    return redact_prans(redact_secrets(text))
+    return redact_prans(text)
 
 
 def mask_pans_in_text(value: object) -> str:
@@ -588,12 +597,14 @@ def mask_pans_in_label(value: object) -> str:
 def mask_member_label_for_display(
     value: object, *, known_pans: Iterable[str] = ()
 ) -> str:
-    """Mask PANs (including separator-formatted and glued forms), PRANs, and secrets in a
-    member label for UI display, using six bullets (`••••••XXXX`) for PANs."""
+    """Mask secrets, percent-encoded/separator-formatted/glued PANs, and PRANs in a member
+    label for UI display, using six bullets (`••••••XXXX`) for PANs."""
+    text = redact_secrets(unicodedata.normalize("NFKC", "" if value is None else str(value)))
+    text = _redact_pans_with_prefix(text, prefix="••••••")
     with masking_known_pans(known_pans):
-        text = _mask_pans_in_label(value, prefix="••••••")
+        text = _mask_pans_in_label(text, prefix="••••••")
     text = _PAN_COMPACT_RE.sub(lambda m: "••••••" + m.group(0)[-4:].upper(), text)
-    return redact_prans(redact_secrets(text)).strip()
+    return redact_prans(text).strip()
 
 
 def contains_pan_like(value: object) -> bool:

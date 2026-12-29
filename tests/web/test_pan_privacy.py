@@ -137,7 +137,10 @@ def test_risk_note_keys_and_links_use_the_opaque_id(tmp_path: Path) -> None:
     [
         ("FGHIJ.5678.K", "••••••678K"),
         ("FGHIJ 5678K", "••••••678K"),
+        ("FGHIJ%35678K", "••••••678K"),
+        ("FGHIJ%2535678K", "••••••678K"),
         ("Joint ABCDE-1234-F", "Joint ••••••234F"),
+        ("chv_xxFGHIJ5678Ksuffix99", "chv_***"),
     ],
 )
 def test_risk_notes_mask_separator_and_other_member_pans_in_labels(
@@ -160,6 +163,7 @@ def test_risk_notes_mask_separator_and_other_member_pans_in_labels(
     assert PRIMARY not in title
     assert SPOUSE not in title
     assert "ABCDE" not in title and "FGHIJ" not in title
+    assert "suffix99" not in title
     assert "******" not in title
 
 

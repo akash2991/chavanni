@@ -1590,10 +1590,13 @@ def test_staleness_precedence_maps_config_and_saved_settings(tmp_path: Path) -> 
         ("ABCDE1234F", "••••••234F"),
         ("ABCDE.1234.F", "••••••234F"),
         ("ABCDE 1234F", "••••••234F"),
+        ("ABCDE%31234F", "••••••234F"),
+        ("ABCDE%2531234F", "••••••234F"),
         ("Joint ABCDE1234F", "Joint ••••••234F"),
         ("Joint ABCDE.1234.F", "Joint ••••••234F"),
         ("Joint FGHIJ5678K", "Joint ••••••678K · ••••••234F"),
         ("Joint FGHIJ-5678-K", "Joint ••••••678K · ••••••234F"),
+        ("Token chv_xxABCDE1234Fsuffix99", "Token chv_*** · ••••••234F"),
     ],
 )
 def test_data_health_scope_formats_member_label_and_masked_pan(
@@ -1608,5 +1611,6 @@ def test_data_health_scope_formats_member_label_and_masked_pan(
     assert health["scope"] == expected
     assert pan not in health["scope"]
     assert other_pan not in health["scope"]
+    assert "suffix99" not in health["scope"]
     assert "******" not in health["scope"]
     conn.close()
