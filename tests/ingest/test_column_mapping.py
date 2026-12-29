@@ -15,7 +15,7 @@ import pytest
 
 from chavanni.cli.main import main as cli_main
 from chavanni.core.db.connect import connect_rw, write_tx
-from chavanni.core.ingest.models import IngestionError
+from chavanni.core.ingest.models import MAX_FIELD_CHARS, IngestionError
 from chavanni.core.ingest.parsers.mapped import (
     analyze_mapping,
     delete_saved_mapping,
@@ -831,6 +831,157 @@ def test_identical_trades_stay_two_and_transaction_id_dedups(tmp_path: Path) -> 
     assert holdings_units(conn, REL) == Decimal("20")
     again = preview_mapped(conn, raw, "same.csv", mapping)
     assert again.new_count == 0 and again.duplicate_count == 2
+    conn.close()
+
+
+UPSTOX_HEADINGS = (
+    "Trade Date,Trade Time,Scrip Name,ISIN,Exchange,Segment,Side,Quantity,Price,Trade Value,"
+    "Trade Num\n"
+)
+UPSTOX_ROW = f"15-04-2026,10:05:12,MADE UP LTD,{REL},NSE,EQ,BUY,100,1250.50,125050.00,UP1001\n"
+
+
+def _upstox(*rows: str) -> bytes:
+    return (UPSTOX_HEADINGS + "".join(rows)).encode()
+
+
+@pytest.mark.parametrize("txn_id", ["UP1001", "ABC", "NA0"])
+def test_repeated_row_with_the_same_transaction_id_is_imported_once(
+    tmp_path: Path, txn_id: str
+) -> None:
+    """A broker recipe leaves out an exact repeat and says so (issue #556)."""
+    cfg, conn = setup(tmp_path)
+    row = UPSTOX_ROW.replace("UP1001", txn_id)
+    raw = _upstox(row, UPSTOX_ROW.replace("UP1001", "UP1002"), row)
+    prev = preview_import(conn, raw, "upstox.csv")
+    assert prev.recipe is not None and prev.recipe.id == "upstox_equity_tradebook"
+    assert (prev.new_count, prev.duplicate_count) == (2, 0)
+    assert any("Left out 1 row" in w and "'Trade Num'" in w for w in prev.warnings)
+    commit_import(
+        conn, cfg, prev, raw, pan_confirmations={u.account_key: PAN for u in prev.unconfirmed_accounts}
+    )
+    assert holdings_units(conn, REL) == Decimal("200")
+    again = preview_import(conn, raw + b"\n", "upstox-again.csv")
+    assert (again.new_count, again.duplicate_count) == (0, 2)
+    conn.close()
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        pytest.param(("100,1250.50,125050.00", "60,1250.50,75030.00"), id="quantity"),
+        pytest.param(("1250.50,125050.00", "1251.00,125100.00"), id="price"),
+        pytest.param(("10:05:12", "10:05:13"), id="unmapped-time"),
+    ],
+)
+def test_same_transaction_id_on_differing_rows_keeps_both_and_names_them(
+    tmp_path: Path, changed: tuple[str, str]
+) -> None:
+    _cfg, conn = setup(tmp_path)
+    raw = _upstox(UPSTOX_ROW, UPSTOX_ROW.replace(*changed))
+    prev = preview_import(conn, raw, "upstox.csv")
+    assert prev.new_count == 2
+    assert not any("Left out" in w for w in prev.warnings)
+    assert any("'Trade Num'" in w and "rows 2, 3" in w for w in prev.warnings)
+    conn.close()
+
+
+@pytest.mark.parametrize(
+    ("heading", "txn_id"),
+    [
+        pytest.param("Order ID", "ORD-1", id="order-id"),
+        pytest.param("Exch Ord No", "ORD-1", id="short-order-heading"),
+        pytest.param("Trade Order No", "ORD-1", id="trade-order-heading"),
+        pytest.param("Reference No", "BATCH17", id="reference"),
+        pytest.param("Trade ID", "1.3E+15", id="rounded"),
+        pytest.param("Trade ID", "13E14", id="rounded-other-form"),
+    ],
+)
+def test_equal_rows_whose_id_does_not_prove_a_repeat_are_kept_and_named(
+    tmp_path: Path, heading: str, txn_id: str
+) -> None:
+    """Equal fills can share an order or reference, and a spreadsheet can round two IDs to one."""
+    _cfg, conn = setup(tmp_path)
+    add_instrument(conn, kind="equity", isin=REL, ticker="MADEUP", name="Made Up Ltd")
+    row = f"2026-04-10,{REL},Buy,10,100,{txn_id}\n"
+    raw = f"Date,ISIN,Type,Qty,Price,{heading}\n{row}{row}".encode()
+    mapping = unique_mapping(
+        plan_file(conn, raw, "orders.csv"), kind="shares_etf", account_name="Made Up Broker"
+    )
+    mapping["fields"][-1] = "transaction_id"
+    prev = preview_mapped(conn, raw, "orders.csv", mapping)
+    assert prev.new_count == 2
+    assert any(f"'{heading}'" in w and "rows 2, 3" in w for w in prev.warnings)
+    conn.close()
+
+
+@pytest.mark.parametrize(
+    ("txn_ids", "new_count"),
+    [
+        pytest.param((123456789012345671, 123456789012345672), 2, id="rounded"),
+        pytest.param((123456789012345, 123456789012345), 1, id="exact"),
+    ],
+)
+def test_excel_number_ids_too_long_to_be_exact_do_not_prove_a_repeat(
+    tmp_path: Path, txn_ids: tuple[int, int], new_count: int
+) -> None:
+    _cfg, conn = setup(tmp_path)
+    add_instrument(conn, kind="equity", isin=REL, ticker="MADEUP", name="Made Up Ltd")
+    rows = [["2026-04-10", REL, "Buy", 10, 100, float(txn_id)] for txn_id in txn_ids]
+    raw = _workbook(("Trades", [["Date", "ISIN", "Type", "Qty", "Price", "Trade ID"], *rows], None))
+    mapping = unique_mapping(
+        plan_file(conn, raw, "trades.xlsx"), kind="shares_etf", account_name="Made Up Broker"
+    )
+    mapping["fields"][-1] = "transaction_id"
+    prev = preview_mapped(conn, raw, "trades.xlsx", mapping)
+    assert prev.new_count == new_count
+    assert any("'Trade ID'" in w and "rows 2, 3" in w for w in prev.warnings) is (new_count == 2)
+    conn.close()
+
+
+def test_long_text_that_differs_past_the_cut_does_not_make_rows_equal(tmp_path: Path) -> None:
+    _cfg, conn = setup(tmp_path)
+    long_text = "x" * MAX_FIELD_CHARS
+    rows = [UPSTOX_ROW.replace(",EQ,", f",{long_text}{end},") for end in ("a", "b")]
+    prev = preview_import(conn, _upstox(*rows), "upstox.csv")
+    assert prev.new_count == 2
+    assert any("'Trade Num'" in w and "rows 2, 3" in w for w in prev.warnings)
+    conn.close()
+
+
+@pytest.mark.parametrize("txn_id", ["", "-", "N/A", "0"])
+def test_equal_rows_without_a_usable_transaction_id_stay_two(tmp_path: Path, txn_id: str) -> None:
+    _cfg, conn = setup(tmp_path)
+    row = UPSTOX_ROW.replace("UP1001", txn_id)
+    prev = preview_import(conn, _upstox(row, row), "upstox.csv")
+    assert prev.new_count == 2
+    assert not any("Trade Num" in w for w in prev.warnings)
+    conn.close()
+
+
+def test_reading_a_doubled_import_again_removes_the_repeat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg, conn = setup(tmp_path)
+    raw = _upstox(UPSTOX_ROW, UPSTOX_ROW)
+    with monkeypatch.context() as before_fix:
+        before_fix.setattr(
+            "chavanni.core.ingest.parsers.mapped._is_usable_id", lambda _txn_id: False
+        )
+        prev = preview_import(conn, raw, "upstox.csv")
+        res = commit_import(
+            conn,
+            cfg,
+            prev,
+            raw,
+            pan_confirmations={u.account_key: PAN for u in prev.unconfirmed_accounts},
+        )
+    assert holdings_units(conn, REL) == Decimal("200")
+    preview, saved, context = reread_import_preview(conn, cfg, res.import_file_id)
+    assert context.nothing_changes is False
+    assert holdings_units(conn, REL) == Decimal("200")
+    commit_reread_import(conn, cfg, preview, saved, context)
+    assert holdings_units(conn, REL) == Decimal("100")
     conn.close()
 
 

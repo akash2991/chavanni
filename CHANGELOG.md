@@ -65,6 +65,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **Consistent masked PAN display:** **Quality** now shows the household member's label alongside a six-bullet masked PAN (`••••••XXXX`), matching **Summary** margin notes and the rest of the app (#553).
 - **Settings:** saving, pausing or running one job in **Sync & Backups** no longer throws away the other schedules and day limits you've changed but not saved, by [AjanRaj](https://github.com/ajanraj) (#534).
 - **Indian prices after a wrong split or bonus:** daily syncs no longer raise saved Yahoo closes when Yahoo Finance omits an earlier consolidation or shifts a split's date by a few days (#513).
+- **Repeated rows in broker and column-matched files:** imports now skip exact repeats with the same trade or transaction ID, as in an Upstox tradebook, instead of doubling your units, and warn about other rows that share an ID. To correct an earlier import, choose **Read this file again**. By [Himanshu Garg](https://github.com/himanshugarg574) (#576).
 
 Other contributors: [Jatin](https://github.com/jatingodnani) (#519, #537), [Tejesh](https://github.com/tejavision) (#515), [Rakshith Nettar](https://github.com/RakshithNM) (#506)
 

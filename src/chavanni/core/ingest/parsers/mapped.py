@@ -99,6 +99,7 @@ from chavanni.core.ingest.parsers.status_columns import status_word_known as _st
 from chavanni.core.ingest.parsers.status_columns import (
     status_word_suggestion as _status_word_suggestion,
 )
+from chavanni.core.ingest.parsers.status_columns import unicode_words as _unicode_words
 from chavanni.core.ingest.parsers.us_shares import us_share
 from chavanni.core.ledger.disclosure_rows import valid_isin
 from chavanni.core.ledger.models import validate_trade_currency
@@ -152,6 +153,45 @@ def _cut_cell(text: str) -> str:
         return _norm_key(text)
     # The mark keeps the start of a longer text from passing for a known word such as "Complete".
     return text[: MAX_FIELD_CHARS - len(_CUT_MARK)] + _CUT_MARK
+
+
+_NO_ID_WORDS = frozenset({"na", "nan", "nil", "none", "null", "notavailable", "notapplicable"})
+# A long ID that a spreadsheet saved as 1.3E+15 has lost digits, so different trades share it.
+_ROUNDED_ID = re.compile(r"\d+(?:\.\d+)?E\+?\d{2,}", re.IGNORECASE)
+_EXCEL_EXACT_DIGITS = 15
+
+
+def _is_usable_id(txn_id: str) -> bool:
+    """Whether a Transaction ID cell holds an ID, unlike "-", "N/A" or "0"."""
+    word = "".join(ch for ch in txn_id.casefold() if ch.isalnum())
+    return bool(word.strip("0")) and word not in _NO_ID_WORDS
+
+
+def _may_be_rounded_id(txn_id: str, file_kind: str) -> bool:
+    # The Excel reader writes a rounded number out in full, so only its length shows the loss.
+    return bool(_ROUNDED_ID.fullmatch(txn_id)) or (
+        file_kind == "excel" and txn_id.isdecimal() and len(txn_id) > _EXCEL_EXACT_DIGITS
+    )
+
+
+def _heading_names_a_trade(heading: str) -> bool:
+    """Whether an ID column identifies one trade, unlike "Exch Ord No" or "Reference No"."""
+    words = _unicode_words(heading)
+    return any(word.startswith(("trade", "txn", "transaction")) for word in words) and not any(
+        word.startswith("ord") or "order" in word for word in words
+    )
+
+
+def _shared_id_warning(heading: str, groups: list[list[int]]) -> str:
+    shown = "; ".join(
+        f"rows {', '.join(str(n) for n in rows[:5])}{' and others' if len(rows) > 5 else ''}"
+        for rows in groups[:5]
+    )
+    more = "; and others" if len(groups) > 5 else ""
+    return (
+        f"Kept these rows with the same {_quoted(heading)}: {shown}{more}. "
+        "Check that they are separate trades."
+    )
 
 
 class MappingQuestionsError(IngestionError):
@@ -293,10 +333,12 @@ def _evaluate(
     # anything uses them, also in columns without a meaning (an order status is read from those).
     # A cut cell of a column with a meaning blocks the import below if its row is one to import.
     cut_cells: dict[int, int] = {}
+    rows_with_cuts: set[int] = set()
     rows: list[RawRow] = []
     for row in table.rows:
         long_cols = [idx for idx, text in enumerate(row.cells) if len(text) > MAX_FIELD_CHARS]
         if long_cols:
+            rows_with_cuts.add(row.row_number)
             used = [idx for idx in long_cols if idx < len(fields) and fields[idx] != "ignore"]
             if used:
                 cut_cells[row.row_number] = used[0]
@@ -1684,6 +1726,10 @@ def _evaluate(
     events: list[ParsedEvent] = []
     sample_rows: list[dict[str, Any]] = []
     seen_occ: dict[tuple[str, str], int] = defaultdict(int)
+    # Equal fills can share an order or batch reference, so only a trade's own ID shows a repeat.
+    id_names_a_trade = txn_col is not None and _heading_names_a_trade(columns[txn_col])
+    rows_by_id: dict[tuple[object, ...], list[int]] = defaultdict(list)
+    seen_rows: set[tuple[str, ...]] = set()
     can_finalize = not basis_error and (not basis_needed or amount_basis is not None)
     records_sales_negative = _negative_sales_convention(
         [
@@ -1846,6 +1892,30 @@ def _evaluate(
                     )
                     continue
             instrument = rec["instrument"]
+            if txn_col is not None and _is_usable_id(rec["txn_id"]):
+                # Every cell is compared, not only the mapped ones: separate trades may differ
+                # only in a time or exchange column left unmapped. A cut cell can hide that.
+                if (
+                    id_names_a_trade
+                    and row_number not in rows_with_cuts
+                    and not _may_be_rounded_id(rec["txn_id"], table.kind)
+                ):
+                    cells = tuple(
+                        _cell(row, idx) for idx in range(max(len(columns), len(row.cells)))
+                    )
+                    if cells in seen_rows:
+                        _bump(f"Repeat of an earlier row with the same {_quoted(columns[txn_col])}")
+                        continue
+                    seen_rows.add(cells)
+                rows_by_id[
+                    (
+                        rec["account_key"],
+                        instrument.instrument_key,
+                        event_type,
+                        rec["trade_date"],
+                        rec["txn_id"].upper(),
+                    )
+                ].append(row_number)
             if len(sample_rows) < 5:
                 sample_rows.append(
                     {
@@ -1915,6 +1985,9 @@ def _evaluate(
         warnings.append(
             f"Left out {total_left} row{'' if total_left == 1 else 's'}: {', '.join(bits)}."
         )
+    shared_id_groups = [numbers for numbers in rows_by_id.values() if len(numbers) > 1]
+    if txn_col is not None and shared_id_groups:
+        warnings.append(_shared_id_warning(columns[txn_col], shared_id_groups))
     if restricted_present:
         warnings.append(
             "Switches, dividends, bonuses and splits are not imported as transactions. Add "
