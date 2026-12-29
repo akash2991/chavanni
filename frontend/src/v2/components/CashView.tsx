@@ -12,6 +12,7 @@ import type { OverviewNavigate } from "../lib/navigate";
 import { digitsHidden } from "./bank/bankText";
 import { LoadError } from "./LoadError";
 import { typedNumber, useSaving } from "./loans/saving";
+import { ShortMoney } from "./money/ShortMoney";
 import { TypeGain, TypeValue } from "./TypeAmounts";
 import { DataAgeProvider, UpdatedOn } from "./UpdatedOn";
 
@@ -271,7 +272,7 @@ const CashOf: React.FC<CashViewProps> = ({ panId, token, privacy, onNavigate, on
         <Card role="group" aria-label="Total cash" className="space-y-1 p-4">
           <p className="text-sm">Cash · {formatDayMonth(data.as_of)}</p>
           <p className="text-2xl font-semibold tabular-nums">
-            <Money value={data.market_value} privacy={privacy} />
+            <ShortMoney reach value={data.market_value} privacy={privacy} />
           </p>
           <QualityBadge quality={data.quality} subject="total cash" />
         </Card>

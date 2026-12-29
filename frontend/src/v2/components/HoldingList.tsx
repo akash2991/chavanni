@@ -1,13 +1,13 @@
 import React from "react";
 import type { components } from "../../api/schema";
-import { DualMoney } from "./money/DualMoney";
+import { ShortMoney } from "./money/ShortMoney";
 import { Button, Card } from "../../components/ui";
 import type { OverviewNavigate } from "../lib/navigate";
 
 type Holding = components["schemas"]["OverviewHoldingDto"];
 
 const Gain: React.FC<{ holding: Holding; privacy: boolean }> = ({ holding, privacy }) => (
-  <DualMoney
+  <ShortMoney
     value={holding.unrealized_gain}
     native={holding.native_unrealized_gain}
     nativePct={holding.native_unrealized_gain_pct}
@@ -60,7 +60,7 @@ export const HoldingList: React.FC<{
                   )}
                 </td>
                 <td className="num">
-                  <DualMoney
+                  <ShortMoney
                     value={h.market_value}
                     native={h.native_market_value}
                     nativeCurrency={h.native_currency}

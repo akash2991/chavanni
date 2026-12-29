@@ -1,6 +1,6 @@
 import React from "react";
 import type { components } from "../../api/schema";
-import { Money } from "../../components/money/Money";
+import { ShortMoney } from "./money/ShortMoney";
 
 type NewMoney = components["schemas"]["NewMoneyDto"];
 
@@ -30,7 +30,7 @@ export const SplitParts: React.FC<{
               {part.label}
             </dt>
             <dd className={`tabular-nums ${large ? "text-2xl font-semibold" : "font-semibold text-ink"}`}>
-              <Money value={part.value} privacy={privacy} />
+              <ShortMoney reach value={part.value} privacy={privacy} />
               {part.pct !== null && (
                 <span className="text-sm font-normal text-ink-muted"> {part.pct}%</span>
               )}

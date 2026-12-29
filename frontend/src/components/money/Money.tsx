@@ -122,16 +122,12 @@ export const Money: React.FC<MoneyProps> = ({
   const signPrefix = signed ? (isPos ? "+" : isNeg ? "−" : "") : isNeg ? "−" : "";
   // Cents, as a US holding's own dollars have them.
   const places = converted && !isInr ? Math.max(decimals, 2) : decimals;
+  const inFull = Math.abs(num).toLocaleString("en-US", { minimumFractionDigits: places, maximumFractionDigits: places });
   const formatted = isInr
     ? formatIndianNumber(num, { decimals, compact })
-    : compact && converted && Math.abs(num) >= 10_000
-      ? compactUsd(Math.abs(num))
-      : Math.abs(num).toLocaleString("en-US", {
-          minimumFractionDigits: places,
-          maximumFractionDigits: places,
-        });
+    : compact && converted && Math.abs(num) >= 10_000 ? compactUsd(Math.abs(num)) : inFull;
   const conversionNote = converted
-    ? `Approximate for past amounts: converted at today's rate, ${usdRateText(view.usdRate!)}`
+    ? `${isInr || formatted === inFull ? "" : `${signPrefix}${symbol}${inFull} · `}Approximate for past amounts: converted at today's rate, ${usdRateText(view.usdRate!)}`
     : undefined;
   const isAbbreviated =
     compact && isInr && (formatted.endsWith(" L") || formatted.endsWith(" Cr"));

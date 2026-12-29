@@ -1,10 +1,10 @@
 import React from "react";
 import type { components } from "../../api/schema";
-import { Money } from "../../components/money/Money";
 import { formatDayMonth } from "../../lib/istDate";
 import { rupeeText, type CurrencyView } from "../lib/currency";
 import { digitsHidden } from "./bank/bankText";
 import { Fact } from "./FigureCard";
+import { ShortMoney } from "./money/ShortMoney";
 import { OneMark, type Note } from "./OneMark";
 
 type Overview = components["schemas"]["OverviewResponse"];
@@ -34,16 +34,16 @@ export const AfterLoans: React.FC<{ data: Overview; privacy: boolean }> = ({ dat
   data.loans ? (
     <dl className="flex flex-wrap gap-x-6 gap-y-1 text-base font-semibold">
       <Fact name="Assets">
-        <Money value={data.total_assets} privacy={privacy} />
+        <ShortMoney reach value={data.total_assets} privacy={privacy} />
       </Fact>
       {Number(data.loans.owed) > 0 && (
         <Fact name="Loans">
-          −<Money value={data.loans.owed} privacy={privacy} />
+          −<ShortMoney reach value={data.loans.owed} privacy={privacy} />
         </Fact>
       )}
       {Number(data.loans.lent) > 0 && (
         <Fact name="Lent to family">
-          +<Money value={data.loans.lent} privacy={privacy} />
+          +<ShortMoney reach value={data.loans.lent} privacy={privacy} />
         </Fact>
       )}
     </dl>

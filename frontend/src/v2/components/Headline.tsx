@@ -1,7 +1,7 @@
 import React from "react";
 import type { components } from "../../api/schema";
 import { InfoTip } from "../../components/common/InfoTip";
-import { Money, ReturnBadge } from "../../components/money/Money";
+import { ReturnBadge } from "../../components/money/Money";
 import { Button } from "../../components/ui";
 import { useLoaded } from "../hooks/useLoaded";
 import type { RangeChoice, RangedReport } from "../hooks/useRangedReport";
@@ -11,6 +11,7 @@ import { rupeeText, useCurrency } from "../lib/currency";
 import { CONTRIBUTIONS_CARD_ID, REALIZED_CARD_ID } from "./cards";
 import { FigureCard } from "./FigureCard";
 import { AfterLoans, besidesHoldings, sinceOldBalances } from "./NetWorthParts";
+import { ShortMoney } from "./money/ShortMoney";
 import { OneMark } from "./OneMark";
 import { PanelRange, rangeText } from "./PanelRange";
 import { RealizedMoney } from "./RealizedMoney";
@@ -90,7 +91,7 @@ const SoldTile: React.FC<{ data: RealizedProfitResponse; privacy: boolean }> = (
   return (
     <>
       <Figure>
-        <RealizedMoney period={row.lifetime} currency={row.native_currency} privacy={privacy} />
+        <RealizedMoney period={row.lifetime} currency={row.native_currency} privacy={privacy} short />
       </Figure>
       <p className="text-sm text-ink-muted">{rangeText(data.range)}</p>
       <p className="text-sm text-ink-muted">Already sold (realized), before tax</p>
@@ -115,7 +116,7 @@ const PutInTile: React.FC<{ data: ContributionsResponse; privacy: boolean }> = (
       {split && (
         <>
           <Figure>
-            <Money value={split.total} privacy={privacy} />
+            <ShortMoney reach value={split.total} privacy={privacy} />
           </Figure>
           <SplitParts money={data.total} privacy={privacy} />
           <p className="text-sm text-ink-muted">{rangeText(data.range)}</p>
@@ -131,7 +132,7 @@ const PutInTile: React.FC<{ data: ContributionsResponse; privacy: boolean }> = (
       {!split && data.us_deposits_errors.length > 0 && (
         <>
           <Figure>
-            <Money value={null} privacy={privacy} />
+            <ShortMoney value={null} privacy={privacy} />
           </Figure>
           <p className="text-sm text-error">
             The total isn&apos;t known: the saved list of US deposits has a problem.
@@ -178,13 +179,14 @@ export const NetWorthCard: React.FC<{
       title={`Net worth · ${data.scope_label} · ${formatDayMonth(data.as_of)}`}
       figure={
         <h1 className="py-3 font-serif-display text-4xl font-semibold leading-none tracking-tight 2xl:text-5xl">
-          <Money value={data.net_worth} privacy={privacy} />
+          <ShortMoney reach value={data.net_worth} privacy={privacy} />
         </h1>
       }
     >
       <AfterLoans data={data} privacy={privacy} />
       <div className="flex flex-wrap items-center gap-x-2 text-lg font-semibold">
-        <Money
+        <ShortMoney
+          reach
           value={data.day_change}
           privacy={privacy}
           signed
@@ -239,7 +241,8 @@ export const Returns: React.FC<{
     >
       <Tile label="Gain on what you hold">
         <Figure>
-          <Money
+          <ShortMoney
+            reach
             value={data.total_gain}
             privacy={privacy}
             signed
@@ -252,13 +255,13 @@ export const Returns: React.FC<{
           Not sold yet (unrealized)
           {data.gain_cost !== null && (
             <>
-              , on <Money value={data.gain_cost} privacy={privacy} /> paid
+              , on <ShortMoney reach value={data.gain_cost} privacy={privacy} /> paid
             </>
           )}
           {Number(data.bonus_stripping_adjustment ?? "0") > 0 && (
             <>
               , with a tax adjustment of{" "}
-              <Money value={data.bonus_stripping_adjustment} privacy={privacy} />
+              <ShortMoney reach value={data.bonus_stripping_adjustment} privacy={privacy} />
             </>
           )}
         </p>

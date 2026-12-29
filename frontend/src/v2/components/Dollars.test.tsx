@@ -63,7 +63,7 @@ describe("US holdings on the new Summary", () => {
 
   it("follows the currency switch", () => {
     render(<CurrencyContext.Provider value={IN_DOLLARS}>{types}</CurrencyContext.Provider>);
-    expect(screen.getByText("$1.5K")).toBeTruthy();
+    expect(screen.getAllByText("$1,500.00")).toBeTruthy();
     expect(screen.getByText("Total").closest("[role=row]")?.textContent).toContain("$1,500.00");
   });
 
