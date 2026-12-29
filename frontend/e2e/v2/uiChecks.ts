@@ -89,3 +89,12 @@ export async function openDetails(page: Page, name: string): Promise<void> {
   await openRow(page, name);
   await page.getByRole("button", { name: `View details for ${name}` }).first().click();
 }
+
+/** What a screen reader says there. Summary shows short amounts, which are only to look at. */
+export const exactText = (place: Locator): Promise<string> =>
+  place.evaluate((el) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const said: string[] = [];
+    while (walker.nextNode()) if (!walker.currentNode.parentElement?.closest("[aria-hidden=true]")) said.push(walker.currentNode.textContent ?? "");
+    return said.join(" ");
+  });
