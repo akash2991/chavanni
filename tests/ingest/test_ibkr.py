@@ -853,3 +853,25 @@ def test_broker_account_rules_table_matches_all_three_brokers(
         inst_kind="equity",
         institution=institution,
     ) == expected
+
+
+def test_parse_standalone_synthetic_fixture_csv() -> None:
+    fixture = Path(__file__).parents[1] / "fixtures" / "ibkr_activity_statement_sample.csv"
+    raw = fixture.read_bytes()
+    det = detect(raw, fixture.name)
+    assert det.parser == "ibkr"
+    stmt = parse(det, raw, fixture.name)
+
+    assert stmt.source_kind == "ibkr_activity_csv"
+    assert set(stmt.instruments) == {"US0000000010", "IE0000000012", "US0000000028"}
+    assert "US0000000036" not in stmt.instruments  # UNUSED stays out
+    assert len(stmt.snapshots) == 3
+    assert len([e for e in stmt.events if e.event_type in ("BUY", "SELL")]) == 4
+    divs = {e.instrument_key: e for e in stmt.events if e.event_type == "DIVIDEND"}
+    assert divs["US0000000028"].detail["foreign_tax_withheld"] == "0.37"
+    assert divs["IE0000000012"].detail["dividend_tax_country"] == "IE"
+    joined = "\n".join(stmt.warnings)
+    assert "cancelled trade (Ca)" in joined
+    assert "only USD trades" in joined
+    assert "Forex" in joined
+    assert "corporate action" in joined.lower()
