@@ -4,7 +4,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { disposeServer, expect, REPO_ROOT, signInWithCreateSession, startServer, test, type AppServer } from "./fixtures";
 import { expectPrivacyHidesAmounts } from "./privacyChecks";
-import { addAxeFailures, addOverflowFailures, choiceIn, choose, openAddForm } from "./uiChecks";
+import { addAxeFailures, addOverflowFailures, choiceIn, choose, exactText, openAddForm } from "./uiChecks";
 
 let server: AppServer;
 test.beforeAll(async () => {
@@ -108,7 +108,7 @@ test("Holdings and Summary say the same gain with a flat that isn't valued yet, 
     await expect(figure).toContainText(/[+−][₹$]/);
     // A page opened before shows the last person's figures, with a notice, until the new ones arrive.
     await expect(page.locator("[aria-busy=true]")).toHaveCount(0);
-    return (await figure.innerText()).match(/[+−][₹$][\d,.]+/)?.[0];
+    return (await exactText(figure)).match(/[+−][₹$][\d,.]+/)?.[0];
   };
   const seen = new Set<string>();
   for (const currency of ["Original", "US dollars"]) {
