@@ -25,6 +25,8 @@ export interface Row {
   manager?: string | null;
   /** What kind of mutual fund it is; null for anything else. */
   fundType?: FundType | null;
+  /** Share of everything in view; null without a price. */
+  sharePct?: string | null;
 }
 
 /** The amounts a holding and one person's part of it both have. */

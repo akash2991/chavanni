@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { components } from "../../api/schema";
 import { EmptyState } from "../../components/common/EmptyState";
 import { LoadError } from "./LoadError";
@@ -30,6 +30,8 @@ import {
 import { GroupCards, HoldingsHeadline } from "./HoldingsCards";
 import { UsWallet } from "./UsWallet";
 
+const StockShares = React.lazy(() => import("./StockShares"));
+
 type HoldingsV2Response = components["schemas"]["HoldingsV2Response"];
 type HoldingsSummary = components["schemas"]["HoldingsSummaryResponse"];
 type UnmatchedSale = components["schemas"]["UnmatchedSaleDto"];
@@ -58,6 +60,7 @@ function groupRows(
             gaps: r.gaps,
             manager: r.manager,
             fundType: typeOf.get(r.fund_type ?? "") ?? null,
+            sharePct: r.share_pct,
           }]
         : [];
     }),
@@ -284,6 +287,17 @@ export const Positions: React.FC<{
       )}
 
       {allGroups.length > 1 && <GroupCards groups={allGroups} totalValue={rupeeValue} privacy={privacy} />}
+
+      {(bucket === "us_stocks" || bucket === "india_stocks") && holdings.length > 1 && split.data && (
+        <Suspense fallback={<div className="h-96" />}>
+          <StockShares
+            of={bucketLabel(bucket)}
+            rows={allGroups.flatMap((g) => g.rows)}
+            privacy={privacy}
+            onSelect={onSelectInstrument}
+          />
+        </Suspense>
+      )}
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="w-full md:max-w-xs">

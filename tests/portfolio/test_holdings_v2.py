@@ -89,6 +89,30 @@ def test_lines_add_up_to_the_family_row_in_both_currencies(world: World) -> None
     assert alone[share]["people"] == []
 
 
+def test_shares_are_of_what_the_filter_shows_and_leave_out_what_has_no_price(world: World) -> None:
+    held = {"INE000A01011": "300", "INE000B01010": "100", "INE000C01018": None}
+    ids = [world.instrument("equity", f"Sample {isin[6]} Ltd", isin) for isin in held]
+    for share, price in zip(ids, held.values(), strict=True):
+        world.buy(world.acc_a, share, "2026-06-02", "1", "50")
+        if price:
+            world.price(share, price)
+    world.buy(world.acc_b, ids[0], "2026-06-02", "1", "50")
+    fund = world.instrument("mutual_fund", "Sample Flexi Cap Fund", "INF000A01012")
+    world.buy(world.acc_a, fund, "2024-05-02", "7", "100")
+    world.price(fund, "100", source="amfi_nav")
+    client = world.client()
+
+    def shares(**params: str) -> list[str | None]:
+        rows = _rows(client, **params)
+        return [rows[i]["share_pct"] for i in ids]
+
+    # A share two people hold is one holding.
+    assert shares(bucket="india_stocks") == ["85.7143", "14.2857", None]
+    assert shares() == ["42.8571", "7.1429", None]
+    (first, *_rest) = _rows(client)[ids[0]]["people"]
+    assert shares(bucket="india_stocks", pan_id=first["pan_id"]) == ["75.0000", "25.0000", None]
+
+
 def test_dust_is_not_a_person_but_a_real_gap_is_reported(world: World) -> None:
     share = _dollars(world)
     world.buy(world.acc_a, share, "2026-06-02", "3", "300")

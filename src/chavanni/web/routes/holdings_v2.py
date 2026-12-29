@@ -19,9 +19,10 @@ from chavanni.core.analytics.holdings_split import (
     split_by_person,
 )
 from chavanni.core.analytics.returns import XirrResult, portfolio_totals
+from chavanni.core.analytics.summary import share_pct
 from chavanni.core.ledger.asset_types import manager_of
 from chavanni.core.ledger.engine import foreign_holding_breakdowns
-from chavanni.core.ledger.models import HoldingSummary
+from chavanni.core.ledger.models import ZERO, HoldingSummary
 from chavanni.core.log_redaction import redact_text
 from chavanni.web.auth import require_full_session
 from chavanni.web.presenters import _s, _scope_pan
@@ -70,6 +71,9 @@ class HoldingRowDto(BaseModel):
     manager: str | None = Field(description="Who runs a PMS account, when its owner has named them.")
     fund_type: str | None = Field(
         description="What kind of mutual fund it is, as an ID in `fund_types`. None for anything else."
+    )
+    share_pct: str | None = Field(
+        description="Share of the value of every holding in view, to four decimals. None without a value."
     )
     people: list[HoldingPersonDto] = Field(description="Empty when one person is chosen.")
     gaps: dict[str, str] = Field(
@@ -176,6 +180,7 @@ def get_holdings_v2(
             return {h.instrument_id: (h, native.get(h.instrument_id)) for h in rows}
 
         whole = held_by(pan)
+        value = sum((h.market_value for h, _native in whole.values() if h.market_value), ZERO)
         # One pass per person, however many holdings there are.
         owners = [] if pan else _in_family_order(ledger, ledger.pans)
         by_owner = {owner: held_by(owner) for owner in owners}
@@ -198,6 +203,7 @@ def get_holdings_v2(
                 deposit=_deposit_dto(deposit_figures(ledger, replay, instrument_id, pan=pan)),
                 manager=manager_of(inst.kind, inst.metadata),
                 fund_type=type_of[instrument_id],
+                share_pct=_s(share_pct(h.market_value, value), 4),
                 people=[
                     person_dto(
                         line, deposit_figures(ledger, replay, instrument_id, pan=line.owner_pan)

@@ -62,7 +62,7 @@ const RAVI = part("Ravi Sample", {
 });
 
 const row = (id: number, people: Person[], over = {}) => ({
-  instrument_id: id, has_units: true, units: "10.00000000", deposit: null, manager: null, fund_type: null, people, gaps: {}, ...over,
+  instrument_id: id, has_units: true, units: "10.00000000", deposit: null, manager: null, fund_type: null, share_pct: null, people, gaps: {}, ...over,
 });
 const TERMS = { rate_pct: "7.1", maturity_date: "2030-01-31", principal: "10000.00", interest: "355.50" };
 const XIRR = { pct: "12.5", annualised: true, multi_root_warning: false, left_out_count: 0 };

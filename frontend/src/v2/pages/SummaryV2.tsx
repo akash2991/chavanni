@@ -12,7 +12,6 @@ import type { OverviewNavigate } from "../lib/navigate";
 import { AssetTypes } from "../components/AssetTypes";
 import { NetWorthChart } from "../components/Charts";
 import { NetWorthCard, Returns } from "../components/Headline";
-import { HoldingList } from "../components/HoldingList";
 import { DataAgeProvider } from "../components/UpdatedOn";
 
 // Only an empty portfolio needs these.
@@ -188,13 +187,6 @@ const Filled: React.FC<SummaryV2Props> = ({
           <RealizedChart report={soldByYear} themeKey={themeKey} privacy={privacy} />
         </Suspense>
       </div>
-      <HoldingList
-        title="Largest holdings"
-        empty="No holdings with a price yet."
-        holdings={data.top_holdings ?? []}
-        privacy={privacy}
-        onNavigate={onNavigate}
-      />
       <section aria-label="More" className="space-y-4 border-t border-rule pt-3">
         <div className="flex flex-wrap items-center gap-x-3">
           <Button

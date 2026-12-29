@@ -10151,6 +10151,11 @@ export interface components {
              */
             fund_type: string | null;
             /**
+             * Share Pct
+             * @description Share of the value of every holding in view, to four decimals. None without a value.
+             */
+            share_pct: string | null;
+            /**
              * People
              * @description Empty when one person is chosen.
              */

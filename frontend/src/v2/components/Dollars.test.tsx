@@ -27,7 +27,7 @@ const data = {
       quality: { state: "exact", label: "Exact", reasons: [] },
     },
   ],
-  top_holdings: [
+  top_gainers: [
     {
       instrument_id: 1,
       name: "Test Corp",
@@ -70,9 +70,9 @@ describe("US holdings on the new Summary", () => {
   it("shows a listed holding in dollars", () => {
     const { container } = render(
       <HoldingList
-        title="Largest holdings"
+        title="Up the most"
         empty="None"
-        holdings={data.top_holdings ?? []}
+        holdings={data.top_gainers ?? []}
         privacy={false}
         onNavigate={vi.fn()}
       />
