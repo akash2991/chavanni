@@ -6,7 +6,7 @@ import { useHoldingsEvents } from "./useHoldingsEvents";
 
 type RecentEventDto = components["schemas"]["RecentEventDto"];
 
-function cellText(kind: string, eventType: string, columnId: "quantity" | "price", extra = {}) {
+function cellText(kind: string, eventType: string, columnId: "quantity" | "price" | "source_kind", extra = {}) {
   const row = {
     id: 1,
     trade_date: [2026, "04", "10"].join("-"),
@@ -60,5 +60,13 @@ describe("useHoldingsEvents units and price display (#233)", () => {
     expect(cellText("equity", "BUY", "price", { quantity: "10.0000", price: "250.00" })).toContain("250.00");
     expect(cellText("custom", "VALUATION", "quantity", { quantity: "2.0000", price: "1500.00" })).toBe("2.0000");
     expect(cellText("custom", "VALUATION", "price", { quantity: "2.0000", price: "1500.00" })).toContain("1,500.00");
+  });
+});
+
+describe("useHoldingsEvents source (#567)", () => {
+  it("names the source in words instead of its code", () => {
+    expect(cellText("equity", "BUY", "source_kind", { source_kind: "manual" })).toBe("Entered by hand");
+    expect(cellText("equity", "BUY", "source_kind", { source_kind: "manual_edit" })).toBe("Edited by hand");
+    expect(cellText("equity", "BUY", "source_kind", { source_kind: "cdsl_dpc9" })).toBe("CDSL transaction file");
   });
 });

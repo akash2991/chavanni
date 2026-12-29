@@ -16,6 +16,13 @@ export const InboxPreview: React.FC<{
 }> = ({ s, pans, accounts, privacy }) => {
   const { accountErrors = {}, accountOverrides, batchItems, choosePan, choosePanForAccounts, committableItems, committing, commitBlockedReason = "", confirmForeignRupees = false, confirmLostEdits, customPanAccounts, diffFilter, expandedIds, failedPreviewCount, foreignRupeeInstruments = [], handleCommit, handleCustomPanChange, hasOutdatedPreview = false, linkAccount, lostEditMessages, mergedAccounts, missingPoints, needsForeignRupeeConfirmation = false, needsLostEditConfirmation, panIdFor, panMap, previewFocusTick, previewing, previewReady, refreshPanInput, refreshPending, refreshPreview, rereadHasChanges, rereadNothingChanges, repreviewWithPanMap, revealedPanInputs, setAnswers, setConfirmForeignRupees, setConfirmLostEdits, setCustomPanAccounts, setDiffFilter, setExpandedIds, setRevealedPanInputs, totalCommitCount, totalConflicts, totalSkippedBefore, totalDups, totalNew, totalQuestions, totalSettles, totalSnaps } = s;
   const previewNotReady = previewReady === false;
+  const commitSnapshotCount = committableItems.reduce(
+    (sum, it) => sum + (it.preview?.snapshot_count ?? 0),
+    0
+  );
+  // A file of closing balances alone adds no transactions, so the button counts what it does save.
+  const onlySnapshots = totalCommitCount === 0 && commitSnapshotCount > 0;
+  const snapshotsText = `${commitSnapshotCount} snapshot${commitSnapshotCount === 1 ? "" : "s"}`;
   const previewRunning = refreshPending ?? previewing;
   const previewCurrent = !previewRunning && !hasOutdatedPreview;
   const previewHeadingRef = useRef<HTMLHeadingElement | null>(null);
@@ -232,7 +239,9 @@ export const InboxPreview: React.FC<{
                       : rereadHasChanges && totalCommitCount === 0
                       ? "Commit changes"
                       : committableItems.length > 1
-                      ? `Commit ${committableItems.length} files (${totalCommitCount} txns)`
+                      ? `Commit ${committableItems.length} files (${onlySnapshots ? snapshotsText : `${totalCommitCount} txns`})`
+                      : onlySnapshots
+                      ? `Commit ${snapshotsText}`
                       : `Commit ${totalCommitCount} transaction${totalCommitCount === 1 ? "" : "s"}`}
                   </Button>
                 </div>
