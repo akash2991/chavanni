@@ -1961,3 +1961,50 @@ def test_a_currency_with_no_rate_to_enter_is_never_linked_to_the_rate_form(
         assert "Enter a rate in Settings" not in said
     assert all(item["link_path"] is None for item in pages[-1])
 
+
+def test_fractional_units_preserve_precision_across_holdings_lots_and_events(
+    tmp_path: Path,
+) -> None:
+    """Fractional shares serialize without premature 4-decimal rounding across all endpoints."""
+    cfg, conn = _make_db(tmp_path)
+    with write_tx(conn):
+        acc = _add_account(conn)
+        voo = _add_instrument(
+            conn, name="Vanguard S&P 500", ticker="VOO", isin=None, currency="USD", exchange="NYSE"
+        )
+        _add_fx(conn, "2025-05-10", "85.00")
+        _add_fx(conn, "2026-12-24", "86.00")
+        _add_event(
+            conn,
+            account_id=acc,
+            instrument_id=voo,
+            event_type="BUY",
+            trade_date="2025-05-10",
+            quantity="2.12345678",
+            price="500",
+            amount="1061.72839",
+        )
+        _add_price(conn, instrument_id=voo, as_of="2026-12-24", price="550")
+
+    client = _signed_in(cfg, conn)
+    holdings = client.get("/api/holdings").json()
+    detail = client.get(f"/api/holdings/{voo}").json()
+    lots = client.get("/api/lots").json()
+
+    assert holdings[0]["units"] == "2.12345678"
+    assert detail["holding"]["units"] == "2.12345678"
+    assert detail["lots"][0]["original_units"] == "2.12345678"
+    assert detail["lots"][0]["remaining_units"] == "2.12345678"
+    assert detail["events"][0]["quantity"] == "2.12345678"
+    assert lots[0]["original_units"] == "2.12345678"
+    assert lots[0]["remaining_units"] == "2.12345678"
+
+    from tests.support.app import mcp_call
+
+    mcp_holdings = mcp_call(cfg, "get_holdings", {})
+    mcp_lots = mcp_call(cfg, "get_lots", {})
+    mcp_events = mcp_call(cfg, "list_events", {})
+    assert mcp_holdings["rows"][0]["units"] == "2.12345678"
+    assert mcp_lots["rows"][0]["remaining_units"] == "2.12345678"
+    assert mcp_events["rows"][0]["exact_quantity"] == "2.12345678"
+

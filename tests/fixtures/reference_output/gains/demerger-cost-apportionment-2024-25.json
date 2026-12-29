@@ -33,7 +33,10 @@
     "estimated_stcg_111a_tax": "0.00",
     "estimated_ltcg_112a_tax": "134375.00",
     "estimated_ltcg_112_tax": "0.00",
-    "estimated_total_tax": "134375.00"
+    "estimated_total_tax": "134375.00",
+    "carry_forward_stcg": "0.00",
+    "carry_forward_ltcg": "0.00",
+    "carry_forward_speculative": "0.00"
   },
   "unknown_figures": [],
   "section_totals": [

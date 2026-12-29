@@ -12,12 +12,18 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **Dividends announced on shares you held:** a new list under **Tax → Dividends & Interest** shows dividends from NSE's daily files for shares you held before the ex-date, and which ones aren't in your ledger yet. Enter the date received to add one or several at once. It starts from the first file read after you update, by [Rakshith Nettar](https://github.com/RakshithNM) (#522).
 - **Look-through ETF overlap and Top pairs view:** disclosed ETFs now appear alongside mutual funds in pairwise overlap (using the same Σ min(wA, wB) formula and ≥40% Summary warning), and you can switch between the full **Matrix** and a ranked **Top pairs** list, by [Kaarthik Rao Bekal Radhakrishna](https://github.com/karthikraobr) (#520).
 - **Look-through per-company source breakdown:** expand any underlying company to see the exact rupee amount and share held directly and through each fund or ETF, on desktop and phone, by [Kaarthik Rao Bekal Radhakrishna](https://github.com/karthikraobr) (#527).
+- **Look-through fund and ETF drill-down:** expand any covered fund or ETF row to see its top disclosed holdings (with rupee stake and weight) and sector mix, on desktop and phone, by [Kaarthik Rao Bekal Radhakrishna](https://github.com/karthikraobr) (#530).
+- **Loss left to carry forward (Schedule CFL):** **Tax → Realized gains**, `/api/gains`, MCP and the tax pack now report unused short-term capital, long-term capital and speculation losses left after set-off, how many years each can be carried (8 years for capital losses, 4 for speculative), the existing "Not verified" set-off note, and `—` / unknown when a sale of the year has no known figure, by [Tejesh](https://github.com/tejavision) (#510).
+- **Bulk delete and edit in transaction views:** **Holding detail → Transactions** now has a **Select** toggle for bulk deleting rows (with the same NPS scheme-change, RSU cover-sale and shortfall warnings as Ledger events), and both **Holdings → Ledger events** and **Holding detail → Transactions** now offer **Edit selected** to preview and apply uniform edits (`event_type`, fees, marking cost unknown, purchase date, RSU vest link, grant number and foreign dividend tax country) with an **Undo** option (#535).
 
 ### Changed
 - **Inbox → To review** shows every request in the same order, without boxes inside boxes. Its buttons stay in one place, holdings and transactions in it are links, and on a phone it opens over the list. By [Vijay Singh](https://github.com/vijayksingh) (#498).
 - **Summary, Quality and Look-through:** headline KPIs, movers, legends and coverage cards now use compact Indian formatting (`L` / `Cr`, whole rupees below ₹1 L) with exact rupee hover tooltips, and Look-through margin notes use the same compact format, while Net worth, 1D change, tables, detail panels and Tax remain exact, by [Ishpreet S](https://github.com/raro123) (#521).
 
 ### Fixed
+- **Foreign ETFs in Look-through and Overview:** a foreign equity marked as **ETF or fund** now moves out of direct company exposure and **Direct Stocks** into **ETFs** (or **Gold & SGB** for gold and silver ETFs) across Look-through, Overview Asset Mix, and plugin views (#547).
+- **Overview allocation quality and flat XIRR:** asset allocation rows with snapshot-only fixed deposits or unknown-cost holdings now show an incomplete badge, note the balance left out of invested and gain, and mark partial gains as costed holdings only; flat 0% returns now display `0.0%` instead of `-0.0%` (#548).
+- **Fractional share units:** Holdings, Open FIFO lots, and Transactions now keep exact unit precision from the API so fractional shares round once consistently instead of double-rounding (#549).
 - **Figures in tables** now line up: units, gains and returns in Holdings, NPS and the asset allocation summary, and the total row in the Glaze and Quartz themes. By [Vijay Singh](https://github.com/vijayksingh) (#516).
 - **Empty section on Overview:** selecting an empty Stocks, ETFs, NPS, Fixed/Gold or Mutual Funds view (or an empty person when your ledger already has accounts) now shows guidance for that view instead of the new-user CAMS mutual fund setup panel. Reported by [Prateek Sharma](https://github.com/pratts) (#508).
 - **US shares with a split recorded a few days off:** TWR now leaves out just that share and names it, instead of showing `—` for the whole portfolio when money moved between the two dates (#463).
@@ -50,8 +56,15 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **Holdings:** after a split or bonus, **Enter price by hand** no longer starts with the adjusted price. Saving it unchanged used to divide the price again, by [AjanRaj](https://github.com/ajanraj) (#511).
 - **Corporate actions:** the preview of a split or bonus no longer shows notes about unrelated mergers, or another person's account in one person's view, by [AjanRaj](https://github.com/ajanraj) (#512).
 - **E\*TRADE imports:** universal CSV and `statement-v1` rows for `E*TRADE` / `STOCK-PLAN` now reuse the existing `broker` account instead of creating a duplicate `demat` account, by [Jatin Rungta](https://github.com/urdarinda) (#523).
+- **Schedule 112A CSV:** the standalone download now masks PANs in share names and rounds amounts to paise (`ROUND_HALF_UP`) the same way as the tax pack (#550).
+- **Tax pack ESPP warning:** when an ESPP employer value is below the price paid, the warning shown on **Tax** now also appears in `foreign_sales.csv`, `capital_gains.csv`, and `summary.html` (#551).
+- **Secret and sign-in validation errors:** HTTP 422 responses no longer echo submitted values or validation context, keeping secrets, recovery keys, sign-in codes, and passphrases out of error replies (#552).
+- **Phone webhook URL validation:** saving a custom or `ntfy` webhook now rejects disallowed literal IP targets (such as cloud metadata addresses, or local IPs when **Allow local address** is off) immediately instead of storing them (#552).
+- **Consistent masked PAN display:** **Quality** now shows the household member's label alongside a six-bullet masked PAN (`••••••XXXX`), matching **Summary** margin notes and the rest of the app (#553).
+- **Settings:** saving, pausing or running one job in **Sync & Backups** no longer throws away the other schedules and day limits you've changed but not saved, by [AjanRaj](https://github.com/ajanraj) (#534).
+- **Indian prices after a wrong split or bonus:** daily syncs no longer raise saved Yahoo closes when Yahoo Finance omits an earlier consolidation or shifts a split's date by a few days (#513).
 
-Other contributors: [Jatin](https://github.com/jatingodnani) (#519), [Tejesh](https://github.com/tejavision) (#515), [Rakshith Nettar](https://github.com/RakshithNM) (#506)
+Other contributors: [Jatin](https://github.com/jatingodnani) (#519, #537), [Tejesh](https://github.com/tejavision) (#515), [Rakshith Nettar](https://github.com/RakshithNM) (#506)
 
 ## [0.7.0] - 2026-12-27
 

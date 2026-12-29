@@ -498,3 +498,31 @@ def test_fmt_inr_compact_boundaries_and_rounding() -> None:
     assert _fmt_inr_compact(Decimal("-10050000")) == "−₹1.01 Cr"
     assert _fmt_inr_compact(Decimal("-99999.50")) == "−₹1.00 L"
     assert _fmt_inr_compact(Decimal("999999999999998000000000000000")).endswith(".00 Cr")
+
+
+def test_xirr_normalizes_zero_return_sign_across_cashflow_shapes() -> None:
+    """Flat 0% returns (including 2-cashflow >= 365 days) emit Decimal('0.0'), never '-0.0'."""
+    two_flow = xirr([
+        (date(2025, 1, 1), Decimal("-10000")),
+        (date(2026, 12, 29), Decimal("10000")),
+    ])
+    assert two_flow.annualised is True
+    assert two_flow.rate_pct == Decimal("0.0")
+    assert str(two_flow.rate_pct) == "0.0"
+    assert not two_flow.rate_pct.is_signed()
+
+    short_tiny_loss = xirr([
+        (date(2026, 1, 1), Decimal("-100000")),
+        (date(2026, 4, 1), Decimal("99999")),
+    ])
+    assert short_tiny_loss.annualised is False
+    assert str(short_tiny_loss.rate_pct) == "0.0"
+    assert not short_tiny_loss.rate_pct.is_signed()
+
+    long_tiny_loss = xirr([
+        (date(2025, 1, 1), Decimal("-100000")),
+        (date(2026, 12, 29), Decimal("99999")),
+    ])
+    assert long_tiny_loss.annualised is True
+    assert str(long_tiny_loss.rate_pct) == "0.0"
+    assert not long_tiny_loss.rate_pct.is_signed()

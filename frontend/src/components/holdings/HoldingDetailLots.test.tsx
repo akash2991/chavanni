@@ -65,3 +65,33 @@ describe("HoldingDetailLots missing figures", () => {
     }
   );
 });
+
+describe("HoldingDetailLots fractional share precision", () => {
+  it("rounds full-precision fractional units once to 3 decimals without double rounding", () => {
+    const detail = {
+      events: [],
+      lots: [
+        {
+          lot_id: 1,
+          event_id: 1,
+          account_id: 1,
+          account_label: "Sample US Broker",
+          owner_pan: null,
+          acq_date: "2025-05-10",
+          remaining_units: "2.12345678",
+          cost_with_fees: "90246.91",
+          cost_known: true,
+          term_status: null,
+          term_unknown_reason: null,
+          instrument_name: "Vanguard S&P 500",
+          quality: { state: "exact", label: "Exact", reasons: [] },
+        },
+      ],
+    } as unknown as Detail;
+    render(
+      <HoldingDetailLots detail={detail} privacy={false} onEnterCost={vi.fn()} />
+    );
+    expect(screen.getByText("2.123")).toBeTruthy();
+    expect(screen.queryByText("2.124")).toBeNull();
+  });
+});

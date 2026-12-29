@@ -7,7 +7,7 @@ import math
 import re
 import sqlite3
 from collections import defaultdict
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from decimal import Decimal
 from fractions import Fraction
@@ -39,6 +39,9 @@ SPLIT_DATE_SLACK_DAYS = 7
 # `instruments.metadata`: the edited or removed splits and bonuses whose effect on saved closes is
 # settled. The instrument id is kept with them, as an ISIN change copies metadata to the new share.
 CHECKED_CORRECTIONS_KEY = "yahoo_split_corrections_checked"
+# `instruments.metadata`: raises paused before an omitted earlier split so the next clean sync
+# finishes them without stranding stale closes.
+PENDING_RAISES_KEY = "yahoo_split_repairs_pending"
 # How far rounding to paise can move a saved or downloaded close.
 _PAISE_ROUNDING = Decimal("0.005")
 US_PRICE_SOURCE = "yahoo_us"
@@ -444,16 +447,32 @@ def _metadata(raw: object) -> dict:
     return meta if isinstance(meta, dict) else {}
 
 
-def _listed_days(meta: Mapping[str, object]) -> set[date]:
-    """The split days Yahoo listed before, leaving out what isn't a date."""
+def _listed_splits(meta: Mapping[str, object]) -> dict[date, float]:
+    """Splits Yahoo listed before as ex-date -> units factor, skipping damaged entries."""
     listed = meta.get(YAHOO_LISTED_SPLITS_KEY)
-    days: set[date] = set()
-    for text in listed if isinstance(listed, dict) else ():
+    out: dict[date, float] = {}
+    if not isinstance(listed, dict):
+        return out
+    for text, raw_ratio in listed.items():
         try:
-            days.add(date.fromisoformat(text))
-        except ValueError:
+            day = date.fromisoformat(str(text))
+            val = float(Fraction(str(raw_ratio)))
+        except (ValueError, ZeroDivisionError, OverflowError):
             continue
-    return days
+        if math.isfinite(val) and val > 0:
+            out[day] = val
+    return out
+
+
+def _about_tol(ratio: Decimal, expected: Decimal, tol: Decimal, *prices: Decimal) -> bool:
+    """Whether `ratio` matches `expected` within `tol` plus paise rounding on `prices`."""
+    rounding = sum(_PAISE_ROUNDING / price for price in prices)
+    return abs(ratio / expected - 1) <= tol + rounding
+
+
+def _about(ratio: Decimal, expected: Decimal, *prices: Decimal) -> bool:
+    """Whether `ratio` matches `expected` within 1% plus paise rounding on `prices`."""
+    return _about_tol(ratio, expected, Decimal("0.01"), *prices)
 
 
 def _near(day: date, dates: Collection[date]) -> bool:
@@ -572,103 +591,585 @@ def _has_history_gap(first_trade: date, price_days: Collection[date]) -> bool:
     return not price_days
 
 
-def _too_low_before(
+def _too_low_splits(
     yahoo: Mapping[date, Decimal],
     closes: Mapping[date, Decimal],
     recorded_splits: Mapping[date, float],
     today: date,
-) -> date | None:
-    """The last recorded split or bonus that shows a share's saved Yahoo closes before it too low.
+) -> set[date]:
+    """Recorded splits or bonuses that show a share's saved Yahoo closes before them too low.
 
     Yahoo can adjust for an action that it doesn't list: one of a split and a bonus on the same day,
     or a very recent one. Closes saved before the action was recorded then don't fall enough on its
     day. `closes` also has the closes from the exchanges' price files.
     """
-    found: list[date] = []
+    found: set[date] = set()
     for ex, factor in recorded_splits.items():
         before = max((d for d in yahoo if d < ex), default=None)
         if before is None or ex > today or factor <= 1:  # a consolidation makes them too high
             continue
         after = min((d for d in closes if d > before), default=None)
         if after is None:
-            found.append(ex)  # The history was cut at a split that wasn't recorded yet.
+            found.add(ex)  # The history was cut at a split that wasn't recorded yet.
         elif (after - before).days <= HISTORY_GAP_DAYS:
             fall = Decimal(str(factor)) if after >= ex else 1
             # A day's price rarely rises by more than a fifth.
             if yahoo[before] * Decimal("1.2") < closes[after] * fall:
-                found.append(ex)
-    return max(found, default=None)
+                found.add(ex)
+    return found
 
 
-def _misses_a_consolidation(
-    parsed: Collection[tuple[date, Decimal]],
-    splits: Collection[date],
-    closes: Mapping[date, Decimal],
-    recorded_splits: Mapping[date, float],
-    since: date,
-    today: date,
-) -> bool:
-    """Whether Yahoo's answer seems to miss a consolidation after `since` that it adjusts for.
+def _active_split_prefixes(conn: sqlite3.Connection, ids: Collection[int]) -> dict[date, list[float]]:
+    """Earlier cumulative factors on days with multiple active splits or bonuses.
 
-    Its prices are then too high: a recorded consolidation isn't in its list, or its prices from
-    `since` on are well above the saved ones.
+    Adding a second action on the same day leaves the first active, so no retired row records the
+    factor that was in force when older closes were saved.
     """
-    return any(
-        since < ex <= today and factor < 1 and ex not in splits
-        for ex, factor in recorded_splits.items()
-    ) or any(
-        day >= since and day in closes and px > closes[day] * Decimal("1.2") for day, px in parsed
+    by_day: dict[date, list[float]] = defaultdict(list)
+    for r in conn.execute(
+        "SELECT action_kind, ex_date, ratio_num, ratio_den FROM corporate_actions "
+        "WHERE retired_at IS NULL AND action_kind IN ('SPLIT', 'BONUS') "
+        f"AND instrument_id IN ({','.join('?' for _ in ids)}) ORDER BY created_at, id",
+        tuple(ids),
+    ):
+        try:
+            day = date.fromisoformat(str(r["ex_date"])[:10])
+            factor = _units_factor(r)
+        except (ValueError, ZeroDivisionError):
+            continue
+        by_day[day].append(factor)
+    prefixes: dict[date, list[float]] = {}
+    for day, factors in by_day.items():
+        if len(factors) > 1:
+            running = 1.0
+            vals: list[float] = []
+            for f in factors[:-1]:
+                running *= f
+                vals.append(running)
+            prefixes[day] = vals
+    return prefixes
+
+
+def _pending_raises(
+    meta: Mapping[str, object],
+    instrument_id: int,
+    recorded_splits: Mapping[date, float],
+) -> list[tuple[date, date, Decimal]]:
+    """Deferred partial raises `(before, source, orig_factor)` still active for a share."""
+    raw = meta.get(PENDING_RAISES_KEY)
+    if not isinstance(raw, dict) or raw.get("instrument_id") != instrument_id:
+        return []
+    items = raw.get("items")
+    if not isinstance(items, list):
+        return []
+    out: list[tuple[date, date, Decimal]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        try:
+            before = date.fromisoformat(str(item["before"]))
+            source = date.fromisoformat(str(item["source"]))
+            orig_factor = Decimal(str(item["orig_factor"]))
+        except (KeyError, ValueError, ArithmeticError):
+            continue
+        if (
+            orig_factor.is_finite()
+            and orig_factor > Decimal(0)
+            and recorded_splits.get(source, 0.0) > float(orig_factor)
+        ):
+            out.append((before, source, orig_factor))
+    return out
+
+
+def _bridged(start: date, end: date, saved_parsed: Sequence[date]) -> bool:
+    """Whether `saved_parsed` covers `start..end` with no gap longer than `HISTORY_GAP_DAYS`."""
+    return (end - start).days <= HISTORY_GAP_DAYS or all(
+        (b - a).days <= HISTORY_GAP_DAYS
+        for a, b in pairwise([start, *(d for d in saved_parsed if start < d < end), end])
     )
 
 
-def _would_fill_a_gap_too_high(
-    parsed: list[tuple[date, Decimal]],
-    splits: Collection[date],
+def _disputed_split_windows(
+    listed: Mapping[date, float],
+    listed_before: Mapping[date, float],
+    recorded_splits: Mapping[date, float],
+    parsed: Mapping[date, Decimal],
     yahoo: Mapping[date, Decimal],
+    exchange: Mapping[date, Decimal],
+    today: date,
+) -> tuple[list[tuple[date, date]], set[date]]:
+    """Intervals `[lo, hi)` and shifted split dates where Yahoo shifted a known action."""
+    windows: list[tuple[date, date]] = []
+    shifted_dates: set[date] = set()
+    yahoo_parsed = sorted(yahoo.keys() & parsed.keys())
+    for y, l_fac in listed.items():
+        if y > today:
+            continue
+        if l_fac > 1 or l_fac < 1:
+            same_dir = (lambda f: f > 1) if l_fac > 1 else (lambda f: f < 1)
+            for prev_y, prev_f in listed_before.items():
+                if (
+                    prev_y not in listed
+                    and y not in listed_before
+                    and same_dir(prev_f)
+                    and 0 < abs((y - prev_y).days) <= SPLIT_DATE_SLACK_DAYS
+                ):
+                    lo, hi = (prev_y, y) if prev_y < y else (y, prev_y)
+                    eff_y = max(l_fac, recorded_splits.get(y, 0.0))
+                    # Compare against `prev_f` (what saved prices reflect), not today's recorded value.
+                    if not math.isclose(eff_y, prev_f, rel_tol=1e-4, abs_tol=1e-6):
+                        windows.append((date.min, hi))
+                    else:
+                        windows.append((lo, hi))
+                    shifted_dates.add(y)
+        mag = l_fac if l_fac > 1 else (1.0 / l_fac if l_fac > 0 else 1.0)
+        thresh = min(Decimal("1.2"), Decimal(str(math.sqrt(mag))))
+        noise_tol = min(Decimal("0.01"), (thresh - Decimal(1)) / Decimal(2))
+        if y not in listed_before and l_fac > 1:
+            # Detect a local shift spike or dip even when `listed_before` is absent.
+            slack_cut = y - timedelta(days=SPLIT_DATE_SLACK_DAYS)
+            earlier = max((d for d in yahoo_parsed if d < slack_cut), default=None)
+            if (
+                earlier is not None
+                and not any(earlier < s < y for s in listed)
+                and yahoo[earlier] >= Decimal("0.1")
+            ):
+                base_ratio = max(parsed[earlier] / yahoo[earlier], Decimal(1))
+                spiked = [
+                    d
+                    for d in yahoo_parsed
+                    if slack_cut <= d < y
+                    and yahoo[d] >= Decimal("0.1")
+                    and (ratio_d := parsed[d] / yahoo[d]) > base_ratio * thresh
+                    and not _about_tol(
+                        ratio_d / base_ratio,
+                        Decimal(1),
+                        noise_tol,
+                        yahoo[d],
+                        parsed[d],
+                        yahoo[earlier],
+                        parsed[earlier],
+                    )
+                ]
+                if spiked:
+                    windows.append(
+                        (date.min, y)
+                        if (base_ratio > Decimal("1.2") or recorded_splits.get(y, 0.0) > l_fac)
+                        else (min(spiked), y)
+                    )
+                    shifted_dates.add(y)
+            slack_hi = y + timedelta(days=SPLIT_DATE_SLACK_DAYS)
+            later = min((d for d in yahoo_parsed if d > slack_hi), default=None)
+            if (
+                later is not None
+                and not any(y < s < later for s in listed)
+                and yahoo[later] >= Decimal("0.1")
+            ):
+                base_after = parsed[later] / yahoo[later]
+                dipped = [
+                    d
+                    for d in yahoo_parsed
+                    if y <= d <= slack_hi
+                    and yahoo[d] >= Decimal("0.1")
+                    and (ratio_d := parsed[d] / yahoo[d]) * thresh < base_after
+                    and not _about_tol(
+                        base_after / ratio_d,
+                        Decimal(1),
+                        noise_tol,
+                        yahoo[d],
+                        parsed[d],
+                        yahoo[later],
+                        parsed[later],
+                    )
+                ]
+                ex_dipped = [
+                    d
+                    for d in exchange
+                    if y <= d <= slack_hi
+                    and d in parsed
+                    and exchange[d] >= Decimal("0.1")
+                    and (
+                        parsed[d] * Decimal("1.06") < exchange[d]
+                        or (
+                            (ratio_ex := exchange[d] / parsed[d]) > thresh
+                            and _about_tol(
+                                ratio_ex, Decimal(str(l_fac)), noise_tol, exchange[d], parsed[d]
+                            )
+                            and not _about_tol(
+                                ratio_ex, Decimal(1), noise_tol, exchange[d], parsed[d]
+                            )
+                        )
+                    )
+                ]
+                dipped = sorted({*dipped, *ex_dipped})
+                if dipped:
+                    hi = max(dipped) + timedelta(days=1)
+                    earlier_bar = max((d for d in yahoo_parsed if d < y), default=None)
+                    inflated_prefix = recorded_splits.get(y, 0.0) > l_fac or (
+                        earlier_bar is not None
+                        and yahoo[earlier_bar] >= Decimal("0.1")
+                        and parsed[earlier_bar] / yahoo[earlier_bar] > Decimal("1.2")
+                    )
+                    windows.append((date.min, hi) if inflated_prefix else (y, hi))
+                    shifted_dates.add(y)
+        elif y not in listed_before and l_fac < 1:
+            slack_hi = y + timedelta(days=SPLIT_DATE_SLACK_DAYS)
+            later = min((d for d in yahoo_parsed if d > slack_hi), default=None)
+            if (
+                later is not None
+                and not any(y < s < later for s in listed)
+                and yahoo[later] >= Decimal("0.1")
+            ):
+                base_ratio = max(parsed[later] / yahoo[later], Decimal(1))
+                spiked = [
+                    d
+                    for d in yahoo_parsed
+                    if y <= d <= slack_hi
+                    and yahoo[d] >= Decimal("0.1")
+                    and (ratio_d := parsed[d] / yahoo[d]) > base_ratio * thresh
+                    and not _about_tol(
+                        ratio_d / base_ratio,
+                        Decimal(1),
+                        noise_tol,
+                        yahoo[d],
+                        parsed[d],
+                        yahoo[later],
+                        parsed[later],
+                    )
+                ]
+                if spiked:
+                    hi = max(spiked) + timedelta(days=1)
+                    windows.append((date.min, hi) if base_ratio > Decimal("1.2") else (y, hi))
+                    shifted_dates.add(y)
+            slack_cut = y - timedelta(days=SPLIT_DATE_SLACK_DAYS)
+            earlier = max((d for d in yahoo_parsed if d < slack_cut), default=None)
+            if (
+                earlier is not None
+                and not any(earlier < s < y for s in listed)
+                and yahoo[earlier] >= Decimal("0.1")
+            ):
+                base_before = parsed[earlier] / yahoo[earlier]
+                dipped = [
+                    d
+                    for d in yahoo_parsed
+                    if slack_cut <= d < y
+                    and yahoo[d] >= Decimal("0.1")
+                    and (ratio_d := parsed[d] / yahoo[d]) * thresh < base_before
+                    and not _about_tol(
+                        base_before / ratio_d,
+                        Decimal(1),
+                        noise_tol,
+                        yahoo[d],
+                        parsed[d],
+                        yahoo[earlier],
+                        parsed[earlier],
+                    )
+                ]
+                if dipped:
+                    windows.append((min(dipped), y))
+                    shifted_dates.add(y)
+        win_lo = y - timedelta(days=SPLIT_DATE_SLACK_DAYS)
+        win_hi = y + timedelta(days=SPLIT_DATE_SLACK_DAYS)
+        saved_all = {**exchange, **yahoo}
+        if y not in listed_before and any(
+            win_lo <= d <= win_hi and d not in parsed for d in saved_all
+        ):
+            # A missing saved bar near `y` can hide a shift spike; check saved closes' own step.
+            near_saved = sorted(
+                d
+                for d in saved_all
+                if y - timedelta(days=HISTORY_GAP_DAYS) <= d <= y + timedelta(days=HISTORY_GAP_DAYS)
+            )
+            for d1, d2 in pairwise(near_saved):
+                if (
+                    (d2 - d1).days <= HISTORY_GAP_DAYS
+                    and d2 != y
+                    and abs((y - d2).days) <= SPLIT_DATE_SLACK_DAYS
+                    and saved_all[d1] >= Decimal("0.1")
+                    and saved_all[d2] >= Decimal("0.1")
+                    and (
+                        (
+                            l_fac > 1
+                            and (
+                                saved_all[d1] > saved_all[d2] * Decimal("1.2")
+                                or (
+                                    saved_all[d1] > saved_all[d2]
+                                    and _about_tol(
+                                        saved_all[d1] / saved_all[d2],
+                                        Decimal(str(l_fac)),
+                                        noise_tol,
+                                        saved_all[d1],
+                                        saved_all[d2],
+                                    )
+                                    and not _about_tol(
+                                        saved_all[d1] / saved_all[d2],
+                                        Decimal(1),
+                                        noise_tol,
+                                        saved_all[d1],
+                                        saved_all[d2],
+                                    )
+                                )
+                            )
+                        )
+                        or (
+                            l_fac < 1
+                            and (
+                                saved_all[d2] > saved_all[d1] * Decimal("1.2")
+                                or (
+                                    saved_all[d2] > saved_all[d1]
+                                    and _about_tol(
+                                        saved_all[d2] / saved_all[d1],
+                                        Decimal(str(1.0 / l_fac)),
+                                        noise_tol,
+                                        saved_all[d1],
+                                        saved_all[d2],
+                                    )
+                                    and not _about_tol(
+                                        saved_all[d2] / saved_all[d1],
+                                        Decimal(1),
+                                        noise_tol,
+                                        saved_all[d1],
+                                        saved_all[d2],
+                                    )
+                                )
+                            )
+                        )
+                    )
+                ):
+                    lo, hi = (d2, y) if d2 < y else (y, d2)
+                    earlier_bar = max((d for d in yahoo_parsed if d < lo), default=None)
+                    inflated_prefix = recorded_splits.get(y, 0.0) > l_fac or (
+                        earlier_bar is not None
+                        and yahoo[earlier_bar] >= Decimal("0.1")
+                        and parsed[earlier_bar] / yahoo[earlier_bar] > Decimal("1.2")
+                    )
+                    windows.append((date.min, hi) if inflated_prefix else (lo, hi))
+                    shifted_dates.add(y)
+    return windows, shifted_dates
+
+
+def _omitted_split_cutoff(
+    listed: Mapping[date, float],
+    listed_before: Mapping[date, float],
+    recorded_splits: Mapping[date, float],
+    retired: Mapping[date, object],
+    disputed: Sequence[tuple[date, date]],
+    yahoo: Mapping[date, Decimal],
+    closes: Mapping[date, Decimal],
+    parsed_pos: Mapping[date, Decimal],
+    min_bar: date,
+    today: date,
+) -> date:
+    """Latest known split/bonus inside the returned window that Yahoo omitted (or `date.min`)."""
+    listed_raising = [d for d, f in listed.items() if f > 1]
+    prev_raising = [d for d, f in listed_before.items() if f > 1 and min_bar < d <= today]
+    omitted = _left_out_splits(prev_raising, listed_raising)
+    # Also catch omitted recorded splits even when `listed_before` metadata is absent.
+    too_low_now = _too_low_splits(yahoo, closes, recorded_splits, today)
+    yahoo_parsed_days = sorted(yahoo.keys() & parsed_pos.keys())
+    tight_tol = Decimal("0.002")
+    rec_reflected: list[date] = []
+    for d, f in recorded_splits.items():
+        if not (f > 1 and min_bar < d <= today and any(c < d for c in closes)):
+            continue
+        if d not in too_low_now:
+            rec_reflected.append(d)
+            continue
+        before_y = max((c for c in yahoo if c < d), default=None)
+        after_c = min((c for c in closes if c >= d), default=None)
+        saved_step = (
+            before_y is not None
+            and after_c is not None
+            and (after_c - before_y).days <= HISTORY_GAP_DAYS
+            and yahoo[before_y] > closes[after_c] * Decimal("1.2")
+        )
+        ratio_step = False
+        before_p = max((c for c in yahoo_parsed_days if c < d), default=None)
+        if before_p is not None and yahoo[before_p] >= Decimal("0.1"):
+            after_p = min((c for c in yahoo_parsed_days if c >= d), default=None)
+            r_before = parsed_pos[before_p] / yahoo[before_p]
+            if after_p is not None and yahoo[after_p] >= Decimal("0.1"):
+                r_after = parsed_pos[after_p] / yahoo[after_p]
+                cmp_prices: tuple[Decimal, ...] = (
+                    yahoo[before_p],
+                    parsed_pos[before_p],
+                    yahoo[after_p],
+                    parsed_pos[after_p],
+                )
+            else:
+                r_after = Decimal(1)
+                cmp_prices = (yahoo[before_p], parsed_pos[before_p])
+            ratio_step = r_before < r_after and not _about_tol(
+                r_before / r_after, Decimal(1), tight_tol, *cmp_prices
+            )
+        if saved_step or ratio_step:
+            rec_reflected.append(d)
+    omitted |= _left_out_splits(rec_reflected, listed_raising)
+    # Catch unrecorded splits omitted with cleared metadata by scanning `parsed / yahoo` steps.
+    for d1, d2 in pairwise(yahoo_parsed_days):
+        if (
+            yahoo[d1] < Decimal("0.1")
+            or yahoo[d2] < Decimal("0.1")
+            or _in_windows(d2, disputed)
+            or any(d1 < s <= d2 for s in listed)
+            or any(d1 < s <= d2 for s in retired)
+            or _near(d2, retired)
+        ):
+            continue
+        r1 = parsed_pos[d1] / yahoo[d1]
+        r2 = parsed_pos[d2] / yahoo[d2]
+        if r1 >= r2:
+            continue
+        if r2 > r1 * Decimal("1.2"):
+            omitted.add(d2)
+            continue
+        if _about_tol(
+            r1 / r2, Decimal(1), tight_tol, yahoo[d1], parsed_pos[d1], yahoo[d2], parsed_pos[d2]
+        ):
+            continue
+        d0 = yahoo_parsed_days[0]
+        sustained = (
+            d0 < d1
+            and yahoo[d0] >= Decimal("0.1")
+            and not any(d0 < s <= d1 for s in listed)
+            and _about_tol(
+                (parsed_pos[d0] / yahoo[d0]) / r1,
+                Decimal(1),
+                tight_tol,
+                yahoo[d0],
+                parsed_pos[d0],
+                yahoo[d1],
+                parsed_pos[d1],
+            )
+        )
+        if sustained or any(d1 < s <= d2 for s in recorded_splits):
+            omitted.add(d2)
+    return max(omitted, default=date.min)
+
+
+def _in_windows(day: date, windows: Sequence[tuple[date, date]]) -> bool:
+    return any(lo <= day < hi for lo, hi in windows)
+
+
+def _misses_recorded_consolidation(
+    parsed_sorted: list[tuple[date, Decimal]],
+    listed_consolidations: Collection[date],
+    listed: Collection[date],
     exchange: Mapping[date, Decimal],
     recorded_splits: Mapping[date, float],
     today: date,
+    *,
+    too_low: Collection[date] = (),
 ) -> bool:
-    """Whether Yahoo's answer for a share with a gap seems to miss a consolidation it adjusts for.
-
-    `yahoo` and `exchange` are the saved closes. Unlike in `_misses_a_consolidation`, Yahoo's can be
-    too low because of any split or bonus that wasn't known when they were saved.
-    """
-
+    """Whether Yahoo omits a recorded consolidation that its bars appear to adjust for."""
     for ex, factor in recorded_splits.items():
-        if factor < 1 and ex <= today and not _near(ex, splits):
-            before = next((px for day, px in reversed(parsed) if day < ex), None)
-            after = next((px for day, px in parsed if day >= ex), None)
+        if factor < 1 and ex <= today and not _near(ex, listed_consolidations):
+            before = next((px for day, px in reversed(parsed_sorted) if day < ex), None)
+            after = next((px for day, px in parsed_sorted if day >= ex), None)
             if before is None or after is None:
+                if any(ex > t for t in too_low):
+                    return True
                 continue
             # What it should be before that day: the exchange's close, or else as much lower as the
             # consolidation makes it. Halfway to a price adjusted for it decides, as prices move too.
             before, right = next(
                 (
                     (px, exchange[d])
-                    for d, px in reversed(parsed)
-                    if d < ex and d in exchange and not _near(d, splits)
+                    for d, px in reversed(parsed_sorted)
+                    if d < ex and d in exchange and not _near(d, listed)
                 ),
                 (before, after * Decimal(str(factor))),
             )
             if before > right / Decimal(str(math.sqrt(factor))):
                 return True
+    return False
+
+
+def _misses_listed_consolidation(
+    listed_before: Mapping[date, float],
+    listed_consolidations: Collection[date],
+    min_bar: date,
+    today: date,
+) -> bool:
+    """Whether Yahoo omits a previously listed consolidation inside the returned history window."""
+    # Metadata copied across an ISIN change can hold consolidations before `min_bar` that Yahoo
+    # will never return for the newer share.
+    return any(
+        factor < 1 and min_bar < ex <= today and not _near(ex, listed_consolidations)
+        for ex, factor in listed_before.items()
+    )
+
+
+def _would_fill_a_gap_too_high(
+    parsed: list[tuple[date, Decimal]],
+    splits: Mapping[date, float],
+    yahoo: Mapping[date, Decimal],
+    exchange: Mapping[date, Decimal],
+    recorded_splits: Mapping[date, float],
+    listed_before: Mapping[date, float],
+    today: date,
+) -> bool:
+    """Whether Yahoo's answer for a share with a gap seems to miss a consolidation it adjusts for.
+
+    `yahoo` and `exchange` are the saved closes. Yahoo's can be too low because of any split or
+    bonus that wasn't known when they were saved.
+    """
+    listed_consolidations = {d for d, f in splits.items() if f < 1}
+    if _misses_recorded_consolidation(
+        parsed, listed_consolidations, splits, exchange, recorded_splits, today
+    ):
+        return True
+    if parsed and _misses_listed_consolidation(
+        listed_before, listed_consolidations, parsed[0][0], today
+    ):
+        return True
+    if any(
+        ex <= today and l_fac < 1 and recorded_splits.get(ex, 0.0) > 1
+        for ex, l_fac in splits.items()
+    ):
+        return True
     # Such a split or bonus makes all of Yahoo's closes before it too low, so between two of them a
     # rise in only the older ones is a consolidation. The exchange's closes are never too low. Left
     # out are closes under 10 paise, which rounding alone changes too much, and days near a split,
     # which Yahoo can count on the wrong side of it.
     known = {*splits, *recorded_splits}
-    raising = sorted(ex for ex in known if ex <= today and recorded_splits.get(ex, 2) > 1)
-    compared = [(d, px) for d, px in parsed if not _near(d, known)]
+    raising = sorted(ex for ex, f in splits.items() if ex <= today and f > 1)
+    tight_tol = Decimal("0.002")
     for start, end in pairwise([date.min, *raising, date.max]):
-        for saved, can_be_low in ((yahoo, end != date.max), (exchange, False)):
-            rises = [
-                px / saved[d]
-                for d, px in compared
-                if start <= d < end and saved.get(d, 0) >= Decimal("0.1")
+        for saved, can_be_low, skip_near in (
+            (yahoo, end != date.max, listed_consolidations),
+            (exchange, False, known),
+        ):
+            entries = [
+                (px / saved[d], saved[d], px)
+                for d, px in parsed
+                if start <= d < end
+                and not _near(d, skip_near)
+                and saved.get(d, 0) >= Decimal("0.1")
             ]
-            if rises and rises[0] > Decimal("1.2") * (max(rises[-1], 1) if can_be_low else 1):
+            if not entries:
+                continue
+            r0, s0, p0 = entries[0]
+            r_last, s_last, p_last = entries[-1]
+            if can_be_low and r_last >= Decimal(1):
+                ref = r_last
+                ref_prices: tuple[Decimal, ...] = (s0, p0, s_last, p_last)
+            else:
+                ref = Decimal(1)
+                ref_prices = (s0, p0)
+            if r0 > Decimal("1.2") * ref:
                 return True
+            if saved is yahoo and r0 > ref:
+                if r0 > Decimal("1.05") * ref:
+                    return True
+                if (
+                    not _about_tol(r0 / ref, Decimal(1), tight_tol, *ref_prices)
+                    and len(entries) >= 2
+                    and _about_tol(
+                        entries[1][0] / r0, Decimal(1), tight_tol, s0, p0, entries[1][1], entries[1][2]
+                    )
+                ):
+                    return True
     return False
 
 
@@ -687,105 +1188,395 @@ def _left_out_splits(known: Collection[date], listed: Collection[date]) -> set[d
     return set(known) - matched.keys()
 
 
-def _lowered_after_correction(
+def _repaired_closes(
+    too_low: Collection[date],
     pending: Mapping[date, Collection[float]],
+    pending_raises: Sequence[tuple[date, date, Decimal]],
+    omitted_split_cutoff: date,
+    disputed: Sequence[tuple[date, date]],
     recorded: Mapping[date, float],
+    prior_factors: Mapping[date, Collection[float]],
     listed: Mapping[date, float],
+    listed_before: Mapping[date, float],
     split_days: Collection[date],
     missing: Collection[date],
     parsed: Mapping[date, Decimal],
     yahoo: Mapping[date, Decimal],
+    exchange: Mapping[date, Decimal],
     saved: Mapping[date, Decimal],
     since: date,
-) -> tuple[dict[date, Decimal], set[date]]:
-    """The saved Yahoo closes that a since-corrected split or bonus left too high, as they should be.
+    today: date,
+) -> tuple[dict[date, Decimal], set[date], list[tuple[date, date, Decimal]], bool]:
+    """Saved Yahoo closes to raise or lower during a repair, plus waiting/pending state and ok.
 
-    `pending` has, per split day, its units factors before it was edited or removed; `recorded` the
-    factors now and `listed` those of this answer, whose closes are `parsed` (from `since` on).
-    `missing` has the splits recorded now or listed before that this answer leaves out: its closes
-    before one are too low by that split, so none before one is changed. `yahoo` has this share's
-    saved closes on days without an exchange's, `saved` any saved close.
-    Also returns the days of `pending` to check again later.
-
-    A close only goes down, and only by exactly what the retired factors explain: closes asked for
-    under one show a jump of that size across its day.
+    Processes `too_low` and `pending` split dates newest-to-oldest using one net factor so
+    opposite-direction edits on different dates account for each other in one pass. A close only
+    changes when the recorded/retired factors explain the jump across its split within 1% plus
+    paise rounding. Partial raises left behind by an omitted earlier split stay queued until a
+    clean response covers every saved close before the split.
     """
-    contributing: dict[date, Decimal] = {}  # split day -> how much too high it made earlier closes
-    waiting: set[date] = set()
+    if (too_low or pending_raises or pending) and disputed:
+        return {}, set(pending), list(pending_raises), False
+
+    parsed_sorted = sorted(parsed.items())
+    listed_consolidations = {d for d, f in listed.items() if f < 1}
+    if (too_low or pending_raises) and (
+        _misses_recorded_consolidation(
+            parsed_sorted, listed_consolidations, listed, exchange, recorded, today, too_low=too_low
+        )
+        or (
+            parsed_sorted
+            and _misses_listed_consolidation(
+                listed_before, listed_consolidations, parsed_sorted[0][0], today
+            )
+        )
+    ):
+        return {}, set(pending), list(pending_raises), False
+
+    active_pending: list[tuple[date, date, Decimal]] = []
+    deferred_pending: list[tuple[date, date, Decimal]] = []
+    deferred_seen: set[tuple[date, date]] = set()
+    for before_day, source_day, orig_factor in pending_raises:
+        if omitted_split_cutoff >= before_day or source_day not in listed:
+            if (before_day, source_day) not in deferred_seen:
+                deferred_pending.append((before_day, source_day, orig_factor))
+                deferred_seen.add((before_day, source_day))
+            continue
+        window_lo = max(since, omitted_split_cutoff)
+        missing_end = source_day if source_day in pending else before_day
+        has_missing = any(window_lo <= d < missing_end and d not in parsed for d in yahoo)
+        if has_missing:
+            if (before_day, source_day) not in deferred_seen:
+                deferred_pending.append((before_day, source_day, orig_factor))
+                deferred_seen.add((before_day, source_day))
+            continue
+        live_factor = (
+            Decimal(str(max(listed[source_day], recorded.get(source_day, 0.0)))) / orig_factor
+        )
+        if live_factor > Decimal(1):
+            active_pending.append((before_day, source_day, live_factor))
+        if (
+            omitted_split_cutoff > date.min
+            and any(d < omitted_split_cutoff for d in yahoo)
+            and (omitted_split_cutoff, source_day) not in deferred_seen
+        ):
+            deferred_pending.append((omitted_split_cutoff, source_day, orig_factor))
+            deferred_seen.add((omitted_split_cutoff, source_day))
+
+    yahoo_parsed = sorted(yahoo.keys() & parsed.keys())
+    saved_parsed = sorted(saved.keys() & parsed.keys())
     newest_missing = max(missing, default=date.min)
 
-    def too_high(day: date) -> Decimal:
-        return math.prod((f for ex, f in contributing.items() if ex > day), start=Decimal(1))
+    raise_factors: dict[date, Decimal] = {}
+    raise_cutoffs: dict[date, date] = {}
+    lower_factors: dict[date, Decimal] = {}
+    waiting: set[date] = set()
 
-    def about(ratio: Decimal, expected: Decimal, *prices: Decimal) -> bool:
-        rounding = sum(_PAISE_ROUNDING / price for price in prices)
-        return abs(ratio / expected - 1) <= Decimal("0.01") + rounding
+    def net_factor(day: date) -> Decimal:
+        covered_sources = {s for b, s, _lf in active_pending if day < b}
+        up = math.prod(
+            (f for ex, f in raise_factors.items() if ex > day and ex not in covered_sources),
+            start=Decimal(1),
+        )
+        up *= math.prod((lf for b, _s, lf in active_pending if day < b), start=Decimal(1))
+        down = math.prod(
+            (f for ex, f in lower_factors.items() if ex > day and ex not in covered_sources),
+            start=Decimal(1),
+        )
+        return up / down
 
-    compared = sorted(saved.keys() & parsed.keys())
-    # Newest first: a later correction also changes the closes around an earlier split.
-    for ex in sorted(pending, reverse=True):
-        now = Decimal(str(recorded.get(ex, 1)))
-        versions = [v for v in (Decimal(str(f)) for f in pending[ex]) if v > now]
-        ours = [d for d in yahoo if d < ex]
-        if not versions or not ours:
-            continue
-        asked_for = {d for d in ours if d >= since}
-        # An answer without the saved bars on one side of the day settles nothing.
-        if (asked_for and not asked_for & parsed.keys()) or (
-            any(d >= ex for d in saved) and not any(d >= ex for d in parsed)
-        ):
-            waiting.add(ex)
-            continue
-        before = max((d for d in compared if d < ex), default=None)
-        if before is None:
-            continue
-        after = min((d for d in compared if d >= ex), default=None)
-        days = (before,) if after is None else (before, after)
-        prices = [price for d in days for price in (saved[d], parsed[d])]
-        ratios = [saved[d] / parsed[d] / (too_high(d) if d in yahoo else 1) for d in days]
-        jump = ratios[0] / ratios[1] if after is not None else ratios[0]
-        if about(jump, Decimal(1), *prices):
-            continue
-        if ex not in listed:
-            # Yahoo may list it again.
-            if any(about(jump, e, *prices) for v in versions for e in (v, v / now)):
+    raise_candidates: dict[date, date] = {}
+    if too_low:
+        for y, l_fac in listed.items():
+            # Reject conflicting action directions (e.g. consolidation listed vs split recorded).
+            if y > today or l_fac <= 1:
+                continue
+            if y in too_low:
+                shifted_from = any(
+                    prev_y not in listed
+                    and prev_f > 1
+                    and 0 < abs((y - prev_y).days) <= SPLIT_DATE_SLACK_DAYS
+                    for prev_y, prev_f in listed_before.items()
+                )
+                if shifted_from:
+                    continue
+                raise_candidates[y] = y
+            elif not _near(y, listed_before):
+                near_rec = [
+                    ex
+                    for ex in too_low
+                    if abs((y - ex).days) <= SPLIT_DATE_SLACK_DAYS
+                    and l_fac <= recorded[ex] * 1.05
+                ]
+                if len(near_rec) == 1:
+                    raise_candidates[y] = near_rec[0]
+
+    for ex in sorted({*raise_candidates, *pending}, reverse=True):
+        if ex in raise_candidates:
+            rec_ex = raise_candidates[ex]
+            before = max((d for d in yahoo_parsed if d < ex), default=None)
+            after_yahoo = min((d for d in yahoo_parsed if d >= ex), default=None)
+            if (
+                after_yahoo is not None
+                and (after_yahoo - ex).days <= HISTORY_GAP_DAYS
+                and not any(ex < s <= after_yahoo for s in listed)
+            ):
+                after = after_yahoo
+            else:
+                after = min((d for d in saved_parsed if d >= ex), default=None)
+            mag_ex = listed[ex]
+            thresh_ex = min(Decimal("1.2"), Decimal(str(math.sqrt(mag_ex))))
+            tol_ex = min(Decimal("0.01"), (thresh_ex - Decimal(1)) / Decimal(2))
+            exchange_contradicts = any(
+                ex <= d <= ex + timedelta(days=SPLIT_DATE_SLACK_DAYS)
+                and d in parsed
+                and exchange[d] >= Decimal("0.1")
+                and (
+                    not (Decimal("0.95") <= parsed[d] / exchange[d] <= Decimal("1.05"))
+                    or (
+                        (ratio_ex := exchange[d] / parsed[d]) > thresh_ex
+                        and _about_tol(
+                            ratio_ex, Decimal(str(mag_ex)), tol_ex, exchange[d], parsed[d]
+                        )
+                        and not _about_tol(
+                            ratio_ex, Decimal(1), tol_ex, exchange[d], parsed[d]
+                        )
+                    )
+                )
+                for d in exchange
+            )
+            if (
+                before is not None
+                and not any(
+                    max(since, omitted_split_cutoff) <= d < ex and d not in parsed for d in yahoo
+                )
+                and not exchange_contradicts
+                and _bridged(before, ex, saved_parsed)
+                and (after is None or (after - ex).days <= HISTORY_GAP_DAYS)
+            ):
+                r_before = (parsed[before] / yahoo[before]) / net_factor(before)
+                if after is not None:
+                    r_after = (parsed[after] / saved[after]) / (
+                        net_factor(after) if after in yahoo else Decimal(1)
+                    )
+                    if after not in yahoo and Decimal("0.95") <= r_after <= Decimal("1.05"):
+                        # Exchange close confirms post-split scale within normal exchange-vs-Yahoo spread.
+                        r_after_cmp = Decimal(1)
+                        jump = r_before
+                        prices = (yahoo[before], parsed[before])
+                    else:
+                        r_after_cmp = r_after
+                        jump = r_before / r_after
+                        prices = (yahoo[before], parsed[before], saved[after], parsed[after])
+                else:
+                    r_after_cmp = Decimal(1)
+                    jump = r_before
+                    prices = (yahoo[before], parsed[before])
+                if jump > Decimal(1) and not _about(jump, Decimal(1), *prices):
+                    eff = Decimal(str(max(listed[ex], recorded.get(ex, 0.0))))
+                    prev_factors: set[Decimal] = {Decimal(1), Decimal(str(listed[ex]))}
+                    if ex == rec_ex:
+                        prev_factors.update(Decimal(str(v)) for v in prior_factors.get(ex, ()))
+                        if ex in listed_before:
+                            prev_factors.add(Decimal(str(listed_before[ex])))
+                    matches = [
+                        e
+                        for pf in prev_factors
+                        if pf > 0 and eff > pf and _about(jump, (e := eff / pf), *prices)
+                    ]
+                    if matches:
+                        best_match = min(matches, key=lambda e: abs(jump - e))
+                        # Reject a short spike from a shifted split even without `listed_before`.
+                        pulse = False
+                        slack_cut = ex - timedelta(days=SPLIT_DATE_SLACK_DAYS)
+                        earlier = max((d for d in yahoo_parsed if d < slack_cut), default=None)
+                        if (
+                            earlier is not None
+                            and earlier >= omitted_split_cutoff
+                            and not any(earlier < s < ex for s in listed)
+                        ):
+                            r_earlier = (parsed[earlier] / yahoo[earlier]) / net_factor(earlier)
+                            pulse_prices = (
+                                (yahoo[earlier], parsed[earlier])
+                                if after is None
+                                or (r_after_cmp == Decimal(1) and after not in yahoo)
+                                else (
+                                    yahoo[earlier],
+                                    parsed[earlier],
+                                    saved[after],
+                                    parsed[after],
+                                )
+                            )
+                            if not _about(r_earlier / r_after_cmp, best_match, *pulse_prices):
+                                pulse = True
+                        if not pulse:
+                            raise_factors[ex] = best_match
+                            raise_cutoffs[ex] = min(ex, rec_ex)
+
+        if ex in pending and ex not in raise_factors:
+            now = Decimal(str(recorded.get(ex, 1)))
+            versions = [v for v in (Decimal(str(f)) for f in pending[ex]) if v > now]
+            ours = [d for d in yahoo if d < ex]
+            if not versions or not ours:
+                continue
+            asked_for = {d for d in ours if d >= since}
+            # An answer without the saved bars on one side of the day settles nothing.
+            if (asked_for and not asked_for & parsed.keys()) or (
+                any(d >= ex for d in saved) and not any(d >= ex for d in parsed)
+            ):
                 waiting.add(ex)
-            continue
-        factor = Decimal(str(listed[ex]))
-        matches = [
-            e
-            for v in versions
-            if (e := max(factor, v) / max(factor, now)) > 1 and about(jump, e, *prices)
-        ]
-        if newest_missing > ex:
-            # No close before `ex` can be judged until an answer has that later split again.
+                continue
+            before = max((d for d in yahoo_parsed if d < ex), default=None)
+            if before is None:
+                continue
+            after_yahoo = min((d for d in yahoo_parsed if d >= ex), default=None)
+            if (
+                after_yahoo is not None
+                and (after_yahoo - ex).days <= HISTORY_GAP_DAYS
+                and not any(ex < s <= after_yahoo for s in split_days)
+            ):
+                after = after_yahoo
+            else:
+                after = min((d for d in saved_parsed if d >= ex), default=None)
+            days_pair = (before,) if after is None else (before, after)
+            prices = [price for d in days_pair for price in (saved[d], parsed[d])]
+            ratios = [
+                (saved[d] / parsed[d]) * (net_factor(d) if d in yahoo else Decimal(1))
+                for d in days_pair
+            ]
+            jump = ratios[0] / ratios[1] if after is not None else ratios[0]
+            if _about(jump, Decimal(1), *prices):
+                continue
+            if ex not in listed:
+                # Yahoo may list it again.
+                if any(_about(jump, e, *prices) for v in versions for e in (v, v / now)):
+                    waiting.add(ex)
+                continue
+            factor = Decimal(str(listed[ex]))
+            matches = [
+                e
+                for v in versions
+                if (e := max(factor, v) / max(factor, now)) > 1 and _about(jump, e, *prices)
+            ]
+            if newest_missing > ex:
+                # No close before `ex` can be judged until an answer has that later split again.
+                if matches:
+                    waiting.add(ex)
+                continue
+            if after is None or not _bridged(before, ex, saved_parsed) or (after - ex).days > HISTORY_GAP_DAYS:
+                continue
+            if any(before < d < ex or ex < d <= after for d in split_days):
+                continue
+            from_ex = saved[after]
+            later_net = net_factor(after)
+            if (
+                after in yahoo
+                and later_net != Decimal(1)
+                and _about(parsed[after] / from_ex, later_net, from_ex, parsed[after])
+            ):
+                from_ex = parsed[after]
+            # An answer that misses another split doesn't fit across this one.
+            if parsed[before] * Decimal("1.2") < from_ex * max(factor, now):
+                continue
             if matches:
-                waiting.add(ex)
-            continue
-        if after is None or max((ex - before).days, (after - ex).days) > HISTORY_GAP_DAYS:
-            continue
-        if any(before < d < ex or ex < d <= after for d in split_days):
-            continue
-        from_ex = saved[after]
-        later = too_high(after)
-        if after in yahoo and later > 1 and about(from_ex / parsed[after], later, from_ex, parsed[after]):
-            from_ex = parsed[after]
-        # An answer that misses another split doesn't fit across this one.
-        if parsed[before] * Decimal("1.2") < from_ex * max(factor, now):
-            continue
-        if matches:
-            contributing[ex] = min(matches, key=lambda e: abs(jump - e))
+                best_down = min(matches, key=lambda e: abs(jump - e))
+                if any(max(since, newest_missing) <= d < ex and d not in parsed for d in yahoo):
+                    waiting.add(ex)
+                    continue
+                if any(
+                    any(since <= d < m for d in yahoo) and not any(since <= d < m for d in parsed)
+                    for m in missing
+                    if m < ex
+                ):
+                    waiting.add(ex)
+                    continue
+                omitted_listed = [
+                    m for m in missing if m < ex and m in listed_before and listed_before[m] > 1
+                ]
+                still_inflated_before_missing = False
+                for m in omitted_listed:
+                    d_old = max((d for d in yahoo_parsed if d < m), default=None)
+                    if d_old is None:
+                        continue
+                    missing_fac = math.prod(
+                        (Decimal(str(listed_before[k])) for k in omitted_listed if k > d_old),
+                        start=Decimal(1),
+                    )
+                    old_ratio = (yahoo[d_old] / (parsed[d_old] * missing_fac)) * net_factor(d_old)
+                    if _about(old_ratio, best_down, yahoo[d_old], parsed[d_old]):
+                        still_inflated_before_missing = True
+                        break
+                if still_inflated_before_missing:
+                    waiting.add(ex)
+                    continue
+                lower_factors[ex] = best_down
 
-    lowered = {
-        day: parsed[day]
-        for day, close in yahoo.items()
-        if day >= newest_missing
-        and day in parsed
-        and parsed[day] < close
-        and (factor := too_high(day)) > 1
-        and about(close / parsed[day], factor, close, parsed[day])
-    }
-    return lowered, waiting
+    if too_low or pending_raises:
+        for d in saved_parsed:
+            base = saved[d]
+            if base < Decimal("0.1"):
+                continue
+            # A permanent 1-day exchange-vs-Yahoo date offset must not block repairing a later split.
+            if d not in yahoo and _near(d, listed):
+                continue
+            exp = net_factor(d) if d in yahoo else Decimal(1)
+            ratio = parsed[d] / base
+            if ratio > exp * Decimal("1.2") and not _about(ratio, exp, base, parsed[d]):
+                return {}, set(pending), list(pending_raises), False
+
+    updates: dict[date, Decimal] = {}
+    for d in yahoo_parsed:
+        covered_sources = {s for b, s, _lf in active_pending if d < b}
+        up = math.prod(
+            (
+                f
+                for ex, f in raise_factors.items()
+                if d < raise_cutoffs[ex] and ex not in covered_sources
+            ),
+            start=Decimal(1),
+        )
+        up *= math.prod((lf for b, _s, lf in active_pending if d < b), start=Decimal(1))
+        down = math.prod(
+            (f for ex, f in lower_factors.items() if ex > d and ex not in covered_sources),
+            start=Decimal(1),
+        )
+        if up == Decimal(1) and down == Decimal(1):
+            continue
+        expected = up / down
+        px = parsed[d]
+        old = yahoo[d]
+        if px > old:
+            if (
+                up > Decimal(1)
+                and expected > Decimal(1)
+                and d >= omitted_split_cutoff
+                and not _about(px / old, Decimal(1), px, old)
+                and _about(px / old, expected, px, old)
+            ):
+                updates[d] = px
+        elif px < old:
+            if (
+                down > Decimal(1)
+                and expected < Decimal(1)
+                and d >= newest_missing
+                and _about(old / px, Decimal(1) / expected, old, px)
+            ):
+                updates[d] = px
+
+    if (
+        raise_factors
+        and omitted_split_cutoff != date.min
+        and any(updates[d] > yahoo[d] for d in updates)
+        and any(d < omitted_split_cutoff and d not in updates for d in yahoo_parsed)
+    ):
+        seen = {(b, s) for b, s, _of in deferred_pending}
+        for ex, jump_f in raise_factors.items():
+            if omitted_split_cutoff <= raise_cutoffs[ex] and (omitted_split_cutoff, ex) not in seen:
+                eff_ex = Decimal(str(max(listed[ex], recorded.get(ex, 0.0))))
+                orig_f = (eff_ex / jump_f).quantize(Decimal("0.00000001")).normalize()
+                deferred_pending.append((omitted_split_cutoff, ex, orig_f))
+                seen.add((omitted_split_cutoff, ex))
+    return updates, waiting, deferred_pending, True
 
 
 def sync_historical_equity_prices(
@@ -801,10 +1592,12 @@ def sync_historical_equity_prices(
     Yahoo Finance is asked about one ticker at a time, so it learns what is held. Nothing is sent
     when the `per_holding_lookups_enabled` setting is off. `only_gaps` skips a share whose stored
     prices already cover the time since its first trade, unless a recorded split or bonus shows that
-    they are too low. Then only prices from before it change, and they only go up. They stay as they
-    are while Yahoo's answer misses a later consolidation. A gap isn't filled while it seems to miss
-    one either. A share is also asked about after a split or bonus is edited or removed, and a saved
-    close goes down only where that action had made it too high.
+    they are too low. Then a saved close goes up only where recorded splits or bonuses explain the
+    jump exactly, and stays as it is while Yahoo's answer omits a consolidation or shifts a split's
+    date by a few days. A gap isn't filled while it seems to miss a consolidation either, and
+    disputed shifted-split windows are left alone during gap-fill. A share is also asked about after
+    a split or bonus is edited or removed, and a saved close goes down only where that action had
+    made it too high.
 
     Raises `HistoryUnavailableError` when every request failed, so the job isn't shown as done.
     """
@@ -901,6 +1694,7 @@ def sync_historical_equity_prices(
             price_days: set[date] = set()
             closes: dict[date, Decimal] = {}
             yahoo: dict[date, Decimal] = {}  # this share's, for days without an exchange's close
+            yahoo_all: dict[date, Decimal] = {}  # every Yahoo row, including dates with bhavcopy
             exchange: dict[date, Decimal] = {}
             isin_current_on: date | None = None if r["isin"] else date.max
             for p in conn.execute(
@@ -913,16 +1707,16 @@ def sync_historical_equity_prices(
                 if p["source"] in ("yahoo_historical", *_BHAVCOPY_SOURCES):
                     close = Decimal(p["price"])
                     closes[day] = max(closes.get(day, close), close)
-                    if (
-                        p["source"] == "yahoo_historical"
-                        and p["instrument_id"] == inst_id
-                        and (inst_id, day.isoformat()) not in existing_bhav_dates
-                    ):
-                        yahoo[day] = close
+                    if p["source"] == "yahoo_historical" and p["instrument_id"] == inst_id:
+                        yahoo_all[day] = close
+                        if (inst_id, day.isoformat()) not in existing_bhav_dates:
+                            yahoo[day] = close
                 if p["source"] in _BHAVCOPY_SOURCES:
                     exchange[day] = max(exchange.get(day, close), close)
                     if isin_current_on is None or day > isin_current_on:
                         isin_current_on = day
+            # Exchange closes override stale Yahoo rows on the same date.
+            closes.update(exchange)
 
             try:
                 first_trade = date.fromisoformat(str(r["first_trade"])[:10])
@@ -933,20 +1727,22 @@ def sync_historical_equity_prices(
             meta = _metadata(r["metadata"])
             # Without a gap only saved closes that are wrong change; a gap replaces them all.
             repairing = only_gaps and not _has_history_gap(first_trade, price_days)
-            too_low_before: date | None = None
-            retired: dict[date, list[tuple[int, float]]] = {}
+            too_low: set[date] = set()
+            retired: dict[date, list[tuple[int, float]]] = _retired_splits(conn, group) if only_gaps else {}
             checked: set[int] = set()
             pending: dict[date, list[float]] = {}
+            pending_raises: list[tuple[date, date, Decimal]] = []
+            had_pending_raises_key = PENDING_RAISES_KEY in meta
             if repairing:
-                too_low_before = _too_low_before(yahoo, closes, recorded_splits, today)
-                retired = _retired_splits(conn, group)
+                too_low = _too_low_splits(yahoo, closes, recorded_splits, today)
                 checked = _checked_corrections(meta, inst_id)
                 pending = {
                     day: [factor for _id, factor in versions]
                     for day, versions in retired.items()
                     if any(action_id not in checked for action_id, _factor in versions)
                 }
-                if too_low_before is None and not pending:
+                pending_raises = _pending_raises(meta, inst_id, recorded_splits)
+                if not too_low and not pending and not pending_raises and not had_pending_raises_key:
                     continue
             asked += 1
             period1 = int(datetime.combine(start_d, datetime.min.time(), tzinfo=UTC).timestamp())
@@ -979,13 +1775,134 @@ def sync_historical_equity_prices(
                     errored_instruments.append(inst_id)
                 continue
 
-            if (
-                _misses_a_consolidation(parsed, splits, closes, recorded_splits, too_low_before, today)
-                if too_low_before is not None
-                else only_gaps
-                and _would_fill_a_gap_too_high(parsed, splits, yahoo, exchange, recorded_splits, today)
-            ):
-                continue  # The next sync asks again.
+            listed_before_map: dict[date, float] = {}
+            if only_gaps:
+                # What Yahoo listed before, under any of the share's ISINs.
+                for (raw,) in conn.execute(
+                    "SELECT metadata FROM instruments "
+                    f"WHERE id IN ({','.join('?' for _ in group)})",
+                    group,
+                ):
+                    listed_before_map.update(_listed_splits(_metadata(raw)))
+            parsed_pos = {d: px for d, px in parsed if px > 0}
+            yahoo_pos = {d: px for d, px in yahoo.items() if d not in exchange and px > 0}
+            yahoo_all_pos = {d: px for d, px in yahoo_all.items() if px > 0}
+            saved_pos = {d: px for d, px in {**closes, **yahoo, **exchange}.items() if px > 0}
+            disputed, shifted_dates = (
+                _disputed_split_windows(
+                    splits,
+                    listed_before_map,
+                    recorded_splits,
+                    parsed_pos,
+                    yahoo_all_pos,
+                    exchange,
+                    today,
+                )
+                if only_gaps
+                else ([], set())
+            )
+            omitted_split_cutoff = (
+                _omitted_split_cutoff(
+                    splits,
+                    listed_before_map,
+                    recorded_splits,
+                    retired,
+                    disputed,
+                    yahoo,
+                    closes,
+                    parsed_pos,
+                    parsed[0][0],
+                    today,
+                )
+                if only_gaps
+                else date.min
+            )
+
+            repaired: dict[date, Decimal] = {}
+            waiting: set[date] = set()
+            remaining_pending_raises: list[tuple[date, date, Decimal]] = []
+            if repairing:
+                if not too_low and not pending_raises and _would_fill_a_gap_too_high(
+                    parsed, splits, yahoo, exchange, recorded_splits, listed_before_map, today
+                ):
+                    continue  # The next sync asks again.
+                prior: dict[date, list[float]] = defaultdict(list)
+                for day, versions in retired.items():
+                    prior[day].extend(f for _id, f in versions)
+                for day, vals in _active_split_prefixes(conn, group).items():
+                    prior[day].extend(vals)
+                listed_before = set(listed_before_map)
+                repaired, waiting, remaining_pending_raises, ok = _repaired_closes(
+                    too_low,
+                    pending,
+                    pending_raises,
+                    omitted_split_cutoff,
+                    disputed,
+                    recorded_splits,
+                    prior,
+                    splits,
+                    listed_before_map,
+                    {*recorded_splits, *retired, *splits, *listed_before},
+                    _left_out_splits(recorded_splits, splits)
+                    | _left_out_splits(listed_before, splits),
+                    parsed_pos,
+                    yahoo_pos,
+                    exchange,
+                    saved_pos,
+                    start_d,
+                    today,
+                )
+                if not ok:
+                    continue  # The next sync asks again.
+            elif only_gaps:
+                changed_yahoo = [
+                    d
+                    for d in parsed_pos
+                    if d in yahoo_pos
+                    and yahoo_pos[d] >= Decimal("0.1")
+                    and not _about(
+                        parsed_pos[d] / yahoo_pos[d], Decimal(1), yahoo_pos[d], parsed_pos[d]
+                    )
+                ]
+                split_cutoffs = [
+                    s
+                    for s in (*splits, *recorded_splits)
+                    if s <= today
+                    and (
+                        any(c < s for c in changed_yahoo)
+                        or (s in splits and recorded_splits.get(s, 0.0) > splits[s])
+                    )
+                ]
+                affected_before = max(
+                    split_cutoffs,
+                    default=(max(changed_yahoo) + timedelta(days=1) if changed_yahoo else date.min),
+                )
+                missing_affected_bar = affected_before != date.min and any(
+                    start_d <= d < affected_before and d not in parsed_pos for d in yahoo_pos
+                )
+                disputed_blocks_gap_fill = bool(disputed) and (
+                    any(lo == date.min for lo, _hi in disputed)
+                    or bool(_pending_raises(meta, inst_id, recorded_splits))
+                    or any(s <= today and recorded_splits.get(s, 0.0) > f for s, f in splits.items())
+                    or any(
+                        d in yahoo_pos
+                        and yahoo_pos[d] >= Decimal("0.1")
+                        and not _about(
+                            parsed_pos[d] / yahoo_pos[d], Decimal(1), yahoo_pos[d], parsed_pos[d]
+                        )
+                        for d in parsed_pos
+                        if not _in_windows(d, disputed)
+                    )
+                )
+                if (
+                    omitted_split_cutoff != date.min
+                    or disputed_blocks_gap_fill
+                    or missing_affected_bar
+                    or _would_fill_a_gap_too_high(
+                        parsed, splits, yahoo, exchange, recorded_splits, listed_before_map, today
+                    )
+                ):
+                    continue  # The next sync asks again.
 
             believable = _believable_prices(
                 parsed,
@@ -994,56 +1911,38 @@ def sync_historical_equity_prices(
                 _own_prices(conn, group),
                 isin_current_on=isin_current_on,
             )
-            lowered: dict[date, Decimal] = {}
-            waiting: set[date] = set()
-            if pending:
-                # What Yahoo listed before, under any of the share's ISINs.
-                listed_before = {
-                    day
-                    for (raw,) in conn.execute(
-                        "SELECT metadata FROM instruments "
-                        f"WHERE id IN ({','.join('?' for _ in group)})",
-                        group,
-                    )
-                    for day in _listed_days(_metadata(raw))
-                }
-                lowered, waiting = _lowered_after_correction(
-                    pending,
-                    recorded_splits,
-                    splits,
-                    {*recorded_splits, *retired, *splits, *listed_before},
-                    _left_out_splits(recorded_splits, splits) | _left_out_splits(listed_before, splits),
-                    {d: px for d, px in parsed if px > 0},
-                    {d: px for d, px in yahoo.items() if d not in exchange and px > 0},
-                    {d: px for d, px in {**closes, **yahoo, **exchange}.items() if px > 0},
-                    start_d,
-                )
+            # Compute `left_out` before dropping disputed windows; during `only_gaps`, never delete
+            # saved closes when Yahoo's answer shifts a known split.
+            kept = {d for d, _px in believable}
+            left_out = (
+                []
+                if repairing or (only_gaps and bool(disputed))
+                else [(inst_id, d.isoformat()) for d, _px in parsed if d not in kept]
+            )
             if repairing:
-                # A smaller difference is the other exchange's close, not a missed split or bonus.
                 believable = [
                     (d, px)
                     for d, px in believable
-                    if d in lowered
-                    or too_low_before is not None
-                    and (
-                        d not in price_days
-                        or (d < too_low_before and d in yahoo and px > yahoo[d] * Decimal("1.05"))
+                    if d in repaired
+                    or (
+                        too_low
+                        and d not in price_days
+                        and not _in_windows(d, disputed)
+                        and d >= omitted_split_cutoff
                     )
                 ]
+            elif only_gaps and disputed:
+                believable = [(d, px) for d, px in believable if not _in_windows(d, disputed)]
             batch = [
                 (inst_id, d.isoformat(), str(px))
                 for d, px in believable
                 if (inst_id, d.isoformat()) not in existing_bhav_dates
             ]
-            kept = {d for d, _px in believable}
-            left_out = [
-                (inst_id, d.isoformat()) for d, _px in parsed if d not in kept and not repairing
-            ]
             # The ledger needs the ratios, for splits nobody has recorded.
             listed = {
                 day.isoformat(): str(_as_fraction(ratio))
                 for day, ratio in splits.items()
-                if believable
+                if believable and day not in shifted_dates
             }
             # Merged in: a later answer that leaves a split out doesn't undo it.
             patch: dict[str, object] = {YAHOO_LISTED_SPLITS_KEY: listed} if listed else {}
@@ -1058,6 +1957,24 @@ def sync_historical_equity_prices(
                     "instrument_id": inst_id,
                     "action_ids": sorted(checked | settled),
                 }
+            if repairing:
+                new_pending: dict[str, object] | None = (
+                    {
+                        "instrument_id": inst_id,
+                        "items": [
+                            {
+                                "before": b.isoformat(),
+                                "source": s.isoformat(),
+                                "orig_factor": str(of),
+                            }
+                            for b, s, of in remaining_pending_raises
+                        ],
+                    }
+                    if remaining_pending_raises
+                    else None
+                )
+                if new_pending != meta.get(PENDING_RAISES_KEY):
+                    patch[PENDING_RAISES_KEY] = new_pending
             if batch or left_out or patch:
                 with write_tx(conn):
                     if patch:

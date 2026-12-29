@@ -453,6 +453,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/events/bulk-edit/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Bulk Edit Events */
+        post: operations["preview_bulk_edit_events_api_events_bulk_edit_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/events/bulk-edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bulk Edit Events */
+        post: operations["bulk_edit_events_api_events_bulk_edit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/events/bulk-edit/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo Bulk Edit Events */
+        post: operations["undo_bulk_edit_events_api_events_bulk_edit_undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/instruments/{instrument_id}/remove": {
         parameters: {
             query?: never;
@@ -3784,6 +3835,116 @@ export interface components {
             /** Message */
             message?: string | null;
         };
+        /** BulkEditChangesDto */
+        BulkEditChangesDto: {
+            /** Event Type */
+            event_type?: string | null;
+            /** Fees */
+            fees?: string | null;
+            /** Cost Known */
+            cost_known?: boolean | null;
+            /** Acquired On */
+            acquired_on?: string | null;
+            /** Linked Vest Key */
+            linked_vest_key?: string | null;
+            /** Grant Number */
+            grant_number?: string | null;
+            /** Dividend Tax Country */
+            dividend_tax_country?: string | null;
+        };
+        /** BulkEditEventsPreviewRequest */
+        BulkEditEventsPreviewRequest: {
+            /** Event Ids */
+            event_ids: number[];
+            changes: components["schemas"]["BulkEditChangesDto"];
+            /** Excluded Event Ids */
+            excluded_event_ids?: number[];
+        };
+        /** BulkEditEventsPreviewResponse */
+        BulkEditEventsPreviewResponse: {
+            preview: components["schemas"]["ReviewChangeSetPreviewDto"];
+            /** Expected Snapshots */
+            expected_snapshots: {
+                [key: string]: components["schemas"]["BulkEditExpectedDto"];
+            };
+        };
+        /** BulkEditEventsRequest */
+        BulkEditEventsRequest: {
+            /** Event Ids */
+            event_ids: number[];
+            changes: components["schemas"]["BulkEditChangesDto"];
+            /** Expected Snapshots */
+            expected_snapshots: {
+                [key: string]: components["schemas"]["BulkEditExpectedDto"];
+            };
+            /** Excluded Event Ids */
+            excluded_event_ids?: number[];
+            /**
+             * Confirm Shortfall
+             * @default false
+             */
+            confirm_shortfall: boolean;
+            /** Shortfalls Signature */
+            shortfalls_signature?: string | null;
+            /** Save Key */
+            save_key?: string | null;
+        };
+        /** BulkEditEventsResponse */
+        BulkEditEventsResponse: {
+            /** Edited Events */
+            edited_events: number;
+            /**
+             * Unchanged Events
+             * @default 0
+             */
+            unchanged_events: number;
+            /**
+             * Skipped Events
+             * @default 0
+             */
+            skipped_events: number;
+            /** Undo Token */
+            undo_token?: string | null;
+            /** Message */
+            message: string;
+        };
+        /** BulkEditExpectedDto */
+        BulkEditExpectedDto: {
+            /** Event Type */
+            event_type: string;
+            /** Trade Date */
+            trade_date: string;
+            /** Quantity */
+            quantity: string;
+            /** Price */
+            price: string;
+            /** Amount */
+            amount: string;
+            /** Fees */
+            fees: string;
+            /** Cost Known */
+            cost_known?: boolean | null;
+            /** Acquired On */
+            acquired_on?: string | null;
+            /** Linked Vest Key */
+            linked_vest_key?: string | null;
+            /** Grant Number */
+            grant_number?: string | null;
+            /** Dividend Tax Country */
+            dividend_tax_country?: string | null;
+        };
+        /** BulkEditUndoRequest */
+        BulkEditUndoRequest: {
+            /** Undo Token */
+            undo_token: string;
+        };
+        /** BulkEditUndoResponse */
+        BulkEditUndoResponse: {
+            /** Restored Edits */
+            restored_edits: number;
+            /** Message */
+            message: string;
+        };
         /** ChangedSaleDto */
         ChangedSaleDto: {
             /** Pan Id */
@@ -6155,6 +6316,35 @@ export interface components {
             trust_units_value: string | null;
             /** Stocks Count */
             stocks_count: number;
+            /**
+             * Top Holdings
+             * @description Top disclosed company holdings (up to 15) inside this fund or ETF.
+             */
+            top_holdings?: components["schemas"]["FundTopHoldingDto"][];
+            /**
+             * Sector Breakdown
+             * @description Disclosed share-sector mix inside this fund or ETF (% of fund value).
+             */
+            sector_breakdown?: components["schemas"]["BreakdownSliceDto"][];
+        };
+        /** FundTopHoldingDto */
+        FundTopHoldingDto: {
+            /** Isin */
+            isin: string | null;
+            /** Name */
+            name: string;
+            /** Sector */
+            sector: string;
+            /**
+             * Weight Pct
+             * @description Share of the fund's market value (1 decimal).
+             */
+            weight_pct: string;
+            /**
+             * Value
+             * @description Rupee stake in this company held through the fund (2 decimals).
+             */
+            value: string;
         };
         /** FxRateEntryDto */
         FxRateEntryDto: {
@@ -6359,6 +6549,48 @@ export interface components {
              * @default 0.00
              */
             estimated_total_tax: string;
+            /**
+             * Carry Forward Stcg
+             * @description Short-term capital loss of the year left after set-off, to carry forward (Schedule CFL). Null while any sale is left out.
+             * @default 0.00
+             */
+            carry_forward_stcg: string | null;
+            /**
+             * Carry Forward Ltcg
+             * @description Long-term capital loss of the year left after set-off, to carry forward (Schedule CFL). Null while any sale is left out.
+             * @default 0.00
+             */
+            carry_forward_ltcg: string | null;
+            /**
+             * Carry Forward Speculative
+             * @description Net same-day speculative loss of the year left to carry forward (Schedule CFL). Null while any sale is left out.
+             * @default 0.00
+             */
+            carry_forward_speculative: string | null;
+            /**
+             * Carry Forward Unknown
+             * @description True while any sale of the year has no known figure and could change carry-forward losses.
+             * @default false
+             */
+            carry_forward_unknown: boolean;
+            /**
+             * Carry Forward Capital Years
+             * @description Maximum number of years unused short-term or long-term capital losses can be carried forward.
+             * @default 8
+             */
+            carry_forward_capital_years: number;
+            /**
+             * Carry Forward Speculative Years
+             * @description Maximum number of years an unused speculation loss can be carried forward.
+             * @default 4
+             */
+            carry_forward_speculative_years: number;
+            /**
+             * Carry Forward Note
+             * @description Plain-language basis and Not verified note for carry-forward losses.
+             * @default
+             */
+            carry_forward_note: string;
             /**
              * Tax Pack Complete
              * @description True when the year-end tax pack has nothing missing for this PAN and FY.
@@ -12877,6 +13109,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BulkDeleteEventsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_bulk_edit_events_api_events_bulk_edit_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkEditEventsPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkEditEventsPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bulk_edit_events_api_events_bulk_edit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkEditEventsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkEditEventsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_bulk_edit_events_api_events_bulk_edit_undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkEditUndoRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkEditUndoResponse"];
                 };
             };
             /** @description Validation Error */

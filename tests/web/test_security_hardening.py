@@ -1439,3 +1439,18 @@ def test_guarded_decode_pass_is_skipped_when_only_one_round_decodes(
     line = "GET /?x=10%" + "%80" * 2000 + " HTTP/1.1"
     assert redact_text(line) == line
     assert True not in calls
+
+
+def test_label_display_masking_preserves_percent_redaction_and_redacts_secrets_first() -> None:
+    from chavanni.core.log_redaction import (
+        mask_member_label_for_display,
+        mask_pans_in_text,
+        masking_known_pans,
+    )
+
+    assert mask_member_label_for_display("ABCDE%31234F", known_pans=("ABCDE1234F",)) == "••••••234F"
+    assert mask_member_label_for_display("ABCDE%2531234F", known_pans=("ABCDE1234F",)) == "••••••234F"
+    token_with_pan = "chv_xxABCDE1234Fsuffix99"
+    assert mask_member_label_for_display(token_with_pan, known_pans=("ABCDE1234F",)) == "chv_***"
+    with masking_known_pans(("ABCDE1234F",)):
+        assert mask_pans_in_text(token_with_pan) == "chv_***"

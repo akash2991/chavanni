@@ -412,21 +412,15 @@ def create_app(
             return JSONResponse(
                 status_code=400, content={"detail": plain_validation_text(exc.errors())}
             )
-        errors = _json_safe_error_value(exc.errors())
-        if request.url.path.startswith("/api/alerts/webhook") and isinstance(errors, list):
-            sanitized = []
-            for err in errors:
-                if isinstance(err, dict):
-                    sanitized.append(
-                        {
-                            k: v
-                            for k, v in err.items()
-                            if k not in ("input", "ctx")
-                        }
-                    )
-                else:
-                    sanitized.append(err)
-            errors = sanitized
+        # Strip raw submitted values (`input`) and validator context (`ctx`) so 422 errors
+        # never echo secrets, recovery keys, sign-in codes, passphrases, or PII.
+        raw_errors = [
+            {k: v for k, v in err.items() if k not in ("input", "ctx")}
+            if isinstance(err, dict)
+            else err
+            for err in exc.errors()
+        ]
+        errors = _json_safe_error_value(raw_errors)
         return JSONResponse(
             status_code=422,
             content={"detail": errors},

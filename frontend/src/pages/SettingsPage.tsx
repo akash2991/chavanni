@@ -179,7 +179,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [secretName, setSecretName] = useState("cas_password_primary");
   const [secretVal, setSecretVal] = useState("");
 
-  // System preferences & scheduler draft
+  // System preferences & schedules: only the edits not saved yet, so a refresh can't undo them.
   const [prefDraft, setPrefDraft] = useState<Record<string, string>>({});
   const [cronDraft, setCronDraft] = useState<Record<string, string>>({});
   const [schedBusyJob, setSchedBusyJob] = useState<string | null>(null);
@@ -205,15 +205,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   }, [subTab]);
 
   useEffect(() => {
-    if (summary?.preferences) {
-      setPrefDraft(summary.preferences);
-    }
-    if (summary?.scheduled_jobs) {
-      const nextCron: Record<string, string> = {};
-      for (const j of summary.scheduled_jobs) {
-        nextCron[j.job_name] = j.cron;
-      }
-      setCronDraft(nextCron);
+    // A restore or a switch to sample data clears the settings, so edits to the old ones go too.
+    if (!summary) {
+      setPrefDraft({});
+      setCronDraft({});
     }
   }, [summary]);
 

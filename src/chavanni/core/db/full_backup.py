@@ -377,7 +377,10 @@ def _list_imports(config: Config) -> list[tuple[str, Path]]:
 
 def _add_import(tf: tarfile.TarFile, rel: str, path: Path) -> None:
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(
+            path,
+            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0),
+        )
     except OSError as exc:
         raise BackupError(f"Cannot read {rel} ({exc}). Nothing was written.") from exc
     with os.fdopen(fd, "rb") as fh:

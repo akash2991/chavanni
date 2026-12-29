@@ -320,9 +320,17 @@ def test_mcp_family_exemption_left_is_unknown_when_one_persons_is(tmp_path: Path
         asyncio.run(create_mcp_server(cfg).call_tool("get_realized_gains", {"fy": FY}))
     )
     assert gains["ltcg_112a_exemption_left"] is None
+    assert gains["carry_forward_stcg"] is None
+    assert gains["carry_forward_unknown"] is True
     assert gains["ltcg_112a_gain"] is not None
     assert gains["estimated_total_tax"] is not None
-    assert gains["unknown_figures"] == ["ltcg_112a_headroom", "ltcg_112a_exemption_left"]
+    assert gains["unknown_figures"] == [
+        "ltcg_112a_headroom",
+        "carry_forward_stcg",
+        "carry_forward_ltcg",
+        "carry_forward_speculative",
+        "ltcg_112a_exemption_left",
+    ]
 
 
 def _payload(res: object) -> dict:

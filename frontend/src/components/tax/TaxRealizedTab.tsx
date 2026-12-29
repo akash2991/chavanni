@@ -262,6 +262,33 @@ export const TaxRealizedTab: React.FC<{
   );
 
   const incompleteRows = gains?.incomplete_rows ?? [];
+  const unknownFigures = new Set(gains.unknown_figures ?? []);
+  const carryForwardUnknown =
+    Boolean(gains.carry_forward_unknown) ||
+    unknownFigures.has("carry_forward_stcg") ||
+    unknownFigures.has("carry_forward_ltcg") ||
+    unknownFigures.has("carry_forward_speculative");
+  const carryForwardStcg =
+    carryForwardUnknown || gains.carry_forward_stcg == null ? null : gains.carry_forward_stcg;
+  const carryForwardLtcg =
+    carryForwardUnknown || gains.carry_forward_ltcg == null ? null : gains.carry_forward_ltcg;
+  const carryForwardSpec =
+    carryForwardUnknown || gains.carry_forward_speculative == null
+      ? null
+      : gains.carry_forward_speculative;
+  const showCarryForward =
+    carryForwardUnknown ||
+    Number(carryForwardStcg ?? 0) > 0 ||
+    Number(carryForwardLtcg ?? 0) > 0 ||
+    Number(carryForwardSpec ?? 0) > 0;
+  const capitalYearsText =
+    gains.carry_forward_capital_years != null
+      ? `Up to ${gains.carry_forward_capital_years} years`
+      : "—";
+  const specYearsText =
+    gains.carry_forward_speculative_years != null
+      ? `Up to ${gains.carry_forward_speculative_years} years`
+      : "—";
   return (
     <>
         <h2 className="sr-only">Realized gains</h2>
@@ -394,6 +421,70 @@ export const TaxRealizedTab: React.FC<{
                     </td>
                   </tr>
                 ))}
+              </tbody>
+            </table>
+          </Card>
+        </section>
+      )}
+
+      {showCarryForward && (
+        <section
+          className="space-y-2"
+          aria-labelledby="carry-forward-heading"
+          data-testid="carry-forward-section"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 id="carry-forward-heading" className="text-md font-semibold">
+              Loss left to carry forward
+            </h3>
+            <Badge tone="warning">Not verified</Badge>
+            {gains.carry_forward_note && (
+              <InfoTip label="Loss carry-forward rules" explanation={gains.carry_forward_note} />
+            )}
+            {carryForwardUnknown && gains.tax_quality && (
+              <QualityBadge
+                quality={gains.tax_quality}
+                subject="Loss left to carry forward"
+                compact
+              />
+            )}
+          </div>
+          <p className="text-sm text-ink-muted leading-relaxed">
+            {carryForwardUnknown
+              ? "Some sales in this year have no known figure, so the loss left to carry forward is unknown."
+              : "Unused losses of this year for Schedule CFL, across all of this PAN's assets."}
+          </p>
+          <Card className="overflow-x-auto" tabIndex={0}>
+            <table className="cv-ledger-table">
+              <thead>
+                <tr>
+                  <th>Loss type</th>
+                  <th className="num">Amount (₹)</th>
+                  <th>Can be carried</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr data-testid="carry-forward-stcg">
+                  <td>Short-term capital loss</td>
+                  <td className="num font-semibold">
+                    <Money value={carryForwardStcg} privacy={privacy} decimals={2} />
+                  </td>
+                  <td>{capitalYearsText}</td>
+                </tr>
+                <tr data-testid="carry-forward-ltcg">
+                  <td>Long-term capital loss</td>
+                  <td className="num font-semibold">
+                    <Money value={carryForwardLtcg} privacy={privacy} decimals={2} />
+                  </td>
+                  <td>{capitalYearsText}</td>
+                </tr>
+                <tr data-testid="carry-forward-speculative">
+                  <td>Speculation loss</td>
+                  <td className="num font-semibold">
+                    <Money value={carryForwardSpec} privacy={privacy} decimals={2} />
+                  </td>
+                  <td>{specYearsText}</td>
+                </tr>
               </tbody>
             </table>
           </Card>

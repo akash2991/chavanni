@@ -1314,6 +1314,8 @@ const AppRoot: React.FC = () => {
         onCorporateActionsChanged={refreshData}
         onEditEvent={handleEditEvent}
         onDeleteEvent={handleDeleteEvent}
+        onBulkDeleteEvents={handleBulkDeleteEvents}
+        onEventsChanged={refreshData}
         onRemoveInstrument={handleRemoveInstrument}
         onTaxClassChanged={refreshData}
         onSgbDetailsChanged={handleSgbDetailsChanged}

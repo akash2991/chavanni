@@ -177,7 +177,11 @@ def _free_bytes(path: Path) -> int:
 
 
 def _write_private_file(path: Path, data: bytes) -> None:
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, PRIVATE_FILE_MODE)
+    fd = os.open(
+        path,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0),
+        PRIVATE_FILE_MODE,
+    )
     try:
         view = memoryview(data)
         while view:

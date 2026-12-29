@@ -10,6 +10,13 @@ from typing import Any
 import pytest
 from tests.support.corporate_action_world import PAN_A, World
 
+from chavanni.core.change_sets import (
+    ChangeSetStaleError,
+    ChangeSetValidationError,
+    apply_change_set,
+    build_bulk_edit_operations,
+    preview_change_set,
+)
 from chavanni.core.ledger.corporate_actions import CorporateActionError
 from chavanni.core.ledger.engine import compute_holdings, load_ledger, replay_lots
 from chavanni.core.number_format import unit_change_texts
@@ -281,3 +288,112 @@ def test_cutting_an_endless_fraction_never_hides_a_change() -> None:
     )
     smaller = unit_change_texts(third, third + D("1E-12"))
     assert smaller[0] != smaller[1] and smaller[2] == "0.000000000001"
+
+
+def test_bulk_edit_allow_noop_marks_unchanged_and_preserves_default_blocking(world: World) -> None:
+    inst = world.instrument(isin=ALPHA)
+    already_zero = int(
+        world.conn.execute(
+            """
+            INSERT INTO ledger_events (
+                event_type, account_id, instrument_id, trade_date, quantity, price, amount,
+                fees, source_kind, dedup_key, detail, created_at
+            ) VALUES ('BUY', ?, ?, '2025-05-05', '10', '1000', '10000', '0', 'manual', 'noop-1', '{}', '2026-01-01')
+            """,
+            (world.acc_a, inst),
+        ).lastrowid
+    )
+    needs_zero = int(
+        world.conn.execute(
+            """
+            INSERT INTO ledger_events (
+                event_type, account_id, instrument_id, trade_date, quantity, price, amount,
+                fees, source_kind, dedup_key, detail, created_at
+            ) VALUES ('BUY', ?, ?, '2025-05-06', '5', '1000', '5000', '25', 'manual', 'noop-2', '{}', '2026-01-01')
+            """,
+            (world.acc_a, inst),
+        ).lastrowid
+    )
+    world.conn.commit()
+    ops, _ = build_bulk_edit_operations(
+        world.conn, [already_zero, needs_zero], {"fees": "0"}
+    )
+
+    # Default (agent proposal) behavior still blocks no-op rows.
+    default_prev = preview_change_set(world.conn, ops)
+    assert not default_prev["can_apply"]
+    assert default_prev["operations"][0]["status"] == "blocked"
+    assert default_prev["operations"][1]["status"] == "ready"
+
+    # allow_noop marks already-matching rows as unchanged and applies only the changed row.
+    bulk_prev = preview_change_set(world.conn, ops, allow_noop=True)
+    assert bulk_prev["can_apply"]
+    assert bulk_prev["operations"][0]["status"] == "unchanged"
+    assert bulk_prev["operations"][1]["status"] == "ready"
+    applied = apply_change_set(world.conn, ops, allow_noop=True)
+    assert applied["edited_count"] == 1
+    assert applied["unchanged_count"] == 1
+
+    # Re-previewing both as already zero fails with all-noop.
+    new_id = int(applied["edited"][0]["new_id"])
+    all_noop_ops, _ = build_bulk_edit_operations(
+        world.conn, [already_zero, new_id], {"fees": "0"}
+    )
+    all_noop_prev = preview_change_set(world.conn, all_noop_ops, allow_noop=True)
+    assert not all_noop_prev["can_apply"]
+    with pytest.raises(ChangeSetValidationError, match="No selected transactions"):
+        apply_change_set(world.conn, all_noop_ops, allow_noop=True)
+
+
+def test_bulk_edit_dividend_tax_country_and_stale_snapshot_detection(world: World) -> None:
+    inst = world.instrument(isin=ALPHA)
+    div_id = world.event(world.acc_a, inst, "DIVIDEND", "2025-06-01", "0", "1000", "0")
+    buy_id = world.event(world.acc_a, inst, "BUY", "2025-05-05", "10", "10000", "5")
+
+    # Setting 2-letter lowercase country normalizes to uppercase.
+    ops, snaps = build_bulk_edit_operations(
+        world.conn, [div_id], {"dividend_tax_country": "us"}
+    )
+    prev = preview_change_set(world.conn, ops, allow_noop=True)
+    assert prev["can_apply"]
+    assert any(
+        d["field"] == "dividend_tax_country" and d["after"] == "US"
+        for d in prev["operations"][0]["field_diffs"]
+    )
+    applied = apply_change_set(world.conn, ops, allow_noop=True)
+    updated_div = int(applied["edited"][0]["new_id"])
+
+    # Clearing dividend_tax_country works.
+    clear_ops, clear_snaps = build_bulk_edit_operations(
+        world.conn, [updated_div], {"dividend_tax_country": ""}
+    )
+    clear_prev = preview_change_set(world.conn, clear_ops, allow_noop=True)
+    assert clear_prev["can_apply"]
+    assert any(
+        d["field"] == "dividend_tax_country" and d["before"] == "US" and d["after"] == ""
+        for d in clear_prev["operations"][0]["field_diffs"]
+    )
+
+    # Stale snapshot on dividend_tax_country is rejected with ChangeSetStaleError.
+    with pytest.raises(ChangeSetStaleError, match="dividend_tax_country"):
+        apply_change_set(
+            world.conn,
+            [
+                {
+                    "op": "transaction_edit",
+                    "event_id": updated_div,
+                    "expected": snaps[str(div_id)],
+                    "changes": {"dividend_tax_country": "GB"},
+                }
+            ],
+            allow_noop=True,
+        )
+
+    # Non-DIVIDEND row rejects dividend_tax_country.
+    bad_ops, _ = build_bulk_edit_operations(
+        world.conn, [buy_id], {"dividend_tax_country": "US"}
+    )
+    bad_prev = preview_change_set(world.conn, bad_ops, allow_noop=True)
+    assert not bad_prev["can_apply"]
+    assert bad_prev["operations"][0]["status"] == "blocked"
+    assert clear_snaps[str(updated_div)]["dividend_tax_country"] == "US"
