@@ -18,8 +18,8 @@ export interface RangedReport<T> extends ScopedReport<T>, RangeChoice {
  * Another range loads over the last one's figures, whose dates are on the panel; another person's
  * figures never stay. A null `url` loads nothing.
  */
-export function useRangedReport<T>(panel: string, url: string | null, token: unknown): RangedReport<T> {
-  const [period, setPeriod] = usePanelRange(panel);
+export function useRangedReport<T>(panel: string, url: string | null, token: unknown, first?: string): RangedReport<T> {
+  const [period, setPeriod] = usePanelRange(panel, first);
   const { data, failed, retry } = useLoaded<T>(
     url === null ? null : `${url}${url.includes("?") ? "&" : "?"}period=${period}`,
     token

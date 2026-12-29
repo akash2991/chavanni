@@ -16,6 +16,9 @@ from chavanni.core.bank.broker_funds import BrokerFunds, SavedBrokerFunds, load_
 from chavanni.core.bank.store import BankAccount
 from chavanni.core.ledger.models import ZERO, Ledger
 
+# Taxes and charges on share trades are well under this part of what was traded.
+CHARGES_PART = Decimal("0.01")
+
 
 @dataclass(frozen=True, slots=True)
 class BrokerCheck:
@@ -25,6 +28,8 @@ class BrokerCheck:
     funds: BrokerFunds
     # Bought less sold, fees included, in your records. None when they have no trade with this broker.
     traded: Decimal | None
+    # The part of `traded` that is fees in your records: ₹0 for a tradebook, which has none.
+    recorded_fees: Decimal = ZERO
 
     @property
     def settled(self) -> Decimal:
@@ -35,9 +40,20 @@ class BrokerCheck:
     def trade_gap(self) -> Decimal | None:
         return None if self.traded is None else self.settled - self.traded
 
+    @property
+    def same_trades(self) -> bool:
+        """Whether the gap is small enough to be only taxes and charges, so no trade is missing."""
+        turnover = self.funds.purchases + self.funds.sales
+        return self.trade_gap is not None and ZERO <= self.trade_gap <= turnover * CHARGES_PART
+
+    @property
+    def trade_charges(self) -> Decimal | None:
+        """Taxes and charges on all the trades; None when the two sides may hold different trades."""
+        return self.trade_gap + self.recorded_fees if self.trade_gap is not None and self.same_trades else None
+
 
 def broker_check(ledger: Ledger, saved: SavedBrokerFunds) -> BrokerCheck:
-    funds, traded = saved.funds, None
+    funds, traded, fees = saved.funds, None, ZERO
     for ev in ledger.events:
         account = ledger.accounts.get(ev.account_id)
         if (
@@ -54,7 +70,8 @@ def broker_check(ledger: Ledger, saved: SavedBrokerFunds) -> BrokerCheck:
             continue
         cost = ev.amount + ev.fees if ev.event_type == "BUY" else ev.fees - ev.amount
         traded = (traded or ZERO) + cost
-    return BrokerCheck(saved.owner_id, funds, traded)
+        fees += ev.fees
+    return BrokerCheck(saved.owner_id, funds, traded, fees)
 
 
 @dataclass(slots=True)
