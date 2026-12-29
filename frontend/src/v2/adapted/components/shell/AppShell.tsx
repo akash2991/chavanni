@@ -406,13 +406,14 @@ export const AppShell: React.FC<AppShellProps> = ({
           <SearchButton layout={wideSidebar ? "wide" : "icon"} onClick={onOpenCommandPalette} />
         </div>
 
-        <nav className="min-h-24 flex-1 py-3 px-2 space-y-0.5 overflow-y-auto" aria-label="Primary">
+        {/* The rows shrink with the window, so that all 15 screens show from a height of 800 px. */}
+        <nav className="min-h-24 flex-1 py-3 [@media(max-height:900px)]:py-1 px-2 space-y-0.5 overflow-y-auto" aria-label="Primary">
           {NAV_GROUPS.map((group) => (
             <div
               key={group.title}
               role="group"
               aria-label={group.title}
-              className="space-y-0.5 not-first:mt-2 not-first:border-t not-first:border-rule not-first:pt-2"
+              className="space-y-0.5 [@media(max-height:900px)]:space-y-0 not-first:mt-2 not-first:border-t not-first:border-rule not-first:pt-2 [@media(max-height:900px)]:not-first:mt-1 [@media(max-height:900px)]:not-first:pt-1"
             >
               <div
                 aria-hidden="true"
@@ -435,7 +436,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                     }
                     onClick={() => onSelectTab(item.id)}
                     aria-current={active ? "page" : undefined}
-                    className={`cv-nav-item relative w-full flex items-center justify-between gap-2 px-2 py-1.5 text-base motion-colors ${
+                    className={`cv-nav-item relative w-full flex items-center justify-between gap-2 px-2 py-1.5 [@media(max-height:900px)]:py-[3px] min-h-6 max-h-[max(24px,calc((100dvh-440px)/15))] xl:max-h-[max(24px,calc((100dvh-400px)/15))] text-base motion-colors ${
                       active
                         ? "text-ink font-semibold"
                         : "text-ink-muted hover:text-ink"
