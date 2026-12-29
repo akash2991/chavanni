@@ -14,6 +14,7 @@ from pydantic import (
     model_validator,
 )
 
+from chavanni.core.change_sets import MAX_BULK_CHANGE_ROWS
 from chavanni.core.settings import MCP_TOKEN_MAX_DAYS
 
 SQLITE_INT_MIN = -(1 << 63)
@@ -4695,6 +4696,72 @@ class BulkDeleteEventsRequest(BaseModel):
 class BulkDeleteEventsResponse(BaseModel):
     reversed_events: int
     message: str | None = None
+
+
+class BulkEditChangesDto(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_type: str | None = None
+    fees: str | None = None
+    cost_known: StrictBool | None = None
+    acquired_on: str | None = None
+    linked_vest_key: str | None = None
+    grant_number: str | None = None
+    dividend_tax_country: str | None = None
+
+
+class BulkEditExpectedDto(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_type: str
+    trade_date: str
+    quantity: str
+    price: str
+    amount: str
+    fees: str
+    cost_known: StrictBool | None = None
+    acquired_on: str | None = None
+    linked_vest_key: str | None = None
+    grant_number: str | None = None
+    dividend_tax_country: str | None = None
+
+
+class BulkEditEventsPreviewRequest(BaseModel):
+    event_ids: list[SqliteId] = Field(min_length=1, max_length=MAX_BULK_CHANGE_ROWS)
+    changes: BulkEditChangesDto
+    excluded_event_ids: list[SqliteId] = Field(default_factory=list, max_length=MAX_BULK_CHANGE_ROWS)
+
+
+class BulkEditEventsPreviewResponse(BaseModel):
+    preview: ReviewChangeSetPreviewDto
+    expected_snapshots: dict[str, BulkEditExpectedDto]
+
+
+class BulkEditEventsRequest(BaseModel):
+    event_ids: list[SqliteId] = Field(min_length=1, max_length=MAX_BULK_CHANGE_ROWS)
+    changes: BulkEditChangesDto
+    expected_snapshots: dict[str, BulkEditExpectedDto]
+    excluded_event_ids: list[SqliteId] = Field(default_factory=list, max_length=MAX_BULK_CHANGE_ROWS)
+    confirm_shortfall: StrictBool = False
+    shortfalls_signature: str | None = None
+    save_key: str | None = None
+
+
+class BulkEditEventsResponse(BaseModel):
+    edited_events: int
+    unchanged_events: int = 0
+    skipped_events: int = 0
+    undo_token: str | None = None
+    message: str
+
+
+class BulkEditUndoRequest(BaseModel):
+    undo_token: str = Field(min_length=1, max_length=128)
+
+
+class BulkEditUndoResponse(BaseModel):
+    restored_edits: int
+    message: str
 
 
 class RemoveInstrumentRequest(BaseModel):

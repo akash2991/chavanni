@@ -5,7 +5,25 @@ type HoldingDto = components["schemas"]["HoldingDto"];
 type RecentEventDto = components["schemas"]["RecentEventDto"];
 
 /** Events whose purchase date can differ from the date the statement recorded them. */
-export const ACQUIRED_ON_EVENT_TYPES = new Set(["OPENING_LOT", "TRANSFER_IN", "SWITCH_IN_MERGER"]);
+export const ACQUIRED_ON_EVENT_TYPES = new Set([
+  "OPENING_LOT",
+  "TRANSFER_IN",
+  "SWITCH_IN_MERGER",
+  "SEGREGATION",
+]);
+
+/** Events that acquire units (mirrors `core/ledger/engine.py` `ACQUISITION_EVENTS`). */
+export const ACQUISITION_EVENT_TYPES = new Set([
+  "OPENING_LOT",
+  "BUY",
+  "DIVIDEND_REINVEST",
+  "SWITCH_IN",
+  "SWITCH_IN_MERGER",
+  "SEGREGATION",
+  "SGB_ISSUE",
+  "TRANSFER_IN",
+  "RSU_VEST",
+]);
 
 /** Whether an entry or lot still lacks a cost or purchase date that the person can enter.
  *

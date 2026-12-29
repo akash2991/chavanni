@@ -1,8 +1,14 @@
 import { Copy, Pencil, Trash2 } from "../ui/icons";
-import React from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import type { components } from "../../api/schema";
-import { ApiError, type Shortfall } from "../../lib/api";
+import { ApiError, apiJson, type Shortfall } from "../../lib/api";
 import { eventFormValues, type EventEditPayload, type EventFormValues } from "../../lib/eventEdit";
+import {
+  bulkDeleteSuccessMessage,
+  selectionDeleteExpansion,
+  singleDeleteConfirmPrompt,
+  singleDeleteSuccessMessage,
+} from "../../lib/eventSelection";
 import {
   eventEditDisabledReason,
   hidesEventUnitsAndPrice,
@@ -15,13 +21,21 @@ import { QualityBadge } from "../common/QualityBadge";
 import { ShortfallNotice } from "../common/ShortfallNotice";
 import { Money } from "../money/Money";
 import { accountNameWithOwner } from "../../lib/pan";
+import { BulkEditDialog } from "./BulkEditDialog";
 import { HoldingEventEditForm } from "./HoldingEventEditForm";
-import { Button, Callout, IconButton } from "../ui";
+import { Button, Callout, Checkbox, IconButton } from "../ui";
 import { formatUnits } from "../../lib/units";
 import { eventTypeLabel } from "../../lib/labels";
 
 type HoldingDetailResponse = components["schemas"]["HoldingDetailResponse"];
 type RecentEventDto = components["schemas"]["RecentEventDto"];
+
+export interface DeleteShortfallState {
+  shortfalls: Shortfall[];
+  message: string;
+  eventIds: number[];
+  isBulk?: boolean;
+}
 
 export const HoldingDetailTransactions: React.FC<{
   detail: HoldingDetailResponse;
@@ -44,21 +58,15 @@ export const HoldingDetailTransactions: React.FC<{
     message: string;
     eventId: number;
   } | null>>;
-  deleteShortfall: {
-    shortfalls: Shortfall[];
-    message: string;
-    eventId: number;
-  } | null;
-  setDeleteShortfall: React.Dispatch<React.SetStateAction<{
-    shortfalls: Shortfall[];
-    message: string;
-    eventId: number;
-  } | null>>;
+  deleteShortfall: DeleteShortfallState | null;
+  setDeleteShortfall: React.Dispatch<React.SetStateAction<DeleteShortfallState | null>>;
   confirmDeleteEvId: number | null;
   setConfirmDeleteEvId: React.Dispatch<React.SetStateAction<number | null>>;
   setCostEntryEvId: React.Dispatch<React.SetStateAction<number | null>>;
   onEditEvent: (eventId: number, payload: EventEditPayload) => Promise<void>;
   onDeleteEvent: (eventId: number, confirmShortfall?: boolean) => Promise<void>;
+  onBulkDeleteEvents: (eventIds: number[], confirmShortfall?: boolean) => Promise<void>;
+  onEventsChanged: () => Promise<void>;
   /** Why this row can't be duplicated, or undefined when it can. */
   duplicateReason: (ev: RecentEventDto) => string | undefined;
   onDuplicateEvent: (ev: RecentEventDto) => void;
@@ -82,16 +90,253 @@ export const HoldingDetailTransactions: React.FC<{
   setCostEntryEvId,
   onEditEvent,
   onDeleteEvent,
+  onBulkDeleteEvents,
+  onEventsChanged,
   duplicateReason,
   onDuplicateEvent,
-}) => (
+}) => {
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [bulkEditOpen, setBulkEditOpen] = useState(false);
+  const [bulkMsg, setBulkMsg] = useState<string | null>(null);
+  const [bulkUndoToken, setBulkUndoToken] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelecting(false);
+    setSelectedIds(new Set());
+    setConfirmBulkDelete(false);
+    setBulkEditOpen(false);
+    setBulkMsg(null);
+    setBulkUndoToken(null);
+  }, [detail.holding.instrument_id]);
+
+  // Drop IDs that vanished after a single edit or expanded delete (e.g. linked cover sales).
+  useEffect(() => {
+    const liveIds = new Set(detail.events.map((e) => e.id));
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      let changed = false;
+      const next = new Set<number>();
+      for (const id of prev) {
+        if (liveIds.has(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [detail.events]);
+
+  const normalizedEvents = useMemo(
+    () =>
+      detail.events.map((ev) => ({
+        ...ev,
+        instrument_kind: ev.instrument_kind ?? detail.holding.kind,
+        currency: ev.currency || detail.holding.currency || "INR",
+      })),
+    [detail.events, detail.holding.kind, detail.holding.currency]
+  );
+
+  const selectedEvents = useMemo(
+    () => normalizedEvents.filter((ev) => selectedIds.has(ev.id)),
+    [normalizedEvents, selectedIds]
+  );
+
+  const deleteExpansion = useMemo(
+    () => selectionDeleteExpansion(normalizedEvents, selectedIds),
+    [normalizedEvents, selectedIds]
+  );
+
+  const allSelected =
+    detail.events.length > 0 && selectedIds.size === detail.events.length;
+  const someSelected = selectedIds.size > 0 && !allSelected;
+
+  function exitSelection() {
+    setSelecting(false);
+    setSelectedIds(new Set());
+    setConfirmBulkDelete(false);
+  }
+
+  return (
           <div className="space-y-1.5">
-            <h3 className="font-semibold text-base">
-              {detail.fixed_deposits?.some((deposit) => deposit.tracking === "summary")
-                ? "Balance snapshots" : "Transactions"} ({detail.events.length})
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-semibold text-base">
+                {detail.fixed_deposits?.some((deposit) => deposit.tracking === "summary")
+                  ? "Balance snapshots" : "Transactions"} ({detail.events.length})
+              </h3>
+              {detail.events.length > 0 && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    if (selecting) {
+                      exitSelection();
+                    } else {
+                      setConfirmDeleteEvId(null);
+                      setEditingEvId(null);
+                      setBulkMsg(null);
+                      setBulkUndoToken(null);
+                      setSelecting(true);
+                    }
+                  }}
+                >
+                  {selecting ? "Done" : "Select"}
+                </Button>
+              )}
+            </div>
+            {bulkMsg && (
+              <div role="status">
+                <Callout
+                  tone="success"
+                  action={
+                    bulkUndoToken && (
+                      <Button
+                        size="sm"
+                        disabled={mutBusy}
+                        onClick={async () => {
+                          setMutBusy(true);
+                          setMutErr(null);
+                          try {
+                            const res = await apiJson<components["schemas"]["BulkEditUndoResponse"]>(
+                              "/api/events/bulk-edit/undo",
+                              {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ undo_token: bulkUndoToken }),
+                              }
+                            );
+                            setBulkUndoToken(null);
+                            setBulkMsg(res.message);
+                            await onEventsChanged();
+                          } catch (err) {
+                            if (err instanceof ApiError && err.status === 404) {
+                              setBulkUndoToken(null);
+                            }
+                            setMutErr(
+                              err instanceof Error ? err.message : "Could not undo bulk edit"
+                            );
+                          } finally {
+                            setMutBusy(false);
+                          }
+                        }}
+                      >
+                        Undo
+                      </Button>
+                    )
+                  }
+                >
+                  {bulkMsg}
+                </Callout>
+              </div>
+            )}
             {mutErr && (
               <Callout tone="error">{mutErr}</Callout>
+            )}
+            {selecting && (
+              <div className="flex flex-wrap items-center gap-1.5 rounded-box border border-rule bg-surface-sunken px-2.5 py-2 text-xs">
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setConfirmBulkDelete(false);
+                    setSelectedIds(new Set(detail.events.map((e) => e.id)));
+                  }}
+                >
+                  Select all ({detail.events.length})
+                </Button>
+                {selectedIds.size > 0 && (
+                  <>
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setConfirmBulkDelete(false);
+                        setSelectedIds(new Set());
+                      }}
+                    >
+                      Clear
+                    </Button>
+                    {!confirmBulkDelete ? (
+                      <>
+                        <Button
+                          size="sm"
+                          icon={<Pencil />}
+                          onClick={() => {
+                            setMutErr(null);
+                            setBulkEditOpen(true);
+                          }}
+                        >
+                          Edit selected ({selectedIds.size})
+                        </Button>
+                        <Button
+                          variant="danger-quiet"
+                          size="sm"
+                          icon={<Trash2 />}
+                          onClick={() => setConfirmBulkDelete(true)}
+                        >
+                          Delete selected ({selectedIds.size + deleteExpansion.linkedCoverCount})
+                        </Button>
+                      </>
+                    ) : (
+                      <span className="inline-flex flex-wrap items-center gap-1.5">
+                        {deleteExpansion.hasSchemeChange && (
+                          <span className="font-semibold text-warning">
+                            Includes NPS scheme changes: all rows of each change will be deleted.
+                          </span>
+                        )}
+                        {deleteExpansion.linkedCoverCount > 0 && (
+                          <span className="font-semibold text-warning">
+                            Also deletes {deleteExpansion.linkedCoverCount} linked cover sale
+                            {deleteExpansion.linkedCoverCount === 1 ? "" : "s"}.
+                          </span>
+                        )}
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          disabled={mutBusy}
+                          onClick={async () => {
+                            setMutBusy(true);
+                            setMutErr(null);
+                            setDeleteShortfall(null);
+                            setBulkUndoToken(null);
+                            try {
+                              const ids = Array.from(selectedIds);
+                              await onBulkDeleteEvents(ids);
+                              setBulkMsg(bulkDeleteSuccessMessage(ids.length, deleteExpansion));
+                              exitSelection();
+                            } catch (err) {
+                              if (
+                                err instanceof ApiError &&
+                                err.status === 409 &&
+                                err.shortfalls.length > 0
+                              ) {
+                                setConfirmBulkDelete(false);
+                                setDeleteShortfall({
+                                  shortfalls: err.shortfalls,
+                                  message: err.message,
+                                  eventIds: Array.from(selectedIds),
+                                  isBulk: true,
+                                });
+                              } else {
+                                setMutErr(
+                                  err instanceof Error
+                                    ? err.message
+                                    : "Failed to delete selected transactions"
+                                );
+                              }
+                            } finally {
+                              setMutBusy(false);
+                            }
+                          }}
+                        >
+                          {mutBusy
+                            ? "Deleting…"
+                            : `Confirm delete (${selectedIds.size + deleteExpansion.linkedCoverCount})`}
+                        </Button>
+                        <Button size="sm" onClick={() => setConfirmBulkDelete(false)}>
+                          Cancel
+                        </Button>
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
             )}
             {deleteShortfall && (
               <ShortfallNotice
@@ -102,8 +347,28 @@ export const HoldingDetailTransactions: React.FC<{
                 onConfirm={async () => {
                   setMutBusy(true);
                   setMutErr(null);
+                  setBulkUndoToken(null);
                   try {
-                    await onDeleteEvent(deleteShortfall.eventId, true);
+                    if (deleteShortfall.isBulk || deleteShortfall.eventIds.length > 1) {
+                      await onBulkDeleteEvents(deleteShortfall.eventIds, true);
+                      setBulkMsg(
+                        bulkDeleteSuccessMessage(
+                          deleteShortfall.eventIds.length,
+                          selectionDeleteExpansion(
+                            normalizedEvents,
+                            new Set(deleteShortfall.eventIds)
+                          )
+                        )
+                      );
+                      exitSelection();
+                    } else {
+                      const targetId = deleteShortfall.eventIds[0];
+                      await onDeleteEvent(targetId, true);
+                      const ev = normalizedEvents.find((e) => e.id === targetId);
+                      setBulkMsg(
+                        ev ? singleDeleteSuccessMessage(ev) : `Deleted transaction #${targetId}.`
+                      );
+                    }
                     setDeleteShortfall(null);
                     setConfirmDeleteEvId(null);
                   } catch (err) {
@@ -138,6 +403,21 @@ export const HoldingDetailTransactions: React.FC<{
               <table className="cv-ledger-table cv-ledger-table-compact cv-transactions-table w-full text-xs sm:text-sm">
                 <thead>
                   <tr>
+                    {selecting && (
+                      <th className="w-8">
+                        <Checkbox
+                          aria-label="Select all transactions"
+                          checked={allSelected}
+                          indeterminate={someSelected}
+                          onCheckedChange={(checked) => {
+                            setConfirmBulkDelete(false);
+                            setSelectedIds(
+                              checked ? new Set(detail.events.map((e) => e.id)) : new Set()
+                            );
+                          }}
+                        />
+                      </th>
+                    )}
                     <th>Date</th>
                     <th>Type</th>
                     <th className="num">Qty</th>
@@ -149,6 +429,23 @@ export const HoldingDetailTransactions: React.FC<{
                   {detail.events.map((ev) => (
                     <React.Fragment key={ev.id}>
                       <tr>
+                        {selecting && (
+                          <td>
+                            <Checkbox
+                              aria-label={`Select transaction ${ev.id}`}
+                              checked={selectedIds.has(ev.id)}
+                              onCheckedChange={(checked) => {
+                                setConfirmBulkDelete(false);
+                                setSelectedIds((prev) => {
+                                  const next = new Set(prev);
+                                  if (checked) next.add(ev.id);
+                                  else next.delete(ev.id);
+                                  return next;
+                                });
+                              }}
+                            />
+                          </td>
+                        )}
                         <td className="font-mono-figure text-xs whitespace-nowrap sm:text-xs">
                           {ev.trade_date}
                         </td>
@@ -221,6 +518,8 @@ export const HoldingDetailTransactions: React.FC<{
                                 size="sm"
                                 onClick={() => {
                                   setMutErr(null);
+                                  setBulkMsg(null);
+                                  setBulkUndoToken(null);
                                   setEditingEvId(null);
                                   setConfirmDeleteEvId(null);
                                   setCostEntryEvId(ev.id);
@@ -240,6 +539,8 @@ export const HoldingDetailTransactions: React.FC<{
                               onClick={() => {
                                 if (eventEditDisabledReason(ev)) return;
                                 setMutErr(null);
+                                setBulkMsg(null);
+                                setBulkUndoToken(null);
                                 setEditShortfall(null);
                                 setConfirmDeleteEvId(null);
                                 setCostEntryEvId(null);
@@ -264,6 +565,8 @@ export const HoldingDetailTransactions: React.FC<{
                               title="Delete transaction"
                               onClick={() => {
                                 setEditingEvId(null);
+                                setBulkMsg(null);
+                                setBulkUndoToken(null);
                                 setConfirmDeleteEvId(ev.id);
                               }}
                               variant="ghost-danger"
@@ -275,28 +578,13 @@ export const HoldingDetailTransactions: React.FC<{
                       </tr>
                       {confirmDeleteEvId === ev.id && (
                         <tr>
-                          <td colSpan={5} className="bg-surface-sunken">
+                          <td colSpan={selecting ? 6 : 5} className="bg-surface-sunken">
                             <div className="flex flex-wrap items-center gap-2 py-1 text-xs">
                               <span className="font-semibold text-ink">
-                                {ev.nps_scheme_change
-                                  ? "Delete the whole NPS scheme change (all its rows)?"
-                                  : ev.event_type === "RSU_VEST" &&
-                                    ev.rsu_vest_key &&
-                                    !detail.events.some(
-                                      (other) =>
-                                        other.id !== ev.id &&
-                                        other.event_type === "RSU_VEST" &&
-                                        (other.owner_pan ?? "") === (ev.owner_pan ?? "") &&
-                                        other.rsu_vest_key === ev.rsu_vest_key
-                                    ) &&
-                                    detail.events.some(
-                                      (other) =>
-                                        other.event_type === "SELL" &&
-                                        (other.owner_pan ?? "") === (ev.owner_pan ?? "") &&
-                                        other.linked_vest_key === ev.rsu_vest_key
-                                    )
-                                  ? "Delete this RSU vest and its linked cover sales?"
-                                  : "Delete this transaction?"}
+                                {singleDeleteConfirmPrompt(
+                                  normalizedEvents.find((e) => e.id === ev.id) ?? ev,
+                                  normalizedEvents
+                                )}
                               </span>
                               <Button
                                 variant="danger"
@@ -306,9 +594,16 @@ export const HoldingDetailTransactions: React.FC<{
                                   setMutBusy(true);
                                   setMutErr(null);
                                   setDeleteShortfall(null);
+                                  setBulkUndoToken(null);
                                   try {
                                     await onDeleteEvent(ev.id);
                                     setConfirmDeleteEvId(null);
+                                    setSelectedIds((prev) => {
+                                      const next = new Set(prev);
+                                      next.delete(ev.id);
+                                      return next;
+                                    });
+                                    setBulkMsg(singleDeleteSuccessMessage(ev));
                                   } catch (err) {
                                     if (
                                       err instanceof ApiError &&
@@ -319,7 +614,7 @@ export const HoldingDetailTransactions: React.FC<{
                                       setDeleteShortfall({
                                         shortfalls: err.shortfalls,
                                         message: err.message,
-                                        eventId: ev.id,
+                                        eventIds: [ev.id],
                                       });
                                     } else {
                                       setMutErr(
@@ -345,5 +640,20 @@ export const HoldingDetailTransactions: React.FC<{
                 </tbody>
               </table>
             </div>
+            <BulkEditDialog
+              open={bulkEditOpen}
+              onOpenChange={setBulkEditOpen}
+              selectedEvents={selectedEvents}
+              allEvents={normalizedEvents}
+              privacy={privacy}
+              onApplied={async ({ message, undoToken }) => {
+                setMutErr(null);
+                setBulkMsg(message);
+                setBulkUndoToken(undoToken);
+                exitSelection();
+                await onEventsChanged();
+              }}
+            />
           </div>
   );
+};

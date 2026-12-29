@@ -30,6 +30,7 @@ export const HoldingsEventEditForm: React.FC<{
     setActionBusy,
     setActionErr,
     setActionMsg,
+    setBulkUndo,
     setEditingEv,
   } = ev;
   const [saveKey, setSaveKey] = useState(() => makeSaveKey());
@@ -45,6 +46,7 @@ export const HoldingsEventEditForm: React.FC<{
       save_key: saveKey,
     };
     await onEditEvent(eventId, payload);
+    setBulkUndo(null);
     setActionMsg(
       eventEditSavedMessage(
         original,

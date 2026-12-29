@@ -129,6 +129,9 @@ _OPTIONAL_EXPECTED_FIELDS = (
     "employer_amount",
     "voluntary_amount",
     "taxable_corpus",
+    "linked_vest_key",
+    "grant_number",
+    "dividend_tax_country",
 )
 _ALLOWED_EXPECTED_KEYS = frozenset(_MANDATORY_EXPECTED_FIELDS) | frozenset(_OPTIONAL_EXPECTED_FIELDS)
 _EDITABLE_FIELDS = (
@@ -144,6 +147,7 @@ _EDITABLE_FIELDS = (
     "employer_amount",
     "voluntary_amount",
     "taxable_corpus",
+    "dividend_tax_country",
     "vested_shares",
     "withheld_shares",
     "salary_tax_withheld",
@@ -154,6 +158,17 @@ _EDITABLE_FIELDS = (
     "vest_date",
 )
 _ALLOWED_EDITABLE_KEYS = frozenset(_EDITABLE_FIELDS)
+BULK_EDIT_UNIFORM_FIELDS = frozenset(
+    {
+        "event_type",
+        "fees",
+        "cost_known",
+        "acquired_on",
+        "linked_vest_key",
+        "grant_number",
+        "dividend_tax_country",
+    }
+)
 _CLEARABLE_FIELDS = frozenset(
     {
         "acquired_on",
@@ -171,7 +186,9 @@ _CLEARABLE_FIELDS = frozenset(
         "vest_date",
     }
 )
-_CLEARABLE_TEXT_FIELDS = frozenset({"rsu_vest_key", "linked_vest_key", "grant_number"})
+_CLEARABLE_TEXT_FIELDS = frozenset(
+    {"rsu_vest_key", "linked_vest_key", "grant_number", "dividend_tax_country"}
+)
 _DECIMAL_CHANGE_FIELDS = frozenset(
     {
         "quantity",
@@ -216,6 +233,10 @@ class ChangeSetValidationError(ValueError):
 
     def __init__(self, message: str) -> None:
         super().__init__(redact_text_keep_example(message))
+
+
+class ChangeSetStaleError(ChangeSetValidationError):
+    """Raised when rows or simulated shortfalls changed since preview (HTTP 409)."""
 
 
 class ChangeSetUndoBlockedError(ValueError):
@@ -530,6 +551,15 @@ def _validate_expected_block(raw_expected: Any, path: str) -> dict[str, Any]:
                 out[amt_key] = _validate_expected_decimal_str(
                     val, f"{path}.expected.{amt_key}"
                 )
+    for txt_key in ("linked_vest_key", "grant_number", "dividend_tax_country"):
+        if txt_key in raw_expected:
+            val = raw_expected[txt_key]
+            if val is None or val == "":
+                out[txt_key] = None
+            elif not isinstance(val, str):
+                raise ChangeSetValidationError(f"{path}.expected.{txt_key} must be a string or null.")
+            else:
+                out[txt_key] = val.strip() or None
     return out
 
 
@@ -1320,6 +1350,11 @@ def _row_snapshot_values(row: sqlite3.Row) -> dict[str, Any]:
         "employer_amount": plain_detail_decimal(detail, EPF_EMPLOYER_KEY),
         "voluntary_amount": plain_detail_decimal(detail, "voluntary_amount"),
         "taxable_corpus": plain_detail_decimal(detail, EPF_TAXABLE_CORPUS_KEY),
+        "dividend_tax_country": (
+            redact_text(str(detail["dividend_tax_country"]))
+            if detail.get("dividend_tax_country")
+            else None
+        ),
         "vested_shares": plain_detail_decimal(detail, "vested_shares"),
         "withheld_shares": plain_detail_decimal(detail, "withheld_shares"),
         "salary_tax_withheld": plain_detail_decimal(detail, "salary_tax_withheld"),
@@ -1369,7 +1404,86 @@ def _check_expected_match(row: sqlite3.Row, expected: Mapping[str, Any]) -> list
             elif s_val is not None and e_val is not None:
                 if Decimal(str(s_val)) != Decimal(str(e_val)):
                     mismatches.append(opt_dec)
+    for opt_txt in ("linked_vest_key", "grant_number", "dividend_tax_country"):
+        if opt_txt in expected:
+            if (snap[opt_txt] or None) != (expected[opt_txt] or None):
+                mismatches.append(opt_txt)
     return mismatches
+
+
+def build_expected_snapshot(conn: sqlite3.Connection, event_id: int) -> dict[str, Any] | None:
+    """Capture the server-side optimistic-concurrency snapshot for an active ledger event."""
+    row = _fetch_active_event_row(conn, int(event_id))
+    if row is None:
+        return None
+    snap = _row_snapshot_values(row)
+    keys = (
+        *_MANDATORY_EXPECTED_FIELDS,
+        "cost_known",
+        "acquired_on",
+        "linked_vest_key",
+        "grant_number",
+        "dividend_tax_country",
+    )
+    return {k: snap[k] for k in keys}
+
+
+def build_bulk_edit_operations(
+    conn: sqlite3.Connection,
+    event_ids: Sequence[int],
+    changes: Mapping[str, Any],
+    *,
+    expected_by_id: Mapping[int, Mapping[str, Any]] | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Build normalized `transaction_edit` ops and expected snapshots for uniform bulk edit."""
+    if not event_ids:
+        raise ChangeSetValidationError("Select at least one transaction to edit.")
+    if len(event_ids) > MAX_BULK_CHANGE_ROWS:
+        raise ChangeSetValidationError(
+            f"Bulk edit supports at most {MAX_BULK_CHANGE_ROWS} transactions at a time."
+        )
+    filtered_changes = {k: v for k, v in changes.items() if v is not None}
+    if not filtered_changes:
+        raise ChangeSetValidationError("Choose at least one field to update.")
+    disallowed = sorted(set(filtered_changes.keys()) - BULK_EDIT_UNIFORM_FIELDS)
+    if disallowed:
+        raise ChangeSetValidationError(
+            f"Field(s) cannot be edited uniformly in bulk: {', '.join(disallowed)}."
+        )
+    raw_ops: list[dict[str, Any]] = []
+    snapshots: dict[str, dict[str, Any]] = {}
+    for raw_id in event_ids:
+        eid = int(raw_id)
+        if expected_by_id is not None:
+            expected = expected_by_id.get(eid)
+            if expected is None:
+                raise ChangeSetValidationError(
+                    f"Missing expected snapshot for transaction #{eid}. Refresh preview."
+                )
+            exp_dict = dict(expected)
+        else:
+            fetched = build_expected_snapshot(conn, eid)
+            if fetched is None:
+                raise ChangeSetStaleError(
+                    f"Transaction #{eid} is no longer active. Reload and try again."
+                )
+            exp_dict = fetched
+        snapshots[str(eid)] = exp_dict
+        raw_ops.append(
+            {
+                "op": "transaction_edit",
+                "event_id": eid,
+                "expected": exp_dict,
+                "changes": dict(filtered_changes),
+            }
+        )
+    norm_ops = validate_operations(
+        raw_ops,
+        default_op="transaction_edit",
+        allowed_ops=frozenset({"transaction_edit"}),
+        max_ops=MAX_BULK_CHANGE_ROWS,
+    )
+    return norm_ops, snapshots
 
 
 def _compute_field_diffs(
@@ -1671,7 +1785,7 @@ def _require_confirmed_shortfalls(
         raise exc
     actual = _shortfalls_signature(_shortfalls_payload(exc))
     if expected_signature is not None and actual != expected_signature:
-        raise ChangeSetValidationError(
+        raise ChangeSetStaleError(
             "Simulated shortfalls changed since preview. Refresh preview and re-confirm."
         ) from exc
 
@@ -1689,6 +1803,8 @@ def _apply_edit_changes(
     changes: Mapping[str, Any],
     *,
     action_metadata: dict[str, Any] | None = None,
+    save_key: str | None = None,
+    save_fingerprint: str | None = None,
 ) -> dict[str, Any]:
     return edit_event(
         conn,
@@ -1705,6 +1821,7 @@ def _apply_edit_changes(
         employer_amount=changes.get("employer_amount"),
         voluntary_amount=changes.get("voluntary_amount"),
         taxable_corpus=changes.get("taxable_corpus"),
+        dividend_tax_country=changes.get("dividend_tax_country"),
         vested_shares=changes.get("vested_shares"),
         withheld_shares=changes.get("withheld_shares"),
         salary_tax_withheld=changes.get("salary_tax_withheld"),
@@ -1714,6 +1831,8 @@ def _apply_edit_changes(
         grant_number=changes.get("grant_number"),
         vest_date=changes.get("vest_date"),
         confirm_shortfall=True,
+        save_key=save_key,
+        save_fingerprint=save_fingerprint,
         action_metadata=action_metadata,
     )
 
@@ -1726,6 +1845,7 @@ def _preview_transaction_change_set(
     confirm_shortfall: bool = False,
     frozen_nps_expansions: Mapping[str, Any] | None = None,
     as_of: date | None = None,
+    allow_noop: bool = False,
 ) -> dict[str, Any]:
     """Preview a transaction edit/delete batch inside a rolled-back SAVEPOINT."""
     effective_as_of = as_of or today_ist()
@@ -1970,10 +2090,15 @@ def _preview_transaction_change_set(
                     res = _apply_edit_changes(conn, eid, changes)
                     new_id = int(res["id"])
                     if new_id == eid:
-                        msg = "No-op edit: proposed values match the current transaction."
-                        blocking_errors.append(f"Transaction #{eid}: {msg}")
-                        base_effect["status"] = "blocked"
-                        base_effect["message"] = msg
+                        if allow_noop:
+                            base_effect["field_diffs"] = []
+                            base_effect["status"] = "unchanged"
+                            base_effect["message"] = "Already matches"
+                        else:
+                            msg = "No-op edit: proposed values match the current transaction."
+                            blocking_errors.append(f"Transaction #{eid}: {msg}")
+                            base_effect["status"] = "blocked"
+                            base_effect["message"] = msg
                     else:
                         after_row = _fetch_active_event_row(conn, new_id)
                         assert after_row is not None
@@ -2058,6 +2183,7 @@ def _preview_transaction_change_set(
     ticked_effects = [e for e in op_effects if not e["excluded"]]
     ticked_stale = sum(1 for e in ticked_effects if e["status"] == "stale")
     ticked_blocked = sum(1 for e in ticked_effects if e["status"] == "blocked")
+    ticked_ready = sum(1 for e in ticked_effects if e["status"] == "ready")
     if ticked_stale:
         warnings.append(
             f"{ticked_stale} selected transaction{'s' if ticked_stale != 1 else ''} changed "
@@ -2065,10 +2191,12 @@ def _preview_transaction_change_set(
         )
     if not ticked_effects:
         warnings.append("Select at least one transaction to apply.")
+    elif allow_noop and ticked_ready == 0 and ticked_stale == 0 and ticked_blocked == 0:
+        warnings.append("No selected transactions would change.")
 
     requires_shortfall_confirmation = len(shortfalls) > 0
     can_apply = (
-        len(ticked_effects) >= 1
+        (ticked_ready >= 1 if allow_noop else len(ticked_effects) >= 1)
         and ticked_stale == 0
         and ticked_blocked == 0
         and len(blocking_errors) == 0
@@ -2101,6 +2229,7 @@ def preview_change_set(
     excluded_indices: Sequence[int] = (),
     confirm_shortfall: bool = False,
     frozen_nps_expansions: Mapping[str, Any] | None = None,
+    allow_noop: bool = False,
 ) -> dict[str, Any]:
     """Preview a change set inside a rolled-back SAVEPOINT and return combined before -> after rows."""
     if is_transaction_change_set(ops):
@@ -2111,6 +2240,7 @@ def preview_change_set(
             confirm_shortfall=confirm_shortfall,
             frozen_nps_expansions=frozen_nps_expansions,
             as_of=as_of,
+            allow_noop=allow_noop,
         )
 
     if is_notice_change_set(ops):
@@ -2324,6 +2454,10 @@ def _apply_transaction_change_set(
     frozen_nps_expansions: Mapping[str, Any] | None = None,
     review_item_id: int | None = None,
     producer_label: str | None = None,
+    allow_noop: bool = False,
+    action_source: str | None = None,
+    save_key: str | None = None,
+    save_fingerprint: str | None = None,
 ) -> dict[str, Any]:
     """Atomically apply ticked transaction edits/deletes inside caller's `write_tx`."""
     excluded_set = {int(i) for i in excluded_indices if 0 <= int(i) < len(ops)}
@@ -2386,12 +2520,12 @@ def _apply_transaction_change_set(
         if idx in excluded_set:
             continue
         if row is None:
-            raise ChangeSetValidationError(
+            raise ChangeSetStaleError(
                 f"Transaction #{eid} is no longer active. Refresh preview."
             )
         mismatches = _check_expected_match(row, op["expected"])
         if mismatches:
-            raise ChangeSetValidationError(
+            raise ChangeSetStaleError(
                 f"Transaction #{eid} changed since proposed ({', '.join(mismatches)}). Refresh preview."
             )
         if op.get("op") == "transaction_delete" and str(eid) in frozen_map:
@@ -2405,7 +2539,7 @@ def _apply_transaction_change_set(
                 if cur_cid != frozen_entry.get("change_id") or cur_sibs != sorted(
                     int(x) for x in (frozen_entry.get("sibling_ids") or [])
                 ):
-                    raise ChangeSetValidationError(
+                    raise ChangeSetStaleError(
                         f"Linked cover sales for RSU vest #{eid} changed since proposed. Refresh preview."
                     )
             else:
@@ -2420,7 +2554,7 @@ def _apply_transaction_change_set(
                 if cur_cid != frozen_entry.get("change_id") or cur_sibs != sorted(
                     int(x) for x in (frozen_entry.get("sibling_ids") or [])
                 ):
-                    raise ChangeSetValidationError(
+                    raise ChangeSetStaleError(
                         f"Linked NPS scheme-change legs for transaction #{eid} changed since proposed. Refresh preview."
                     )
                 for r in exp_rows:
@@ -2430,7 +2564,7 @@ def _apply_transaction_change_set(
                 conn, eid, exclude_event_ids=all_delete_ids
             )
             if vkey and covers:
-                raise ChangeSetValidationError(
+                raise ChangeSetStaleError(
                     f"Linked cover sales for RSU vest #{eid} changed since proposed. Refresh preview."
                 )
         touched_inst_ids.add(int(row["instrument_id"]))
@@ -2482,6 +2616,8 @@ def _apply_transaction_change_set(
         unmatched_units_by_key(conn, sorted(touched_inst_ids)) if touched_inst_ids else {}
     )
     action_metadata: dict[str, Any] = {}
+    if action_source:
+        action_metadata["source"] = action_source
     if review_item_id is not None:
         action_metadata["review_item_id"] = review_item_id
     if producer_label:
@@ -2489,6 +2625,7 @@ def _apply_transaction_change_set(
 
     edited_records: list[dict[str, Any]] = []
     deleted_records: list[dict[str, Any]] = []
+    unchanged_count = 0
     already_deleted_ids: set[int] = set()
     all_action_seqs: list[int] = []
 
@@ -2500,12 +2637,20 @@ def _apply_transaction_change_set(
             changes = op["changes"]
             try:
                 res = _apply_edit_changes(
-                    conn, eid, changes, action_metadata=action_metadata or None
+                    conn,
+                    eid,
+                    changes,
+                    action_metadata=action_metadata or None,
+                    save_key=save_key,
+                    save_fingerprint=save_fingerprint,
                 )
             except (ValueError, KeyError) as exc:
                 raise ChangeSetValidationError(f"Transaction #{eid}: {exc}") from exc
             new_id = int(res["id"])
             if new_id == eid:
+                if allow_noop:
+                    unchanged_count += 1
+                    continue
                 raise ChangeSetValidationError(
                     f"Transaction #{eid}: proposed edit makes no changes."
                 )
@@ -2561,6 +2706,9 @@ def _apply_transaction_change_set(
                 )
                 touched_inst_ids.add(int(rec["instrument_id"]))
 
+    if allow_noop and not edited_records and not deleted_records:
+        raise ChangeSetValidationError("No selected transactions would change.")
+
     # Combined shortfall verification across all touched instruments.
     if touched_inst_ids:
         try:
@@ -2580,6 +2728,7 @@ def _apply_transaction_change_set(
         "deleted": deleted_records,
         "edited_count": len(edited_records),
         "deleted_count": len(deleted_records),
+        "unchanged_count": unchanged_count,
         "skipped_indices": sorted(excluded_set),
         "skipped_count": len(excluded_set),
         "after_commit_at_apply": after_commit_at_apply,
@@ -2599,6 +2748,10 @@ def apply_change_set(
     frozen_nps_expansions: Mapping[str, Any] | None = None,
     review_item_id: int | None = None,
     producer_label: str | None = None,
+    allow_noop: bool = False,
+    action_source: str | None = None,
+    save_key: str | None = None,
+    save_fingerprint: str | None = None,
 ) -> dict[str, Any]:
     """Atomically apply all operations in `ops` inside the caller's `write_tx`."""
     if is_transaction_change_set(ops):
@@ -2611,6 +2764,10 @@ def apply_change_set(
             frozen_nps_expansions=frozen_nps_expansions,
             review_item_id=review_item_id,
             producer_label=producer_label,
+            allow_noop=allow_noop,
+            action_source=action_source,
+            save_key=save_key,
+            save_fingerprint=save_fingerprint,
         )
     if is_notice_change_set(ops):
         raise ChangeSetValidationError(
