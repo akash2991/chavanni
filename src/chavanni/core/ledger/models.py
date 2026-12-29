@@ -1121,6 +1121,8 @@ class Ledger:
     per_holding_lookups_enabled: bool = True
     # Per share, oldest first. Splits whose Inbox suggestion was rejected aren't listed.
     listed_splits: dict[int, tuple[ListedSplit, ...]] = field(default_factory=dict)
+    # The provisional import must not complete an older file's NPS change.
+    preview_import_file_id: int | None = None
 
     @property
     def listed_events(self) -> list[LedgerEvent]:

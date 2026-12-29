@@ -20,10 +20,65 @@ What needs prices or instrument rows:
 
 from __future__ import annotations
 
+import json
 import sqlite3
+from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import date
+from itertools import chain
 
 from chavanni.core.ledger.isin_history import link_resolution
+from chavanni.core.nps import nps_change_id
+
+
+def linked_nps_scope(
+    conn: sqlite3.Connection,
+    scope: set[int],
+    *,
+    as_of: date = date.max,
+    saved_groups: Iterable[set[int]] = (),
+) -> set[int]:
+    """Include all sides of linked changes, including chains and any groups undo can restore."""
+    groups: dict[str, set[int]] = defaultdict(set)
+    for row in conn.execute(
+        """
+        SELECT le.instrument_id, le.detail FROM ledger_events le
+        WHERE le.event_type IN ('TRANSFER_IN', 'TRANSFER_OUT') AND le.trade_date <= ?
+          AND le.detail LIKE '%nps_scheme_change%'
+          AND NOT EXISTS (SELECT 1 FROM ledger_events rev
+                          WHERE rev.event_type = 'REVERSAL' AND rev.related_event_id = le.id
+                            AND rev.trade_date <= ?)
+        """,
+        (as_of.isoformat(), as_of.isoformat()),
+    ):
+        try:
+            detail = json.loads(row["detail"])
+        except (TypeError, ValueError):
+            continue
+        if (
+            isinstance(detail, dict)
+            and not detail.get("nps_charge")
+            and (cid := nps_change_id(detail))
+        ):
+            groups[cid].add(int(row["instrument_id"]))
+
+    adjacency: dict[int, set[int]] = defaultdict(set)
+    for ids in chain(groups.values(), saved_groups):
+        if len(ids) < 2:
+            continue
+        first = next(iter(ids))
+        for other in ids - {first}:
+            adjacency[first].add(other)
+            adjacency[other].add(first)
+    result = set(scope)
+    queue = list(result)
+    while queue:
+        for other in adjacency.get(queue.pop(), ()):
+            if other not in result:
+                result.add(other)
+                queue.append(other)
+    return result
 
 
 @dataclass(frozen=True, slots=True)

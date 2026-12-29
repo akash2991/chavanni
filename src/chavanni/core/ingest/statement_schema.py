@@ -156,8 +156,8 @@ EVENT_FIELD_SPECS: tuple[FieldSpec, ...] = (
     FieldSpec("asset_class", "string", "NPS asset class ('E', 'C', 'G', or 'A').", enum=("E", "C", "G", "A")),
     FieldSpec("nps_charge", "boolean", "True when an NPS TRANSFER_OUT represents unit-deducted charges."),
     FieldSpec("nps_scheme_change", "boolean", "True for rows of an NPS scheme change."),
-    FieldSpec("change_id", "string", "Shared NPS scheme change ID. Required for multiple debits or a later credit.", max_length=128),
-    FieldSpec("change_amount", "decimal_string", "Rupees moved on this NPS row, not purchase cost. Required on every row for multiple debits."),
+    FieldSpec("change_id", "string", "Shared NPS scheme change ID. Required for multiple debits or credits, or a later credit. Multiple credits require one tier, one debit date and one credit date 0–30 days later.", max_length=128),
+    FieldSpec("change_amount", "decimal_string", "Rupees moved on this NPS row, not purchase cost. Required on every row for multiple debits or credits."),
     FieldSpec("nps_change_id", "string", "Alias for change_id.", max_length=128),
     FieldSpec("original_acq_date", "date", "Original acquisition date (YYYY-MM-DD) for grandfathering/transfers."),
     FieldSpec("cost_known", "boolean", "Whether acquisition cost is known for an opening lot or transfer."),
@@ -1162,7 +1162,7 @@ def _pair_and_validate_nps_transfers(
                 nums = ", ".join(str(n) for n, _ in sorted(group))
                 raise StatementValidationError(
                     f"{label_prefix} line(s) {nums}: NPS TRANSFER_OUT/TRANSFER_IN must be a complete "
-                    f"two-row scheme change. For multiple debits or a later credit, give each "
+                    f"two-row scheme change. For multiple debits or credits, or a later credit, give each "
                     f"row the same change_id. {how}"
                 )
             by_key[uuid.uuid4().hex] = group

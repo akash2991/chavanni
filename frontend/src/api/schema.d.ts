@@ -3461,6 +3461,42 @@ export interface components {
             /** Rows */
             rows: components["schemas"]["AnnouncedDividendDto"][];
         };
+        /** AnnualCashflowDto */
+        AnnualCashflowDto: {
+            /**
+             * Fy
+             * @description Indian financial year key (April to March).
+             */
+            fy: string;
+            /**
+             * Label
+             * @description Display label for the Indian financial year.
+             */
+            label: string;
+            /** Inflow */
+            inflow: string;
+            /** Outflow */
+            outflow: string;
+            /** Net */
+            net: string;
+            /**
+             * Is Current
+             * @description True when this row is the current financial year (year to date).
+             * @default false
+             */
+            is_current: boolean;
+            /**
+             * Unclear
+             * @description True when unmatched family transfers, missing exchange rates, known-date/unknown-cost inflows, or unvalued outflows in this financial year are left out.
+             * @default false
+             */
+            unclear: boolean;
+            /**
+             * Note
+             * @description Plain note shown with an unclear financial year's cashflows.
+             */
+            note?: string | null;
+        };
         /**
          * AppliedRecipeDto
          * @description Provenance for a broker recipe that matched an uploaded file (issue #211).
@@ -8608,7 +8644,7 @@ export interface components {
             net: string;
             /**
              * Unclear
-             * @description True when unmatched transfers between family members in this month are left out.
+             * @description True when unmatched family transfers, missing exchange rates, known-date/unknown-cost inflows, or unvalued outflows in this month are left out.
              * @default false
              */
             unclear: boolean;
@@ -9105,6 +9141,13 @@ export interface components {
             top_losers?: components["schemas"]["OverviewHoldingDto"][];
             /** Monthly Cashflows */
             monthly_cashflows?: components["schemas"]["MonthlyCashflowDto"][];
+            /** Annual Cashflows */
+            annual_cashflows?: components["schemas"]["AnnualCashflowDto"][];
+            /**
+             * Cashflow Notes
+             * @description Scope-level notes for cashflow items whose financial year cannot be placed (unknown purchase dates, summary fixed deposits, or unplaced provident fund balances).
+             */
+            cashflow_notes?: string[];
             /**
              * Cost Unknown Count
              * @description Priced holdings with an unknown cost (holdings with no price count in unpriced_count instead, whatever their cost). Invested, gain and XIRR leave them out; net worth includes their market value.

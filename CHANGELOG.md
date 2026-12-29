@@ -5,6 +5,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 ## [Unreleased]
 
 ### Added
+- **NPS:** Import a change to several schemes in the same tier when all credits settle together. Chavanni carries the original purchase dates, costs and fees to each scheme, by [Himanshu Garg](https://github.com/himanshugarg574) (#532).
 - **INDmoney US stocks import:** upload the US Stocks Transaction Report as downloaded; a bundled broker recipe reads it in dollars. Recipes can now say `currency = "USD"`, by [shikharvaish28](https://github.com/shikharvaish28) (#478).
 - **Exit-load terms in Tax harvesting:** each mutual fund suggestion shows the fund's published exit-load terms word for word, with their source and date, or why they aren't shown. The estimate still doesn't include exit load. Suggested by [pveleneni](https://github.com/pveleneni) (#484).
 - **Missed splits:** after you import a share sale with no matching purchase, Chavanni looks through NSE's files for a split that changed the share's ISIN and puts it in your **Inbox** to approve. It stops looking if you turn off corporate-action sync (#464).
@@ -15,6 +16,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **Loss left to carry forward (Schedule CFL):** **Tax → Realized gains**, `/api/gains`, MCP and the tax pack now report unused short-term capital, long-term capital and speculation losses left after set-off, how many years each can be carried (8 years for capital losses, 4 for speculative), the existing "Not verified" set-off note, and `—` / unknown when a sale of the year has no known figure, by [Tejesh](https://github.com/tejavision) (#510).
 - **Bulk delete and edit in transaction views:** **Holding detail → Transactions** now has a **Select** toggle for bulk deleting rows (with the same NPS scheme-change, RSU cover-sale and shortfall warnings as Ledger events), and both **Holdings → Ledger events** and **Holding detail → Transactions** now offer **Edit selected** to preview and apply uniform edits (`event_type`, fees, marking cost unknown, purchase date, RSU vest link, grant number and foreign dividend tax country) with an **Undo** option (#535).
 - **Interactive Brokers (IBKR) Activity Statement CSV import:** upload USD stock and ETF Activity Statement CSVs (`Performance & Reports → Statements → Activity → CSV`) to import trades, dividends paired with withholding tax (including reversals), and long open positions for reconciliation; non-USD rows, short positions, special codes (`Ca`, `A`, `Ex`), fee rebates, non-equity trades and corporate actions are listed for you to handle by hand, by [Jatin Rungta](https://github.com/urdarinda) (#574).
+- **Overview Cashflows by financial year:** the **Cashflows** card on **Overview** now lets you switch between **12M** and **By FY** (Indian Apr–Mar financial years, defaulting to the last 5 FYs with a **5Y** / **All** toggle when there are more) and between **In / Out** and **Net**, marking unclear periods with their backend reason notes and surfacing scope-level notes for unplaced items, by [Jatin Rungta](https://github.com/urdarinda) (#573).
 
 ### Changed
 - **Inbox → To review** shows every request in the same order, without boxes inside boxes. Its buttons stay in one place, holdings and transactions in it are links, and on a phone it opens over the list. By [Vijay Singh](https://github.com/vijayksingh) (#498).
@@ -64,7 +66,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **Settings:** saving, pausing or running one job in **Sync & Backups** no longer throws away the other schedules and day limits you've changed but not saved, by [AjanRaj](https://github.com/ajanraj) (#534).
 - **Indian prices after a wrong split or bonus:** daily syncs no longer raise saved Yahoo closes when Yahoo Finance omits an earlier consolidation or shifts a split's date by a few days (#513).
 
-Other contributors: [Jatin](https://github.com/jatingodnani) (#519), [Tejesh](https://github.com/tejavision) (#515), [Rakshith Nettar](https://github.com/RakshithNM) (#506)
+Other contributors: [Jatin](https://github.com/jatingodnani) (#519, #537), [Tejesh](https://github.com/tejavision) (#515), [Rakshith Nettar](https://github.com/RakshithNM) (#506)
 
 ## [0.7.0] - 2026-12-27
 
