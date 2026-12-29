@@ -25,16 +25,22 @@ class PersonDto(BaseModel):
 
 class UsTransferSumsDto(BaseModel):
     count: int
-    rupees: str = Field(description="What left the bank, GST included and known TCS not. Money back: what reached it.")
+    withdrawn: str = Field(description="All that left the bank, TCS and GST included. Money back: what reached it.")
+    received: str | None = Field(
+        description="`withdrawn` less TCS, GST and the bank's fee. Null when any transfer's isn't known."
+    )
+    received_unknown: int
     dollars: str | None = Field(description="Null when no transfer gives its dollars.")
     dollars_unknown: int
     rate: str | None = Field(
-        description="All the rupees divided by all the dollars, over transfers whose dollars are known."
+        description="Withdrawn less known TCS, divided by the dollars, over transfers whose dollars are known."
     )
     rate_before_gst: str | None = Field(description="The same without GST, over transfers whose GST is known.")
     gst: str | None
     gst_unknown: int
-    tcs: str | None
+    tcs: str | None = Field(
+        description="As recorded, or 0 when GST and the dollars at their rate make up the whole withdrawal."
+    )
     tcs_unknown: int
     bank_fee: str | None
     bank_fee_unknown: int
@@ -48,6 +54,21 @@ class UsTransferYearDto(BaseModel):
     fy: str
     total: UsTransferSumsDto
     people: list[UsTransferPersonDto]
+
+
+UsTransferKind = Literal["sip", "lump_sum"]
+
+
+class UsTransferKindDto(BaseModel):
+    kind: UsTransferKind
+    total: UsTransferSumsDto
+    people: list[UsTransferPersonDto]
+
+
+class UsTransferPartDto(PersonDto):
+    fy: str
+    kind: UsTransferKind
+    sums: UsTransferSumsDto
 
 
 class UsTransferGroupDto(BaseModel):
@@ -64,12 +85,15 @@ class UsTransferDto(PersonDto):
     fy: str
     bank: str | None
     broker: str
-    rupees: str
+    withdrawn: str
+    tcs: str | None
     gst: str | None
+    received: str | None
     dollars: str | None
     rate: str | None
-    how: Literal["sip", "sip_pattern", "lump_sum"] | None = Field(
-        description="`sip_pattern` is an estimate, from equal amounts at regular dates."
+    kind: UsTransferKind | None = Field(description="Null for money sent back.")
+    estimated: bool = Field(
+        description="Taken as a SIP for its equal amounts at regular dates, not because the record says so."
     )
     bank_txn_id: int | None = Field(description="The bank payment Reconcile matched with it.")
     bank_note: str | None = Field(description="Why there is none, or what else it paid for.")
@@ -81,6 +105,10 @@ class UsTransfersResponse(BaseModel):
     current_fy: str
     sent: UsTransferGroupDto
     returned: UsTransferGroupDto
+    kinds: list[UsTransferKindDto] = Field(description="Of money sent, SIP first.")
+    parts: list[UsTransferPartDto] = Field(
+        description="Money sent by year (oldest first), person and kind: what the other sums are made of."
+    )
     transfers: list[UsTransferDto] = Field(description="Newest first.")
     errors: list[str] = Field(description="What is wrong with the saved list. Then nothing is shown.")
 

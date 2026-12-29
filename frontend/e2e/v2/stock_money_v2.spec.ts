@@ -44,7 +44,11 @@ test("each view groups its chart and table alike, and follows the person, the da
   await choiceIn(view(page, "Money sent"), "Person").click();
   await expect(sent.getByRole("columnheader", { name: "Person" })).toBeVisible();
   expect(await total.innerText()).toBe(family);
-  await sent.getByRole("button", { name: "Meera" }).click();
+  await choiceIn(view(page, "Money sent"), "Type").click();
+  expect(await total.innerText()).toBe(family);
+  await expect(sent.getByRole("button", { name: "SIP", exact: true })).toBeVisible();
+  await sent.getByRole("button", { name: "Lump sum", exact: true }).click();
+  await sent.getByRole("button", { name: /^Meera ·/ }).last().click();
   await sent.getByRole("button", { name: /^Bank payment: / }).click();
   await expect(sent).toContainText("USD100.00@90");
   await expect(sent).toContainText("₹9,045.00");

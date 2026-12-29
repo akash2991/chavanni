@@ -63,7 +63,7 @@ def test_the_average_rate_is_weighted_by_dollars(world: World) -> None:
     got = transfers(world, sent("2026-05-01", "80000", "1000"), sent("2026-06-01", "900", "10"))
     # An average of the two rates, 80 and 90, would be 85.
     assert got.sent.total.rate == Decimal("80900") / Decimal("1010")
-    assert (got.sent.total.count, got.sent.total.rupees, got.sent.total.dollars) == (2, 80900, 1010)
+    assert (got.sent.total.count, got.sent.total.withdrawn, got.sent.total.dollars) == (2, 80900, 1010)
 
 
 def test_gst_is_inside_one_banks_amount_and_on_top_of_the_others(world: World) -> None:
@@ -72,7 +72,7 @@ def test_gst_is_inside_one_banks_amount_and_on_top_of_the_others(world: World) -
         sent("2026-05-01", "9045", "100", gst_inr="45", rate="90"),
         sent("2026-05-02", "9000", "100", gst_inr="45", rate="90", bank="HDFC Bank"),
     )
-    assert [t.rupees for t in got.rows] == [Decimal(9045), Decimal(9045)]
+    assert [t.withdrawn for t in got.rows] == [Decimal(9045), Decimal(9045)]
     assert [t.before_gst for t in got.rows] == [Decimal(9000), Decimal(9000)]
     total = got.sent.total
     assert (total.rate, total.rate_before_gst, total.gst) == (Decimal("90.45"), Decimal(90), 90)
@@ -80,7 +80,7 @@ def test_gst_is_inside_one_banks_amount_and_on_top_of_the_others(world: World) -
 
 def test_an_hdfc_amount_that_has_its_gst_inside_isnt_charged_it_twice(world: World) -> None:
     row = sent("2026-05-01", "9045", "100", gst_inr="45", rate="90", bank="HDFC")
-    assert transfers(world, row).rows[0].rupees == Decimal(9045)
+    assert transfers(world, row).rows[0].withdrawn == Decimal(9045)
 
 
 def test_blank_taxes_fees_and_dollars_are_unknown(world: World) -> None:
@@ -92,13 +92,59 @@ def test_blank_taxes_fees_and_dollars_are_unknown(world: World) -> None:
     assert (got.known("tcs"), got.known("bank_fee")) == (None, None)
     assert (got.known("gst"), got.gst_unknown) == (Decimal(20), 1)
     # The rate leaves out the transfer whose dollars aren't known; no transfer has both GST and dollars.
-    assert (got.rupees, got.known("dollars"), got.dollars_unknown) == (14000, Decimal(100), 1)
+    assert (got.withdrawn, got.known("dollars"), got.dollars_unknown) == (14000, Decimal(100), 1)
     assert (got.rate, got.rate_before_gst) == (Decimal(90), None)
 
 
 def test_known_tcs_isnt_part_of_the_rate(world: World) -> None:
     got = transfers(world, sent("2026-05-01", "9200", "100", tcs_inr="200")).sent.total
-    assert (got.rupees, got.rate, got.known("tcs")) == (9000, Decimal(90), Decimal(200))
+    assert (got.withdrawn, got.rate, got.known("tcs")) == (9200, Decimal(90), Decimal(200))
+
+
+def test_what_was_received_is_the_withdrawal_less_tcs_gst_and_fee(world: World) -> None:
+    recorded = sent("2026-05-01", "11275", "100", gst_inr="45", tcs_inr="2200", bank_fee_inr="30", rate="90")
+    # Blank TCS, and the dollars at their rate leave only rounding: none was taken.
+    none_left = sent("2026-05-02", "9045.60", "100", gst_inr="45", rate="90")
+    got = transfers(world, recorded, none_left)
+    assert [(t.tcs, t.received) for t in got.rows] == [(0, Decimal("9000.60")), (2200, Decimal(9000))]
+    total = got.sent.total
+    assert (total.withdrawn, total.known("tcs"), total.gst) == (Decimal("20320.60"), 2200, 90)
+    assert (total.received, total.received_unknown) == (Decimal("18000.60"), 0)
+    # GST is part of the rate, TCS isn't.
+    assert got.rows[0].rate == Decimal("90.456")
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        {"gst_inr": "45", "rate": "88"},  # 200 is left over and nothing says why
+        {"gst_inr": "45"},
+        {"rate": "90"},
+    ],
+)
+def test_tcs_and_what_was_received_stay_unknown_without_proof(world: World, more: dict[str, str]) -> None:
+    known = sent("2026-05-01", "9045", "100", gst_inr="45", rate="90")
+    got = transfers(world, known, sent("2026-05-02", "9045", "100", **more))
+    assert (got.rows[0].tcs, got.rows[0].received) == (None, None)
+    total = got.sent.total
+    assert (total.tcs_unknown, total.received, total.received_unknown) == (1, None, 1)
+
+
+def test_sips_and_lump_sums_add_up_to_the_total(world: World) -> None:
+    more = {"gst_inr": "45", "rate": "90"}
+    sips = [sent(f"2026-{m:02d}-05", "9045", "100", **more) for m in (2, 3, 4, 5)]
+    marked = sent("2026-05-09", "4545", "50", owner="B", kind="sip", **more)
+    got = transfers(world, *sips, marked, sent("2026-06-01", "18045", "200", **more))
+    assert list(got.kinds) == ["sip", "lump_sum"]
+    assert {k: v.count for k, v in got.parts.items()} == {
+        ("2025-26", PAN_A, "sip"): 2, ("2026-27", PAN_A, "sip"): 2,
+        ("2026-27", PAN_B, "sip"): 1, ("2026-27", PAN_A, "lump_sum"): 1,
+    }
+    assert {p: s.count for p, s in got.kinds["sip"].people.items()} == {PAN_A: 4, PAN_B: 1}
+    for name in ("withdrawn", "gst", "tcs", "received", "dollars"):
+        whole = getattr(got.sent.total, name)
+        assert sum(getattr(s, name) for s in got.parts.values()) == whole
+        assert sum(getattr(k.total, name) for k in got.kinds.values()) == whole
 
 
 def test_a_year_ends_on_31_march_and_years_without_a_transfer_stay(world: World) -> None:
@@ -112,7 +158,7 @@ def test_a_year_ends_on_31_march_and_years_without_a_transfer_stay(world: World)
         ("2026-27", 1), ("2025-26", 0), ("2024-25", 1), ("2023-24", 1),
     ]
     assert list(got.years[0].people) == [PAN_B]
-    assert {p: s.rupees for p, s in got.people.items()} == {PAN_A: 1650, PAN_B: 900}
+    assert {p: s.withdrawn for p, s in got.people.items()} == {PAN_A: 1650, PAN_B: 900}
 
 
 def test_money_sent_back_is_never_netted_off(world: World) -> None:
@@ -121,10 +167,11 @@ def test_money_sent_back_is_never_netted_off(world: World) -> None:
         sent("2026-05-01", "9000", "100"),
         sent("2026-06-01", "4600", "50", direction="out"),
     )
-    assert (got.sent.total.rupees, got.sent.total.dollars) == (9000, 100)
+    assert (got.sent.total.withdrawn, got.sent.total.dollars) == (9000, 100)
     back = got.returned.total
-    assert (back.count, back.rupees, back.dollars, back.rate) == (1, 4600, 50, Decimal(92))
-    assert [t.how for t in got.rows] == [None, "lump_sum"]
+    assert (back.count, back.withdrawn, back.dollars, back.rate) == (1, 4600, 50, Decimal(92))
+    assert [(t.kind, t.received is None) for t in got.rows] == [(None, True), ("lump_sum", True)]
+    assert [s.count for s in got.parts.values()] == [1]
 
 
 def test_range_and_person_narrow_it_but_a_sip_is_still_known(world: World) -> None:
@@ -267,11 +314,14 @@ def test_transfers_api_links_the_bank_payment(world: World) -> None:
     client = world.client()
     body = client.get("/api/us-transfers?period=ALL").json()
     later, linked = body["transfers"]
-    assert linked["rupees"] == "9045.00" and linked["rate"] == "90.4500" and linked["fy"] == "2026-27"
+    assert (linked["withdrawn"], linked["tcs"], linked["received"]) == ("9045.00", "0.00", "9000.00")
+    assert linked["rate"] == "90.4500" and linked["fy"] == "2026-27"
     payment = client.get(f"/api/bank/transactions/{linked['bank_txn_id']}").json()
     assert (payment["amount"], payment["explained"]) == ("9000.00", True)
     assert later["bank_txn_id"] is None and "no payment of this amount" in later["bank_note"]
-    assert body["sent"]["total"]["tcs"] is None and body["sent"]["total"]["tcs_unknown"] == 2
+    assert body["sent"]["total"]["received"] is None and body["sent"]["total"]["tcs_unknown"] == 1
+    assert [(p["fy"], p["kind"], p["sums"]["count"]) for p in body["parts"]] == [("2026-27", "lump_sum", 2)]
+    assert [k["kind"] for k in body["kinds"]] == ["lump_sum"]
     assert body["returned"]["total"]["count"] == 0
     other = client.get(f"/api/us-transfers?pan_id={world.pan_id(PAN_A)}").json()
     assert other["transfers"] == [] and other["range"]["data_from"] is None

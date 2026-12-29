@@ -39,7 +39,7 @@ def main() -> None:
     conn = connect_rw(cfg.db_path)
     paid_on = seed_loans.day(7, 6)
     try:
-        rows = [_deposit(seed_loans.day(m, 5), "Aarav", "300", str(82 + (30 - m) // 4)) for m in range(30, 0, -2)]
+        rows = [_deposit(seed_loans.day(m, 5), "Aarav", "300", str(82 + (30 - m) // 4), kind="sip") for m in range(30, 0, -2)]
         rows += [_deposit(seed_loans.day(m, 12), "Meera", usd, r) for m, usd, r in ((26, "900", "83"), (14, "1500", "86"))]
         rows.append(_deposit(paid_on, "Meera", "100", "90", bank="HDFC", amount_inr="9000"))
         rows.append(_deposit(seed_loans.day(3, 9), "Aarav", "50", "91", gst_inr=None, amount_inr="4550", direction="out"))

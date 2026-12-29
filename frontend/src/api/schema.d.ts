@@ -17631,19 +17631,28 @@ export interface components {
             bank: string | null;
             /** Broker */
             broker: string;
-            /** Rupees */
-            rupees: string;
+            /** Withdrawn */
+            withdrawn: string;
+            /** Tcs */
+            tcs: string | null;
             /** Gst */
             gst: string | null;
+            /** Received */
+            received: string | null;
             /** Dollars */
             dollars: string | null;
             /** Rate */
             rate: string | null;
             /**
-             * How
-             * @description `sip_pattern` is an estimate, from equal amounts at regular dates.
+             * Kind
+             * @description Null for money sent back.
              */
-            how: ("sip" | "sip_pattern" | "lump_sum") | null;
+            kind: ("sip" | "lump_sum") | null;
+            /**
+             * Estimated
+             * @description Taken as a SIP for its equal amounts at regular dates, not because the record says so.
+             */
+            estimated: boolean;
             /**
              * Bank Txn Id
              * @description The bank payment Reconcile matched with it.
@@ -17666,6 +17675,32 @@ export interface components {
              */
             years: components["schemas"]["UsTransferYearDto"][];
         };
+        /** UsTransferKindDto */
+        UsTransferKindDto: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "sip" | "lump_sum";
+            total: components["schemas"]["UsTransferSumsDto"];
+            /** People */
+            people: components["schemas"]["UsTransferPersonDto"][];
+        };
+        /** UsTransferPartDto */
+        UsTransferPartDto: {
+            /** Pan Id */
+            pan_id: string | null;
+            /** Label */
+            label: string;
+            /** Fy */
+            fy: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "sip" | "lump_sum";
+            sums: components["schemas"]["UsTransferSumsDto"];
+        };
         /** UsTransferPersonDto */
         UsTransferPersonDto: {
             /** Pan Id */
@@ -17679,10 +17714,17 @@ export interface components {
             /** Count */
             count: number;
             /**
-             * Rupees
-             * @description What left the bank, GST included and known TCS not. Money back: what reached it.
+             * Withdrawn
+             * @description All that left the bank, TCS and GST included. Money back: what reached it.
              */
-            rupees: string;
+            withdrawn: string;
+            /**
+             * Received
+             * @description `withdrawn` less TCS, GST and the bank's fee. Null when any transfer's isn't known.
+             */
+            received: string | null;
+            /** Received Unknown */
+            received_unknown: number;
             /**
              * Dollars
              * @description Null when no transfer gives its dollars.
@@ -17692,7 +17734,7 @@ export interface components {
             dollars_unknown: number;
             /**
              * Rate
-             * @description All the rupees divided by all the dollars, over transfers whose dollars are known.
+             * @description Withdrawn less known TCS, divided by the dollars, over transfers whose dollars are known.
              */
             rate: string | null;
             /**
@@ -17704,7 +17746,10 @@ export interface components {
             gst: string | null;
             /** Gst Unknown */
             gst_unknown: number;
-            /** Tcs */
+            /**
+             * Tcs
+             * @description As recorded, or 0 when GST and the dollars at their rate make up the whole withdrawal.
+             */
             tcs: string | null;
             /** Tcs Unknown */
             tcs_unknown: number;
@@ -17733,6 +17778,16 @@ export interface components {
             current_fy: string;
             sent: components["schemas"]["UsTransferGroupDto"];
             returned: components["schemas"]["UsTransferGroupDto"];
+            /**
+             * Kinds
+             * @description Of money sent, SIP first.
+             */
+            kinds: components["schemas"]["UsTransferKindDto"][];
+            /**
+             * Parts
+             * @description Money sent by year (oldest first), person and kind: what the other sums are made of.
+             */
+            parts: components["schemas"]["UsTransferPartDto"][];
             /**
              * Transfers
              * @description Newest first.

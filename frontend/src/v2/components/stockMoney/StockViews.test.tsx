@@ -13,14 +13,15 @@ vi.mock("../../../charts/echartsLoader", () => ({ loadECharts: async () => ({ in
 
 const dated = { range: ALL_TIME, partial_fy: null, current_fy: "2026-27" };
 const sent = (more: object = {}) => ({
-  count: 2, rupees: "18090.00", dollars: "200.00", dollars_unknown: 0, rate: "90.4500", rate_before_gst: "90.0000",
-  gst: "90.00", gst_unknown: 0, tcs: null, tcs_unknown: 2, bank_fee: null, bank_fee_unknown: 2, ...more,
+  count: 2, withdrawn: "18090.00", received: "18000.00", received_unknown: 0, dollars: "200.00", dollars_unknown: 0, rate: "90.4500", rate_before_gst: "90.0000",
+  gst: "90.00", gst_unknown: 0, tcs: "0.00", tcs_unknown: 0, bank_fee: null, bank_fee_unknown: 2, ...more,
 });
-const NONE = sent({ count: 0, rupees: "0.00", dollars: null, rate: null, rate_before_gst: null, gst: null, tcs_unknown: 0, bank_fee_unknown: 0 });
+const NONE = sent({ count: 0, withdrawn: "0.00", received: null, dollars: null, rate: null, rate_before_gst: null, gst: null, tcs: null, bank_fee_unknown: 0 });
+const ONE = sent({ count: 1, withdrawn: "9045.00", received: "9000.00", dollars: "100.00", gst: "45.00" });
 const ASHA = { pan_id: "p1", label: "Asha" };
 const transfer = (more: object = {}) => ({
-  ...ASHA, direction: "in", day: "2026-05-06", fy: "2026-27", bank: "HDFC", broker: "Sample US Broker", rupees: "9045.00",
-  gst: "45.00", dollars: "100.00", rate: "90.4500", how: "sip", bank_txn_id: 5, bank_note: null, ...more,
+  ...ASHA, direction: "in", day: "2026-05-06", fy: "2026-27", bank: "HDFC", broker: "Sample US Broker", withdrawn: "9045.00",
+  tcs: "0.00", gst: "45.00", received: "9000.00", dollars: "100.00", rate: "90.4500", kind: "sip", estimated: true, bank_txn_id: 5, bank_note: null, ...more,
 });
 const TRANSFERS = {
   ...dated,
@@ -33,11 +34,13 @@ const TRANSFERS = {
     ],
   },
   returned: {
-    total: sent({ count: 1, rupees: "4600.00", dollars: "50.00", rate: "92.0000", rate_before_gst: null }),
+    total: sent({ count: 1, withdrawn: "4600.00", received: null, dollars: "50.00", rate: "92.0000", rate_before_gst: null }),
     people: [{ ...ASHA, sums: sent({ count: 1 }) }],
     years: [{ fy: "2026-27", total: sent({ count: 1 }), people: [{ ...ASHA, sums: sent({ count: 1 }) }] }],
   },
-  transfers: [transfer(), transfer({ day: "2026-04-06", gst: null, how: "lump_sum", bank_txn_id: null, bank_note: "No statement covers it." })],
+  kinds: (["sip", "lump_sum"] as const).map((kind) => ({ kind, total: ONE, people: [{ ...ASHA, sums: ONE }] })),
+  parts: (["sip", "lump_sum"] as const).map((kind) => ({ ...ASHA, fy: "2026-27", kind, sums: ONE })),
+  transfers: [transfer(), transfer({ day: "2026-04-06", gst: null, received: null, kind: "lump_sum", estimated: false, bank_txn_id: null, bank_note: "No statement covers it." })],
   errors: [],
 };
 const usd = (native: string) => ({ native, inr: String(Number(native) * 90) });
@@ -114,17 +117,17 @@ const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("butto
 describe("Money sent", () => {
   it("has one rate for each year, and money sent back apart from it", async () => {
     render(<MoneySent {...PAGE} />);
-    expect(text((await screen.findByText("Rupees sent")).closest("dl")!)).toMatch(/₹18,090.*\$200\.00.*₹90\.45$/);
+    expect(text((await screen.findByText("Withdrawn from bank")).closest("dl")!)).toMatch(/₹18,090.*Reached Sample US Broker\$200\.00₹18,000 after TCS and GST.*₹90\.45$/);
     const rows = within(screen.getByRole("table", { name: "Money sent" })).getAllByRole("row");
     // A year in which nothing was sent is a gap in the chart, and no row.
-    expect(rows.map(text)).toEqual(["YearSentReceivedRate", "FY 2026-27 so far₹18,090$200.00₹90.45"]);
+    expect(rows.map(text)).toEqual(["YearWithdrawnTCSGSTReceivedDollarsRate", "FY 2026-27 so far₹18,090₹0₹90₹18,000$200.00₹90.45"]);
     expect(text(screen.getByRole("table", { name: "Sent back to the bank" }))).toContain("1 withdrawal");
     await vi.waitFor(() => expect(bars()).toEqual([["Asha", "-", 18090]]));
   });
 
   it("is grouped by person in the chart and the table alike, and remembers it", async () => {
     render(<MoneySent {...PAGE} />);
-    await screen.findByText("Rupees sent");
+    await screen.findByText("Withdrawn from bank");
     press("Person");
     await vi.waitFor(() => expect(bars()).toEqual([["2025-26", "-"], ["2026-27", 18090]]));
     expect(drawn().xAxis.data).toEqual(["Asha"]);
@@ -134,11 +137,24 @@ describe("Money sent", () => {
     expect(await screen.findByRole("columnheader", { name: "Person" })).toBeTruthy();
   });
 
-  it("opens a year to the rate before GST, each transfer and its bank payment", async () => {
+  it("is grouped into SIPs and lump sums, and says once that SIPs are estimated", async () => {
+    render(<MoneySent {...PAGE} />);
+    await screen.findByText("Withdrawn from bank");
+    press("Type");
+    await vi.waitFor(() => expect(bars()).toEqual([["Asha", 9045, 9045]]));
+    expect(drawn().xAxis.data).toEqual(["SIP", "Lump sum"]);
+    expect(screen.getAllByText(/estimated/)).toHaveLength(1);
+    press("SIP");
+    expect(screen.getByRole("button", { name: /^Asha · FY 2026-27 so far ?· 1 transfer$/ })).toBeTruthy();
+  });
+
+  it("opens a year to its SIPs and lump sums, then to each transfer and its bank payment", async () => {
     render(<MoneySent {...PAGE} />);
     fireEvent.click(await screen.findByRole("button", { name: /^FY 2026-27/ }));
+    press(/^Asha · Lump sum/);
     expect(screen.getByText("Rate before GST").nextSibling?.textContent).toBe("₹90.00");
     expect(screen.getByText(/No statement covers it\./)).toBeTruthy();
+    press(/^Asha · SIP/);
     press(/^Bank payment: 6 May/);
     expect(await screen.findByText("SAMPLE FOREX DEAL")).toBeTruthy();
   });
@@ -146,6 +162,7 @@ describe("Money sent", () => {
   it("hides every amount in privacy mode, also the bank's text and in the chart", async () => {
     render(<MoneySent {...PAGE} privacy />);
     fireEvent.click(await screen.findByRole("button", { name: /^FY 2026-27/ }));
+    press(/^Asha · SIP/);
     press(/^Bank payment/);
     await screen.findByText("Hidden in privacy mode");
     expect(document.body.textContent).not.toMatch(/[₹$]\s?\d|90\.45|18,090|SAMPLE FOREX|4321/);
@@ -158,7 +175,7 @@ describe("Money sent", () => {
     answers["us-transfers"] = { ...TRANSFERS, range: NO_DATA, transfers: [] };
     render(<MoneySent {...PAGE} />);
     await vi.waitFor(() => expect(screen.queryByRole("status")).toBeNull());
-    expect(screen.queryByText("Rupees sent")).toBeNull();
+    expect(screen.queryByText("Withdrawn from bank")).toBeNull();
   });
 });
 

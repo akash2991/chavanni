@@ -8,6 +8,7 @@ from decimal import Decimal
 from fastapi import APIRouter, Query, Request
 
 from chavanni.core.analytics.by_year import Amount, Grouped, partial_fy
+from chavanni.core.analytics.contributions import SIP_PATTERN
 from chavanni.core.analytics.date_range import date_range
 from chavanni.core.analytics.stock_dividends import (
     YEAR,
@@ -22,6 +23,7 @@ from chavanni.core.analytics.us_transfers import (
     BankSide,
     Transfer,
     TransferSums,
+    UsTransfers,
     bank_sides,
     us_transfers,
 )
@@ -67,6 +69,8 @@ from chavanni.web.stock_money_schemas import (
     TradingFeesResponse,
     UsTransferDto,
     UsTransferGroupDto,
+    UsTransferKindDto,
+    UsTransferPartDto,
     UsTransferPersonDto,
     UsTransfersResponse,
     UsTransferSumsDto,
@@ -86,7 +90,9 @@ def _bank_revision(conn: sqlite3.Connection) -> str | None:
 def _transfer_sums(s: TransferSums) -> UsTransferSumsDto:
     return UsTransferSumsDto(
         count=s.count,
-        rupees=f"{to_paisa(s.rupees):.2f}",
+        withdrawn=f"{to_paisa(s.withdrawn):.2f}",
+        received=_s(s.received),
+        received_unknown=s.received_unknown,
         dollars=_s(s.known("dollars")),
         dollars_unknown=s.dollars_unknown,
         rate=_s(s.rate, 4),
@@ -100,21 +106,37 @@ def _transfer_sums(s: TransferSums) -> UsTransferSumsDto:
     )
 
 
-def _transfer_group(ledger: Ledger, g: Grouped[TransferSums]) -> UsTransferGroupDto:
-    def people(sums: dict[str | None, TransferSums]) -> list[UsTransferPersonDto]:
-        return [
-            UsTransferPersonDto(**_owner_fields(ledger, p), sums=_transfer_sums(sums[p]))
-            for p in _in_family_order(ledger, sums)
-        ]
+def _transfer_people(
+    ledger: Ledger, sums: dict[str | None, TransferSums]
+) -> list[UsTransferPersonDto]:
+    return [
+        UsTransferPersonDto(**_owner_fields(ledger, p), sums=_transfer_sums(sums[p]))
+        for p in _in_family_order(ledger, sums)
+    ]
 
+
+def _transfer_group(ledger: Ledger, g: Grouped[TransferSums]) -> UsTransferGroupDto:
     return UsTransferGroupDto(
         total=_transfer_sums(g.total),
-        people=people(g.people),
+        people=_transfer_people(ledger, g.people),
         years=[
-            UsTransferYearDto(fy=y.fy, total=_transfer_sums(y.total), people=people(y.people))
+            UsTransferYearDto(
+                fy=y.fy, total=_transfer_sums(y.total), people=_transfer_people(ledger, y.people)
+            )
             for y in g.years
         ],
     )
+
+
+def _transfer_parts(ledger: Ledger, report: UsTransfers) -> list[UsTransferPartDto]:
+    people = _in_family_order(ledger, report.sent.people)
+    return [
+        UsTransferPartDto(**_owner_fields(ledger, p), fy=y.fy, kind=k, sums=_transfer_sums(part))
+        for y in reversed(report.sent.years)
+        for p in people
+        for k in report.kinds
+        if (part := report.parts.get((y.fy, p, k)))
+    ]
 
 
 def _transfer_dto(ledger: Ledger, t: Transfer, side: BankSide) -> UsTransferDto:
@@ -126,11 +148,14 @@ def _transfer_dto(ledger: Ledger, t: Transfer, side: BankSide) -> UsTransferDto:
         fy=indian_fy(d.paid_on),
         bank=redact_text(d.bank) if d.bank else None,
         broker=redact_text(d.broker),
-        rupees=f"{to_paisa(t.rupees):.2f}",
+        withdrawn=f"{to_paisa(t.withdrawn):.2f}",
+        tcs=_s(t.tcs),
         gst=_s(d.gst_inr),
+        received=_s(t.received),
         dollars=_s(d.usd),
         rate=_s(t.rate, 4),
-        how=t.how,
+        kind=t.kind,
+        estimated=t.how == SIP_PATTERN,
         bank_txn_id=side.txn_id,
         bank_note=redact_text(side.note) or None,
     )
@@ -170,6 +195,13 @@ def get_us_transfers(
             current_fy=current_fy_label(),
             sent=_transfer_group(ledger, report.sent),
             returned=_transfer_group(ledger, report.returned),
+            kinds=[
+                UsTransferKindDto(
+                    kind=kind, total=_transfer_sums(k.total), people=_transfer_people(ledger, k.people)
+                )
+                for kind, k in report.kinds.items()
+            ],
+            parts=_transfer_parts(ledger, report),
             transfers=[_transfer_dto(ledger, t, sides.get(t.key, nothing)) for t in report.rows],
             errors=[redact_text(e) for e in errors],
         )
