@@ -710,6 +710,15 @@ def _status_line(complete: bool, missing_count: int) -> str:
     return f"# Status: Incomplete — {missing_count} {noun} missing"
 
 
+_COMMENT_FORMULA_CELL_RE = re.compile(r'(,\s*"*\s*)(?=[=+\-@])')
+
+
+def _safe_csv_comment(comment: str) -> str:
+    """Single-line, PAN-masked CSV comment that cannot split on commas into a formula cell."""
+    single_line = " ".join(mask_pans_in_text(comment).split())
+    return _COMMENT_FORMULA_CELL_RE.sub(r"\1'", single_line)
+
+
 def _csv_text(
     header: list[str],
     rows: list[list[object]],
@@ -726,8 +735,8 @@ def _csv_text(
     for row in rows:
         writer.writerow(row)
     for comment in extra_comments:
-        # A share's name can hold a line break, which would start a new CSV row.
-        buf.write(f"# {' '.join(mask_pans_in_text(comment).split())}\n")
+        # A share's name can hold a line break or a comma-prefixed formula; neutralize both.
+        buf.write(f"# {_safe_csv_comment(comment)}\n")
     unverified = _unverified_entries(rule_ids, fy)
     if unverified:
         buf.write("# Unverified rules this file relies on:\n")

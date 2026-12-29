@@ -611,6 +611,11 @@ def test_pack_espp_warning_does_not_inject_formula_cells_from_instrument_name(bo
     }
     book.add(inst, "BUY", "2025-02-20", "10", "85", detail=detail)
     book.add(inst, "SELL", "2026-11-16", "10", "500")
+    # Also include incomplete foreign sales whose names appear in Other method totals comments.
+    for bad_name in ("Alpha,=1+1,Beta", 'Gamma,"=2+2",Delta'):
+        missing = book.share(bad_name)
+        book.add(missing, "BUY", "2015-02-20", "1", "50")
+        book.add(missing, "SELL", "2026-11-17", "1", "220")
     book.resident()
     [row] = book.gains().rows
     assert row.foreign is not None and row.foreign.warning is not None
@@ -622,18 +627,26 @@ def test_pack_espp_warning_does_not_inject_formula_cells_from_instrument_name(bo
         cap_csv = zf.read("capital_gains.csv").decode("utf-8")
 
     for name, text in (("foreign_sales.csv", foreign_csv), ("capital_gains.csv", cap_csv)):
-        for csv_row in csv.reader(io.StringIO(text)):
-            for cell in csv_row:
-                stripped = cell.lstrip()
-                assert not stripped.startswith(("=", "+", "@")), (name, csv_row)
-            if csv_row and csv_row[0].startswith("#"):
+        for skip in (False, True):
+            for csv_row in csv.reader(io.StringIO(text), skipinitialspace=skip):
                 for cell in csv_row:
-                    assert not cell.lstrip().startswith(("=", "+", "-", "@")), (name, csv_row)
+                    stripped = cell.lstrip()
+                    assert not stripped.startswith(("=", "+", "@")), (name, skip, csv_row)
+                if csv_row and csv_row[0].startswith("#"):
+                    for cell in csv_row:
+                        assert not cell.lstrip().startswith(("=", "+", "-", "@")), (
+                            name,
+                            skip,
+                            csv_row,
+                        )
 
     sale_rows = [r for r in _csv_rows(pack, "foreign_sales.csv") if r["Row Type"] == "sale"]
     assert sale_rows[0]["Instrument"] == "Alpha,=1+1,Beta"
     assert warning in sale_rows[0]["Note"]
-    assert any(warning in line for line in foreign_csv.splitlines() if line.startswith("# "))
+    comment_lines = [line for line in foreign_csv.splitlines() if line.startswith("# ")]
+    assert any(warning in line for line in comment_lines)
+    assert any("Other method totals:" in line and "'=1+1" in line for line in comment_lines)
+    assert any("Other method totals:" in line and "\"'=2+2\"" in line for line in comment_lines)
 
 
 def test_employers_value_needs_no_rate_unless_there_are_fees(book: Book) -> None:
