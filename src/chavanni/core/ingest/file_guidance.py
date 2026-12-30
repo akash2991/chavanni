@@ -932,9 +932,14 @@ def _looks_binary(raw_bytes: bytes) -> bool:
 
     Any bytes decode as Latin-1, so decoding alone doesn't show that a file is text.
     """
-    text = decode_csv_text(raw_bytes, max_bytes=64 * 1024)
-    controls = sum(1 for ch in text if ch < " " and ch not in "\t\n\v\f\r")
-    return controls > max(1, len(text) // 50)
+
+    def mostly_controls(max_bytes: int) -> bool:
+        text = decode_csv_text(raw_bytes, max_bytes=max_bytes)
+        controls = sum(1 for ch in text if ch < " " and ch not in "\t\n\v\f\r")
+        return controls > max(1, len(text) // 50)
+
+    # One cut can split a four-byte UTF-16 character, which fails to decode; both cuts can't.
+    return mostly_controls(64 * 1024) and mostly_controls(64 * 1024 - 2)
 
 
 def inspect_file(raw_bytes: bytes, filename: str, password: str | None = None) -> FileInspection:

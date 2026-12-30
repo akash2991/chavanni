@@ -13,7 +13,11 @@ import pytest
 from casparser.exceptions import IncorrectPasswordError
 
 from chavanni.cli.main import main as cli_main
-from chavanni.core.ingest.file_guidance import UnknownFileError, inspect_file
+from chavanni.core.ingest.file_guidance import (
+    UnknownFileError,
+    build_unknown_file_info,
+    inspect_file,
+)
 from chavanni.core.ingest.models import (
     ParsedStatement,
 )
@@ -178,6 +182,7 @@ _LEGACY_XLS = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + bytes(600)
         (_LEGACY_XLS, "legacy.xls", "excel", "Legacy .xls"),
         (_LEGACY_XLS, "renamed.csv", "excel", "Legacy .xls"),
         (b"<html><table><tr><td>Date</td></tr></table></html>", "page.xls", "excel", "Legacy .xls"),
+        (_groww_xlsx(), "zipped.xls", "excel", "Legacy .xls"),
         (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + bytes(13), "image.csv", "csv", "readable text"),
         (bytes(range(256)) * 20, "binary.csv", "csv", "readable text"),
     ],
@@ -214,6 +219,13 @@ def test_a_text_file_with_headings_in_any_language_can_still_be_matched(
     assert detail["columns"] == []
     assert detail["can_match_columns"] is True
     conn.close()
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-16-le", "utf-16-be"])
+@pytest.mark.parametrize("lead", ["日付,名前", "日付け,名前"])
+def test_a_long_utf16_file_full_of_emoji_is_still_text(encoding: str, lead: str) -> None:
+    raw = f"{lead}\n2026-01-05,{'😀' * 40_000}\n".encode(encoding)
+    assert build_unknown_file_info(raw, "file.csv").guidance_note is None
 
 
 def test_an_unlocked_pdf_that_is_not_a_cas_is_not_called_locked(tmp_path: Path) -> None:
