@@ -88,11 +88,16 @@ export const CostEntryForm: React.FC<CostEntryFormProps> = ({ event, busy, priva
             </Button>
           }
         >
-          These units left {accountNameWithOwner(suggested.giver_account_label, suggested.giver_pan)} on{" "}
-          {suggested.transfer_date}. They were bought on {suggested.acquired_on} for{" "}
-          <Money value={suggested.amount} privacy={privacy} decimals={2} /> plus{" "}
-          <Money value={suggested.fees} privacy={privacy} decimals={2} /> charges. A gift keeps the giver&apos;s
-          cost and purchase date. If you paid for the units, enter what you paid instead.
+          {accountNameWithOwner(suggested.giver_account_label, suggested.giver_pan)} sent these units on{" "}
+          {suggested.transfer_date}. They cost{" "}
+          <Money value={suggested.amount} privacy={privacy} decimals={2} />
+          {Number(suggested.fees) > 0 && (
+            <>
+              {" "}plus <Money value={suggested.fees} privacy={privacy} decimals={2} /> charges
+            </>
+          )}{" "}
+          on {suggested.acquired_on}. A gift keeps that cost and date. If you paid for the units, enter what
+          you paid.
         </Callout>
       )}
       {err && (

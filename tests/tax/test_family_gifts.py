@@ -461,7 +461,14 @@ class NamedGift(Family):
         row = {"cdsl_depository_txn": True, "narration": "Off Market Dr", "counter_bo_id": names}
         return self.out(self.acc_a, day, qty, "0", **{**row, **detail})
 
-    def receive(self, qty: str = "100", day: str = "2026-03-10", names: str = BO_A, **detail) -> int:
+    def receive(
+        self,
+        qty: str = "100",
+        day: str = "2026-03-10",
+        names: str = BO_A,
+        amount: str = "0",
+        **detail,
+    ) -> int:
         row = {
             "cdsl_depository_txn": True,
             "narration": "Off Market Cr",
@@ -470,7 +477,7 @@ class NamedGift(Family):
             "acquired_known": False,
         }
         return self.event(
-            self.acc_b, self.inst, "TRANSFER_IN", day, qty, "0", detail={**row, **detail}
+            self.acc_b, self.inst, "TRANSFER_IN", day, qty, amount, detail={**row, **detail}
         )
 
     def suggested(self, credit: int) -> dict | None:
@@ -558,6 +565,7 @@ def _split(w: NamedGift) -> None:
         pytest.param([("2025-01-10", "50", "50000"), ("2025-01-10", "50", "60000")], {}, {}, None, id="two prices"),
         pytest.param([("2025-01-10", "60", "60000")], {}, {}, None, id="giver's purchase missing"),
         pytest.param([("2025-01-10", "50", "100000")], {}, {}, _split, id="split before the gift"),
+        pytest.param(None, {}, {"cost_known": True, "amount": "90000"}, None, id="other cost entered"),
         pytest.param(
             None, {}, {"acquired_known": True, "original_acq_date": "2024-05-05"}, None, id="other date entered"
         ),
@@ -583,5 +591,27 @@ def test_equal_gifts_on_one_day_suggest_no_cost(tmp_path: Path) -> None:
         w.give("50")
         credits = [w.receive("50"), w.receive("50")]
         assert [w.suggested(c) for c in credits] == [None, None]
+    finally:
+        w.conn.close()
+
+
+def test_smaller_debits_that_also_explain_the_credit_leave_the_cost_unknown(tmp_path: Path) -> None:
+    w = NamedGift(tmp_path, buys=[("2025-01-10", "100", "100000"), ("2025-02-10", "100", "200000")])
+    try:
+        w.give("60")
+        w.give("40")
+        w.give("100", day="2026-03-11")
+        assert w.suggested(w.receive("100", day="2026-03-11")) is None
+    finally:
+        w.conn.close()
+
+
+def test_same_day_purchases_with_different_charges_suggest_no_cost(tmp_path: Path) -> None:
+    w = NamedGift(tmp_path, buys=[])
+    try:
+        for fees in ("10", "20"):
+            w.event(w.acc_a, w.inst, "BUY", "2025-01-10", "50", "50000", fees)
+        w.give()
+        assert w.suggested(w.receive()) is None
     finally:
         w.conn.close()

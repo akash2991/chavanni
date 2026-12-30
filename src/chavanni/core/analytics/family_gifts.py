@@ -650,16 +650,25 @@ def _certain_gift_pairs(ledger: Ledger, replay: ReplayResult) -> dict[int, int]:
         return (
             giver.owner_pan != taker.owner_pan
             and debit.instrument_id == credit.instrument_id
-            and abs(debit.quantity) == abs(credit.quantity)
             and named[debit.id] == taker.id
             and named[credit.id] == giver.id
             and 0 <= (in_day - out_day).days <= OWN_TRANSFER_MATCH_DAYS
-            and not corporate_action_between(
-                ledger, (debit.instrument_id,), debit.trade_date, credit.trade_date
-            )
         )
 
-    return mutual_unique(outs, ins, accepts)
+    # Units are compared only after the pair is found: two smaller debits could also explain one
+    # credit, so any second row between the two accounts leaves the giver's purchase uncertain.
+    events = {ev.id: ev for ev, _acc in (*outs, *ins)}
+    return {
+        debit_id: credit_id
+        for debit_id, credit_id in mutual_unique(outs, ins, accepts).items()
+        if abs(events[debit_id].quantity) == abs(events[credit_id].quantity)
+        and not corporate_action_between(
+            ledger,
+            (events[debit_id].instrument_id,),
+            events[debit_id].trade_date,
+            events[credit_id].trade_date,
+        )
+    }
 
 
 def _one_purchase(slices: Sequence[ClosedLotMatch], quantity: Decimal) -> bool:
