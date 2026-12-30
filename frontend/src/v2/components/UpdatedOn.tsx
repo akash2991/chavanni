@@ -37,6 +37,19 @@ export function useUsualDay(ids: readonly number[]): { day: string; old: boolean
   return usual ? { day: usual[0], old: ages.some((a) => a.up_to === usual[0] && a.old) } : null;
 }
 
+/** The oldest day the data behind these holdings runs up to, in a sentence. Null until it is known. */
+export function useOldestDay(ids: readonly number[]): string | null {
+  const { data } = useContext(Loaded);
+  const ages = ids.flatMap((id) => data?.holdings[String(id)] ?? []);
+  if (ages.length === 0) return null;
+  const [oldest] = ages.filter((a) => a.up_to !== null).sort((a, b) => a.up_to!.localeCompare(b.up_to!));
+  const undated = ages.filter((a) => a.up_to === null || a.not_known > 0).length;
+  return [
+    oldest && `The oldest statement runs up to ${formatDayMonth(oldest.up_to!)}${oldest.days === null ? "" : `, ${daysAgo(oldest.days)}`}.`,
+    undated > 0 && `${undated} ${undated === 1 ? "holding has" : "holdings have"} a source without a date.`,
+  ].filter(Boolean).join(" ");
+}
+
 /** One holding's day, only where it isn't the one said for all of them. */
 export const OtherDay: React.FC<{ id: number; usual: string | null }> = ({ id, usual }) => {
   const age = useContext(Loaded).data?.holdings[String(id)];

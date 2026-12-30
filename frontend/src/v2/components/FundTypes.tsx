@@ -39,19 +39,19 @@ export const FundTypeChoice: React.FC<{
   </div>
 );
 
-/** What all the funds, or those of the chosen type, are worth and earned. A search doesn't change it. */
+/** What the funds of the chosen type are worth and earned. A search doesn't change it. */
 export const FundTypeCard: React.FC<{
   group: Group;
   rows: Row[];
-  type: FundType | null;
+  type: FundType;
   privacy: boolean;
 }> = ({ group, rows, type, privacy }) => {
   const view = useCurrency();
-  const holdings = (type ? rows.filter((r) => r.fundType?.id === type.id) : rows).map((r) => r.holding);
+  const holdings = rows.filter((r) => r.fundType?.id === type.id).map((r) => r.holding);
   const totals = rowTotals(holdings, view);
   const all = rowTotals(rows.map((r) => r.holding), view).netWorth;
-  const share = type && totals.netWorth !== null && all ? (totals.netWorth / all) * 100 : null;
-  const label = type ? type.label : `All ${group.label.toLowerCase()}`;
+  const share = totals.netWorth !== null && all ? (totals.netWorth / all) * 100 : null;
+  const label = type.label;
   return (
     <div className="max-w-md">
       <FigureCard
@@ -59,21 +59,19 @@ export const FundTypeCard: React.FC<{
         figure={
           <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-lg font-semibold">
             <Money value={totals.netWorth} {...moneyIn(totals, privacy)} />
-            {type && (
-              <span className="text-base tabular-nums text-ink-muted">
-                {share === null ? "—" : `${share.toFixed(1)}%`}
-                <span className="text-sm font-normal"> of {group.label.toLowerCase()}</span>
-              </span>
-            )}
+            <span className="text-base tabular-nums text-ink-muted">
+              {share === null ? "—" : `${share.toFixed(1)}%`}
+              <span className="text-sm font-normal"> of {group.label.toLowerCase()}</span>
+            </span>
           </div>
         }
       >
         {share !== null && <ShareBar pct={share} className={chartSwatches[0]} />}
         <TypeFigures
           totals={totals}
-          xirr={type ? type.xirr : group.xirr}
+          xirr={type.xirr}
           count={holdings.length}
-          ageId={type ? `fund_type:${type.id}` : group.id}
+          ageId={`fund_type:${type.id}`}
           subject={label}
           privacy={privacy}
         />

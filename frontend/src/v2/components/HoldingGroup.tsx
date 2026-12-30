@@ -25,7 +25,7 @@ import {
   type ColumnId,
 } from "./holdingColumns";
 import { Dot } from "./stockMoney/StockView";
-import { groupTitleId, rowTotals, shortNames, sumKnown, type FundType, type Group, type Row } from "./holdingFigures";
+import { groupTitleId, rowTotals, shortNames, sumKnown, type Group, type Row } from "./holdingFigures";
 
 import { OtherDay, UpdatedOn, useUsualDay } from "./UpdatedOn";
 
@@ -40,8 +40,8 @@ interface HoldingGroupProps {
   group: Group;
   /** Already searched, filtered and sorted. */
   rows: Row[];
-  /** The fund type these rows are limited to. */
-  only?: FundType | null;
+  /** The fund type or fund house these rows are limited to. */
+  only?: { label: string } | null;
   /** Under the heading, above the rows. */
   choice?: React.ReactNode;
   totalValue: number | null;
