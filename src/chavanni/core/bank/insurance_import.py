@@ -69,6 +69,10 @@ def import_policy(
 ) -> Imported:
     """Without `apply` the same is done and taken back. Without `documents` those saved before stay."""
     owner_id = find_person(conn, text_of(entry, "person"))[1]
+    also = entry.get("also_covers") or []
+    if not isinstance(also, list) or not all(isinstance(who, str) for who in also):
+        raise PaperError("“also_covers” is a list of people.")
+    entry = {**entry, "also_covers": [find_person(conn, who)[1] for who in also]}
     with dry_run_unless(apply, conn):
         if documents is None:
             files = _saved_files(conn, entry, owner_id)

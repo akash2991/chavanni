@@ -147,6 +147,8 @@ class Paper:
     payments: tuple[int, ...] = ()
     files: tuple[PaperFile, ...] = ()
     id: int = 0
+    # Others it covers, like parents. Its cost counts only for `owner_id`.
+    also_covers: tuple[str, ...] = ()
 
     @property
     def matures(self) -> date | None:
@@ -257,7 +259,10 @@ def _review(entry: object, files: Iterable[str]) -> Review | None:
 
 
 def read_paper(entry: Entry, owner_id: str, files: Sequence[PaperFile]) -> Paper:
-    """The file's policy without its payments. Raises PaperError, or the ValueError of a field."""
+    """The file's policy without its payments. Raises PaperError, or the ValueError of a field.
+
+    `also_covers` must hold ids here; a file has names, which `import_policy` looks up.
+    """
     if entry.get("format") != FORMAT:
         raise PaperError("This isn't a file about an insurance policy.")
     if entry.get("version") != VERSION:
@@ -268,6 +273,9 @@ def read_paper(entry: Entry, owner_id: str, files: Sequence[PaperFile]) -> Paper
     names = [f.name for f in files]
     if len(set(names)) != len(names):
         raise PaperError("Two documents have the same name.")
+    also = entry.get("also_covers") or []
+    if not isinstance(also, list) or not all(isinstance(i, str) and i for i in also):
+        raise PaperError("“also_covers” is a list of people.")
     covers = []
     for n, e in enumerate(entries_of(entry, "covers"), 1):
         what = f"Cover {n}"
@@ -281,6 +289,7 @@ def read_paper(entry: Entry, owner_id: str, files: Sequence[PaperFile]) -> Paper
         _premium(entry.get("premium")), tuple(covers),
         tuple(_fact(e, n, names) for n, e in enumerate(entries_of(entry, "facts"), 1)),
         _review(entry.get("review"), names), files=tuple(files),
+        also_covers=tuple(sorted(set(also) - {owner_id})),
     )
 
 
@@ -304,7 +313,7 @@ def entry_of(paper: Paper) -> Entry:
     premium, review = paper.premium, paper.review
     return {
         "format": FORMAT, "version": VERSION, "type": paper.type, "insurer": paper.insurer, "name": paper.name,
-        "last4": paper.last4, "source": paper.source,
+        "last4": paper.last4, "source": paper.source, "also_covers": list(paper.also_covers),
         "premium": premium and {
             "amount": _text(premium.amount), "every": premium.every, "first_due": _iso(premium.first_due),
             "last_due": _iso(premium.last_due),

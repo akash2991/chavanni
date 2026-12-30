@@ -7551,6 +7551,13 @@ export interface components {
             /** New Name */
             new_name?: string | null;
         };
+        /** CoveredPersonDto */
+        CoveredPersonDto: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+        };
         /**
          * DataAgeDto
          * @description As old as the oldest source it rests on.
@@ -11206,6 +11213,11 @@ export interface components {
             insured_id: string;
             /** Insured Label */
             insured_label: string;
+            /**
+             * Also Covers
+             * @description Others it covers. Its cost counts only for `insured_id`.
+             */
+            also_covers: components["schemas"]["CoveredPersonDto"][];
             /**
              * Source
              * @enum {string}

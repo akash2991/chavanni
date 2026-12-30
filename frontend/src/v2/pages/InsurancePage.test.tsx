@@ -49,8 +49,8 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
-const show = async (privacy = false) => {
-  render(<InsurancePage privacy={privacy} owner="" onOpenHolding={vi.fn()} onOpenReconcile={vi.fn()} />);
+const show = async (privacy = false, owner = "") => {
+  render(<InsurancePage privacy={privacy} owner={owner} onOpenHolding={vi.fn()} onOpenReconcile={vi.fn()} />);
   await screen.findByRole("heading", { name: "Payments" });
 };
 const press = (group: string, name: string) => fireEvent.click(within(screen.getByLabelText(group)).getByText(name));
@@ -107,7 +107,7 @@ it("tells the premiums of two policies apart", async () => {
 });
 
 const paper = (over: Partial<Paper>): Paper => ({
-  id: 3, name: "Sample Plan", insured_id: "b", insured_label: "Ravi", source: "policy", covers: [], files: [], review: null,
+  id: 3, name: "Sample Plan", insured_id: "b", insured_label: "Ravi", also_covers: [], source: "policy", covers: [], files: [], review: null,
   premium: { amount: "12000.00", every: "yearly", first_due: "2020-01-15", last_due: "2025-01-15" },
   facts: [{ key: "nominee", money: false, text: "Sample Nominee", document: "schedule.pdf", file_id: "policy-1", page: 2 }],
   due_count: 6, due_total: "72000.00", seen_count: 1, seen_total: "12000.00", missing_years: [], received: "90000.00", gain: "18000.00",
@@ -120,6 +120,14 @@ it("sets maturity money against the premiums the papers tell, and names who paid
   const card = screen.getByRole("group", { name: "LIC, Sample Plan ••1234, Ravi" });
   expect(card.textContent).toMatch(/Ravi, paid by Asha/);
   expect(card.textContent).toMatch(/6 premiums due by the papers₹72,000.*1 premium seen in the bank₹12,000.*Received₹90,000.*less premiums₹18,000/);
+});
+
+it("shows a policy to someone else it covers, and says it isn't their cost", async () => {
+  const shared = paper({ also_covers: [{ id: "c", label: "Meera" }] });
+  served = { ...DATA, total: null, types: [], policies: [policy({ type: "health", paper: shared })] };
+  await show(false, "c");
+  expect(document.body.textContent).toContain("Ravi, also covers Meera, paid by Asha");
+  expect(document.body.textContent).toContain("Also covered by Ravi's health policy, not counted here.");
 });
 
 it("says why nothing more is due", async () => {

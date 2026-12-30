@@ -84,10 +84,46 @@ def test_maturity_money_is_set_against_the_premiums_the_papers_tell(world: World
     # The money is maturity money now, and no longer needs a type.
     row = next(r for r in page(world).rows if r.txn.credit)
     assert (row.what, row.sure, row.type) == ("maturity", True, "lic")
-    # Shown to both, and counted for who pays only.
+    # Shown to both, with every payment. A finished policy costs nothing.
     everything = page(world)
     assert len([p for p in work.of_owner(everything, world.ids["Ravi"]).policies if p.paper]) == 1
-    assert work.of_owner(everything, world.ids["Ravi"]).yearly() == {}
+    ravi = work.of_owner(everything, world.ids["Ravi"])
+    assert ravi.yearly() == {}
+    assert sorted(r.txn.amount for r in ravi.rows) == [12000, 90000]
+
+
+def test_a_policy_counts_for_the_person_insured_whoever_pays(world: World, tmp_path: Path) -> None:
+    bank(world, [out("2025-01-10", upi("LIC BILLDESK", 1), "12000"), out("2026-01-12", upi("LIC BILLDESK", 2), "12000")])
+    load(world, tmp_path, policy(
+        premium={"amount": "12000.00", "every": "yearly", "first_due": "2020-01-15", "last_due": "2035-01-15"},
+        facts=[], payments=[paid("2025-01-10", "12000"), paid("2026-01-12", "12000")],
+    ))
+    everything = page(world)
+    assert {o: c.yearly for o, c in everything.yearly_by_owner().items()} == {world.ids["Ravi"]: 12000}
+    ravi, asha = (work.of_owner(everything, world.ids[n]) for n in ("Ravi", "Asha"))
+    assert (ravi.yearly()["lic"].yearly, len(ravi.rows)) == (12000, 2)
+    # The payer still sees the policy and the payments, without the cost as their own.
+    assert (asha.yearly(), len(asha.policies), len(asha.rows)) == ({}, 1, 2)
+
+
+def test_a_policy_that_covers_a_parent_too_is_shown_to_both_and_counted_once(
+    world: World, tmp_path: Path
+) -> None:
+    bank(world, [out("2026-01-12", upi("LIC BILLDESK", 2), "12000")])
+    load(world, tmp_path, policy(
+        premium={"amount": "12000.00", "every": "yearly", "first_due": "2020-01-15", "last_due": "2035-01-15"},
+        facts=[], person="Asha", also_covers=["Ravi", "Asha"], payments=[paid("2026-01-12", "12000")],
+    ))
+    assert load_papers(world.conn)[0].also_covers == (world.ids["Ravi"],)
+    everything = page(world)
+    ravi = work.of_owner(everything, world.ids["Ravi"])
+    assert (len(ravi.policies), len(ravi.rows), ravi.yearly()) == (1, 1, {})
+    assert {o: c.yearly for o, c in everything.yearly_by_owner().items()} == {world.ids["Asha"]: 12000}
+    # The choices file names the person, so it fits another ledger.
+    saved = export_choices(world.conn)["insurance_policies"][0]["policy"]["also_covers"]
+    assert saved and all(isinstance(who, dict) for who in saved)
+    with pytest.raises(ValueError, match="Nobody has that name"):
+        load(world, tmp_path, policy(also_covers=["Nobody Here"]))
 
 
 def test_a_gain_needs_every_premium(world: World, tmp_path: Path) -> None:
@@ -252,13 +288,14 @@ def test_dates_and_product_codes_arent_policy_numbers(world: World) -> None:
 def test_the_choices_file_keeps_papers(world: World, tmp_path: Path, tmp_path_factory: pytest.TempPathFactory) -> None:
     rows = [out("2025-01-10", upi("LIC BILLDESK", 1), "12000")]
     bank(world, rows)
-    load(world, tmp_path, policy(payments=[paid("2025-01-10", "12000")]))
+    load(world, tmp_path, policy(also_covers=["Asha"], payments=[paid("2025-01-10", "12000")]))
     data = read_choices(json.dumps(export_choices(world.conn)).encode())
     again = World(tmp_path_factory.mktemp("again"))
     bank(again, rows)
     assert restore_choices(again.conn, data, apply=True).unmatched == []
     one, two = load_papers(world.conn)[0], load_papers(again.conn)[0]
     assert (two.facts, two.review, len(two.payments), two.files[0].sha256) == (one.facts, one.review, 1, one.files[0].sha256)
+    assert two.also_covers == (again.ids["Asha"],)
     assert not restore_choices(again.conn, data, apply=True).saved
     data["insurance_policies"][0]["policy"]["name"] = "Plan 123456789"
     assert len(restore_choices(again.conn, data, apply=False).unmatched) == 1

@@ -99,6 +99,11 @@ class PaperFileDto(BaseModel):
     kind: Literal["schedule", "terms", "renewal", "receipt", "proposal", "other"]
 
 
+class CoveredPersonDto(BaseModel):
+    id: str
+    label: str
+
+
 class InsurancePaperDto(BaseModel):
     """What the policy's papers say, and what that comes to with its linked bank payments."""
 
@@ -106,6 +111,7 @@ class InsurancePaperDto(BaseModel):
     name: str
     insured_id: str
     insured_label: str
+    also_covers: list[CoveredPersonDto] = Field(description="Others it covers. Its cost counts only for `insured_id`.")
     source: Literal["policy", "proposal", "wording", "notes"]
     premium: PaperPremiumDto | None
     covers: list[PaperCoverDto]
@@ -375,6 +381,7 @@ def get_insurance(
         premium, review = p.premium, p.review
         return InsurancePaperDto(
             id=p.id, name=masked(p.name), insured_id=p.owner_id, insured_label=labels.get(p.owner_id, ""), source=p.source,
+            also_covers=[CoveredPersonDto(id=i, label=labels.get(i, "")) for i in p.also_covers],
             premium=premium and PaperPremiumDto(
                 amount=_known(premium.amount), every=premium.every, first_due=_day_text(premium.first_due),
                 last_due=_day_text(premium.last_due),

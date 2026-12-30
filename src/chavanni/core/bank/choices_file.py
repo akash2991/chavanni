@@ -332,7 +332,9 @@ def _choices(conn: sqlite3.Connection) -> Entry:
         ],
         POLICIES: [
             {
-                "owner": people.get(p.owner_id, {"id": p.owner_id}), "policy": entry_of(p),
+                "owner": people.get(p.owner_id, {"id": p.owner_id}), "policy": {
+                    **entry_of(p), "also_covers": [people.get(i, {"id": i}) for i in p.also_covers],
+                },
                 "payments": [payments[i] for i in p.payments],
                 # The files are in the backups' `imports/`, by this hash.
                 "documents": [{"file": f.name, "kind": f.kind, "sha256": f.sha256} for f in p.files],
@@ -755,7 +757,11 @@ def _papers(conn: sqlite3.Connection, data: Entry, done: Restored, payments: _Fi
             files = [PaperFile(f["file"], f["kind"], f["sha256"]) for f in e["documents"]]
             if not all(isinstance(f.name, str) and f.kind in FILE_KINDS and _SHA_RE.fullmatch(f.sha256) for f in files):
                 raise KeyError
-            paper = read_paper(e["policy"], owner, files)
+            also = [_find_owner(conn, who) for who in e["policy"].get("also_covers", [])]
+            if None in also:
+                done.miss(POLICIES, n, "someone it covers isn't here")
+                continue
+            paper = read_paper({**e["policy"], "also_covers": also}, owner, files)
             state = save_paper(conn, replace(paper, payments=tuple(i for i, _ in found if i is not None)))
         except (KeyError, TypeError, AttributeError):
             done.miss(POLICIES, n, "the entry is damaged")

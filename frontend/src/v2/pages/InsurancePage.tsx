@@ -20,6 +20,7 @@ import { useRangedReport } from "../hooks/useRangedReport";
 const Total: React.FC<{ data: Insurance; owner: string; privacy: boolean }> = ({ data, owner, privacy }) => {
   const [by, setBy] = useState<"type" | "person">("type");
   const many = !owner && data.owners.length > 1;
+  const under = owner ? data.policies.filter((p) => p.paper?.also_covers.some((c) => c.id === owner)) : [];
   const parts =
     many && by === "person"
       ? data.owners.map((o) => ({ name: o.owner_label, yearly: o.yearly }))
@@ -35,8 +36,11 @@ const Total: React.FC<{ data: Insurance; owner: string; privacy: boolean }> = ({
             <Rupees value={data.total && data.total.yearly} privacy={privacy} whole />
           </div>
           <p className="text-sm">
-            {data.total === null ? "No policy with a known premium yet." : `${data.total.count} ${data.total.count === 1 ? "policy" : "policies"}, as counted in Recurring.`}
+            {data.total === null ? "No policy with a known premium yet." : `${data.total.count} ${data.total.count === 1 ? "policy" : "policies"}${owner ? ", whoever pays" : ", as counted in Recurring"}.`}
           </p>
+          {under.map((p) => (
+            <p key={p.paper!.id} className="text-sm">Also covered by {p.paper!.insured_label}&apos;s {typeLabel(p.type).toLowerCase()} policy, not counted here.</p>
+          ))}
         </div>
       }
     >
