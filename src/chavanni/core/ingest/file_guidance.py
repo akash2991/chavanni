@@ -230,7 +230,7 @@ def _header_from_rows(rows: list[list[str]]) -> tuple[tuple[str, ...], int, int 
     return columns, other, -negative_row
 
 
-def _pdf_inspect(raw_bytes: bytes, filename: str) -> FileInspection:
+def _pdf_inspect(raw_bytes: bytes, filename: str, password: str | None = None) -> FileInspection:
     locked = False
     damaged = False
     report_marker: str | None = None
@@ -238,7 +238,7 @@ def _pdf_inspect(raw_bytes: bytes, filename: str) -> FileInspection:
         import pypdfium2 as pdfium
 
         try:
-            doc = pdfium.PdfDocument(io.BytesIO(raw_bytes), password="")
+            doc = pdfium.PdfDocument(io.BytesIO(raw_bytes), password=password or "")
         except Exception as exc:  # noqa: BLE001 - pdfium raises PdfiumError with message
             if "PASSWORD" in str(exc).upper():
                 locked = True
@@ -876,12 +876,18 @@ def _excel_inspect(raw_bytes: bytes, filename: str) -> FileInspection:
     )
 
 
-def inspect_in_child(kind: str, raw_bytes: bytes, filename: str) -> FileInspection:
+def inspect_in_child(
+    kind: str, raw_bytes: bytes, filename: str, password: str | None = None
+) -> FileInspection:
     """The part of `inspect_file` that opens a PDF or workbook; runs in the limited child."""
-    return _pdf_inspect(raw_bytes, filename) if kind == "pdf" else _excel_inspect(raw_bytes, filename)
+    if kind == "pdf":
+        return _pdf_inspect(raw_bytes, filename, password)
+    return _excel_inspect(raw_bytes, filename)
 
 
-def _inspect_limited(kind: str, raw_bytes: bytes, filename: str) -> FileInspection:
+def _inspect_limited(
+    kind: str, raw_bytes: bytes, filename: str, password: str | None = None
+) -> FileInspection:
     from chavanni.core.ingest.child_jobs import decode_scalar
     from chavanni.core.ingest.limited_child import PDF_REFUSAL, XLSX_REFUSAL, run_limited_job
     from chavanni.core.ingest.models import ChildBusyError, ChildTimeoutError
@@ -890,6 +896,7 @@ def _inspect_limited(kind: str, raw_bytes: bytes, filename: str) -> FileInspecti
         value = run_limited_job(
             "inspect_file",
             raw_bytes,
+            password=password,
             options={"kind": kind, "filename": filename},
             refusal_message=PDF_REFUSAL if kind == "pdf" else XLSX_REFUSAL,
         )
@@ -902,16 +909,49 @@ def _inspect_limited(kind: str, raw_bytes: bytes, filename: str) -> FileInspecti
         return FileInspection(kind=kind, kind_label=label, brand=_brand_in([filename]))
 
 
-def inspect_file(raw_bytes: bytes, filename: str) -> FileInspection:
+LEGACY_XLS_MESSAGE = (
+    "Legacy .xls format is not supported directly. Please download/save as .xlsx or .csv."
+)
+_BINARY_CSV_MESSAGE = (
+    "Its contents aren't readable text. Open it in the app that made it and save it as .csv or "
+    ".xlsx."
+)
+
+
+def _file_head(raw_bytes: bytes) -> bytes:
+    return raw_bytes[:64].lstrip(b"\xef\xbb\xbf \t\r\n")
+
+
+def is_legacy_xls(raw_bytes: bytes, filename: str) -> bool:
+    """Whether the bytes or the name are those of an Excel 97-2003 workbook."""
+    return _file_head(raw_bytes).startswith(b"\xd0\xcf\x11\xe0") or filename.lower().endswith(".xls")
+
+
+def _looks_binary(raw_bytes: bytes) -> bool:
+    """Whether the start of a file decodes to more control characters than stray damage explains.
+
+    Any bytes decode as Latin-1, so decoding alone doesn't show that a file is text.
+    """
+
+    def mostly_controls(max_bytes: int) -> bool:
+        text = decode_csv_text(raw_bytes, max_bytes=max_bytes)
+        controls = sum(1 for ch in text if ch < " " and ch not in "\t\n\v\f\r")
+        return controls > max(1, len(text) // 50)
+
+    # One cut can split a four-byte UTF-16 character, which fails to decode; both cuts can't.
+    return mostly_controls(64 * 1024) and mostly_controls(64 * 1024 - 2)
+
+
+def inspect_file(raw_bytes: bytes, filename: str, password: str | None = None) -> FileInspection:
     """What the bytes and name look like, using magic/content rather than the extension alone."""
     name = filename or ""
     lower = name.lower()
-    head = raw_bytes[:64].lstrip(b"\xef\xbb\xbf \t\r\n")
+    head = _file_head(raw_bytes)
     if head.startswith(b"%PDF-") or lower.endswith(".pdf"):
-        return _inspect_limited("pdf", raw_bytes, name)
+        return _inspect_limited("pdf", raw_bytes, name, password)
     if head.startswith(b"PK\x03\x04") or lower.endswith(".xlsx"):
         return _inspect_limited("excel", raw_bytes, name)
-    if head.startswith(b"\xd0\xcf\x11\xe0") or lower.endswith(".xls"):
+    if is_legacy_xls(raw_bytes, name):
         return FileInspection(kind="excel", kind_label="Excel workbook")
     if lower.endswith((".csv", ".txt")):
         return _csv_inspect(raw_bytes, name)
@@ -1093,20 +1133,32 @@ def schwab_other_file_error(report: str, conn: sqlite3.Connection | None = None)
     )
 
 
+def _unmatchable_table_note(
+    inspection: FileInspection, raw_bytes: bytes, filename: str
+) -> str | None:
+    """Why column matching can't read a file that looks like a table."""
+    if inspection.kind == "excel" and is_legacy_xls(raw_bytes, filename):
+        return LEGACY_XLS_MESSAGE
+    if inspection.kind == "csv" and not inspection.columns and _looks_binary(raw_bytes):
+        return _BINARY_CSV_MESSAGE
+    return None
+
+
 def build_unknown_file_info(
-    raw_bytes: bytes, filename: str, conn: sqlite3.Connection | None = None
+    raw_bytes: bytes,
+    filename: str,
+    conn: sqlite3.Connection | None = None,
+    password: str | None = None,
 ) -> UnknownFileInfo:
-    inspection = inspect_file(raw_bytes, filename)
+    inspection = inspect_file(raw_bytes, filename, password)
     supported = (*SUPPORTED_FORMATS, *_recipe_formats(conn))
     recommended = _recommended_for(inspection)
-    guidance_note = _etrade_pdf_guidance_note(inspection.report_marker)
+    guidance_note = _etrade_pdf_guidance_note(
+        inspection.report_marker
+    ) or _unmatchable_table_note(inspection, raw_bytes, filename)
     can_match_columns: bool | None = False if guidance_note is not None else None
     parts: list[str] = []
-    if str(filename).lower().endswith(".xls"):
-        parts.append(
-            "Legacy .xls format is not supported directly. Please download/save as .xlsx or .csv."
-        )
-    if inspection.kind == "other" and not parts:
+    if inspection.kind == "other":
         parts.append("Unrecognized file format.")
     if inspection.brand:
         parts.append(f"This looks like a {inspection.brand} export ({inspection.kind_label}).")
@@ -1126,7 +1178,7 @@ def build_unknown_file_info(
             else ""
         )
         parts.append("Columns found: " + ", ".join(inspection.columns) + others + ".")
-    elif inspection.kind in ("csv", "excel"):
+    elif inspection.kind in ("csv", "excel") and not guidance_note:
         parts.append("No column headings were found.")
     elif inspection.kind == "locked_pdf":
         parts.append("It is locked with a password.")
@@ -1189,13 +1241,18 @@ class UnknownFileError(IngestionError):
 
 
 def unknown_file_error(
-    raw_bytes: bytes, filename: str, conn: sqlite3.Connection | None = None
+    raw_bytes: bytes,
+    filename: str,
+    conn: sqlite3.Connection | None = None,
+    password: str | None = None,
 ) -> UnknownFileError:
-    return UnknownFileError(build_unknown_file_info(raw_bytes, filename, conn))
+    return UnknownFileError(build_unknown_file_info(raw_bytes, filename, conn, password))
 
 
 __all__ = [
     "COLUMN_WORDS",
+    "LEGACY_XLS_MESSAGE",
+    "is_legacy_xls",
     "MAX_GUIDANCE_ROWS",
     "SUPPORTED_FORMATS",
     "FileInspection",

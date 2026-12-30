@@ -953,6 +953,8 @@ def build_parsed_statement(
                         currency=row_currency,
                     )
                 )
+        except StatementValidationError:
+            raise
         except ValueError as exc:
             raise _ev_err(idx, None, str(exc)) from exc
 
