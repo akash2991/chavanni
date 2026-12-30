@@ -129,7 +129,7 @@ _BANK_RULES = (
         r"|^SMSCHGS|^DCARDFEE|^ECSRTN|\bDP CHGS\b",
         "Bank charge",
     ),
-    _rule("cash", OUT, r"\bATM (?:WDL|CASH)|CASH WITHDRAWAL|^CAS PRES|^(?:NWD|ATW|EAW)-|^(?:NFS|ATM)/.*CASH WDL", "Cash"),
+    _rule("cash", OUT, r"\bATM (?:WDL|CASH)|CASH WITHDRAWAL|^CAS CASH|^(?:NWD|ATW|EAW)-|^(?:NFS|ATM)/.*CASH WDL", "Cash"),
     _rule(OTHER_IN, IN, r"^CASH DEPOSIT", "Cash paid in"),
     _rule("card_payment", OUT, r"^IB BILLPAY DR|CREDIT CA(?:RD)?\b|^AUTOPAY.*CARD|^BIL/.*/CC BILLPAY|^BIL/PAVC/", "Credit card bill"),
     _rule("refund", IN, r"^CMS/.*CREDIT CARD|^(?:MCD|IPS) REF\b|^IIN/RFND/|^(?:FT-)?BIL/? ?REV|^BIL/ONL/REVERSAL", "A payment sent back"),

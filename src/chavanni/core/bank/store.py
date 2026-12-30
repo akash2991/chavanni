@@ -6,7 +6,7 @@ import hashlib
 import hmac
 import sqlite3
 from collections import Counter
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -417,6 +417,39 @@ def set_payee_rules(
         bump_revision(conn)
 
 
+# ("payment", its id) or ("payee", its direction and name).
+Confirmed = tuple[str, str]
+
+
+def payment_said(txn_id: int) -> Confirmed:
+    return "payment", str(txn_id)
+
+
+def payee_said(payee: str, direction: str) -> Confirmed:
+    return "payee", f"{direction}:{payee}"
+
+
+def load_confirmed(conn: sqlite3.Connection) -> dict[Confirmed, str]:
+    """The categories that the person gave themself. A choice or a rule alone doesn't say who made it."""
+    if not has_table(conn, "bank_confirmed"):
+        return {}
+    return {(r[0], r[1]): r[2] for r in conn.execute("SELECT kind, thing, category FROM bank_confirmed ORDER BY 1, 2")}
+
+
+def set_confirmed(conn: sqlite3.Connection, said: Mapping[Confirmed, str | None]) -> None:
+    """Only for the person's own answers, never for what an assistant worked out. None takes one back."""
+    with write_tx(conn):
+        conn.executemany(
+            "DELETE FROM bank_confirmed WHERE kind = ? AND thing = ?", [key for key, c in said.items() if c is None]
+        )
+        conn.executemany(
+            "INSERT INTO bank_confirmed (kind, thing, category, said_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT (kind, thing) DO UPDATE SET category = excluded.category, said_at = excluded.said_at",
+            [(*key, c, now_text()) for key, c in said.items() if c is not None],
+        )
+        bump_revision(conn)
+
+
 def dismiss_loan(conn: sqlite3.Connection, payee: str, dismissed: bool = True) -> None:
     """Never suggest this payee as a loan again; or, when undone, do."""
     with write_tx(conn):
@@ -580,6 +613,8 @@ class Decisions:
     insurers: dict[str, str | None] = field(default_factory=dict)
     # Premiums told apart, to the policy each is of.
     policy_parts: dict[int, str | None] = field(default_factory=dict)
+    # Categories the person gave in their own words, by `payment_said` or `payee_said`.
+    confirmed: dict[Confirmed, str | None] = field(default_factory=dict)
 
 
 def decide(conn: sqlite3.Connection, new: Decisions) -> Decisions:
@@ -592,7 +627,7 @@ def decide(conn: sqlite3.Connection, new: Decisions) -> Decisions:
         recurring = load_recurring(conn)
         rent, rent_rules = load_rent_choices(conn), {r.key: r for r in load_rent_rules(conn)}
         insurance, insurers = load_insurance(conn), load_insurers(conn)
-        parts = load_policy_parts(conn)
+        parts, confirmed = load_policy_parts(conn), load_confirmed(conn)
         before = Decisions(
             {k: choices.get(k) for k in new.choices}, {k: rules.get(k) for k in new.rules},
             {k: names.get(k) for k in new.names}, {k: k in dismissed for k in new.dismissed},
@@ -600,6 +635,7 @@ def decide(conn: sqlite3.Connection, new: Decisions) -> Decisions:
             {k: rent.get(k) for k in new.rent}, {k: rent_rules.get(k) for k in new.rent_rules},
             {k: insurance.get(k) for k in new.insurance}, {k: insurers.get(k) for k in new.insurers},
             {k: parts.get(k) for k in new.policy_parts},
+            {k: confirmed.get(k) for k in new.confirmed},
         )
         for txn_id, category in new.choices.items():
             set_choice(conn, txn_id, category)
@@ -621,6 +657,7 @@ def decide(conn: sqlite3.Connection, new: Decisions) -> Decisions:
             set_insurer(conn, payee, kind)
         for txn_id, part in new.policy_parts.items():
             set_policy_part(conn, txn_id, part)
+        set_confirmed(conn, new.confirmed)
     return before
 
 

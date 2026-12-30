@@ -716,14 +716,23 @@ def decide_bank_category(
     if body.category is not None and not all(cat.fits(body.category, t.direction) for t in txns):
         raise HTTPException(status_code=400, detail="This category doesn't fit this transaction.")
     if body.member is None and not body.always:
-        return _decide(request, conn, store.Decisions(choices={t.id: body.category for t in txns}), len(txns))
+        # Chosen on the screen by the person, so it also counts as their word (`core/confidence`).
+        new = store.Decisions(
+            choices={t.id: body.category for t in txns},
+            confirmed={store.payment_said(t.id): body.category for t in txns},
+        )
+        return _decide(request, conn, new, len(txns))
     payee = _payee_or_400(first)
     if any((rule_payee(t), t.direction) != (payee, first.direction) for t in txns):
         raise HTTPException(status_code=400, detail="These payments aren't all with one payee.")
     # Their own choices would hide the rule or the name.
-    new = store.Decisions(choices=dict.fromkeys((t.id for t in txns), None))
+    new = store.Decisions(
+        choices=dict.fromkeys((t.id for t in txns), None),
+        confirmed=dict.fromkeys((store.payment_said(t.id) for t in txns), None),
+    )
     if body.member is None:
         new.rules = {(payee, first.direction): body.category}
+        new.confirmed[store.payee_said(payee, first.direction)] = body.category
         same = [t for t in snapshot.book.txns if (rule_payee(t), t.direction) == (payee, first.direction)]
         return _decide(request, conn, new, len(same))
     if body.member not in snapshot.book.family.labels:

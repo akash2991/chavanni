@@ -242,6 +242,25 @@ _STEPS = (
         sha256 TEXT NOT NULL
     ) STRICT;
     """,
+    # What the person said themself, and how sure the figures were each day (`core/confidence`).
+    """
+    CREATE TABLE bank_confirmed (
+        kind TEXT NOT NULL CHECK (kind IN ('payment', 'payee')),
+        thing TEXT NOT NULL,
+        category TEXT NOT NULL,
+        said_at TEXT NOT NULL,
+        PRIMARY KEY (kind, thing)
+    ) STRICT;
+    CREATE TABLE bank_confidence_days (
+        day TEXT NOT NULL,
+        owner_id TEXT NOT NULL,
+        area TEXT NOT NULL,
+        level INTEGER NOT NULL CHECK (level BETWEEN 1 AND 5),
+        items INTEGER NOT NULL,
+        amount TEXT NOT NULL,
+        PRIMARY KEY (day, owner_id, area, level)
+    ) STRICT;
+    """,
 )
 BANK_SCHEMA_VERSION = len(_STEPS)
 # Reading works from here on without an upgrade: later steps only add tables and columns that may be missing.

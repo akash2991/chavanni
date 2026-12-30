@@ -71,6 +71,13 @@ export async function openAddForm(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Add transaction / asset" }).click();
 }
 
+/** Quality's lists of what the levels of confidence don't cover. They are closed at first. */
+export async function openOtherChecks(page: Page): Promise<void> {
+  const button = page.getByRole("button", { name: /^Other checks/ });
+  await expect(button).toBeVisible();
+  if ((await button.getAttribute("aria-expanded")) === "false") await button.click();
+}
+
 /** Goes to Holdings without loading the app again, for a form that was opened from another page. */
 export async function openHoldings(page: Page): Promise<void> {
   await page.evaluate(() => (window.location.hash = "#holdings"));

@@ -7,7 +7,7 @@ import {
   test,
   type AppServer,
 } from "../fixtures";
-import { choose, openAddForm, optionNames } from "../uiChecks";
+import { choose, openAddForm, openOtherChecks, optionNames } from "../uiChecks";
 
 let server: AppServer;
 
@@ -319,6 +319,7 @@ test("the ISIN link button confirms a link and reloads Quality", async ({ page }
   });
   await page.goto(`${server.url}/health`);
   await expect(page.getByRole("heading", { name: "Quality" })).toBeVisible();
+  await openOtherChecks(page);
   await page.getByRole("button", { name: "Link old ISIN to new" }).click();
   await expect(page.getByRole("group", { name: "Confirm ISIN link" })).toBeVisible();
   inject = false;

@@ -17,6 +17,8 @@ from chavanni.core.bank.insurance_import import Imported, import_policy, read_po
 from chavanni.core.bank.insurance_papers import PaperError, file_name, load_papers, read_paper
 from chavanni.core.bank.recurring import work_out_floor
 from chavanni.core.bank.store import PAYING, RecurringAnswer, set_recurring
+from chavanni.core.confidence.levels import BANK, Level
+from chavanni.core.confidence.report import rate_now
 from tests.bank.test_insurance import hand, into, page
 from tests.bank.test_recurring import TODAY, bank, out, upi
 from tests.bank.world import World
@@ -124,6 +126,13 @@ def test_a_policy_that_covers_a_parent_too_is_shown_to_both_and_counted_once(
     assert saved and all(isinstance(who, dict) for who in saved)
     with pytest.raises(ValueError, match="Nobody has that name"):
         load(world, tmp_path, policy(also_covers=["Nobody Here"]))
+
+
+def test_only_a_premium_the_papers_have_is_proven(world: World, tmp_path: Path) -> None:
+    bank(world, [out("2025-01-10", upi("LIC BILLDESK", 1), "12000"), out("2025-02-10", upi("LIC BILLDESK", 2), "12600")])
+    load(world, tmp_path, policy(payments=[paid("2025-01-10", "12000"), paid("2025-02-10", "12600")]))
+    found = {r.amount: r.level for r in rate_now(world.conn, {})[0] if r.area == BANK}
+    assert found == {12000: Level.PROVEN, 12600: Level.INFERRED}
 
 
 def test_a_gain_needs_every_premium(world: World, tmp_path: Path) -> None:
