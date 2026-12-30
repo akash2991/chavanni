@@ -248,6 +248,10 @@ class AccountDto(BaseModel):
         description="The demat proven by the files for this broker account, or null.",
     )
     proven_link_label: str | None = None
+    is_foreign_broker: bool = Field(
+        default=False,
+        description="True for a broker account of foreign shares, which never settles into an Indian demat.",
+    )
     folio_links: list[AccountFolioLinkDto] = Field(
         default_factory=list,
         description="For a broker account: per mutual fund, the linked fund folio choice (issue #138).",
@@ -4435,7 +4439,10 @@ class SecretSetRequest(BaseModel):
 class PanUpsertRequest(BaseModel):
     pan: str
     label: str
-    is_primary: bool = False
+    is_primary: bool | None = Field(
+        default=None,
+        description="Leave out to keep an existing PAN's role; a new PAN is then a member.",
+    )
 
 
 class PanRenameRequest(BaseModel):

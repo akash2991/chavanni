@@ -2,13 +2,14 @@ import React, { useEffect } from "react";
 import type { components } from "../../api/schema";
 import { PanText } from "../common/PanText";
 import { Badge, Button, Card, Checkbox, Field, Input, NativeSelect } from "../ui";
-import { accountNameWithOwner, maskPan, maskPanText } from "../../lib/pan";
+import { accountLabel, accountNameWithOwner, maskPan, maskPanText, panById } from "../../lib/pan";
 import { accountKindLabel } from "../../lib/labels";
 
 type PanDto = components["schemas"]["PanDto"];
 type AccountDto = components["schemas"]["AccountDto"];
 
-function isBrokerAccount(a: AccountDto): boolean {
+function settlesIntoDemat(a: AccountDto): boolean {
+  if (a.is_foreign_broker) return false;
   if (a.kind === "broker") return true;
   if (a.kind !== "demat") return false;
   const inst = (a.institution || "").trim().toUpperCase();
@@ -21,11 +22,11 @@ export const SettingsFamilyTab: React.FC<{
   focusAccountId?: number | null;
   focusInstrumentId?: number | null;
   privacy: boolean;
-  panForm: { pan: string; label: string; isPrimary: boolean };
-  setPanForm: React.Dispatch<React.SetStateAction<{ pan: string; label: string; isPrimary: boolean }>>;
+  panForm: { pan: string; label: string; isPrimary: boolean | null };
+  setPanForm: React.Dispatch<React.SetStateAction<{ pan: string; label: string; isPrimary: boolean | null }>>;
   acctPanDraft: Record<number, string>;
   setAcctPanDraft: React.Dispatch<React.SetStateAction<Record<number, string>>>;
-  onUpsertPan: (pan: string, label: string, isPrimary: boolean) => Promise<void>;
+  onUpsertPan: (pan: string, label: string, isPrimary: boolean | null) => Promise<void>;
   onReassignAccountPan: (accountId: number, ownerPan: string) => Promise<void>;
   onSetAccountLink: (
     accountId: number,
@@ -68,6 +69,9 @@ export const SettingsFamilyTab: React.FC<{
     (fundChoice ?? (row.querySelector("select") as HTMLElement | null))?.focus();
   }, [focusAccountId, focusInstrumentId, accounts]);
 
+  const ownerPanId = (a: AccountDto) => pans.find((p) => p.pan === a.owner_pan)?.pan_id ?? "";
+  const enteredMember = pans.find((p) => p.pan === panForm.pan.trim());
+
   return (
         <div className="space-y-5">
           <Card className="p-5 space-y-3">
@@ -78,7 +82,7 @@ export const SettingsFamilyTab: React.FC<{
                 setErrMsg(null);
                 try {
                   await onUpsertPan(panForm.pan, panForm.label, panForm.isPrimary);
-                  setPanForm({ pan: "", label: "", isPrimary: false });
+                  setPanForm({ pan: "", label: "", isPrimary: null });
                   setStatusMsg("Family PAN saved.");
                 } catch (err) {
                   setErrMsg(err instanceof Error ? err.message : "Failed to save PAN");
@@ -92,7 +96,14 @@ export const SettingsFamilyTab: React.FC<{
                   mono
                   maxLength={10}
                   value={panForm.pan}
-                  onChange={(e) => setPanForm({ ...panForm, pan: e.target.value.toUpperCase() })}
+                  onChange={(e) =>
+                    setPanForm({
+                      ...panForm,
+                      pan: e.target.value.toUpperCase(),
+                      // A choice made for one member must not carry over to the next PAN.
+                      isPrimary: enteredMember ? null : panForm.isPrimary,
+                    })
+                  }
                   placeholder="ABCDE1234F"
                 />
               </Field>
@@ -107,7 +118,7 @@ export const SettingsFamilyTab: React.FC<{
               <div className="flex items-center gap-3">
                 <Checkbox
                   label="Primary"
-                  checked={panForm.isPrimary}
+                  checked={panForm.isPrimary ?? enteredMember?.is_primary ?? false}
                   onCheckedChange={(checked) => setPanForm({ ...panForm, isPrimary: checked })}
                 />
                 <Button type="submit" variant="primary">
@@ -115,6 +126,12 @@ export const SettingsFamilyTab: React.FC<{
                 </Button>
               </div>
             </form>
+            {enteredMember && (
+              <p role="status" className="text-sm text-ink-muted">
+                This PAN is already in your family as {maskPanText(enteredMember.label)}. Saving
+                renames it.
+              </p>
+            )}
 
             {pans.length === 0 ? (
               <div className="rounded-box border border-rule bg-surface-sunken p-4 text-base text-ink-muted leading-relaxed">
@@ -197,7 +214,7 @@ export const SettingsFamilyTab: React.FC<{
                         <PanText pan={a.owner_pan} privacy={privacy} empty="Unassigned" />
                       </td>
                       <td className="text-sm">
-                        {isBrokerAccount(a) ? (
+                        {settlesIntoDemat(a) ? (
                           <div className="space-y-1">
                             <div>
                               {a.settles_into_source === "outside" ||
@@ -253,10 +270,10 @@ export const SettingsFamilyTab: React.FC<{
                                   await onSetAccountLink(a.id, next, "demat");
                                   setStatusMsg(
                                     next === null
-                                      ? `Cleared the demat choice for ${a.institution} · ${a.external_id}.`
+                                      ? `Cleared the demat choice for ${accountLabel(a.institution, a.external_id)}.`
                                       : next === "outside"
-                                        ? `Set ${a.institution} · ${a.external_id} to a demat outside Chavanni.`
-                                        : `Set the demat for ${a.institution} · ${a.external_id}.`
+                                        ? `Set ${accountLabel(a.institution, a.external_id)} to a demat outside Chavanni.`
+                                        : `Set the demat for ${accountLabel(a.institution, a.external_id)}.`
                                   );
                                 } catch (err) {
                                   setErrMsg(err instanceof Error ? err.message : "Failed to save the link");
@@ -330,12 +347,12 @@ export const SettingsFamilyTab: React.FC<{
                                           fl.instrument_id
                                         );
                                         setStatusMsg(
-                                          `Marked the fund units in ${a.institution} · ${a.external_id} (${fl.instrument_name}) as separate.`
+                                          `Marked the fund units in ${accountLabel(a.institution, a.external_id)} (${fl.instrument_name}) as separate.`
                                         );
                                       } else if (raw === "") {
                                         await onSetAccountLink(a.id, null, "folio", fl.instrument_id);
                                         setStatusMsg(
-                                          `Cleared the fund folio link for ${a.institution} · ${a.external_id} (${fl.instrument_name}).`
+                                          `Cleared the fund folio link for ${accountLabel(a.institution, a.external_id)} (${fl.instrument_name}).`
                                         );
                                       } else {
                                         await onSetAccountLink(
@@ -345,7 +362,7 @@ export const SettingsFamilyTab: React.FC<{
                                           fl.instrument_id
                                         );
                                         setStatusMsg(
-                                          `Set the fund folio for ${a.institution} · ${a.external_id} (${fl.instrument_name}).`
+                                          `Set the fund folio for ${accountLabel(a.institution, a.external_id)} (${fl.instrument_name}).`
                                         );
                                       }
                                     } catch (err) {
@@ -375,7 +392,7 @@ export const SettingsFamilyTab: React.FC<{
                               fullWidth={false}
                               mono
                             aria-label={`Owner PAN for ${a.institution} ${a.external_id}`}
-                            value={acctPanDraft[a.id] ?? a.owner_pan ?? ""}
+                            value={acctPanDraft[a.id] ?? ownerPanId(a)}
                             onChange={(e) =>
                               setAcctPanDraft({ ...acctPanDraft, [a.id]: e.target.value })
                             }
@@ -383,7 +400,7 @@ export const SettingsFamilyTab: React.FC<{
                           >
                             <option value="">Select PAN…</option>
                             {pans.map((p) => (
-                              <option key={p.pan_id} value={p.pan}>
+                              <option key={p.pan_id} value={p.pan_id}>
                                 {maskPan(p.pan)} ({maskPanText(p.label)})
                               </option>
                             ))}
@@ -392,15 +409,15 @@ export const SettingsFamilyTab: React.FC<{
                             variant="ghost"
                             size="sm"
                             onClick={async () => {
-                              const target = acctPanDraft[a.id] ?? a.owner_pan;
+                              const target = panById(pans, acctPanDraft[a.id] ?? ownerPanId(a))?.pan;
                               if (!target) return;
                               setErrMsg(null);
                               try {
                                 await onReassignAccountPan(a.id, target);
                                 setStatusMsg(
                                   a.kind === "nps"
-                                    ? `Updated PAN for ${a.institution} · ${a.external_id}. All NPS accounts of this PRAN were moved together.`
-                                    : `Updated PAN for ${a.institution} · ${a.external_id}.`
+                                    ? `Updated PAN for ${accountLabel(a.institution, a.external_id)}. All NPS accounts of this PRAN were moved together.`
+                                    : `Updated PAN for ${accountLabel(a.institution, a.external_id)}.`
                                 );
                               } catch (err) {
                                 setErrMsg(

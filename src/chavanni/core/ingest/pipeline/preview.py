@@ -1695,7 +1695,7 @@ def preview_statement(
                 if from_own_account:
                     reason = f"Same-day {ev.event_type} exists (#{named['id']}: {saved})"
                 else:
-                    other_lbl = redact_text(f"{named['institution']} · {named['external_id']}")
+                    other_lbl = redact_text(format_account_label(named["institution"], named["external_id"]))
                     reason = (
                         f"Cross-source match in {other_lbl} "
                         f"(#{named['id']} on {named['trade_date']}: {saved})"

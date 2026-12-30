@@ -13,8 +13,14 @@ from chavanni.core.secrets import mask_pran
 def account_label(
     institution: str | None, external_id: str | None, kind: str | None = None
 ) -> str:
-    """Display label for an account, masking an NPS account's PRAN."""
+    """Display label for an account, masking an NPS account's PRAN.
+
+    An account named only after its institution (a file with no account number) shows it once.
+    """
     ext = str(external_id or "")
     if kind == "nps":
         ext = mask_pran(ext)
-    return f"{institution or ''} · {ext}"
+    inst = institution or ""
+    if inst.strip() and inst.strip().casefold() == ext.strip().casefold():
+        return inst
+    return f"{inst} · {ext}"
