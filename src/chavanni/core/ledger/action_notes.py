@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from chavanni.core.account_labels import account_label
 from chavanni.core.ledger.models import ONE, ZERO, Ledger, ReplayResult
 from chavanni.core.number_format import plain_decimal as _plain
 
@@ -23,7 +24,7 @@ def share_action_statement_notes(
         acc = ledger.accounts.get(eff.account_id)
         if pan is not None and (acc is None or acc.owner_pan != pan):
             continue
-        label = f"{acc.institution} · {acc.external_id}" if acc is not None else "the account"
+        label = account_label(acc.institution, acc.external_id, acc.kind) if acc is not None else "the account"
         action_word = "merger" if eff.action_kind == "MERGER" else "demerger"
         if credited < eff.units_after:
             diff = eff.units_after - credited

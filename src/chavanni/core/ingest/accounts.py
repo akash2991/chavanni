@@ -742,12 +742,18 @@ def _find_exact_account(
         return row
     inst_key = account_name_key(acc.institution)
     ext_key = account_name_key(acc.external_id)
-    for cand in _active_rows(conn, acc.kind, planned_accounts):
-        if (
-            account_name_key(cand["institution"]) == inst_key
-            and account_name_key(cand["external_id"]) == ext_key
-        ):
-            return cand
+    kinds = [acc.kind]
+    if acc.kind in ("demat", "broker") and inst_key not in ("cdsl", "nsdl"):
+        # A Chavanni CSV or hand entry keeps a foreign broker's account as "demat", while the
+        # broker's own report keeps it as "broker".
+        kinds.append("broker" if acc.kind == "demat" else "demat")
+    for kind in kinds:
+        for cand in _active_rows(conn, kind, planned_accounts):
+            if (
+                account_name_key(cand["institution"]) == inst_key
+                and account_name_key(cand["external_id"]) == ext_key
+            ):
+                return cand
     return None
 
 

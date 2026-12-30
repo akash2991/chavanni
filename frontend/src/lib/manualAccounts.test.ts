@@ -16,6 +16,7 @@ const account = (id: number, kind: string, owner_pan: string | null) => ({
   external_id: `ACC-${id}`,
   owner_pan,
   status: "active",
+  is_foreign_broker: false,
 });
 const accounts = [
   account(1, "demat", A),

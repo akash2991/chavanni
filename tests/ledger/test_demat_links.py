@@ -54,6 +54,29 @@ def test_link_resolution_user_files_single_and_unknown():
     assert only.source(only_broker) == "only"
 
 
+def test_only_a_broker_account_of_foreign_shares_alone_is_foreign():
+    b = Book()
+    accounts = {
+        name: b.account(name, kind=kind, institution=institution)
+        for name, kind, institution in (
+            ("US", "demat", "INDmoney"),
+            ("EMPTY-US", "broker", "E*TRADE"),
+            ("MIXED", "demat", "INDmoney"),
+            ("INDIAN", "demat", "Zerodha"),
+            ("EMPTY-INDIAN", "demat", "Zerodha"),
+            ("DEMAT", "demat", "CDSL"),
+        )
+    }
+    rupee, dollar = b.instrument(), b.instrument()
+    for name, inst in (("US", dollar), ("MIXED", dollar), ("MIXED", rupee), ("INDIAN", rupee)):
+        b.event("BUY", "2025-05-05", "10", "100", acc=accounts[name], inst=inst, price="10")
+    ledger = _book_with_links(b)
+    ledger.instruments[dollar] = replace(ledger.instruments[dollar], currency="USD")
+    links = account_links(ledger)
+    foreign = {name for name, aid in accounts.items() if links.is_foreign_broker(aid)}
+    assert foreign == {"US", "EMPTY-US"}
+
+
 def test_cdsl_rows_prove_the_demat_in_both_import_orders_and_contradiction_proves_nothing():
     dep = {"cdsl_depository_txn": True, "narration": "Market Purchase"}
 

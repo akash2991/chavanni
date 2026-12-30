@@ -17,9 +17,11 @@ from functools import lru_cache
 from typing import Any
 
 from chavanni.core.ingest.file_guidance import (
+    LEGACY_XLS_MESSAGE,
     decode_csv_text,
     detect_csv_delimiter,
     find_heading_row,
+    is_legacy_xls,
     mask_column_name,
 )
 from chavanni.core.ingest.models import IngestionError
@@ -428,10 +430,8 @@ def load_table(raw_bytes: bytes, filename: str, sheet: str | None = None) -> Loa
     head = raw_bytes[:64].lstrip(b"\xef\xbb\xbf \t\r\n")
     if head.startswith(b"%PDF-") or lower.endswith(".pdf"):
         raise IngestionError("Only CSV and Excel files can be matched by columns.")
-    if head.startswith(b"\xd0\xcf\x11\xe0") or lower.endswith(".xls"):
-        raise IngestionError(
-            "Legacy .xls format is not supported directly. Please download/save as .xlsx or .csv."
-        )
+    if is_legacy_xls(raw_bytes, lower):
+        raise IngestionError(LEGACY_XLS_MESSAGE)
     if head.startswith(b"PK\x03\x04") or lower.endswith(".xlsx"):
         return _read_xlsx(raw_bytes, sheet)
     if lower.endswith((".csv", ".txt")) or any(

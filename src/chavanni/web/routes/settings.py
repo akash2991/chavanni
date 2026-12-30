@@ -402,13 +402,18 @@ def upsert_pan(body: PanUpsertRequest, request: Request, conn: DbDep) -> PanDto:
             VALUES (?, ?, ?, ?)
             ON CONFLICT(pan) DO UPDATE SET
                 label = excluded.label,
-                is_primary = excluded.is_primary
+                is_primary = COALESCE(?, pans.is_primary)
             """,
-            (pan, label, 1 if body.is_primary else 0, now),
+            (pan, label, 1 if body.is_primary else 0, now, body.is_primary),
         )
-        row = conn.execute("SELECT pan_id FROM pans WHERE pan = ?", (pan,)).fetchone()
+        row = conn.execute(
+            "SELECT pan_id, is_primary FROM pans WHERE pan = ?", (pan,)
+        ).fetchone()
     return PanDto(
-        pan=pan, pan_id=row["pan_id"], label=redact_text(label), is_primary=body.is_primary
+        pan=pan,
+        pan_id=row["pan_id"],
+        label=redact_text(label),
+        is_primary=bool(row["is_primary"]),
     )
 
 
