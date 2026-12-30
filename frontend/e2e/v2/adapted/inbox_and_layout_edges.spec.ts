@@ -376,17 +376,18 @@ test("at 390px the sector chart's percentages don't run into each other", async 
 
 test("on a laptop Holdings and NPS show every column without scrolling, in every theme", async ({ page }) => {
   test.setTimeout(120_000);
-  const hidden = (table: Locator) =>
-    table.evaluate((el) => {
-      const box = el.parentElement!;
-      return box.scrollWidth - box.clientWidth;
-    });
+  /** How far the widest of these tables reaches past its box. */
+  const hidden = (tables: Locator) =>
+    tables.evaluateAll((all) =>
+      Math.max(...all.map((el) => el.parentElement!.scrollWidth - el.parentElement!.clientWidth))
+    );
   await page.setViewportSize({ width: 1280, height: 800 });
   await openApp(page, "/holdings");
-  const holdings = page.locator("table").filter({ hasText: "Avg cost" });
+  // Ours has a table for each type, with units and cost inside an open row.
+  const holdings = page.locator("table").filter({ has: page.getByRole("columnheader", { name: "Share" }) });
   const nps = page.getByRole("region", { name: "NPS holdings" });
   const npsTable = nps.locator("table");
-  await expect(holdings).toBeVisible();
+  await expect(holdings.first()).toBeVisible();
   await expect(npsTable).toBeVisible();
   for (const theme of THEMES) {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -398,7 +399,7 @@ test("on a laptop Holdings and NPS show every column without scrolling, in every
     await expect.poll(() => hidden(npsTable), { message: `${theme.name} NPS at 1280` }).toBeLessThanOrEqual(1);
     // The details panel sits beside the page from here on, so NPS has about half the width.
     await page.setViewportSize({ width: 1440, height: 900 });
-    await holdings.locator("tbody tr").first().click();
+    await holdings.first().locator("tbody tr").first().click();
     const panel = page.getByRole("complementary").filter({ hasText: "Record transaction for this holding" });
     await expect(panel).toBeVisible();
     await expect.poll(() => hidden(npsTable), { message: `${theme.name} NPS beside the panel` }).toBeLessThanOrEqual(1);

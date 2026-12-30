@@ -108,7 +108,7 @@
     },
     "7e6fe4790ebd7c473ee467de008eeb10814f7e64": {
       "decision": "carried",
-      "reason": "Our NPS table is upstream's."
+      "reason": "Our NPS table is upstream's, but shows its columns from 1040px, not 992px, so that they fit in every theme."
     },
     "ede19d6d725852ddbae5ebb32cd65e386d767fff": {
       "decision": "carried",
