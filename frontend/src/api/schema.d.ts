@@ -453,6 +453,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/events/bulk-edit/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Bulk Edit Events */
+        post: operations["preview_bulk_edit_events_api_events_bulk_edit_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/events/bulk-edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bulk Edit Events */
+        post: operations["bulk_edit_events_api_events_bulk_edit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/events/bulk-edit/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo Bulk Edit Events */
+        post: operations["undo_bulk_edit_events_api_events_bulk_edit_undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/instruments/{instrument_id}/remove": {
         parameters: {
             query?: never;
@@ -4382,6 +4433,12 @@ export interface components {
             /** Proven Link Label */
             proven_link_label?: string | null;
             /**
+             * Is Foreign Broker
+             * @description True for a broker account of foreign shares, which never settles into an Indian demat.
+             * @default false
+             */
+            is_foreign_broker: boolean;
+            /**
              * Folio Links
              * @description For a broker account: per mutual fund, the linked fund folio choice (issue #138).
              */
@@ -4761,6 +4818,42 @@ export interface components {
             coverage: components["schemas"]["DividendCoverageDto"];
             /** Rows */
             rows: components["schemas"]["AnnouncedDividendDto"][];
+        };
+        /** AnnualCashflowDto */
+        AnnualCashflowDto: {
+            /**
+             * Fy
+             * @description Indian financial year key (April to March).
+             */
+            fy: string;
+            /**
+             * Label
+             * @description Display label for the Indian financial year.
+             */
+            label: string;
+            /** Inflow */
+            inflow: string;
+            /** Outflow */
+            outflow: string;
+            /** Net */
+            net: string;
+            /**
+             * Is Current
+             * @description True when this row is the current financial year (year to date).
+             * @default false
+             */
+            is_current: boolean;
+            /**
+             * Unclear
+             * @description True when unmatched family transfers, missing exchange rates, known-date/unknown-cost inflows, or unvalued outflows in this financial year are left out.
+             * @default false
+             */
+            unclear: boolean;
+            /**
+             * Note
+             * @description Plain note shown with an unclear financial year's cashflows.
+             */
+            note?: string | null;
         };
         /**
          * AppliedRecipeDto
@@ -6474,6 +6567,116 @@ export interface components {
             /** Message */
             message?: string | null;
         };
+        /** BulkEditChangesDto */
+        BulkEditChangesDto: {
+            /** Event Type */
+            event_type?: string | null;
+            /** Fees */
+            fees?: string | null;
+            /** Cost Known */
+            cost_known?: boolean | null;
+            /** Acquired On */
+            acquired_on?: string | null;
+            /** Linked Vest Key */
+            linked_vest_key?: string | null;
+            /** Grant Number */
+            grant_number?: string | null;
+            /** Dividend Tax Country */
+            dividend_tax_country?: string | null;
+        };
+        /** BulkEditEventsPreviewRequest */
+        BulkEditEventsPreviewRequest: {
+            /** Event Ids */
+            event_ids: number[];
+            changes: components["schemas"]["BulkEditChangesDto"];
+            /** Excluded Event Ids */
+            excluded_event_ids?: number[];
+        };
+        /** BulkEditEventsPreviewResponse */
+        BulkEditEventsPreviewResponse: {
+            preview: components["schemas"]["ReviewChangeSetPreviewDto"];
+            /** Expected Snapshots */
+            expected_snapshots: {
+                [key: string]: components["schemas"]["BulkEditExpectedDto"];
+            };
+        };
+        /** BulkEditEventsRequest */
+        BulkEditEventsRequest: {
+            /** Event Ids */
+            event_ids: number[];
+            changes: components["schemas"]["BulkEditChangesDto"];
+            /** Expected Snapshots */
+            expected_snapshots: {
+                [key: string]: components["schemas"]["BulkEditExpectedDto"];
+            };
+            /** Excluded Event Ids */
+            excluded_event_ids?: number[];
+            /**
+             * Confirm Shortfall
+             * @default false
+             */
+            confirm_shortfall: boolean;
+            /** Shortfalls Signature */
+            shortfalls_signature?: string | null;
+            /** Save Key */
+            save_key?: string | null;
+        };
+        /** BulkEditEventsResponse */
+        BulkEditEventsResponse: {
+            /** Edited Events */
+            edited_events: number;
+            /**
+             * Unchanged Events
+             * @default 0
+             */
+            unchanged_events: number;
+            /**
+             * Skipped Events
+             * @default 0
+             */
+            skipped_events: number;
+            /** Undo Token */
+            undo_token?: string | null;
+            /** Message */
+            message: string;
+        };
+        /** BulkEditExpectedDto */
+        BulkEditExpectedDto: {
+            /** Event Type */
+            event_type: string;
+            /** Trade Date */
+            trade_date: string;
+            /** Quantity */
+            quantity: string;
+            /** Price */
+            price: string;
+            /** Amount */
+            amount: string;
+            /** Fees */
+            fees: string;
+            /** Cost Known */
+            cost_known?: boolean | null;
+            /** Acquired On */
+            acquired_on?: string | null;
+            /** Linked Vest Key */
+            linked_vest_key?: string | null;
+            /** Grant Number */
+            grant_number?: string | null;
+            /** Dividend Tax Country */
+            dividend_tax_country?: string | null;
+        };
+        /** BulkEditUndoRequest */
+        BulkEditUndoRequest: {
+            /** Undo Token */
+            undo_token: string;
+        };
+        /** BulkEditUndoResponse */
+        BulkEditUndoResponse: {
+            /** Restored Edits */
+            restored_edits: number;
+            /** Message */
+            message: string;
+        };
         /** CashInHandRequest */
         CashInHandRequest: {
             /** Pan Id */
@@ -6547,6 +6750,11 @@ export interface components {
             us_cashflow_basis: string | null;
             /** Us Cashflow Errors */
             us_cashflow_errors: string[];
+            /**
+             * Notes
+             * @description As `cashflow_notes` in `/api/overview`.
+             */
+            notes: string[];
         };
         /** ChangedSaleDto */
         ChangedSaleDto: {
@@ -9798,6 +10006,48 @@ export interface components {
              */
             estimated_total_tax: string;
             /**
+             * Carry Forward Stcg
+             * @description Short-term capital loss of the year left after set-off, to carry forward (Schedule CFL). Null while any sale is left out.
+             * @default 0.00
+             */
+            carry_forward_stcg: string | null;
+            /**
+             * Carry Forward Ltcg
+             * @description Long-term capital loss of the year left after set-off, to carry forward (Schedule CFL). Null while any sale is left out.
+             * @default 0.00
+             */
+            carry_forward_ltcg: string | null;
+            /**
+             * Carry Forward Speculative
+             * @description Net same-day speculative loss of the year left to carry forward (Schedule CFL). Null while any sale is left out.
+             * @default 0.00
+             */
+            carry_forward_speculative: string | null;
+            /**
+             * Carry Forward Unknown
+             * @description True while any sale of the year has no known figure and could change carry-forward losses.
+             * @default false
+             */
+            carry_forward_unknown: boolean;
+            /**
+             * Carry Forward Capital Years
+             * @description Maximum number of years unused short-term or long-term capital losses can be carried forward.
+             * @default 8
+             */
+            carry_forward_capital_years: number;
+            /**
+             * Carry Forward Speculative Years
+             * @description Maximum number of years an unused speculation loss can be carried forward.
+             * @default 4
+             */
+            carry_forward_speculative_years: number;
+            /**
+             * Carry Forward Note
+             * @description Plain-language basis and Not verified note for carry-forward losses.
+             * @default
+             */
+            carry_forward_note: string;
+            /**
              * Tax Pack Complete
              * @description True when the year-end tax pack has nothing missing for this PAN and FY.
              * @default true
@@ -9879,6 +10129,36 @@ export interface components {
             loss_set_off_note: string;
             gains_quality: components["schemas"]["QualityDto"];
             tax_quality: components["schemas"]["QualityDto"];
+        };
+        /**
+         * GiftCostSuggestionDto
+         * @description What the giver paid and when, to confirm on a transfer in from a family member.
+         */
+        GiftCostSuggestionDto: {
+            /**
+             * Amount
+             * @description The giver's cost of these units in rupees, without charges.
+             */
+            amount: string;
+            /**
+             * Fees
+             * @description The giver's purchase charges for these units in rupees.
+             */
+            fees: string;
+            /**
+             * Acquired On
+             * @description The giver's purchase date (YYYY-MM-DD).
+             */
+            acquired_on: string;
+            /** Giver Account Label */
+            giver_account_label: string;
+            /** Giver Pan */
+            giver_pan: string | null;
+            /**
+             * Transfer Date
+             * @description Date the units left the giver's account (YYYY-MM-DD).
+             */
+            transfer_date: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -12771,7 +13051,7 @@ export interface components {
             net: string;
             /**
              * Unclear
-             * @description True when unmatched transfers between family members in this month are left out.
+             * @description True when unmatched family transfers, missing exchange rates, known-date/unknown-cost inflows, or unvalued outflows in this month are left out.
              * @default false
              */
             unclear: boolean;
@@ -13420,6 +13700,13 @@ export interface components {
              * @description What is wrong with the saved deposits, when unknown.
              */
             us_cashflow_errors?: string[];
+            /** Annual Cashflows */
+            annual_cashflows?: components["schemas"]["AnnualCashflowDto"][];
+            /**
+             * Cashflow Notes
+             * @description Scope-level notes for cashflow items whose financial year cannot be placed (unknown purchase dates, summary fixed deposits, or unplaced provident fund balances).
+             */
+            cashflow_notes?: string[];
             /**
              * Cost Unknown Count
              * @description Priced holdings with an unknown cost (holdings with no price count in unpriced_count instead, whatever their cost). Invested, gain and XIRR leave them out; net worth includes their market value.
@@ -13569,9 +13856,9 @@ export interface components {
             label: string;
             /**
              * Is Primary
-             * @default false
+             * @description Leave out to keep an existing PAN's role; a new PAN is then a member.
              */
-            is_primary: boolean;
+            is_primary?: boolean | null;
         };
         /** PaperCoverDto */
         PaperCoverDto: {
@@ -14830,6 +15117,8 @@ export interface components {
              * @description Purchase date entered for an opening balance, transfer in, merger allotment or segregation, if it differs from trade_date.
              */
             acquired_on?: string | null;
+            /** @description On a TRANSFER_IN with an unknown cost or date, when the family member's own statement shows the same transfer: what the giver paid. A suggestion to confirm, used in no figure. */
+            gift_cost_suggestion?: components["schemas"]["GiftCostSuggestionDto"] | null;
             /**
              * Quality Reasons
              * @description Reason codes for a missing or estimated figure: `cost_unknown`, `purchase_date_unknown`, `sale_price_unknown`, `disposal_value_unknown`, `price_missing`, `unmatched_disposal`, `fmv_2018_missing`, `units_mismatch`, `price_stale`, `classification_guessed`, `holding_period_unverified`, `epf_employee_amount_missing`, `epf_split_unknown`, `provident_invested_unknown`, `bonus_stripping`, `segregation_cost_unverified` and `sgb_price_estimated`. The `quality` object carries the state, counts and affected value; see core/ledger/quality.py (issue #17).
@@ -19225,6 +19514,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BulkDeleteEventsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_bulk_edit_events_api_events_bulk_edit_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkEditEventsPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkEditEventsPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bulk_edit_events_api_events_bulk_edit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkEditEventsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkEditEventsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_bulk_edit_events_api_events_bulk_edit_undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkEditUndoRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkEditUndoResponse"];
                 };
             };
             /** @description Validation Error */

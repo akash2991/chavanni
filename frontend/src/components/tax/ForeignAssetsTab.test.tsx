@@ -2,6 +2,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
+import { QualityUiContext } from "../common/QualityBadge";
 import { ForeignAssetsTab } from "./ForeignAssetsTab";
 
 type Worksheets = components["schemas"]["ForeignWorksheetsResponse"];
@@ -99,19 +100,22 @@ afterEach(() => vi.unstubAllGlobals());
 
 function show(onAnswer = vi.fn().mockResolvedValue(undefined), onPricesSaved = vi.fn().mockResolvedValue(undefined)) {
   const onOpenHolding = vi.fn();
+  const navigate = vi.fn();
   const gains = { fy: FY, foreign_tax: null } as unknown as components["schemas"]["GainsResponse"];
   render(
-    <ForeignAssetsTab
-      panId="p1"
-      name="Asha"
-      gains={gains}
-      privacy={false}
-      onAnswer={onAnswer}
-      onOpenHolding={onOpenHolding}
-      onPricesSaved={onPricesSaved}
-    />
+    <QualityUiContext.Provider value={{ privacy: false, navigate }}>
+      <ForeignAssetsTab
+        panId="p1"
+        name="Asha"
+        gains={gains}
+        privacy={false}
+        onAnswer={onAnswer}
+        onOpenHolding={onOpenHolding}
+        onPricesSaved={onPricesSaved}
+      />
+    </QualityUiContext.Provider>
   );
-  return { onAnswer, onOpenHolding, onPricesSaved };
+  return { onAnswer, onOpenHolding, onPricesSaved, navigate };
 }
 
 describe("ForeignAssetsTab", () => {
@@ -192,6 +196,17 @@ describe("ForeignAssetsTab", () => {
     expect(within(table).getAllByText("Not due yet")).toHaveLength(3);
     expect(screen.getByText(/2025 isn't over/)).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Missing for Schedule FA" })).toBeNull();
+  });
+
+  it("opens the day's exchange rate from a row that waits on one", async () => {
+    const [price] = assets().missing;
+    const rate = { ...price, kind: "rate", dates: ["2019-06-14", "2019-06-17"], what_to_do: "Enter SBI's USD buying rate for this day in Settings." };
+    answer = { fy: FY, assets: assets({ missing: [rate] }), tax: null };
+    const { navigate } = show();
+    const missing = await screen.findByRole("region", { name: "Missing for Schedule FA" });
+    expect(within(missing).queryByRole("button", { name: /Open holding/ })).toBeNull();
+    await userEvent.click(within(missing).getByRole("button", { name: "Enter exchange rate for 2019-06-14: Example Inc" }));
+    expect(navigate).toHaveBeenCalledWith("/settings?tab=system&fx_date=2019-06-14");
   });
 
   it("asks for missing prices once, says why it couldn't, and opens the holding", async () => {

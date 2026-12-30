@@ -15,7 +15,11 @@ from chavanni.core.analytics.bank_worth import (
     bank_reasons,
     shares_with_bank,
 )
-from chavanni.core.analytics.cashflows import MonthlyCashflowData, monthly_cashflows
+from chavanni.core.analytics.cashflows import (
+    AnnualCashflowData,
+    MonthlyCashflowData,
+    monthly_cashflows,
+)
 from chavanni.core.analytics.exposure import (
     BANK_ACCOUNTS,
     CASH,
@@ -76,6 +80,7 @@ from chavanni.core.ledger.quality import (
     QualityReason,
     figure_quality,
     holding_quality,
+    make_reason,
     mismatch_reasons,
     provenance_dates,
     reasons_except,
@@ -206,6 +211,8 @@ class OverviewData:
     top_gainers: list[OverviewHoldingData]
     top_losers: list[OverviewHoldingData]
     monthly_cashflows: list[MonthlyCashflowData]
+    annual_cashflows: list[AnnualCashflowData]
+    cashflow_notes: list[str]
     cost_unknown_count: int
     cost_unknown_value: str | None
     fd_snapshot_value: str | None
@@ -378,6 +385,12 @@ def _allocation_label(ledger: Ledger, instrument_id: int) -> str:
     )
 
 
+def _snapshot_only_reasons(holdings: Sequence[HoldingSummary]) -> list[QualityReason]:
+    """Deposits known only by a balance: their cost and history are missing from the row."""
+    values = [h.market_value for h in holdings if h.balance_only and h.market_value is not None]
+    return [make_reason(FD_SNAPSHOT_ONLY, count=len(values), value=sum(values, ZERO))] if values else []
+
+
 def _allocation_rows(
     ledger: Ledger,
     holdings: Sequence[HoldingSummary],
@@ -464,6 +477,7 @@ def _allocation_rows(
                 {UNITS_MISMATCH},
             )
             + mismatches_by_label.get(lbl, [])
+            + _snapshot_only_reasons(alloc_holdings.get(lbl, ()))
             + (bank_reasons(bank) if banked else [])
             + list(left_out.get(lbl, ())),
             figure_known=d["priced"] > ZERO,
@@ -1064,7 +1078,8 @@ def compute_overview(
     )[:5]
 
     flows = monthly_cashflows(
-        ledger, conn, pan=pan, bucket=bucket, start=add_months(today.replace(day=1), -11), today=today
+        ledger, conn, pan=pan, bucket=bucket, start=add_months(today.replace(day=1), -11), today=today,
+        cash_balances=rep.cash_balances,
     )
 
     asset_mix_slices = [
@@ -1162,6 +1177,8 @@ def compute_overview(
         top_gainers=[_map_overview_holding(h, tot_mv_h, foreign_map, ledger) for h in gainers],
         top_losers=[_map_overview_holding(h, tot_mv_h, foreign_map, ledger) for h in losers],
         monthly_cashflows=flows.months,
+        annual_cashflows=flows.years,
+        cashflow_notes=flows.notes,
         us_cashflow_basis=flows.us_basis,
         us_cashflow_errors=flows.us_errors,
         cost_unknown_count=totals.cost_unknown_count,

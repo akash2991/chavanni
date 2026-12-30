@@ -1501,6 +1501,17 @@ def edit_event(
             and cost_known is None
             and acquired_on is None
             and display_units is None
+            and foreign_tax_withheld is None
+            and dividend_tax_date is None
+            and dividend_tax_country is None
+            and vested_shares is None
+            and withheld_shares is None
+            and salary_tax_withheld is None
+            and employer_tax_inr_per_share is None
+            and rsu_vest_key is None
+            and linked_vest_key is None
+            and grant_number is None
+            and vest_date is None
         )
         if not no_op:
             raise ValueError(

@@ -121,6 +121,7 @@ from chavanni.core.tax.fund_class import (
     is_indian_share_or_etf_isin,
 )
 from chavanni.core.tax.rules import (
+    CAPITAL_LOSS_CARRY_FORWARD_YEARS,
     ESTIMATE_OMISSION_ORDER,
     ESTIMATE_OMISSION_TEXTS,
     EXEMPTION_ORDER_NOTE,
@@ -130,6 +131,7 @@ from chavanni.core.tax.rules import (
     RULES_DISCLAIMER,
     SGB_MATURITY_UNKNOWN_NOTE,
     SGB_REDEMPTION_FROM_2026,
+    SPECULATIVE_LOSS_CARRY_FORWARD_YEARS,
     account_holds_in_demat,
     add_months,
     classify_disposal,
@@ -146,6 +148,7 @@ from chavanni.core.tax.rules import (
     rules_for,
     rules_payload,
     section_label,
+    uses_2025_act,
 )
 
 
@@ -473,6 +476,9 @@ GAINS_DISPLAY_FIGURES = (
     "estimated_ltcg_112a_tax",
     "estimated_ltcg_112_tax",
     "estimated_total_tax",
+    "carry_forward_stcg",
+    "carry_forward_ltcg",
+    "carry_forward_speculative",
 )
 
 
@@ -518,7 +524,14 @@ def unknown_figures(
             }
         )
     if not headroom_known:
-        unknown.add("ltcg_112a_headroom")
+        unknown.update(
+            {
+                "ltcg_112a_headroom",
+                "carry_forward_stcg",
+                "carry_forward_ltcg",
+                "carry_forward_speculative",
+            }
+        )
     return tuple(key for key in GAINS_DISPLAY_FIGURES if key in unknown)
 
 
@@ -548,6 +561,9 @@ def gains_display_values(
         "estimated_ltcg_112a_tax": report.estimated_ltcg_112a_tax,
         "estimated_ltcg_112_tax": report.estimated_ltcg_112_tax,
         "estimated_total_tax": report.estimated_total_tax,
+        "carry_forward_stcg": report.carry_forward_stcg,
+        "carry_forward_ltcg": report.carry_forward_ltcg,
+        "carry_forward_speculative": report.carry_forward_speculative,
     }
     return {key: None if key in unknown else raw[key] for key in GAINS_DISPLAY_FIGURES}
 
@@ -636,6 +652,14 @@ class GainsReport:
     # cover the whole PAN and never enter the estimate.
     foreign_tax: ForeignTaxStatus | None = None
     other_method: OtherMethodTotals | None = None
+    # Loss of the year that no gain of the year absorbed, so it is carried forward (s.74 for
+    # capital losses, eight years; s.73 for a speculation loss, four). `carry_forward_unknown` is
+    # set when a sale of the year was left out for want of a known cost or date, because such a
+    # sale can change the figure. Whole PAN, whatever `rows_filter` lists (issue #197).
+    carry_forward_stcg: Decimal = ZERO
+    carry_forward_ltcg: Decimal = ZERO
+    carry_forward_speculative: Decimal = ZERO
+    carry_forward_unknown: bool = False
 
     @property
     def ltcg_112a_exemption_left(self) -> Decimal:
@@ -1042,6 +1066,19 @@ def loss_set_off_note(fy: str) -> str:
     )
 
 
+def carry_forward_note(fy: str) -> str:
+    """Plain-language basis for Schedule CFL carry-forward losses in `fy`."""
+    cap_sec, spec_sec = ("s.111", "s.113") if uses_2025_act(fy) else ("s.74", "s.73")
+    return (
+        f"Not verified: capital losses left over follow Chavanni's unverified set-off order and "
+        f"carry forward up to {CAPITAL_LOSS_CARRY_FORWARD_YEARS} years ({cap_sec}; long-term only "
+        f"against long-term gains). Speculation losses follow unverified same-day matching and "
+        f"carry forward up to {SPECULATIVE_LOSS_CARRY_FORWARD_YEARS} years ({spec_sec}; only "
+        "against speculation profit). Earlier years' brought-forward losses and on-time filing "
+        "conditions are not checked."
+    )
+
+
 _SHORT_TERM = ("111A", "SLAB")
 _LONG_TERM = ("112A", "112")
 # Which set-off bucket a row's section belongs to. Exempt rows take no part.
@@ -1062,6 +1099,10 @@ class SetOff:
     slab_left: Decimal
     # Net s.112A gain left after losses, by rate (10% and 12.5% in FY 2024-25).
     ltcg_112a_by_rate: tuple[tuple[Decimal | None, Decimal], ...] = ()
+    # Loss of the year that no gain of the year absorbed, so it is carried forward (s.74).
+    # These follow the loss order this estimate chose, not a prescribed one.
+    short_loss_left: Decimal = ZERO
+    long_loss_left: Decimal = ZERO
 
     @property
     def total_tax(self) -> Decimal:
@@ -1144,14 +1185,16 @@ def _set_off(groups: dict[_Group, Decimal], limit: Decimal) -> SetOff:
         key=lambda p: (p[0] != "112A", infinity if p[1] is None else p[1], p[0] not in _LONG_TERM),
     )
 
-    def run(losses: list[tuple[Decimal, tuple[str, ...]]]) -> SetOff:
+    def run(losses: list[tuple[str, Decimal, tuple[str, ...]]]) -> SetOff:
         left = {p: groups[p] for p in pools}
-        for loss, buckets in losses:
+        unused: dict[str, Decimal] = {}
+        for name, loss, buckets in losses:
             for pool in pools:
                 if pool[0] in buckets and loss > ZERO:
                     used = min(loss, left[pool])
                     left[pool] -= used
                     loss -= used
+            unused[name] = loss
 
         def tax(bucket: str) -> Decimal:
             return sum((g * rate / HUNDRED for (b, rate), g in left.items() if b == bucket and rate), ZERO)
@@ -1170,11 +1213,20 @@ def _set_off(groups: dict[_Group, Decimal], limit: Decimal) -> SetOff:
             for pool in pools
             if pool[0] == "112A" and left[pool] > ZERO
         )
-        return SetOff(tax("111A"), tax_112a, tax("112"), after_losses, slab_left, by_rate)
+        return SetOff(
+            tax("111A"),
+            tax_112a,
+            tax("112"),
+            after_losses,
+            slab_left,
+            by_rate,
+            short_loss_left=unused.get("short", ZERO),
+            long_loss_left=unused.get("long", ZERO),
+        )
 
     anything = (*_SHORT_TERM, *_LONG_TERM)
-    short_first = run([(short_loss, anything), (long_loss, _LONG_TERM)])
-    long_first = run([(long_loss, _LONG_TERM), (short_loss, anything)])
+    short_first = run([("short", short_loss, anything), ("long", long_loss, _LONG_TERM)])
+    long_first = run([("long", long_loss, _LONG_TERM), ("short", short_loss, anything)])
 
     result = long_first if long_first.total_tax > short_first.total_tax else short_first
     return replace(result, slab_left=max(short_first.slab_left, long_first.slab_left))
@@ -2843,6 +2895,9 @@ def realized_gains(
     listed = _with_sale_isin(listed)
     listed_incomplete = _with_sale_isin(listed_incomplete)
     listed_speculative = _with_sale_isin(listed_speculative)
+    excluded_sales_count = len(
+        {r.sell_event_id for r in incomplete if NPS_TAX_UNSUPPORTED not in r.reasons}
+    )
     return GainsReport(
         fy=fy,
         pan=pan,
@@ -2861,9 +2916,7 @@ def realized_gains(
         estimated_ltcg_112_tax=est_ltcg_112,
         rows_filter=bucket or "all",
         incomplete_rows=listed_incomplete,
-        excluded_sales_count=len(
-            {r.sell_event_id for r in incomplete if NPS_TAX_UNSUPPORTED not in r.reasons}
-        ),
+        excluded_sales_count=excluded_sales_count,
         speculative_rows=listed_speculative,
         speculative_gain=to_paisa(speculative_gain),
         speculative_rows_count=len(speculative_all),
@@ -2876,6 +2929,10 @@ def realized_gains(
         section_totals=_section_totals_by_rate(rows, fy),
         foreign_tax=foreign_tax_status(ledger, fy, pan, rep),
         other_method=other_method_totals(rows, incomplete),
+        carry_forward_stcg=to_paisa(so.short_loss_left),
+        carry_forward_ltcg=to_paisa(so.long_loss_left),
+        carry_forward_speculative=to_paisa(max(ZERO, -speculative_gain)),
+        carry_forward_unknown=excluded_sales_count > 0,
     )
 
 
@@ -2968,10 +3025,10 @@ def export_schedule_112a_csv(report: GainsReport, *, for_pack: bool = False) -> 
     unknown_cell = "unknown" if for_pack else ""
 
     def _money_cell(value: Decimal) -> str:
-        return f"{to_paisa(value):.2f}" if for_pack else f"{value:.2f}"
+        return f"{to_paisa(value):.2f}"
 
     def _name_cell(value: str) -> str:
-        return _csv_safe(mask_pans_in_text(value) if for_pack else value)
+        return _csv_safe(mask_pans_in_text(value))
 
     def _fmv_cell(value: Decimal | None, acq_date: date | None, split_date: date | None) -> str:
         if value is not None:

@@ -64,6 +64,26 @@ def test_nps_change_keeps_dates_and_accepts_one_paisa_difference() -> None:
     assert len(pair.events) == 2
 
 
+@pytest.mark.parametrize("tier", ["I", "II"])
+def test_nps_one_debit_to_two_credits_deduplicates_as_one_change(tier: str) -> None:
+    rows = _nps_change_rows()
+    for row in rows:
+        row["nps_tier"] = tier
+        row["trade_date"] = "2025-01-31"
+    rows[1]["event_type"] = "TRANSFER_IN"
+    rows[2]["change_amount"] = "930"
+
+    def keys(events: list[dict[str, str]]) -> dict[str, str]:
+        parsed = parse_standard_statement_dict({"format": "statement-v1", "events": events})
+        return {ev.instrument_key: ev.dedup_key for ev in parsed.events}
+
+    original = keys(rows)
+    assert len(original) == 3
+    assert keys([{**row, "change_id": "renamed"} for row in reversed(rows)]) == original
+    rows[1]["change_amount"], rows[2]["change_amount"] = "900", "950"
+    assert set(keys(rows).values()).isdisjoint(original.values())
+
+
 @pytest.mark.parametrize(
     ("index", "field", "value"),
     [
@@ -391,3 +411,21 @@ def test_statement_v1_rejects_nan_unknown_keys_and_redacts_pan() -> None:
             }
         )
     assert "FGHIJ5678K" not in str(pan_exc.value)
+
+
+@pytest.mark.parametrize("field", ["quantity", "price", "amount", "fees"])
+def test_a_bad_number_is_reported_once_with_its_line_or_field(field: str) -> None:
+    row = {
+        "account": "ACC-1", "kind": "equity", "isin": "INE040A01034", "ticker": "HDFCBANK",
+        "name": "HDFC Bank Ltd", "event_type": "BUY", "trade_date": "2026-04-10",
+        "quantity": "10", "price": "1750.00", "amount": "17500.00", "fees": "18.00",
+    } | {field: "1,000"}
+    raw = f"{','.join(row)}\n" + ",".join(f'"{value}"' for value in row.values()) + "\n"
+    with pytest.raises(StatementValidationError) as from_csv:
+        parse_chavanni_csv(raw.encode())
+    assert str(from_csv.value).count("Chavanni CSV line 2") == 1
+    assert "without commas" in str(from_csv.value)
+    with pytest.raises(StatementValidationError) as from_json:
+        parse_standard_statement_dict({"format": "statement-v1", "events": [row]})
+    assert from_json.value.path == f"events[0].{field}"
+    assert str(from_json.value).count("events[0]") == 1

@@ -86,6 +86,7 @@ from chavanni.core.ledger.models import (
 from chavanni.core.ledger.mutations import (
     ACQUIRED_ON_EVENT_TYPES,
     ALLOWED_EDIT_EVENT_TYPES,
+    format_event_decimal,
 )
 from chavanni.core.ledger.quality import (
     ACQUIRED_ON_KEY,
@@ -166,6 +167,7 @@ from chavanni.core.tax.gains import (
     IncompleteGainRow,
     SpeculativeGainRow,
     TaxHarvestReport,
+    carry_forward_note,
     gains_unknown_figures,
     harvest_decimal_text,
     loss_set_off_note,
@@ -174,7 +176,13 @@ from chavanni.core.tax.gains import (
     tax_harvesting,
     unknown_figures,
 )
-from chavanni.core.tax.rules import RULES_DISCLAIMER, rule_evidence_for, rules_payload
+from chavanni.core.tax.rules import (
+    CAPITAL_LOSS_CARRY_FORWARD_YEARS,
+    RULES_DISCLAIMER,
+    SPECULATIVE_LOSS_CARRY_FORWARD_YEARS,
+    rule_evidence_for,
+    rules_payload,
+)
 from chavanni.web.security_headers import RejectPanQueryMiddleware, SecurityHeadersMiddleware
 
 _VALID_EVENT_TYPES = tuple(
@@ -832,6 +840,15 @@ def _format_gains_report(
         "estimated_ltcg_112a_tax": f"{to_paisa(rep.estimated_ltcg_112a_tax):.2f}",
         "estimated_ltcg_112_tax": f"{to_paisa(rep.estimated_ltcg_112_tax):.2f}",
         "estimated_total_tax": f"{to_paisa(rep.estimated_total_tax):.2f}",
+        "carry_forward_stcg": _headroom(rep.carry_forward_stcg, not rep.carry_forward_unknown),
+        "carry_forward_ltcg": _headroom(rep.carry_forward_ltcg, not rep.carry_forward_unknown),
+        "carry_forward_speculative": _headroom(
+            rep.carry_forward_speculative, not rep.carry_forward_unknown
+        ),
+        "carry_forward_unknown": rep.carry_forward_unknown,
+        "carry_forward_capital_years": CAPITAL_LOSS_CARRY_FORWARD_YEARS,
+        "carry_forward_speculative_years": SPECULATIVE_LOSS_CARRY_FORWARD_YEARS,
+        "carry_forward_note": carry_forward_note(rep.fy),
         "rows_count": len(rep.rows),
         # Sales whose tax class is a guess: their section, rate and every total above are not verified.
         "guessed_class_count": rep.guessed_class_count,
@@ -871,6 +888,8 @@ def _format_gains_report(
                 src, gains_quality_state=gains_q.state, tax_quality_state=tax_q.state
             ),
         )
+        if "carry_forward_stcg" in out["unknown_figures"]:
+            out["carry_forward_unknown"] = True
     if not rep.totals_complete:
         out["headroom_note"] = _HEADROOM_UNKNOWN_NOTE
     if include_rows:
@@ -1680,7 +1699,7 @@ def create_ext_read_service(
                 "sector": h.sector,
                 "market_cap": h.market_cap,
                 "ter": str(h.ter) if h.ter is not None else None,
-                "units": f"{h.units:.4f}",
+                "units": format_event_decimal(h.units, 4),
                 "avg_cost": f"{h.avg_cost:.4f}" if h.avg_cost is not None else None,
                 "cost_basis": f"{to_paisa(h.cost_basis):.2f}" if h.cost_basis is not None else None,
                 "latest_price": f"{to_paisa(h.latest_price):.2f}" if h.latest_price is not None else None,
@@ -1759,7 +1778,7 @@ def create_ext_read_service(
                         "account_id": s.account_id,
                         "account_label": s.account_label,
                         "sell_date": s.sell_date.isoformat(),
-                        "units": f"{s.units:.4f}",
+                        "units": format_event_decimal(s.units, 4),
                         "event_type": s.event_type,
                         "cause": s.cause,
                         "still_held": s.still_held,
@@ -1794,7 +1813,7 @@ def create_ext_read_service(
                 "account_id": s.account_id,
                 "account_label": s.account_label,
                 "sell_date": s.sell_date.isoformat(),
-                "units": f"{s.units:.4f}",
+                "units": format_event_decimal(s.units, 4),
                 "event_type": s.event_type,
                 "cause": s.cause,
                 "still_held": s.still_held,
@@ -1889,7 +1908,7 @@ def create_ext_read_service(
                     "account_label": format_account_label(acc.institution, acc.external_id, acc.kind),
                     "acq_date": lot.acq_date.isoformat() if lot.acquired_known else None,
                     "recorded_on": lot.recorded_on.isoformat() if lot.recorded_on else None,
-                    "remaining_units": f"{lot.remaining_units:.4f}",
+                    "remaining_units": format_event_decimal(lot.remaining_units, 4),
                     "unit_cost": f"{lot.unit_cost:.4f}" if lot.cost_known else None,
                     "remaining_cost": f"{to_paisa(lot.remaining_cost):.2f}" if lot.cost_known else None,
                     "remaining_fees": f"{to_paisa(lot.remaining_fees):.2f}" if lot.cost_known else None,
@@ -2437,6 +2456,22 @@ def create_ext_read_service(
             "estimated_ltcg_112a_tax": f"{to_paisa(sum((r.estimated_ltcg_112a_tax for r in reps), ZERO)):.2f}",
             "estimated_ltcg_112_tax": f"{to_paisa(sum((r.estimated_ltcg_112_tax for r in reps), ZERO)):.2f}",
             "estimated_total_tax": f"{to_paisa(sum((r.estimated_total_tax for r in reps), ZERO)):.2f}",
+            "carry_forward_stcg": _headroom(
+                sum((r.carry_forward_stcg for r in reps), ZERO),
+                all(not r.carry_forward_unknown for r in reps),
+            ),
+            "carry_forward_ltcg": _headroom(
+                sum((r.carry_forward_ltcg for r in reps), ZERO),
+                all(not r.carry_forward_unknown for r in reps),
+            ),
+            "carry_forward_speculative": _headroom(
+                sum((r.carry_forward_speculative for r in reps), ZERO),
+                all(not r.carry_forward_unknown for r in reps),
+            ),
+            "carry_forward_unknown": any(r.carry_forward_unknown for r in reps),
+            "carry_forward_capital_years": CAPITAL_LOSS_CARRY_FORWARD_YEARS,
+            "carry_forward_speculative_years": SPECULATIVE_LOSS_CARRY_FORWARD_YEARS,
+            "carry_forward_note": carry_forward_note(target_fy),
             "rows_count": sum(len(r.rows) for r in reps),
             "guessed_class_count": sum(r.guessed_class_count for r in reps),
             "guessed_class_note": GUESSED_NOTE if any(r.guessed_class_count for r in reps) else None,
@@ -2505,6 +2540,8 @@ def create_ext_read_service(
             out["ltcg_112a_exemption_left"] = None
             if "ltcg_112a_exemption_left" not in out["unknown_figures"]:
                 out["unknown_figures"].append("ltcg_112a_exemption_left")
+        if "carry_forward_stcg" in out["unknown_figures"]:
+            out["carry_forward_unknown"] = True
         if not out["totals_complete"]:
             out["headroom_note"] = _HEADROOM_UNKNOWN_NOTE
         if include_rows:

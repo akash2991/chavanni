@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import multiprocessing
 import os
 import sqlite3
@@ -38,6 +37,7 @@ from chavanni.core.db.restore import (
     finalize_staged_database,
     restore_database,
 )
+from chavanni.core.file_lock import lock_file, unlock_file
 
 
 def _make_cfg(tmp_path: Path) -> Config:
@@ -59,19 +59,21 @@ def _seed_pan(db_path: Path, pan: str, label: str) -> None:
         conn.close()
 
 
-def _hold_lock_child(lock_path_str: str, mode: int, ready_q: multiprocessing.Queue, release_ev) -> None:
+def _hold_lock_child(
+    lock_path_str: str, exclusive: bool, ready_q: multiprocessing.Queue, release_ev
+) -> None:
     with open(lock_path_str, "a") as fh:
-        fcntl.flock(fh.fileno(), mode | fcntl.LOCK_NB)
+        lock_file(fh.fileno(), exclusive=exclusive, blocking=False)
         ready_q.put("locked")
         release_ev.wait(timeout=10.0)
-        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        unlock_file(fh.fileno())
 
 
 def _try_exclusive_child(lock_path_str: str, result_q: multiprocessing.Queue) -> None:
     with open(lock_path_str, "a") as fh:
         try:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            lock_file(fh.fileno(), exclusive=True, blocking=False)
+            unlock_file(fh.fileno())
             result_q.put("acquired")
         except BlockingIOError:
             result_q.put("blocked")
@@ -104,7 +106,7 @@ def test_database_access_lock_upgrade_downgrade_and_contention(tmp_path: Path) -
         release_ev = ctx.Event()
         holder = ctx.Process(
             target=_hold_lock_child,
-            args=(str(cfg.locks_dir / LOCK_FILENAME), fcntl.LOCK_SH, ready_q, release_ev),
+            args=(str(cfg.locks_dir / LOCK_FILENAME), False, ready_q, release_ev),
         )
         holder.start()
         try:
@@ -134,7 +136,7 @@ def test_restore_mutex_blocks_concurrent_cli_and_web_restores(tmp_path: Path) ->
     # Hold restore.lock from another process (simulating simultaneous CLI restore)
     holder = ctx.Process(
         target=_hold_lock_child,
-        args=(str(mutex_path), fcntl.LOCK_EX, ready_q, release_ev),
+        args=(str(mutex_path), True, ready_q, release_ev),
     )
     holder.start()
     try:
@@ -317,13 +319,17 @@ def test_resolve_backup_entry_refuses_traversal_symlinks_and_unverified(tmp_path
         with pytest.raises(RestoreError):
             resolve_backup_entry(cfg, kind, name)
 
-    # Symlink refused
+    # Symlink refused (skip if unprivileged Windows refuses symlink creation)
     outside = tmp_path / "outside.db"
     outside.write_bytes(valid_db.read_bytes())
     symlink_entry = daily_dir / "chavanni-2026-01-02.db"
-    os.symlink(outside, symlink_entry)
-    with pytest.raises(RestoreError, match="symbolic link"):
-        resolve_backup_entry(cfg, "daily", symlink_entry.name)
+    try:
+        os.symlink(outside, symlink_entry)
+    except OSError:
+        pass
+    else:
+        with pytest.raises(RestoreError, match="symbolic link"):
+            resolve_backup_entry(cfg, "daily", symlink_entry.name)
 
     # Unverified pre-restore file refused
     unverified_file = pre_restore_dir / "chavanni-pre-restore-20260101T000000-unverified.db"

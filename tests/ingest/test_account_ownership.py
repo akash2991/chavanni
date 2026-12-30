@@ -634,7 +634,10 @@ def test_joint_cas_with_second_holder_pan_is_still_a_secondary_copy(tmp_path: Pa
         assert prev.unconfirmed_accounts[0].is_secondary_joint_copy is True
         assert prev.new_count == 0
         assert prev.duplicate_count == 1
-        commit_import(conn, cfg, prev, raw2)
+        # The file does hold a closing balance, but the copy's isn't saved, so it isn't counted.
+        assert len(prev.snapshots) == 1
+        assert prev.snapshot_count == 0
+        assert commit_import(conn, cfg, prev, raw2).inserted_snapshots == 0
     assert active_accounts(conn)[0][0] == acc_id
     assert len(active_accounts(conn)) == 1
     assert units(conn, HDFC, PAN) == units_before

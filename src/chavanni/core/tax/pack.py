@@ -83,6 +83,7 @@ from chavanni.core.tax.gains import (
     RealizedGainRow,
     _csv_safe,
     _row_status,
+    carry_forward_note,
     export_schedule_112a_csv,
     gain_section_totals_display,
     gains_display_values,
@@ -90,8 +91,10 @@ from chavanni.core.tax.gains import (
     loss_set_off_note,
 )
 from chavanni.core.tax.rules import (
+    CAPITAL_LOSS_CARRY_FORWARD_YEARS,
     RULE_VERSION,
     RULES_DISCLAIMER,
+    SPECULATIVE_LOSS_CARRY_FORWARD_YEARS,
     fy_tax_labels,
     grandfathering_applies,
     rule_evidence_for,
@@ -153,6 +156,7 @@ _SOURCE_LABELS = {
     "etrade_cash_transactions": "E*TRADE Cash Transactions",
     "schwab_awards_transactions": "Schwab Equity Awards transactions",
     "schwab_brokerage": "Schwab brokerage history",
+    "ibkr_activity_csv": "Interactive Brokers Activity Statement",
 }
 
 _WHAT_TO_ENTER = {
@@ -467,6 +471,8 @@ def _unverified_figures(ledger: Ledger, gains: GainsReport, income: IncomeReport
             for reason in qrow.reasons
             if reason_spec(reason.code).state == "estimated"
         ]
+        if row.foreign is not None and row.foreign.warning:
+            labels.append("check employer value")
         if not labels and row.rule_evidence == "unverified":
             labels.append("tax reading not verified")
         if not labels and row.unsupported:
@@ -636,7 +642,13 @@ def _rule_ids_gains(
         for row in gains.speculative_rows:
             ids.extend(row.rule_ids)
     if include_tax_rules:
-        ids.append("loss_set_off_order")
+        ids.extend(
+            (
+                "loss_set_off_order",
+                "capital_loss_carry_forward",
+                "speculative_loss_carry_forward",
+            )
+        )
         ids.extend(gains.exemption_order_rule_ids)
     return _unique_ids(ids)
 
@@ -700,6 +712,16 @@ def _status_line(complete: bool, missing_count: int) -> str:
     return f"# Status: Incomplete — {missing_count} {noun} missing"
 
 
+def _safe_csv_comment(comment: str) -> str:
+    """Single-line, PAN-masked CSV comment safe against quote absorption and formula cells."""
+    single_line = " ".join(mask_pans_in_text(comment).split())
+    # Double quotes in an unquoted `#` comment line put CSV parsers into quoted-field mode
+    # (absorbing later `#` lines or hiding formula prefixes); replace them and guard each
+    # comma-separated segment with `_csv_safe`.
+    parts = single_line.replace('"', "'").split(",")
+    return ",".join([parts[0], *(_csv_safe(part) for part in parts[1:])])
+
+
 def _csv_text(
     header: list[str],
     rows: list[list[object]],
@@ -716,8 +738,8 @@ def _csv_text(
     for row in rows:
         writer.writerow(row)
     for comment in extra_comments:
-        # A share's name can hold a line break, which would start a new CSV row.
-        buf.write(f"# {' '.join(mask_pans_in_text(comment).split())}\n")
+        # A share's name can hold a line break or a comma-prefixed formula; neutralize both.
+        buf.write(f"# {_safe_csv_comment(comment)}\n")
     unverified = _unverified_entries(rule_ids, fy)
     if unverified:
         buf.write("# Unverified rules this file relies on:\n")
@@ -894,8 +916,32 @@ def _build_capital_gains_totals_csv(
         ("estimated_ltcg_112a_tax", "Estimated tax on LTCG 112A", "tax"),
         ("estimated_ltcg_112_tax", "Estimated tax on LTCG 112", "tax"),
         ("estimated_total_tax", "Estimated total capital-gains tax", "tax"),
+        (
+            "carry_forward_stcg",
+            f"Short-term capital loss left to carry forward (up to {CAPITAL_LOSS_CARRY_FORWARD_YEARS} years)",
+            "carry_forward",
+        ),
+        (
+            "carry_forward_ltcg",
+            f"Long-term capital loss left to carry forward (up to {CAPITAL_LOSS_CARRY_FORWARD_YEARS} years)",
+            "carry_forward",
+        ),
+        (
+            "carry_forward_speculative",
+            f"Speculation loss left to carry forward (up to {SPECULATIVE_LOSS_CARRY_FORWARD_YEARS} years)",
+            "carry_forward",
+        ),
     ]
     for key, label, kind in figures:
+        unknown_note = (
+            "Headroom is unknown while sales are left out."
+            if key == "ltcg_112a_headroom" and not gains.totals_complete
+            else (
+                "Carry-forward loss is unknown while sales are left out."
+                if kind == "carry_forward" and display.get(key) is None
+                else ""
+            )
+        )
         rows.append(
             [
                 _text(gains.pan),
@@ -918,14 +964,7 @@ def _build_capital_gains_totals_csv(
                 ),
                 _text(""),
                 _text("see capital_gains.csv rows"),
-                _text(
-                    gains.estimate_note
-                    or (
-                        "Headroom is unknown while sales are left out."
-                        if key == "ltcg_112a_headroom" and not gains.totals_complete
-                        else ""
-                    )
-                ),
+                _text(gains.estimate_note or unknown_note),
             ]
         )
     rows.append(
@@ -1512,6 +1551,11 @@ def _lookup_text(fx: FxRateLookup | None, missing_for: date | None) -> list[obje
     return _fx_text(fx.rate, fx.as_of, fx.requested_date)
 
 
+def _row_rule_note(row: RealizedGainRow) -> str:
+    warning = row.foreign.warning if row.foreign is not None else None
+    return " ".join(filter(None, (row.rule_note, warning)))
+
+
 def _build_foreign_sales_csv(gains: GainsReport, complete: bool, missing_count: int) -> str:
     header = [
         "PAN",
@@ -1589,7 +1633,7 @@ def _build_foreign_sales_csv(gains: GainsReport, complete: bool, missing_count: 
                 _text(f.other_term or ""),
                 _text(f.other_note or ""),
                 _text(_evidence_text(r.rule_evidence)),
-                _text(r.rule_note or ""),
+                _text(_row_rule_note(r)),
             ]
         )
     other = gains.other_method
@@ -1605,6 +1649,15 @@ def _build_foreign_sales_csv(gains: GainsReport, complete: bool, missing_count: 
             total[other_at + 1] = term
             total[header.index("Evidence")] = "Not verified"
             rows.append(total)
+    # Omit free-text instrument names from unquoted CSV comment lines so commas cannot split
+    # into formula cells when opened in a spreadsheet; each row's CSV-safe cells carry the name.
+    warning_comments = list(
+        dict.fromkeys(
+            f"Warning (sell event {r.sell_event_id} on {r.sell_date.isoformat()}): {r.foreign.warning}"
+            for r in gains.rows
+            if r.foreign is not None and r.foreign.warning
+        )
+    )
     return _csv_text(
         header,
         rows,
@@ -1615,6 +1668,7 @@ def _build_foreign_sales_csv(gains: GainsReport, complete: bool, missing_count: 
         extra_comments=[
             FOREIGN_TAX_DISCLAIMER,
             *([f"Other method totals: {other.note_naming_sales}"] if other and other.note else []),
+            *warning_comments,
         ],
     )
 
@@ -1984,7 +2038,7 @@ def _foreign_summary_body(
                         r.term,
                         "—" if r.foreign.other_gain is None else _html_money(r.foreign.other_gain),
                         r.foreign.other_term or "—",
-                        " ".join(filter(None, (r.rule_note, r.foreign.other_note))),
+                        " ".join(filter(None, (_row_rule_note(r), r.foreign.other_note))),
                     ]
                     for r in sales
                     if r.foreign is not None
@@ -2168,6 +2222,9 @@ def _build_tax_totals_csv(
         ("capital_gains", "estimated_ltcg_112a_tax", display.get("estimated_ltcg_112a_tax"), "", gain_ids, "tax_total"),
         ("capital_gains", "estimated_ltcg_112_tax", display.get("estimated_ltcg_112_tax"), "", gain_ids, "tax_total"),
         ("capital_gains", "estimated_total_tax", display.get("estimated_total_tax"), "", gain_ids, "tax_total"),
+        ("capital_gains", "carry_forward_stcg", display.get("carry_forward_stcg"), "", gain_ids, "carry_forward"),
+        ("capital_gains", "carry_forward_ltcg", display.get("carry_forward_ltcg"), "", gain_ids, "carry_forward"),
+        ("speculative", "carry_forward_speculative", display.get("carry_forward_speculative"), "", gain_ids, "carry_forward"),
         ("speculative", "speculative_gain", gains.speculative_gain, "", gain_ids, "total"),
         ("speculative", "speculative_rows_count", None, str(gains.speculative_rows_count), gain_ids, "count"),
         ("capital_gains", "excluded_sales_count", None, str(gains.excluded_sales_count), gain_ids, "count"),
@@ -2230,6 +2287,7 @@ def _build_tax_totals_csv(
         )
     comments = [
         f"Loss set-off order: {loss_set_off_note(gains.fy)}",
+        f"Carry-forward losses: {carry_forward_note(gains.fy)}",
         f"Dividend period basis: {income.dividend_quarter_basis}",
     ]
     if gains.estimate_note:
@@ -2500,6 +2558,26 @@ def _summary_html(
         ["Estimated total capital-gains tax", display.get("estimated_total_tax")],
         ["Net same-day speculative gain", gains.speculative_gain],
     ]
+    carry_forward_rows = [
+        [
+            "Short-term capital loss",
+            _html_money(display.get("carry_forward_stcg")),
+            f"Up to {CAPITAL_LOSS_CARRY_FORWARD_YEARS} years",
+            "Not verified",
+        ],
+        [
+            "Long-term capital loss",
+            _html_money(display.get("carry_forward_ltcg")),
+            f"Up to {CAPITAL_LOSS_CARRY_FORWARD_YEARS} years",
+            "Not verified",
+        ],
+        [
+            "Speculation loss",
+            _html_money(display.get("carry_forward_speculative")),
+            f"Up to {SPECULATIVE_LOSS_CARRY_FORWARD_YEARS} years",
+            "Not verified",
+        ],
+    ]
     section_total_rows = [
         [
             t.section_label,
@@ -2554,6 +2632,13 @@ def _summary_html(
             else ""
         )
         + f'<p class="note">{esc(without_rule_refs(loss_set_off_note(gains.fy)))}</p>'
+        + "<h3>Loss left to carry forward (Schedule CFL)</h3>"
+        + _html_table(
+            ["Loss type", "Amount", "Can be carried", "Evidence"],
+            carry_forward_rows,
+            numeric={1},
+        )
+        + f'<p class="note">{esc(without_rule_refs(carry_forward_note(gains.fy)))}</p>'
         + "<h3>Section totals by rate</h3>"
         + _html_table(
             ["Section", "Rate", "Rows", "Sale value", "Cost", "Expenses", "Gain"],
@@ -3234,7 +3319,7 @@ def _build_capital_gains_csv_with_status(
                 _text(r.rule_version),
                 _text("; ".join(r.rule_ids)),
                 _text(r.rule_evidence or ""),
-                _text(r.rule_note or ""),
+                _text(_row_rule_note(r)),
                 _text(r.cost_source),
                 _text(" | ".join(r.assumptions)),
                 _text(_rule_explanation(r.rule_ids, gains.fy)),

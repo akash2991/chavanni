@@ -298,7 +298,7 @@ def run_child_job(header: dict[str, Any], data: bytes) -> dict[str, Any]:
             from chavanni.core.ingest.file_guidance import inspect_in_child
 
             found_kind = inspect_in_child(
-                str(options.get("kind") or ""), data, str(options.get("filename") or "")
+                str(options.get("kind") or ""), data, str(options.get("filename") or ""), password
             )
             return {"ok": True, "value": _encode_dataclass(found_kind)}
     except PasswordRequiredError as exc:

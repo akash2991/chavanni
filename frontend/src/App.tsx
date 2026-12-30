@@ -24,7 +24,15 @@ import {
   type SettingsSubTab,
 } from "./lib/settingsTabs";
 import { bucketLabel } from "./lib/buckets";
-import { panById, panOptionLabel, setKnownPans, splitPanFromHash, splitPanFromSearch } from "./lib/pan";
+import {
+  panById,
+  panOptionLabel,
+  savedPanScope,
+  savePanScope,
+  setKnownPans,
+  splitPanFromHash,
+  splitPanFromSearch,
+} from "./lib/pan";
 import { signInCode, signInWithCode } from "./lib/signInLink";
 import { buildSameOriginUrl } from "./lib/url";
 import { currentFyIst, todayIst } from "./lib/istDate";
@@ -280,8 +288,8 @@ const AppRoot: React.FC = () => {
   // The PAN scope is held as the opaque `pan_id` from /api/meta, never the PAN, so it can go in
   // query strings without reaching access logs or browser history.
   const [selectedPan, setSelectedPan] = useState("");
-  // Apply the URL's opaque scope after loading the PAN list.
-  const pendingPanRefFromUrl = useRef<string | null>(INITIAL_URL_STATE.panRef);
+  // The scope to apply after loading the PAN list: the URL's, or the one from before a reload.
+  const pendingPanRef = useRef<string | null>(INITIAL_URL_STATE.panRef ?? savedPanScope());
   const [selectedBucket, setSelectedBucket] = useState("all");
   const [selectedPeriod, setSelectedPeriod] = useState("1Y");
   const [selectedFy, setSelectedFy] = useState("");
@@ -733,7 +741,7 @@ const AppRoot: React.FC = () => {
         }
       }
       if (panRef) {
-        pendingPanRefFromUrl.current = panRef;
+        pendingPanRef.current = panRef;
       }
       const nextTab = hash.replace("#", "").split("?")[0] as NavTab;
       const inst = nextTab === "settings" ? null : hash.match(/[?&]instrument=(\d+)/);
@@ -783,20 +791,32 @@ const AppRoot: React.FC = () => {
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
 
+  // The scope and open holding that the effect closing a holding on a scope change last saw.
+  const prevScopePanelRef = useRef({ scope: `${selectedPan}|${selectedBucket}`, instrument: selectedInstrumentId });
+
   // Resolve the opaque scope after sign-in and clear it if the PAN was removed.
   useEffect(() => {
     if (!meta) return;
-    const pending = pendingPanRefFromUrl.current;
+    const pending = pendingPanRef.current;
     if (pending) {
-      pendingPanRefFromUrl.current = null;
+      pendingPanRef.current = null;
       const hit = panById(meta.pans, pending);
       if (hit) {
+        // A holding opened by the same link or refresh belongs to this person, so it stays open.
+        prevScopePanelRef.current = {
+          scope: `${hit.pan_id}|${selectedBucket}`,
+          instrument: selectedInstrumentId,
+        };
         setSelectedPan(hit.pan_id);
         return;
       }
     }
-    if (selectedPan && !meta.pans.some((p) => p.pan_id === selectedPan)) setSelectedPan("");
-  }, [meta, selectedPan, hashPanTick]);
+    if (selectedPan && !meta.pans.some((p) => p.pan_id === selectedPan)) {
+      setSelectedPan("");
+      return;
+    }
+    savePanScope(selectedPan);
+  }, [meta, selectedPan, selectedBucket, selectedInstrumentId, hashPanTick]);
 
   // Global keyboard shortcuts: Cmd/Ctrl+K, P privacy, ? shortcuts, g+<key> nav chords
   useEffect(() => {
@@ -1116,7 +1136,6 @@ const AppRoot: React.FC = () => {
   // Close a holding detail panel when the person or asset filter changes: it belonged to the
   // old scope and must not stay interactive while the new scope loads. A deep-link that opens a
   // panel together with the new scope (previous panel closed) is kept.
-  const prevScopePanelRef = useRef({ scope: `${selectedPan}|${selectedBucket}`, instrument: selectedInstrumentId });
   useEffect(() => {
     const prev = prevScopePanelRef.current;
     const next = { scope: `${selectedPan}|${selectedBucket}`, instrument: selectedInstrumentId };
@@ -1314,6 +1333,8 @@ const AppRoot: React.FC = () => {
         onCorporateActionsChanged={refreshData}
         onEditEvent={handleEditEvent}
         onDeleteEvent={handleDeleteEvent}
+        onBulkDeleteEvents={handleBulkDeleteEvents}
+        onEventsChanged={refreshData}
         onRemoveInstrument={handleRemoveInstrument}
         onTaxClassChanged={refreshData}
         onSgbDetailsChanged={handleSgbDetailsChanged}

@@ -837,6 +837,16 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
         detail_complete=True,
         statement="This fixed deposit's balance may be outdated.",
     ),
+    FD_SNAPSHOT_ONLY: ReasonSpec(
+        FD_SNAPSHOT_ONLY,
+        "FD snapshot only",
+        "Reported FD balance has no cost or transaction history.",
+        INCOMPLETE,
+        None,
+        None,
+        detail_complete=True,
+        statement="Reported FD balance has no cost or transaction history.",
+    ),
     NPS_SCHEME_CHANGE: ReasonSpec(
         NPS_SCHEME_CHANGE,
         "Units moved between NPS schemes",
@@ -1141,6 +1151,7 @@ REASON_ORDER: tuple[str, ...] = (
     CUSTOM_PRICE_OLD,
     PROPERTY_NOT_VALUED,
     FD_BALANCE_ESTIMATED,
+    FD_SNAPSHOT_ONLY,
     CLASSIFICATION_GUESSED,
     HOLDING_PERIOD_UNVERIFIED,
     FOREIGN_TAX_UNVERIFIED,
@@ -1277,7 +1288,9 @@ FIGURE_REASON_CODES: dict[str, frozenset[str]] = {
     "net_worth": _NET_VALUE_CODES | _BANK_CODES | {LOAN_ESTIMATED},
     "market_value": _NET_VALUE_CODES,
     "day_change": _NET_VALUE_CODES,
-    "allocation": _NET_VALUE_CODES | _BANK_CODES,
+    "allocation": _NET_VALUE_CODES
+    | _BANK_CODES
+    | frozenset({COST_UNKNOWN, PROVIDENT_INVESTED_UNKNOWN, FD_SNAPSHOT_ONLY}),
     "invested": _INVESTED_CODES,
     "cost": _COST_CODES,
     "average_cost": _COST_CODES,
@@ -1606,6 +1619,22 @@ def _figure_note(
     # An estimated figure counts everything, so it has no "left out" sentence.
     if figure and figure in _FIGURE_LEFTOUT_SENTENCE and state in (INCOMPLETE, UNKNOWN):
         sentence = _FIGURE_LEFTOUT_SENTENCE[figure]
+        if figure == "allocation" and reasons:
+            cost_only_codes = {COST_UNKNOWN, PROVIDENT_INVESTED_UNKNOWN, FD_SNAPSHOT_ONLY}
+            has_cost_only = any(r.code in cost_only_codes for r in reasons)
+            has_valuation_exclusion = any(
+                r.code not in cost_only_codes and _REASON_SPECS[r.code].state != ESTIMATED
+                for r in reasons
+            )
+            if has_cost_only and not has_valuation_exclusion:
+                sentence = (
+                    "Affected holdings count toward current value, and are left out of invested and gain."
+                )
+            elif has_cost_only and has_valuation_exclusion:
+                sentence = (
+                    "Holdings with valuation issues follow net worth and are left out where unusable; "
+                    "priced holdings without cost count toward current value, and are left out of invested and gain."
+                )
         if figure in ("realized_gains", "tax_totals") and any(
             r.code == DEMAT_LINK_UNVERIFIED for r in reasons
         ):
@@ -2091,7 +2120,8 @@ def _matched_move_map(ledger, replay=None) -> dict[int, list[MatchedMove]]:
 
     mapping = moves_by_credit(moves)
     for mv in moves:
-        mapping[mv.out_event_id] = [mv]
+        # All links from a debit report the same coverage. Raise its warning only once.
+        mapping.setdefault(mv.out_event_id, [mv])
     ledger.memo[key] = (moves, mapping)
     return mapping
 
@@ -3363,6 +3393,9 @@ def holding_quality(
         event_codes.add(code)
     if price is not None:
         event_codes.discard(PRICE_MISSING)
+    # Snapshot-only FDs have an exact reported balance, not a holding-level quality error;
+    # allocation rows add FD_SNAPSHOT_ONLY when invested/gain omits them.
+    event_codes.discard(FD_SNAPSHOT_ONLY)
     event_details = _event_reason_breakdown_for_instrument(
         ledger,
         h.instrument_id,

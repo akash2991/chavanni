@@ -85,6 +85,12 @@
   .cv-ledger-table tbody tr:not(:last-child) > td { @apply border-b border-line; }
   .cv-ledger-table tfoot td { @apply border-t border-line bg-transparent font-medium; }
   .cv-ledger-table :is(th, td).num { text-align: end; }
+  /* Nine columns beside the side rail: on a laptop, XIRR must fit without scrolling. */
+  @media (max-width: 1439px) {
+    .cv-ledger-table.cv-positions-table :is(th, td) { padding-inline: 6px; }
+    .cv-ledger-table.cv-positions-table :is(th, td):first-child { padding-inline-start: 8px; }
+    .cv-ledger-table.cv-positions-table :is(th, td):last-child { padding-inline-end: 8px; }
+  }
   /* A phone has room for three columns only when their gutters are small. */
   @media (max-width: 639px) {
     .cv-ledger-table.cv-ledger-table-compact :is(th, td) { padding-inline: 4px; }

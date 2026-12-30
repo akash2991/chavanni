@@ -17,6 +17,7 @@ from chavanni.core.clock import today_ist
 from chavanni.core.ledger.cache import LedgerCache
 from chavanni.core.ledger.engine import load_ledger
 from chavanni.core.ledger_export import export_ledger_archive, export_ledger_csv
+from chavanni.core.log_redaction import masking_known_pans
 from chavanni.core.tax.foreign_assets import ForeignAssetsWorksheet, foreign_assets_worksheet
 from chavanni.core.tax.gains import _csv_safe, export_schedule_112a_csv, realized_gains
 from chavanni.core.tax.pack import build_tax_pack
@@ -79,9 +80,11 @@ def schedule_112a_file(
 ) -> ExportFile:
     ledger = cache.get()
     report = realized_gains(ledger, fy, pan, replay=cache.replay(ledger))
+    with masking_known_pans(ledger.pans):
+        content = export_schedule_112a_csv(report)
     return ExportFile(
         _year_name(conn, "schedule_112a", pan, fy, sample),
-        export_schedule_112a_csv(report).encode(),
+        content.encode(),
         excluded_sales=report.excluded_sales_count,
     )
 

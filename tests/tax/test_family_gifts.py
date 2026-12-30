@@ -443,3 +443,175 @@ def test_the_result_does_not_depend_on_the_order_of_rows() -> None:
         for _again in range(3):
             rng.shuffle(rows)
             assert _result(rows) == expected
+
+
+BO_A, BO_B = "1208160000000001", "1208160000000002"
+
+
+class NamedGift(Family):
+    """A's 100 shares move to B; both CDSL rows name the other demat and give no cost."""
+
+    def __init__(self, root: Path, **kw) -> None:
+        super().__init__(root, **kw)
+        with write_tx(self.conn):
+            self.conn.execute("UPDATE accounts SET external_id = ? WHERE id = ?", (BO_A, self.acc_a))
+            self.conn.execute("UPDATE accounts SET external_id = ? WHERE id = ?", (BO_B, self.acc_b))
+
+    def give(self, qty: str = "100", day: str = "2026-03-10", names: str = BO_B, **detail) -> int:
+        row = {"cdsl_depository_txn": True, "narration": "Off Market Dr", "counter_bo_id": names}
+        return self.out(self.acc_a, day, qty, "0", **{**row, **detail})
+
+    def receive(
+        self,
+        qty: str = "100",
+        day: str = "2026-03-10",
+        names: str = BO_A,
+        amount: str = "0",
+        **detail,
+    ) -> int:
+        row = {
+            "cdsl_depository_txn": True,
+            "narration": "Off Market Cr",
+            "counter_bo_id": names,
+            "cost_known": False,
+            "acquired_known": False,
+        }
+        return self.event(
+            self.acc_b, self.inst, "TRANSFER_IN", day, qty, amount, detail={**row, **detail}
+        )
+
+    def suggested(self, credit: int) -> dict | None:
+        with self.client() as client:
+            rows = client.get(f"/api/holdings/{self.inst}").json()["events"]
+        return next(r for r in rows if r["id"] == credit)["gift_cost_suggestion"]
+
+
+def test_confirming_the_givers_cost_makes_the_receivers_gain_known(tmp_path: Path) -> None:
+    w = NamedGift(tmp_path, buys=[])
+    try:
+        w.event(w.acc_a, w.inst, "BUY", "2025-01-10", "200", "200000", "60")
+        w.give()
+        credit = w.receive()
+        w.sell(w.acc_b, w.inst, "2026-04-15", "100", "220000")
+        with w.client() as client:
+            params = {"fy": "2026-27", "pan_id": w.pan_id("ABCDE1234F")}
+            row = client.get("/api/gains", params=params).json()["incomplete_rows"][0]
+            found = row["lot_event"]["gift_cost_suggestion"]
+            assert found == {
+                "amount": "100000.00",
+                "fees": "30.00",
+                "acquired_on": "2025-01-10",
+                "giver_account_label": found["giver_account_label"],
+                "giver_pan": "QQQQQ1111Q",
+                "transfer_date": "2026-03-10",
+            }
+            saved = client.patch(
+                f"/api/events/{credit}",
+                json={
+                    "amount": found["amount"],
+                    "fees": found["fees"],
+                    "acquired_on": found["acquired_on"],
+                    "cost_known": True,
+                },
+                headers={"Origin": "https://localhost"},
+            )
+            assert saved.status_code == 200, saved.text
+            assert saved.json()["gift_cost_suggestion"] is None
+            gains = client.get("/api/gains", params=params).json()
+        assert gains["incomplete_rows"] == []
+        (sale,) = gains["rows"]
+        # 15 months after A's purchase, though B held the units for one month.
+        assert (sale["acq_date"], sale["term"]) == ("2025-01-10", "LTCG")
+        assert D(sale["gain"]) == D("119970")
+    finally:
+        w.conn.close()
+
+
+def test_a_brokers_purchase_is_suggested_only_when_its_demat_is_known(tmp_path: Path) -> None:
+    w = NamedGift(tmp_path, buys=[])
+    try:
+        with write_tx(w.conn):
+            w.conn.execute("UPDATE accounts SET institution = 'CDSL' WHERE id IN (?, ?)", (w.acc_a, w.acc_b))
+        broker = w.account("QQQQQ1111Q", "ZER1", "Zerodha")
+        w.buy(broker, w.inst, "2025-01-10", "100", "100000")
+        w.give()
+        credit = w.receive(day="2026-03-13")
+        found = w.suggested(credit)
+        assert found is not None
+        assert (found["amount"], found["acquired_on"]) == ("100000.00", "2025-01-10")
+
+        # With a second demat the broker's shares may never have been in the giving one.
+        other = w.account("QQQQQ1111Q", "1208160000000003", "CDSL")
+        w.buy(other, w.inst, "2025-01-10", "100", "100000")
+        assert w.suggested(credit) is None
+    finally:
+        w.conn.close()
+
+
+def _split(w: NamedGift) -> None:
+    w.action(w.inst, "SPLIT", "2025-06-10", "2", "1")
+
+
+@pytest.mark.parametrize(
+    ("buys", "debit", "credit", "before"),
+    [
+        pytest.param(None, {"names": "1208160000000009"}, {}, None, id="debit names a stranger"),
+        pytest.param(None, {}, {"names": ""}, None, id="credit names nobody"),
+        pytest.param(None, {}, {"narration": "Market Purchase"}, None, id="market purchase"),
+        pytest.param(None, {}, {"qty": "90"}, None, id="other units"),
+        pytest.param(None, {}, {"day": "2026-03-14"}, None, id="four days later"),
+        pytest.param(None, {"day": "2026-03-11"}, {}, None, id="credit before debit"),
+        pytest.param([("2025-01-10", "50", "50000"), ("2025-02-10", "50", "50000")], {}, {}, None, id="two dates"),
+        pytest.param([("2025-01-10", "50", "50000"), ("2025-01-10", "50", "60000")], {}, {}, None, id="two prices"),
+        pytest.param([("2025-01-10", "60", "60000")], {}, {}, None, id="giver's purchase missing"),
+        pytest.param([("2025-01-10", "50", "100000")], {}, {}, _split, id="split before the gift"),
+        pytest.param(None, {}, {"cost_known": True, "amount": "90000"}, None, id="other cost entered"),
+        pytest.param(
+            None, {}, {"acquired_known": True, "original_acq_date": "2024-05-05"}, None, id="other date entered"
+        ),
+    ],
+)
+def test_no_cost_is_suggested_when_the_pair_or_the_purchase_is_not_certain(
+    tmp_path: Path, buys, debit: dict, credit: dict, before
+) -> None:
+    w = NamedGift(tmp_path, buys=buys or [("2025-01-10", "100", "100000")])
+    try:
+        if before:
+            before(w)
+        w.give(**debit)
+        assert w.suggested(w.receive(**credit)) is None
+    finally:
+        w.conn.close()
+
+
+def test_equal_gifts_on_one_day_suggest_no_cost(tmp_path: Path) -> None:
+    w = NamedGift(tmp_path)
+    try:
+        w.give("50")
+        w.give("50")
+        credits = [w.receive("50"), w.receive("50")]
+        assert [w.suggested(c) for c in credits] == [None, None]
+    finally:
+        w.conn.close()
+
+
+def test_smaller_debits_that_also_explain_the_credit_leave_the_cost_unknown(tmp_path: Path) -> None:
+    w = NamedGift(tmp_path, buys=[("2025-01-10", "100", "100000"), ("2025-02-10", "100", "200000")])
+    try:
+        w.give("60")
+        w.give("40")
+        w.give("100", day="2026-03-11")
+        assert w.suggested(w.receive("100", day="2026-03-11")) is None
+    finally:
+        w.conn.close()
+
+
+def test_same_day_purchases_with_different_charges_suggest_no_cost(tmp_path: Path) -> None:
+    w = NamedGift(tmp_path, buys=[])
+    try:
+        for fees in ("10", "20"):
+            w.event(w.acc_a, w.inst, "BUY", "2025-01-10", "50", "50000", fees)
+        w.give()
+        assert w.suggested(w.receive()) is None
+    finally:
+        w.conn.close()

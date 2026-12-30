@@ -1490,6 +1490,16 @@ def test_priced_unknown_cost_count_and_value_exclude_unpriced_holdings(
             "2 holdings with no price are left out of invested and gain."
             in ov["lead_sentence"]
         )
+        (stocks_row,) = ov["allocation_rows"]
+        assert stocks_row["quality"]["state"] == "incomplete"
+        assert {"cost_unknown", "price_missing"} <= {
+            r["code"] for r in stocks_row["quality"]["reasons"]
+        }
+        assert "valuation issues follow net worth" in stocks_row["quality"]["note"]
+        assert (
+            "priced holdings without cost count toward current value, and are left out of invested and gain."
+            in stocks_row["quality"]["note"]
+        )
 
     mcp_ov = _mcp(cfg, "get_overview", {})
     assert mcp_ov["cost_unknown_count"] == 1

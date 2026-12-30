@@ -4,8 +4,23 @@ import { LedgerChart } from "../../charts/LedgerChart";
 import { Money } from "../money/Money";
 import type { OverviewNavigate } from "../../lib/overview";
 import { fmtCompactInr } from "../../lib/overview";
-import { buildMonthlyCashflowOption } from "../../lib/overviewCharts";
-import { Button, Card } from "../ui";
+import { buildAnnualCashflowOption, buildMonthlyCashflowOption } from "../../lib/overviewCharts";
+import { Button, Card, SegmentedControl } from "../ui";
+
+const CASHFLOW_VIEW_ITEMS = [
+  { value: "12m", label: "12M" },
+  { value: "fy", label: "By FY" },
+] as const;
+
+const FY_RANGE_ITEMS = [
+  { value: "5y", label: "5Y" },
+  { value: "all", label: "All" },
+] as const;
+
+const CASHFLOW_MODE_ITEMS = [
+  { value: "inout", label: "In / Out" },
+  { value: "net", label: "Net" },
+] as const;
 
 type OverviewResponse = components["schemas"]["OverviewResponse"];
 
@@ -16,21 +31,94 @@ export const OverviewTopHoldings: React.FC<{
   onNavigate: OverviewNavigate;
 }> = ({ data, privacy, themeKey, onNavigate }) => {
   const [topHoldingsShowTable, setTopHoldingsShowTable] = useState(false);
+  const [cashflowView, setCashflowView] = useState<"12m" | "fy">("12m");
+  const [cashflowMode, setCashflowMode] = useState<"inout" | "net">("inout");
+  const [fyRange, setFyRange] = useState<"5y" | "all">("5y");
   const topHoldings = useMemo(() => data.top_holdings || [], [data.top_holdings]);
   const monthlyCfs = useMemo(() => data.monthly_cashflows || [], [data.monthly_cashflows]);
+  const annualCfs = useMemo(() => data.annual_cashflows || [], [data.annual_cashflows]);
+  const cashflowNotes = useMemo(() => data.cashflow_notes || [], [data.cashflow_notes]);
+  const visibleAnnualCfs = useMemo(
+    () => (fyRange === "5y" && annualCfs.length > 5 ? annualCfs.slice(-5) : annualCfs),
+    [annualCfs, fyRange]
+  );
   const net12mInflow = useMemo(
     () => monthlyCfs.reduce((sum, m) => sum + Number(m.net || 0), 0),
     [monthlyCfs]
   );
+  const netAllTimeInflow = useMemo(
+    () => annualCfs.reduce((sum, y) => sum + Number(y.net || 0), 0),
+    [annualCfs]
+  );
   const maxTopWeight = Math.max(1, ...topHoldings.map((h) => Number(h.weight_pct || 0)));
-  const monthlyCashflowOption = useMemo(
-    () => buildMonthlyCashflowOption(monthlyCfs, privacy),
-    [monthlyCfs, privacy]
+  const cashflowOption = useMemo(
+    () =>
+      cashflowView === "fy"
+        ? buildAnnualCashflowOption(visibleAnnualCfs, privacy, cashflowMode)
+        : buildMonthlyCashflowOption(monthlyCfs, privacy, cashflowMode),
+    [cashflowView, visibleAnnualCfs, monthlyCfs, privacy, cashflowMode]
   );
-  const unclearMonths = useMemo(
-    () => monthlyCfs.filter((m) => m.unclear),
-    [monthlyCfs]
-  );
+  const unclearPeriods = useMemo(() => {
+    if (cashflowView === "fy") {
+      return annualCfs
+        .filter((y) => y.unclear)
+        .map((y) => ({
+          key: y.fy,
+          label: `${y.label}${y.is_current ? " (YTD)" : ""}`,
+          note: y.note || "Some amounts in this financial year could not be determined.",
+        }));
+    }
+    return monthlyCfs
+      .filter((m) => m.unclear)
+      .map((m) => ({
+        key: m.month_key,
+        label: m.label,
+        note: m.note || "Some amounts in this month could not be determined.",
+      }));
+  }, [cashflowView, annualCfs, monthlyCfs]);
+  const subtitleCaveat =
+    cashflowNotes.length > 0 && unclearPeriods.length > 0
+      ? " (excludes unplaced or unclear items)"
+      : cashflowNotes.length > 0
+        ? " (excludes unplaced items)"
+        : unclearPeriods.length > 0
+          ? " (excludes unclear items)"
+          : "";
+  const cashflowSubtitle =
+    cashflowView === "fy"
+      ? annualCfs.length === 0
+        ? undefined
+        : `All-time net flow: ${fmtCompactInr(netAllTimeInflow, privacy)}${subtitleCaveat}`
+      : monthlyCfs.length === 0
+        ? undefined
+        : `Net 12M flow: ${fmtCompactInr(net12mInflow, privacy)}${subtitleCaveat}`;
+  const cashflowTableHeaders =
+    cashflowView === "fy"
+      ? ["Financial Year", "Inflows (₹)", "Outflows (₹)", "Net (₹)"]
+      : ["Month", "Inflows (₹)", "Outflows (₹)", "Net (₹)"];
+  const fmtTableInr = (val: string) =>
+    privacy
+      ? "₹ •••••"
+      : Number(val).toLocaleString("en-IN", {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 2,
+        });
+  const cashflowTableRows = useMemo(() => {
+    if (cashflowView === "fy") {
+      return visibleAnnualCfs.map((y) => [
+        `${y.label}${y.is_current ? " (YTD)" : ""}${y.unclear ? " (unclear)" : ""}`,
+        fmtTableInr(y.inflow),
+        fmtTableInr(y.outflow),
+        fmtTableInr(y.net),
+      ]);
+    }
+    return monthlyCfs.map((m) => [
+      m.unclear ? `${m.label} (unclear)` : m.label,
+      fmtTableInr(m.inflow),
+      fmtTableInr(m.outflow),
+      fmtTableInr(m.net),
+    ]);
+  }, [cashflowView, visibleAnnualCfs, monthlyCfs, privacy]);
   return (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <Card as="section" className="p-4 flex flex-col justify-between">
@@ -157,30 +245,71 @@ export const OverviewTopHoldings: React.FC<{
 
             <div>
               <LedgerChart
-                title="Monthly Cashflows (Last 12M)"
-                subtitle={`Net 12M flow: ${fmtCompactInr(net12mInflow, privacy)}`}
-                ariaSummary="Bar chart of monthly inflows and outflows over the past 12 months."
+                title="Cashflows"
+                subtitle={cashflowSubtitle}
+                ariaSummary={
+                  cashflowView === "fy"
+                    ? "Bar chart of inflows and outflows by Indian financial year."
+                    : "Bar chart of monthly inflows and outflows over the past 12 months."
+                }
                 height={236}
                 headingLevel={2}
-                themeKey={`${themeKey}-cf-${privacy}`}
-                buildOption={monthlyCashflowOption}
-                tableHeaders={["Month", "Inflows (₹)", "Outflows (₹)", "Net (₹)"]}
-                tableRows={monthlyCfs.map((m) => [
-                  m.unclear ? `${m.label} (unclear)` : m.label,
-                  privacy ? "₹ •••••" : Number(m.inflow).toLocaleString("en-IN"),
-                  privacy ? "₹ •••••" : Number(m.outflow).toLocaleString("en-IN"),
-                  privacy ? "₹ •••••" : Number(m.net).toLocaleString("en-IN"),
-                ])}
+                themeKey={`${themeKey}-cf-${cashflowView}-${cashflowMode}-${fyRange}-${privacy}`}
+                buildOption={cashflowOption}
+                headerExtra={
+                  <div className="flex flex-wrap items-center gap-2">
+                    <SegmentedControl
+                      label="Cashflow series"
+                      size="sm"
+                      value={cashflowMode}
+                      onValueChange={setCashflowMode}
+                      items={CASHFLOW_MODE_ITEMS}
+                    />
+                    <SegmentedControl
+                      label="Cashflow grouping"
+                      size="sm"
+                      value={cashflowView}
+                      onValueChange={setCashflowView}
+                      items={CASHFLOW_VIEW_ITEMS}
+                    />
+                    {cashflowView === "fy" && annualCfs.length > 5 && (
+                      <SegmentedControl
+                        label="Financial year range"
+                        size="sm"
+                        value={fyRange}
+                        onValueChange={setFyRange}
+                        items={FY_RANGE_ITEMS}
+                      />
+                    )}
+                  </div>
+                }
+                emptyMessage={
+                  cashflowView === "fy"
+                    ? "No financial-year cashflows recorded yet."
+                    : "No cashflows recorded in the last 12 months."
+                }
+                tableHeaders={cashflowTableHeaders}
+                tableRows={cashflowTableRows}
               />
-              {unclearMonths.length > 0 && (
-                <p
-                  role="note"
-                  className="mt-1.5 text-xs text-warning leading-snug"
-                >
-                  Unclear transfers in {unclearMonths.map((m) => m.label).join(", ")}{" "}
-                  could not be matched between family members; their amounts are left out of
-                  Monthly Cashflows.
-                </p>
+              {unclearPeriods.length > 0 && (
+                <div role="note" className="mt-1.5">
+                  <ul className="space-y-0.5 text-xs text-warning leading-snug">
+                    {unclearPeriods.map((u) => (
+                      <li key={u.key}>
+                        <strong>{u.label}:</strong> {u.note}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {cashflowNotes.length > 0 && (
+                <div role="note" className="mt-1">
+                  <ul className="space-y-0.5 text-xs text-ink-muted leading-snug">
+                    {cashflowNotes.map((note) => (
+                      <li key={note}>{note}</li>
+                    ))}
+                  </ul>
+                </div>
               )}
             </div>
           </div>

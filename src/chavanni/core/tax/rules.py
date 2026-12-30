@@ -43,6 +43,9 @@ LTCG_112_RATE_BEFORE_BUDGET_2024 = Decimal("20")
 LTCG_112_RATE_FROM_BUDGET_2024 = Decimal("12.5")
 EQUITY_LTCG_EXEMPTION_OLD = Decimal("100000")
 EQUITY_LTCG_EXEMPTION_NEW = Decimal("125000")
+# See docs/tax-rules.md#loss-set-off and docs/tax-rules.md#intraday-speculative
+CAPITAL_LOSS_CARRY_FORWARD_YEARS = 8
+SPECULATIVE_LOSS_CARRY_FORWARD_YEARS = 4
 
 # Form ITR-2, Schedule OS item 10: the five periods in which dividends (and other income) are
 # reported. Dates come from the notified forms for AY 2023-24 and AY 2026-27, not from memory.
@@ -557,10 +560,22 @@ _RULES: tuple[TaxRule, ...] = (
         ("A short-term loss can be set off against any capital gain; a long-term loss only against long-term gains.",),
     ),
     TaxRule(
+        "capital_loss_carry_forward", "74", "111", date(2017, 4, 1), None, "carry forward up to 8 years",
+        "verified", "loss-set-off",
+        "Unused short-term and long-term capital losses can be carried forward for up to 8 years, keeping the same restriction (a long-term loss only against long-term gains).",
+        ("Carry-forward requires filing the return within the due date; Chavanni does not check filing dates or brought-forward losses.",),
+    ),
+    TaxRule(
         "speculative_same_day", "43(5), 73", "66(31), 113", date(2017, 4, 1), None, "slab rate",
         "unverified", "intraday-speculative",
         "Same-day buys and sells of the same share or ETF in one account are matched first and treated as speculation income taxed at slab rates.",
         ("Same-day matching runs before FIFO and never crosses accounts or brokers.", "A speculation loss can be set off only against speculation profit."),
+    ),
+    TaxRule(
+        "speculative_loss_carry_forward", "73", "113", date(2017, 4, 1), None, "carry forward up to 4 years",
+        "verified", "intraday-speculative",
+        "An unused speculation loss can be carried forward for up to 4 years and set off only against speculation profit.",
+        ("Carry-forward requires filing the return within the due date; Chavanni does not check filing dates or brought-forward losses.",),
     ),
     TaxRule(
         "bonus_stripping", "94(8)", "175(9)-(10)", date(2017, 4, 1), None, "loss ignored and added to bonus cost",

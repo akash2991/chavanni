@@ -396,6 +396,20 @@ class AccountLinks:
         self._broker_insts_cache = {aid: frozenset(ids) for aid, ids in grouped.items()}
         return self._broker_insts_cache
 
+    def is_foreign_broker(self, account_id: int) -> bool:
+        """A broker account of foreign shares only, which never settles into an Indian demat."""
+        acc = self.ledger.accounts.get(account_id)
+        if acc is None or account_role(acc) != "broker":
+            return False
+        held = self._broker_instruments().get(account_id)
+        if not held:
+            # Only the foreign brokers' files create this kind; Indian brokers are kept as "demat".
+            return acc.kind == "broker"
+        return all(
+            (self.ledger.instruments[iid].currency or "INR").strip().upper() != "INR"
+            for iid in held
+        )
+
     def _demat_funds(self) -> dict[str, set[int]]:
         """Funds that a demat statement, depository file or demat balance shows for a person."""
         if self._demat_funds_cache is not None:
@@ -807,6 +821,7 @@ def broker_link_fields(ledger: Ledger, links: AccountLinks, account_id: int) -> 
         ),
         "proven_link_account_id": proven,
         "proven_link_label": links.label(proven) if proven is not None else None,
+        "is_foreign_broker": links.is_foreign_broker(account_id),
         "folio_links": [
             {
                 "instrument_id": iid,

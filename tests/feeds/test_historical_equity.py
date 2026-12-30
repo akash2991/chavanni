@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal as D
 from fractions import Fraction
@@ -1180,7 +1180,9 @@ def test_a_correction_waits_for_a_later_split_the_answer_leaves_out(world: World
 
 
 @pytest.mark.parametrize(
-    "listed", [["2025-06-16"], "2025-06-16", {"not-a-date": "2"}, 7], ids=str
+    "listed",
+    [["2025-06-16"], "2025-06-16", {"not-a-date": "2"}, {"2025-03-03": "1e309"}, 7],
+    ids=str,
 )
 def test_a_damaged_list_of_splits_does_not_stop_the_sync(world: World, listed: object) -> None:
     iid = _bought_before(world)
@@ -1242,3 +1244,1077 @@ def test_a_removed_split_just_before_keeps_the_closes(world: World) -> None:
     saved = _history(world, iid)
     _asked_once(world)
     assert _history(world, iid) == saved
+
+
+def _daily_yahoo(
+    start: date,
+    adj_closes: Mapping[date, float],
+    splits: Mapping[date, float],
+    *,
+    omit_days: Collection[date] = (),
+) -> httpx.Response:
+    omit = set(omit_days)
+    days = sorted(d for d in adj_closes if start <= d <= TODAY and d not in omit)
+    events = {
+        str(_ts(d)): {"date": _ts(d), "numerator": n, "denominator": 1}
+        for d, n in splits.items()
+    }
+    result = {
+        "timestamp": [_ts(d) for d in days],
+        "indicators": {"quote": [{"close": [adj_closes[d] for d in days]}]},
+        "events": {"splits": events},
+    }
+    return httpx.Response(200, json={"chart": {"result": [result]}})
+
+
+def _business_days(start: date, end: date) -> list[date]:
+    days: list[date] = []
+    cur = start
+    while cur <= end:
+        if cur.weekday() < 5:
+            days.append(cur)
+        cur += timedelta(days=1)
+    return days
+
+
+def test_wrong_bonus_with_omitted_earlier_consolidation_keeps_saved_closes(world: World) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    cons_day = date(2026, 6, 15)
+    iid = _share(world)
+    world.buy(world.acc_a, iid, "2026-03-10", "10", "100.00")
+    _price_file(world, TODAY, "INE000A01011", "100.00")
+    _sync(world, _daily_yahoo(start, adj, {cons_day: 0.1}))
+    saved = _history(world, iid)
+    assert saved[date(2026, 6, 12)] == D("10")
+
+    _price_file(world, date(2026, 7, 6), "INE000A01011", "100.00")
+    _record(world, iid, "BONUS", "1", date(2026, 6, 17))
+    _sync(world, _daily_yahoo(start, adj, {date(2026, 6, 16): 0.1}), only_gaps=True)
+    _sync(world, _daily_yahoo(start, adj, {}), only_gaps=True)
+    assert _history(world, iid) == saved
+
+
+def test_wrong_split_with_omitted_split_and_consolidation_keeps_saved_closes(world: World) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    first = date(2026, 6, 15)
+    second = date(2026, 8, 17)
+    iid = _share(world)
+    world.buy(world.acc_a, iid, "2026-03-10", "10", "300.00")
+    _price_file(world, TODAY, "INE000A01011", "100.00")
+    _sync(world, _daily_yahoo(start, adj, {first: 3, second: 0.1}))
+    saved = _history(world, iid)
+    assert saved[date(2026, 3, 2)] == D("30")
+    assert saved[date(2026, 8, 14)] == D("10")
+
+    _record(world, iid, "SPLIT", "10", date(2026, 8, 24))
+    _price_file(world, date(2026, 8, 10), "INE000A01011", "10.00")
+    _sync(world, _daily_yahoo(start, adj, {}), only_gaps=True)
+    assert _history(world, iid) == saved
+
+
+@pytest.mark.parametrize("shift_days,wrong_day", [(1, date(2026, 8, 24)), (3, date(2026, 6, 22))])
+def test_wrong_action_with_shifted_split_date_keeps_saved_closes(
+    world: World, shift_days: int, wrong_day: date
+) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    if shift_days == 1:
+        truth = {date(2026, 6, 15): 1.05, date(2026, 8, 17): 20.0}
+        shifted = {date(2026, 6, 15): 1.05, date(2026, 8, 18): 20.0}
+        adj = {d: 2500.0 for d in days}
+        check_day = date(2026, 8, 17)
+        now_px = "2500.00"
+        buy_cost = "500.00"
+    else:
+        truth = {date(2026, 6, 15): 2.0}
+        shifted = {date(2026, 6, 18): 2.0}
+        adj = {d: 3.07 for d in days}
+        check_day = date(2026, 6, 15)
+        now_px = "3.07"
+        buy_cost = "61.40"
+    iid = _share(world)
+    world.buy(world.acc_a, iid, "2026-03-10", "10", buy_cost)
+    _price_file(world, TODAY, "INE000A01011", now_px)
+    _sync(world, _daily_yahoo(start, adj, truth))
+    saved = _history(world, iid)
+    assert check_day in saved
+    if shift_days == 1:
+        _record(world, iid, "BONUS", "0.05", date(2026, 8, 17))
+        _price_file(world, date(2026, 10, 30), "INE000A01011", "2500.00")
+        _record(world, iid, "SPLIT", "4", wrong_day)
+    else:
+        _record(world, iid, "SPLIT", "5", date(2026, 6, 14))
+        _record(world, iid, "BONUS", "4", wrong_day)
+
+    _sync(world, _daily_yahoo(start, adj, shifted), only_gaps=True)
+    assert _history(world, iid)[check_day] == saved[check_day]
+    assert _history(world, iid) == saved
+
+
+def test_wrong_action_with_earlier_shifted_consolidation_keeps_saved_closes(world: World) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    truth = {date(2026, 6, 15): 3.0, date(2026, 8, 17): 0.2}
+    shifted = {date(2026, 6, 13): 3.0, date(2026, 8, 14): 0.2}
+    iid = _share(world)
+    world.buy(world.acc_a, iid, "2026-03-10", "10", "600.00")
+    _price_file(world, TODAY, "INE000A01011", "100.00")
+    _sync(world, _daily_yahoo(start, adj, truth))
+    saved = _history(world, iid)
+    _record(world, iid, "BONUS", "4", date(2026, 8, 18))
+    _sync(world, _daily_yahoo(start, adj, shifted), only_gaps=True)
+    assert _history(world, iid) == saved
+
+
+def test_conflicting_recorded_split_on_listed_consolidation_keeps_saved_closes(world: World) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    cons_day = date(2026, 6, 15)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    _sync(world, _daily_yahoo(start, adj, {cons_day: 0.5}))
+    saved = _history(world, iid)
+    assert saved[date(2026, 6, 12)] == D("50")
+
+    _record(world, iid, "SPLIT", "2", cons_day)
+    _sync(world, _daily_yahoo(start, adj, {cons_day: 0.5}), only_gaps=True)
+    assert _history(world, iid) == saved
+
+
+@pytest.mark.parametrize("problem", ["omitted_consolidation", "shifted_split"])
+def test_split_and_bonus_repair_waits_then_repairs_once_earlier_event_matches(
+    world: World, problem: str
+) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    earlier = date(2026, 6, 15)
+    later = date(2026, 9, 15)
+    earlier_ratio = 0.1 if problem == "omitted_consolidation" else 20.0
+    consistent = {earlier: earlier_ratio, later: 2.0}
+    bad = {later: 2.0} if problem == "omitted_consolidation" else {date(2026, 6, 18): 20.0, later: 2.0}
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    _sync(world, _daily_yahoo(start, adj, consistent))
+    saved = _history(world, iid)
+
+    _record(world, iid, "SPLIT", "2", later)
+    _record(world, iid, "BONUS", "4", later)
+    _sync(world, _daily_yahoo(start, adj, bad), only_gaps=True)
+    assert _history(world, iid) == saved
+
+    _sync(world, _daily_yahoo(start, adj, consistent), only_gaps=True)
+    repaired = _history(world, iid)
+    assert repaired[date(2026, 7, 1)] == D("1000")
+    assert repaired[date(2026, 3, 2)] == D("1000") * D(str(earlier_ratio))
+
+
+@pytest.mark.parametrize("clear_metadata", [False, True])
+def test_gap_fill_protects_existing_closes_in_shifted_split_window(
+    world: World, clear_metadata: bool
+) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    _sync(world, _daily_yahoo(start, adj, {date(2026, 6, 15): 2.0}))
+    _forget(world, iid, date(2026, 3, 15), date(2026, 4, 30), source="yahoo_historical")
+    if clear_metadata:
+        with write_tx(world.conn):
+            world.conn.execute("UPDATE instruments SET metadata = '{}' WHERE id = ?", (iid,))
+
+    _sync(world, _daily_yahoo(start, adj, {date(2026, 6, 16): 2.0}), only_gaps=True)
+    history = _history(world, iid)
+    assert history[date(2026, 6, 15)] == D("100")
+    assert history[date(2026, 4, 1)] == D("200")
+
+
+def test_repair_does_not_insert_inflated_missing_bar_in_shifted_split_window(world: World) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    split_day = date(2026, 6, 15)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    _sync(world, _daily_yahoo(start, adj, {split_day: 2.0}, omit_days=(split_day,)))
+    _record(world, iid, "BONUS", "1", date(2026, 8, 17))
+
+    _sync(world, _daily_yahoo(start, adj, {date(2026, 6, 16): 2.0}), only_gaps=True)
+    assert split_day not in _history(world, iid)
+
+
+def test_opposite_direction_edits_on_two_splits_resolve_in_one_sync(world: World) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 50.0 for d in days}
+    first = date(2026, 6, 15)
+    second = date(2026, 8, 17)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "50")
+    _record(world, iid, "SPLIT", "10", first)
+    answer = _daily_yahoo(start, adj, {first: 2.0, second: 2.0})
+    _sync(world, answer)
+    assert _closes(world, iid, until=first) == {D("1000")}
+    assert _closes(world, iid, since=first, until=second) == {D("100")}
+
+    _correct(world, iid, "2", first)
+    _record(world, iid, "SPLIT", "2", second)
+    _record(world, iid, "BONUS", "1", second)
+    _asked_once(world, answer)
+    assert _closes(world, iid, until=first) == {D("400")}
+    assert _closes(world, iid, since=first, until=second) == {D("200")}
+    assert _closes(world, iid, since=second) == {D("50")}
+
+
+def test_consolidation_before_isin_change_history_window_does_not_block_repair(world: World) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    old = _share(world, isin="INE000A01011")
+    with write_tx(world.conn):
+        world.conn.execute(
+            "UPDATE instruments SET metadata = ? WHERE id = ?",
+            (json.dumps({"yahoo_listed_splits": {"2024-06-15": "1/10"}}), old),
+        )
+    new = _change_isin(world, old, "2025-06-01")
+    world.event(world.acc_a, new, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01029", "100")
+    answer = _daily_yahoo(start, adj, {date(2026, 6, 15): 2.0})
+    _sync(world, answer)
+    _record(world, new, "SPLIT", "2", date(2026, 6, 15))
+    _record(world, new, "BONUS", "4", date(2026, 6, 15))
+    _sync(world, answer, only_gaps=True)
+    assert _history(world, new)[date(2026, 6, 12)] == D("1000")
+
+
+def test_second_action_added_on_same_day_repairs_without_retiring_first(world: World) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    action_day = date(2026, 6, 15)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    answer = _daily_yahoo(start, adj, {action_day: 1.5})
+    _sync(world, answer)
+    _record(world, iid, "BONUS", "1", action_day)
+    _sync(world, answer, only_gaps=True)
+    assert _history(world, iid)[date(2026, 3, 2)] == D("200")
+
+    _record(world, iid, "SPLIT", "2", action_day)
+    _sync(world, answer, only_gaps=True)
+    assert _history(world, iid)[date(2026, 3, 2)] == D("400")
+
+
+def test_gap_fill_with_split_shifted_onto_wrong_recorded_split_keeps_prefix(world: World) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    orig = date(2026, 6, 15)
+    shifted = date(2026, 6, 16)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    _sync(world, _daily_yahoo(start, adj, {orig: 2.0}))
+    assert _closes(world, iid, until=orig) == {D("200")}
+
+    _record(world, iid, "SPLIT", "10", shifted)
+    _forget(world, iid, date(2026, 3, 15), date(2026, 4, 30), source="yahoo_historical")
+    _sync(world, _daily_yahoo(start, adj, {shifted: 2.0}), only_gaps=True)
+    assert _closes(world, iid, until=orig) == {D("200")}
+
+
+def test_repair_with_split_shifted_earlier_and_bar_omitted_keeps_prefix(world: World) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    orig = date(2026, 6, 15)
+    shifted = date(2026, 6, 12)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    _sync(world, _daily_yahoo(start, adj, {orig: 2.0}))
+    saved = _history(world, iid)
+    assert _closes(world, iid, until=orig) == {D("200")}
+
+    _record(world, iid, "SPLIT", "10", shifted)
+    _sync(world, _daily_yahoo(start, adj, {shifted: 2.0}, omit_days=(shifted,)), only_gaps=True)
+    assert _history(world, iid) == saved
+
+
+@pytest.mark.parametrize("opening_cost", ["500", "2000"])
+@pytest.mark.parametrize("clear_metadata", [False, True])
+def test_gap_fill_with_omitted_known_split_keeps_saved_prefix(
+    world: World, opening_cost: str, clear_metadata: bool
+) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    split_day = date(2026, 6, 15)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", opening_cost)
+    _price_file(world, TODAY, "INE000A01011", "100")
+    _sync(world, _daily_yahoo(start, adj, {split_day: 2.0}))
+    _record(world, iid, "SPLIT", "2", split_day)
+    _forget(world, iid, date(2026, 3, 15), date(2026, 4, 30), source="yahoo_historical")
+    if clear_metadata:
+        with write_tx(world.conn):
+            world.conn.execute("UPDATE instruments SET metadata = '{}' WHERE id = ?", (iid,))
+
+    saved = _history(world, iid)
+    assert {px for d, px in saved.items() if d < split_day} == {D("200")}
+    _sync(world, _daily_yahoo(start, adj, {}), only_gaps=True)
+    after = _history(world, iid)
+    for day, px in saved.items():
+        if day < split_day:
+            assert after.get(day) == px
+
+
+def test_repair_does_not_insert_understated_missing_bar_before_omitted_split(world: World) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    split_day = date(2026, 6, 15)
+    missing_day = date(2026, 6, 10)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    _sync(world, _daily_yahoo(start, adj, {split_day: 2.0}, omit_days=(missing_day,)))
+    _record(world, iid, "SPLIT", "2", split_day)
+    _record(world, iid, "BONUS", "1", date(2026, 8, 17))
+
+    _sync(world, _daily_yahoo(start, adj, {}), only_gaps=True)
+    assert missing_day not in _history(world, iid)
+
+
+@pytest.mark.parametrize("all_after_exchange", [False, True])
+def test_repair_succeeds_with_small_exchange_close_spread_on_ex_date(
+    world: World, all_after_exchange: bool
+) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    action_day = date(2026, 6, 15)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    if all_after_exchange:
+        for d in days:
+            if d >= action_day:
+                _price_file(world, d, "INE000A01011", "102.00")
+    else:
+        _price_file(world, action_day, "INE000A01011", "102.00")
+        _price_file(world, TODAY, "INE000A01011", "100.00")
+    answer = _daily_yahoo(start, adj, {action_day: 2.0})
+    _sync(world, answer)
+    _record(world, iid, "SPLIT", "2", action_day)
+    _record(world, iid, "BONUS", "4", action_day)
+    _asked_once(world, answer)
+    assert _closes(world, iid, until=action_day) == {D("1000")}
+
+
+def test_gap_fill_with_omitted_earlier_split_keeps_closes_before_later_split(world: World) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 500.0 for d in days}
+    first = date(2026, 6, 15)
+    second = date(2026, 8, 17)
+    iid = _share(world)
+    world.buy(world.acc_a, iid, "2026-03-10", "10", "10500.00")
+    _price_file(world, TODAY, "INE000A01011", "500.00")
+    _sync(world, _daily_yahoo(start, adj, {first: 2.0, second: 1.05}))
+    assert _closes(world, iid, until=first) == {D("1050")}
+    assert _closes(world, iid, since=first, until=second) == {D("525")}
+
+    _forget(world, iid, date(2026, 3, 15), date(2026, 4, 30), source="yahoo_historical")
+    saved = _history(world, iid)
+    _sync(world, _daily_yahoo(start, adj, {second: 1.05}), only_gaps=True)
+    after = _history(world, iid)
+    for day, px in saved.items():
+        if day < second:
+            assert after.get(day) == px
+
+
+@pytest.mark.parametrize("case", ["clear_metadata", "recorded_on_both_dates"])
+def test_gap_fill_with_shifted_split_keeps_prefix_without_metadata_or_with_dual_recording(
+    world: World, case: str
+) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    orig = date(2026, 6, 15)
+    shifted = date(2026, 6, 16)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    _sync(world, _daily_yahoo(start, adj, {orig: 2.0}))
+    assert _closes(world, iid, until=orig) == {D("200")}
+
+    if case == "recorded_on_both_dates":
+        _record(world, iid, "SPLIT", "10", orig)
+    _record(world, iid, "SPLIT", "10", shifted)
+    _forget(world, iid, date(2026, 3, 15), date(2026, 4, 30), source="yahoo_historical")
+    if case == "clear_metadata":
+        with write_tx(world.conn):
+            world.conn.execute("UPDATE instruments SET metadata = '{}' WHERE id = ?", (iid,))
+
+    _sync(world, _daily_yahoo(start, adj, {shifted: 2.0}), only_gaps=True)
+    assert _closes(world, iid, until=orig) == {D("200")}
+
+
+def test_repair_after_temporary_omitted_earlier_split_finishes_on_clean_sync(world: World) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    june = date(2026, 6, 15)
+    sept = date(2026, 9, 15)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    consistent = _daily_yahoo(start, adj, {june: 2.0, sept: 2.0})
+    _sync(world, consistent)
+    assert _closes(world, iid, until=june) == {D("400")}
+    assert _closes(world, iid, since=june, until=sept) == {D("200")}
+
+    _record(world, iid, "SPLIT", "2", sept)
+    _record(world, iid, "BONUS", "4", sept)
+    _sync(world, _daily_yahoo(start, adj, {sept: 2.0}), only_gaps=True)
+    assert _closes(world, iid, since=june, until=sept) == {D("1000")}
+
+    _asked_once(world, consistent)
+    assert _closes(world, iid, until=june) == {D("2000")}
+    assert _closes(world, iid, since=june, until=sept) == {D("1000")}
+
+
+def test_repair_defers_when_earlier_split_is_shifted_earlier_then_repairs_all(world: World) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    june = date(2026, 6, 15)
+    sept = date(2026, 9, 15)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    consistent = _daily_yahoo(start, adj, {june: 2.0, sept: 2.0})
+    _sync(world, consistent)
+    saved = _history(world, iid)
+
+    _record(world, iid, "SPLIT", "2", sept)
+    _record(world, iid, "BONUS", "4", sept)
+    _sync(world, _daily_yahoo(start, adj, {date(2026, 6, 12): 2.0, sept: 2.0}), only_gaps=True)
+    assert _history(world, iid) == saved
+
+    _asked_once(world, consistent)
+    assert _closes(world, iid, until=june) == {D("2000")}
+    assert _closes(world, iid, since=june, until=sept) == {D("1000")}
+
+
+def test_repair_succeeds_with_exchange_closes_covering_weeks_before_split(world: World) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    action_day = date(2026, 6, 15)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    for d in days:
+        if action_day - timedelta(days=25) <= d < action_day:
+            _price_file(world, d, "INE000A01011", "1000.00")
+    _price_file(world, TODAY, "INE000A01011", "100.00")
+    answer = _daily_yahoo(start, adj, {action_day: 2.0})
+    _sync(world, answer)
+    _record(world, iid, "SPLIT", "2", action_day)
+    _record(world, iid, "BONUS", "4", action_day)
+
+    _asked_once(world, answer)
+    assert _closes(world, iid, until=action_day - timedelta(days=25)) == {D("1000")}
+
+
+def test_gap_fill_with_earlier_shifted_split_and_cleared_metadata_keeps_prefix(
+    world: World,
+) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    orig = date(2026, 6, 15)
+    shifted = date(2026, 6, 12)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    _sync(world, _daily_yahoo(start, adj, {orig: 2.0}))
+    assert _closes(world, iid, until=orig) == {D("200")}
+
+    _record(world, iid, "SPLIT", "10", shifted)
+    _forget(world, iid, date(2026, 3, 15), date(2026, 4, 30), source="yahoo_historical")
+    with write_tx(world.conn):
+        world.conn.execute("UPDATE instruments SET metadata = '{}' WHERE id = ?", (iid,))
+
+    _sync(world, _daily_yahoo(start, adj, {shifted: 2.0}), only_gaps=True)
+    assert _closes(world, iid, until=orig) == {D("200")}
+
+
+def test_repair_with_later_shifted_split_omitted_bar_and_cleared_metadata_keeps_prefix(
+    world: World,
+) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    orig = date(2026, 6, 15)
+    shifted = date(2026, 6, 16)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    _sync(world, _daily_yahoo(start, adj, {orig: 2.0}))
+    saved = _history(world, iid)
+    assert _closes(world, iid, until=orig) == {D("200")}
+
+    _record(world, iid, "SPLIT", "10", shifted)
+    with write_tx(world.conn):
+        world.conn.execute("UPDATE instruments SET metadata = '{}' WHERE id = ?", (iid,))
+
+    _sync(world, _daily_yahoo(start, adj, {shifted: 2.0}, omit_days=(orig,)), only_gaps=True)
+    assert _history(world, iid) == saved
+
+
+@pytest.mark.parametrize("missing_day", [date(2026, 5, 5), date(2026, 6, 12)])
+def test_pending_repair_survives_truncated_and_single_missing_bar_followups(
+    world: World, missing_day: date
+) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    june = date(2026, 6, 15)
+    sept = date(2026, 9, 15)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    complete = _daily_yahoo(start, adj, {june: 2.0, sept: 2.0})
+    _sync(world, complete)
+
+    _record(world, iid, "SPLIT", "2", sept)
+    _record(world, iid, "BONUS", "4", sept)
+    _sync(world, _daily_yahoo(start, adj, {sept: 2.0}), only_gaps=True)
+    assert _closes(world, iid, since=june, until=sept) == {D("1000")}
+    assert _closes(world, iid, until=june) == {D("400")}
+
+    # Truncated follow-up starting on June 15 must leave pending repair queued.
+    _sync(world, _daily_yahoo(june, adj, {june: 2.0, sept: 2.0}), only_gaps=True)
+    assert _closes(world, iid, until=june) == {D("400")}
+
+    # Missing a single bar before June 15 defers the whole span rather than partially raising it.
+    _sync(
+        world,
+        _daily_yahoo(start, adj, {june: 2.0, sept: 2.0}, omit_days=(missing_day,)),
+        only_gaps=True,
+    )
+    assert _closes(world, iid, until=june) == {D("400")}
+
+    _asked_once(world, complete)
+    assert _closes(world, iid, until=june) == {D("2000")}
+    assert _history(world, iid)[missing_day] == D("2000")
+
+
+@pytest.mark.parametrize(
+    ("gap_start", "gap_end"),
+    [(date(2026, 10, 1), date(2026, 11, 15)), (date(2026, 8, 10), date(2026, 9, 18))],
+)
+def test_gap_fill_with_omitted_earlier_split_does_not_strand_prefix_after_later_gap(
+    world: World, gap_start: date, gap_end: date
+) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    june = date(2026, 6, 15)
+    sept = date(2026, 9, 15)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    consistent = _daily_yahoo(start, adj, {june: 2.0, sept: 2.0})
+    _sync(world, consistent)
+
+    _record(world, iid, "SPLIT", "2", sept)
+    _record(world, iid, "BONUS", "4", sept)
+    _forget(world, iid, gap_start, gap_end, source="yahoo_historical")
+    saved = _history(world, iid)
+    _sync(world, _daily_yahoo(start, adj, {sept: 2.0}), only_gaps=True)
+    assert _history(world, iid) == saved
+
+    _asked_once(world, consistent)
+    assert _closes(world, iid, until=june) == {D("2000")}
+    assert _closes(world, iid, since=june, until=sept) == {D("1000")}
+
+
+def test_pending_repair_adjusts_when_source_split_is_edited_down(world: World) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    june = date(2026, 6, 15)
+    sept = date(2026, 9, 15)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    consistent = _daily_yahoo(start, adj, {june: 2.0, sept: 2.0})
+    _sync(world, consistent)
+
+    _record(world, iid, "SPLIT", "2", sept)
+    _record(world, iid, "BONUS", "4", sept)
+    _sync(world, _daily_yahoo(start, adj, {sept: 2.0}), only_gaps=True)
+    assert _closes(world, iid, since=june, until=sept) == {D("1000")}
+    assert _closes(world, iid, until=june) == {D("400")}
+
+    _correct(world, iid, "1", sept, kind="BONUS")
+    _asked_once(world, consistent)
+    assert _closes(world, iid, since=june, until=sept) == {D("400")}
+    assert _closes(world, iid, until=june) == {D("800")}
+
+
+@pytest.mark.parametrize("ratio", [1.05, 1.01])
+@pytest.mark.parametrize("with_gap", [False, True])
+def test_small_shifted_split_with_cleared_metadata_keeps_saved_closes(
+    world: World, ratio: float, with_gap: bool
+) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    orig = date(2026, 6, 15)
+    shifted = date(2026, 6, 16)
+    expected = D("100") * D(str(ratio))
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    _sync(world, _daily_yahoo(start, adj, {orig: ratio}))
+    assert _closes(world, iid, until=orig) == {expected}
+
+    _record(world, iid, "SPLIT", "10", shifted)
+    if with_gap:
+        _forget(world, iid, date(2026, 3, 15), date(2026, 4, 30), source="yahoo_historical")
+    with write_tx(world.conn):
+        world.conn.execute("UPDATE instruments SET metadata = '{}' WHERE id = ?", (iid,))
+
+    _sync(world, _daily_yahoo(start, adj, {shifted: ratio}), only_gaps=True)
+    if with_gap:
+        assert _closes(world, iid, until=orig) == {expected}
+    else:
+        assert _history(world, iid)[orig] == D("100")
+        assert _closes(world, iid, until=orig) == {expected}
+
+
+def test_initial_repair_defers_when_an_earlier_bar_is_omitted(world: World) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    june = date(2026, 6, 15)
+    sept = date(2026, 9, 15)
+    may_gap = date(2026, 5, 5)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    complete = _daily_yahoo(start, adj, {june: 2.0, sept: 2.0})
+    _sync(world, complete)
+    saved = _history(world, iid)
+
+    _record(world, iid, "SPLIT", "2", sept)
+    _record(world, iid, "BONUS", "4", sept)
+    _sync(
+        world,
+        _daily_yahoo(start, adj, {june: 2.0, sept: 2.0}, omit_days=(may_gap,)),
+        only_gaps=True,
+    )
+    assert _history(world, iid) == saved
+
+    _asked_once(world, complete)
+    assert _closes(world, iid, since=june, until=sept) == {D("1000")}
+    assert _closes(world, iid, until=june) == {D("2000")}
+    assert _history(world, iid)[may_gap] == D("2000")
+
+
+@pytest.mark.parametrize("scenario", ["edit_down_after_missing_bar", "edit_up"])
+def test_pending_repair_handles_missing_bar_then_edit_down_and_edit_up(
+    world: World, scenario: str
+) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    june = date(2026, 6, 15)
+    sept = date(2026, 9, 15)
+    may_gap = date(2026, 5, 5)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    complete = _daily_yahoo(start, adj, {june: 2.0, sept: 2.0})
+    _sync(world, complete)
+
+    _record(world, iid, "SPLIT", "2", sept)
+    _record(world, iid, "BONUS", "4", sept)
+    _sync(world, _daily_yahoo(start, adj, {sept: 2.0}), only_gaps=True)
+    assert _closes(world, iid, since=june, until=sept) == {D("1000")}
+    assert _closes(world, iid, until=june) == {D("400")}
+
+    if scenario == "edit_down_after_missing_bar":
+        _sync(
+            world,
+            _daily_yahoo(start, adj, {june: 2.0, sept: 2.0}, omit_days=(may_gap,)),
+            only_gaps=True,
+        )
+        assert _closes(world, iid, until=june) == {D("400")}
+        _correct(world, iid, "1", sept, kind="BONUS")
+        _asked_once(world, complete)
+        assert _closes(world, iid, since=june, until=sept) == {D("400")}
+        assert _closes(world, iid, until=june) == {D("800")}
+    else:
+        _correct(world, iid, "9", sept, kind="BONUS")
+        _asked_once(world, complete)
+        assert _closes(world, iid, since=june, until=sept) == {D("2000")}
+        assert _closes(world, iid, until=june) == {D("4000")}
+
+
+@pytest.mark.parametrize(
+    ("gap_start", "gap_end"),
+    [(date(2026, 10, 1), date(2026, 11, 15)), (date(2026, 8, 10), date(2026, 9, 18))],
+)
+def test_gap_fill_with_shifted_earlier_split_does_not_strand_prefix_after_later_gap(
+    world: World, gap_start: date, gap_end: date
+) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    june = date(2026, 6, 15)
+    sept = date(2026, 9, 15)
+    gap_day = next(d for d in days if gap_start < d < gap_end)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    consistent = _daily_yahoo(start, adj, {june: 2.0, sept: 2.0})
+    _sync(world, consistent)
+
+    _record(world, iid, "SPLIT", "2", sept)
+    _record(world, iid, "BONUS", "4", sept)
+    _forget(world, iid, gap_start, gap_end, source="yahoo_historical")
+    saved = _history(world, iid)
+    _sync(world, _daily_yahoo(start, adj, {date(2026, 6, 12): 2.0, sept: 2.0}), only_gaps=True)
+    assert _history(world, iid) == saved
+
+    _asked_once(world, consistent)
+    assert gap_day in _history(world, iid)
+    assert _closes(world, iid, until=june) == {D("2000")}
+    assert _closes(world, iid, since=june, until=sept) == {D("1000")}
+
+
+@pytest.mark.parametrize(
+    ("ratio", "drop_yahoo_bar", "with_gap", "omit_shifted"),
+    [
+        (2.0, False, False, False),
+        (2.0, True, False, False),
+        (2.0, True, False, True),
+        (1.05, True, False, False),
+        (1.05, True, True, False),
+    ],
+)
+def test_shifted_split_with_exchange_close_on_shifted_date_and_cleared_metadata_keeps_prefix(
+    world: World, ratio: float, drop_yahoo_bar: bool, with_gap: bool, omit_shifted: bool
+) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    orig = date(2026, 6, 15)
+    shifted = date(2026, 6, 12)
+    expected = D("100") * D(str(ratio))
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    _sync(world, _daily_yahoo(start, adj, {orig: ratio}))
+    assert _closes(world, iid, until=orig) == {expected}
+
+    if drop_yahoo_bar:
+        _forget(world, iid, shifted, shifted, source="yahoo_historical")
+    if with_gap:
+        _forget(world, iid, date(2026, 3, 15), date(2026, 4, 30), source="yahoo_historical")
+    _price_file(world, shifted, "INE000A01011", str(expected))
+    _record(world, iid, "SPLIT", "10", shifted)
+    with write_tx(world.conn):
+        world.conn.execute("UPDATE instruments SET metadata = '{}' WHERE id = ?", (iid,))
+
+    saved = _history(world, iid)
+    omit = (shifted,) if omit_shifted else ()
+    _sync(world, _daily_yahoo(start, adj, {shifted: ratio}, omit_days=omit), only_gaps=True)
+    if with_gap:
+        assert _closes(world, iid, until=orig) == {expected}
+    else:
+        assert _history(world, iid) == saved
+
+
+@pytest.mark.parametrize(
+    ("ratio", "opening_cost"),
+    [(2.0, "500"), (2.0, "2000"), (1.01, "500"), (1.01, "1010")],
+)
+def test_gap_fill_with_omitted_split_wrong_recorded_split_and_cleared_metadata_keeps_prefix(
+    world: World, ratio: float, opening_cost: str
+) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    june = date(2026, 6, 15)
+    expected = D("100") * D(str(ratio))
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", opening_cost)
+    _price_file(world, TODAY, "INE000A01011", "100")
+    _sync(world, _daily_yahoo(start, adj, {june: ratio}))
+    _record(world, iid, "SPLIT", "10", june)
+    _forget(world, iid, date(2026, 8, 10), date(2026, 9, 18), source="yahoo_historical")
+    with write_tx(world.conn):
+        world.conn.execute("UPDATE instruments SET metadata = '{}' WHERE id = ?", (iid,))
+
+    saved = _history(world, iid)
+    assert {px for d, px in saved.items() if d < june} == {expected}
+    _sync(world, _daily_yahoo(start, adj, {}), only_gaps=True)
+    after = _history(world, iid)
+    for d, px in saved.items():
+        if d < june:
+            assert after.get(d) == px
+
+
+@pytest.mark.parametrize("opening_cost", ["500", "2000"])
+def test_gap_fill_with_omitted_unrecorded_split_and_cleared_metadata_keeps_prefix(
+    world: World, opening_cost: str
+) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    june = date(2026, 6, 15)
+    may_day = date(2026, 5, 5)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", opening_cost)
+    _price_file(world, TODAY, "INE000A01011", "100")
+    _sync(world, _daily_yahoo(start, adj, {june: 2.0}))
+    assert _history(world, iid)[may_day] == D("200")
+
+    _record(world, iid, "BONUS", "1", date(2026, 9, 15))
+    _forget(world, iid, date(2026, 10, 1), date(2026, 11, 15), source="yahoo_historical")
+    with write_tx(world.conn):
+        world.conn.execute("UPDATE instruments SET metadata = '{}' WHERE id = ?", (iid,))
+
+    _sync(world, _daily_yahoo(start, adj, {}), only_gaps=True)
+    assert _history(world, iid).get(may_day) == D("200")
+
+
+@pytest.mark.parametrize("cons_ratio", [0.5, 0.9])
+def test_gap_fill_with_omitted_consolidation_near_listed_split_keeps_prefix(
+    world: World, cons_ratio: float
+) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    cons = date(2026, 9, 10)
+    split_day = date(2026, 9, 15)
+    may_day = date(2026, 5, 5)
+    expected = D("200") * D(str(cons_ratio))
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    _sync(world, _daily_yahoo(start, adj, {cons: cons_ratio, split_day: 2.0}))
+    assert _history(world, iid)[may_day] == expected
+
+    _record(world, iid, "BONUS", "1", date(2026, 10, 1))
+    _forget(world, iid, date(2026, 4, 1), date(2026, 5, 1), source="yahoo_historical")
+    with write_tx(world.conn):
+        world.conn.execute("UPDATE instruments SET metadata = '{}' WHERE id = ?", (iid,))
+
+    _sync(world, _daily_yahoo(start, adj, {split_day: 2.0}), only_gaps=True)
+    assert _history(world, iid)[may_day] == expected
+
+
+def test_gap_fill_with_missing_earlier_bar_defers_until_complete(world: World) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    june = date(2026, 6, 15)
+    sept = date(2026, 9, 15)
+    may_day = date(2026, 5, 5)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    complete = _daily_yahoo(start, adj, {june: 2.0, sept: 2.0})
+    _sync(world, complete)
+
+    _record(world, iid, "SPLIT", "2", sept)
+    _record(world, iid, "BONUS", "4", sept)
+    _forget(world, iid, date(2026, 8, 10), date(2026, 9, 18), source="yahoo_historical")
+    saved = _history(world, iid)
+    _sync(
+        world,
+        _daily_yahoo(start, adj, {june: 2.0, sept: 2.0}, omit_days=(may_day,)),
+        only_gaps=True,
+    )
+    assert _history(world, iid) == saved
+
+    _asked_once(world, complete)
+    assert _closes(world, iid, until=june) == {D("2000")}
+    assert _history(world, iid)[may_day] == D("2000")
+    assert _closes(world, iid, since=june, until=sept) == {D("1000")}
+
+
+def test_progressive_restoration_of_omitted_splits_finishes_pending_repair(world: World) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    june = date(2026, 6, 15)
+    aug = date(2026, 8, 3)
+    sept = date(2026, 9, 15)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    complete = _daily_yahoo(start, adj, {june: 2.0, aug: 2.0, sept: 2.0})
+    _sync(world, complete)
+    assert _closes(world, iid, until=june) == {D("800")}
+
+    _record(world, iid, "SPLIT", "2", sept)
+    _record(world, iid, "BONUS", "4", sept)
+    _sync(world, _daily_yahoo(start, adj, {sept: 2.0}), only_gaps=True)
+    assert _closes(world, iid, since=aug, until=sept) == {D("1000")}
+    assert _closes(world, iid, since=june, until=aug) == {D("400")}
+    assert _closes(world, iid, until=june) == {D("800")}
+
+    _sync(world, _daily_yahoo(start, adj, {aug: 2.0, sept: 2.0}), only_gaps=True)
+    assert _closes(world, iid, since=june, until=aug) == {D("2000")}
+    assert _closes(world, iid, until=june) == {D("800")}
+
+    _asked_once(world, complete)
+    assert _closes(world, iid, until=june) == {D("4000")}
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "pending_source_missing_middle_bar",
+        "ordinary_shifted_earlier_split",
+        "ordinary_omitted_earlier_split",
+        "ordinary_truncated_omitted_earlier_split",
+    ],
+)
+def test_downward_correction_waits_for_missing_bar_or_disrupted_earlier_split(
+    world: World, case: str
+) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    june = date(2026, 6, 15)
+    sept = date(2026, 9, 15)
+    july = date(2026, 7, 6)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    complete = _daily_yahoo(start, adj, {june: 2.0, sept: 2.0})
+    _sync(world, complete)
+
+    _record(world, iid, "SPLIT", "2", sept)
+    _record(world, iid, "BONUS", "4", sept)
+    if case == "pending_source_missing_middle_bar":
+        _sync(world, _daily_yahoo(start, adj, {sept: 2.0}), only_gaps=True)
+        assert _closes(world, iid, since=june, until=sept) == {D("1000")}
+        assert _closes(world, iid, until=june) == {D("400")}
+        _correct(world, iid, "1", sept, kind="BONUS")
+        _sync(
+            world,
+            _daily_yahoo(start, adj, {june: 2.0, sept: 2.0}, omit_days=(july,)),
+            only_gaps=True,
+        )
+        assert _closes(world, iid, since=june, until=sept) == {D("1000")}
+    else:
+        _sync(world, complete, only_gaps=True)
+        assert _closes(world, iid, until=june) == {D("2000")}
+        assert _closes(world, iid, since=june, until=sept) == {D("1000")}
+        _correct(world, iid, "1", sept, kind="BONUS")
+        if case == "ordinary_shifted_earlier_split":
+            disrupted = _daily_yahoo(start, adj, {date(2026, 6, 12): 2.0, sept: 2.0})
+        elif case == "ordinary_truncated_omitted_earlier_split":
+            disrupted = _daily_yahoo(june, adj, {sept: 2.0})
+        else:
+            disrupted = _daily_yahoo(start, adj, {sept: 2.0})
+        _sync(world, disrupted, only_gaps=True)
+        assert _closes(world, iid, until=june) == {D("2000")}
+        assert _closes(world, iid, since=june, until=sept) == {D("1000")}
+
+    _asked_once(world, complete)
+    assert _closes(world, iid, since=june, until=sept) == {D("400")}
+    assert _history(world, iid)[july] == D("400")
+    assert _closes(world, iid, until=june) == {D("800")}
+
+
+def test_pending_source_edit_down_with_exchange_close_before_split_lowers_yahoo_closes(
+    world: World,
+) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    june = date(2026, 6, 15)
+    sept = date(2026, 9, 15)
+    july = date(2026, 7, 6)
+    ex_day = date(2026, 9, 14)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    complete = _daily_yahoo(start, adj, {june: 2.0, sept: 2.0})
+    _sync(world, complete)
+
+    _record(world, iid, "SPLIT", "2", sept)
+    _record(world, iid, "BONUS", "4", sept)
+    _sync(world, _daily_yahoo(start, adj, {sept: 2.0}), only_gaps=True)
+    assert _closes(world, iid, since=june, until=sept) == {D("1000")}
+    assert _closes(world, iid, until=june) == {D("400")}
+
+    _correct(world, iid, "1", sept, kind="BONUS")
+    _price_file(world, ex_day, "INE000A01011", "400")
+    _asked_once(world, complete)
+    assert _closes(world, iid, until=june) == {D("800")}
+    assert _closes(world, iid, since=june, until=ex_day) == {D("400")}
+    assert _history(world, iid)[july] == D("400")
+    ex_px = world.conn.execute(
+        "SELECT price FROM prices WHERE instrument_id = ? AND as_of = ? AND source = 'nse_bhavcopy'",
+        (iid, ex_day.isoformat()),
+    ).fetchone()[0]
+    assert D(ex_px) == D("400")
+
+
+def test_damaged_pending_raise_metadata_with_nan_does_not_crash(world: World) -> None:
+    start = date(2026, 3, 2)
+    days = _business_days(start, TODAY)
+    adj = {d: 100.0 for d in days}
+    june = date(2026, 6, 15)
+    sept = date(2026, 9, 15)
+    iid = _share(world)
+    world.event(world.acc_a, iid, "OPENING_LOT", "2026-03-10", "10", "500")
+    _price_file(world, TODAY, "INE000A01011", "100")
+    complete = _daily_yahoo(start, adj, {june: 2.0, sept: 2.0})
+    _sync(world, complete)
+    _record(world, iid, "SPLIT", "2", sept)
+    payload = json.dumps(
+        {
+            "yahoo_split_repairs_pending": {
+                "instrument_id": iid,
+                "items": [
+                    {
+                        "before": june.isoformat(),
+                        "source": sept.isoformat(),
+                        "orig_factor": "NaN",
+                    }
+                ],
+            }
+        }
+    )
+    with write_tx(world.conn):
+        world.conn.execute(
+            "UPDATE instruments SET metadata = json_patch(metadata, ?) WHERE id = ?",
+            (payload, iid),
+        )
+    _asked_once(world, complete)
+    assert _closes(world, iid, until=june) == {D("400")}

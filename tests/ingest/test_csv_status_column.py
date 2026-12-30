@@ -102,6 +102,26 @@ def test_leave_word_next_to_other_text_refuses_and_points_to_matching(is_xlsx: b
     assert "line 3" in str(exc.value) or "row 3" in str(exc.value)
 
 
+def test_unknown_status_names_the_column_of_its_own_sheet() -> None:
+    wb = openpyxl.Workbook()
+    first = wb.active
+    assert first is not None
+    for row in (
+        HEAD + ["Remarks"],
+        _trade("DAYA", "1", "1", "Rejected"),
+        _trade("DAYB", "2", "2", "ask later"),
+    ):
+        first.append(row)
+    second = wb.create_sheet("More")
+    second.append(HEAD + ["Broker note"])
+    second.append(_trade("DAYC", "3", "3", "fine"))
+    out = io.BytesIO()
+    wb.save(out)
+    wb.close()
+    with pytest.raises(IngestionError, match="'ask later' in column 'Remarks'"):
+        _parse(out.getvalue(), True)
+
+
 @pytest.mark.parametrize("is_xlsx", [False, True])
 def test_should_not_refuse_done_remarks_and_state_names(is_xlsx: bool) -> None:
     rows = [

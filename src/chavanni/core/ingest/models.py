@@ -447,6 +447,12 @@ class ImportPreview:
         return [w for w in self.warnings if w not in info]
 
     @property
+    def snapshot_count(self) -> int:
+        """Closing balances a commit saves; it leaves out a second joint holder's copy."""
+        skipped = {u.account_key for u in self.unconfirmed_accounts if u.is_secondary_joint_copy}
+        return sum(s.account_key not in skipped for s in self.snapshots)
+
+    @property
     def new_count(self) -> int:
         # A statement balance that adds no units is already counted, not a new row.
         return sum(

@@ -84,7 +84,7 @@ export const HoldingsPositionsTab: React.FC<{
           const h = row.original;
           const unmatchedSales = h.unmatched_sales ?? [];
           return (
-            <div className="min-w-[165px] max-w-[190px] sm:max-w-[280px]">
+            <div className="min-w-[145px] max-w-[190px] min-[1440px]:min-w-[165px] sm:max-w-[280px]">
               <div className="font-semibold text-ink flex flex-wrap items-center gap-x-1.5">
                 <span>{h.name}</span>
                 {h.nps_details?.locked && (
@@ -383,6 +383,7 @@ export const HoldingsPositionsTab: React.FC<{
         <LedgerTable
           data={filteredHoldings}
           columns={posColumns}
+          tableClassName="cv-positions-table"
           emptyMessage={
             holdings.length === 0
               ? "No holdings yet. Import a statement or add a transaction."

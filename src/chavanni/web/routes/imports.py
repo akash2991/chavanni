@@ -460,7 +460,7 @@ def _cache_preview_response(
         skipped_before_count=prev.skipped_before_count,
         settles_count=prev.settles_count,
         question_count=prev.question_count,
-        snapshot_count=len(prev.snapshots),
+        snapshot_count=prev.snapshot_count,
         unconfirmed_accounts=[
             UnconfirmedAccountDto(
                 account_key=public_accounts[u.account_key],

@@ -1273,8 +1273,17 @@ def test_cashflow_keeps_the_cost_entered_on_an_own_transfer_of_undated_units(wor
     entered = {"cost_known": True, "acquired_known": True, "cost_entered_by_user": True}
     world.event(second, inst, "TRANSFER_IN", "2026-06-10", "100", "10000", detail=entered)
     for pan in (None, PAN):
-        flows = _cashflow_in(world, pan)
-        assert (flows["2026-02"], flows["2026-06"]) == ("0.00", "10000.00")
+        query = f"?pan_id={world.pan_id(pan)}" if pan else ""
+        with world.client() as client:
+            ov = client.get(f"/api/overview{query}").json()
+        monthly = {m["month_key"]: m for m in ov["monthly_cashflows"]}
+        assert (monthly["2026-02"]["inflow"], monthly["2026-06"]["inflow"]) == ("0.00", "10000.00")
+        assert monthly["2026-02"]["unclear"] is False
+        assert monthly["2026-06"]["unclear"] is False
+        annual = {y["fy"]: y for y in ov["annual_cashflows"]}
+        assert "2025-26" not in annual
+        assert annual["2026-27"]["inflow"] == "10000.00"
+        assert annual["2026-27"]["unclear"] is False
 
 
 @pytest.mark.parametrize(

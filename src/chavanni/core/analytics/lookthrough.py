@@ -70,6 +70,7 @@ from chavanni.core.ledger.quality import (
     unvalued_reason,
 )
 from chavanni.core.rounding import to_paisa
+from chavanni.core.tax.fund_class import company_share_answer
 
 CENT = Decimal("0.01")
 TENTH = Decimal("0.1")
@@ -455,9 +456,22 @@ def _lookthrough_isin(ledger: Ledger, isin: str | None) -> str | None:
     return cache.get(valid, valid)
 
 
-def _is_company_share(h: HoldingSummary) -> bool:
+def _is_marked_etf_or_fund(ledger: Ledger | None, h: HoldingSummary) -> bool:
+    """True when an equity holding is explicitly marked as an ETF or fund (company_share=False)."""
+    if ledger is None or h.kind != "equity":
+        return False
+    inst = ledger.instruments.get(h.instrument_id)
+    return inst is not None and company_share_answer(inst.metadata) is False
+
+
+def _lookthrough_kind(ledger: Ledger | None, h: HoldingSummary) -> str:
+    """Effective kind for look-through: an equity marked ETF/fund is treated as an ETF."""
+    return "etf" if _is_marked_etf_or_fund(ledger, h) else h.kind
+
+
+def _is_company_share(h: HoldingSummary, ledger: Ledger | None = None) -> bool:
     """A direct holding follows the same listed-row rule; no-ISIN direct shares keep the name check."""
-    if h.kind != "equity":
+    if h.kind != "equity" or _is_marked_etf_or_fund(ledger, h):
         return False
     kind = isin_security_kind(h.isin)
     if kind == "share":
@@ -474,15 +488,16 @@ def _is_company_share(h: HoldingSummary) -> bool:
     return True
 
 
-def _in_base(h: HoldingSummary) -> bool:
+def _in_base(h: HoldingSummary, ledger: Ledger | None = None) -> bool:
     """Whether look-through covers this holding. A bond, preference share or warrant that a broker
     lists as a share is not: `BASE_DESCRIPTION` leaves it out like every other bond."""
-    if h.kind not in _BASE_KINDS:
+    lt_kind = _lookthrough_kind(ledger, h)
+    if lt_kind not in _BASE_KINDS:
         return False
     return (
-        h.kind != "equity"
+        lt_kind != "equity"
         or is_fund_isin(h.isin)
-        or _is_company_share(h)
+        or _is_company_share(h, ledger)
         or _direct_non_company_class(h) == "trust units"
     )
 
@@ -572,10 +587,11 @@ def equity_market_cap_eligibility(
     unpriced = 0
     rate_missing = 0
     for h in holdings_list:
-        if h.kind == "equity":
-            if not _is_company_share(h):
+        lt_kind = _lookthrough_kind(ledger, h)
+        if lt_kind == "equity":
+            if not _is_company_share(h, ledger):
                 continue
-        elif h.kind in ("etf", "mutual_fund"):
+        elif lt_kind in ("etf", "mutual_fund"):
             asset_class, _source, _detail = _fund_asset_class(ledger, h)
             if not _fund_opens_lookthrough(asset_class) or asset_class == "other":
                 continue
@@ -669,6 +685,7 @@ def _make_uncovered(
     reason_code: str,
     *,
     asset_class: str,
+    kind: str | None = None,
     detail: str | None = None,
     disclosure_month: str | None = None,
 ) -> UncoveredHolding:
@@ -676,7 +693,7 @@ def _make_uncovered(
         instrument_id=h.instrument_id,
         name=h.name,
         isin=h.isin,
-        kind=h.kind,
+        kind=kind or h.kind,
         asset_class=asset_class,
         value=value,
         reason_code=reason_code,
@@ -693,6 +710,7 @@ def _make_fund(
     source: str,
     value: Decimal | None,
     status: str,
+    kind: str | None = None,
     reason_code: str | None = None,
     reason_detail: str | None = None,
     disclosure_month: str | None = None,
@@ -711,7 +729,7 @@ def _make_fund(
         instrument_id=h.instrument_id,
         name=h.name,
         isin=h.isin,
-        kind=h.kind,
+        kind=kind or h.kind,
         asset_class=asset_class,
         asset_class_source=source,
         market_value=value,
@@ -794,6 +812,7 @@ def _analyze_base(
         disclosure_source: str | None = None,
     ) -> None:
         nonlocal uncovered_value
+        lt_kind = _lookthrough_kind(ledger, h)
         funds.append(
             _make_fund(
                 h,
@@ -801,6 +820,7 @@ def _analyze_base(
                 source=source,
                 value=value,
                 status="uncovered",
+                kind=lt_kind,
                 reason_code=code,
                 reason_detail=detail,
                 disclosure_month=disclosure_month,
@@ -817,15 +837,17 @@ def _analyze_base(
                 value,
                 code,
                 asset_class=asset_class,
+                kind=lt_kind,
                 detail=detail,
                 disclosure_month=disclosure_month,
             )
         )
 
     for h in holdings_list:
-        if not _in_base(h):
+        if not _in_base(h, ledger):
             continue
         base_count += 1
+        lt_kind = _lookthrough_kind(ledger, h)
         if h.market_value is None:
             why = unvalued_reason(ledger, h)
             unpriced_reason = why.code
@@ -834,7 +856,7 @@ def _analyze_base(
                 "It is not counted in the base total."
             )
             unvalued[h.instrument_id] = replace(why, detail=unpriced_detail)
-            if h.kind in ("etf", "mutual_fund"):
+            if lt_kind in ("etf", "mutual_fund"):
                 asset_class, source, _detail = _fund_asset_class(ledger, h)
                 funds.append(
                     _make_fund(
@@ -843,19 +865,21 @@ def _analyze_base(
                         source=source,
                         value=None,
                         status="uncovered",
+                        kind=lt_kind,
                         reason_code=unpriced_reason,
                         covered_value=None,
                         uncovered_value=None,
                     )
                 )
             else:
-                asset_class = "company" if _is_company_share(h) else _direct_non_company_class(h)
+                asset_class = "company" if _is_company_share(h, ledger) else _direct_non_company_class(h)
             uncovered.append(
                 _make_uncovered(
                     h,
                     None,
                     unpriced_reason,
                     asset_class=asset_class,
+                    kind=lt_kind,
                     detail=unpriced_detail,
                 )
             )
@@ -873,8 +897,8 @@ def _analyze_base(
         ):
             stale_reasons.append(make_reason(PRICE_STALE, count=1, value=value))
 
-        if h.kind == "equity":
-            if _is_company_share(h):
+        if lt_kind == "equity":
+            if _is_company_share(h, ledger):
                 covered_value += value
                 raw_isin = h.isin.strip().upper() if h.isin and h.isin.strip() else None
                 valid_isin = _lookthrough_isin(ledger, h.isin)
@@ -1166,6 +1190,7 @@ def _analyze_base(
                     uncovered_fund_value,
                     PARTIAL_DISCLOSURE,
                     asset_class=asset_class,
+                    kind=lt_kind,
                     detail=reason_detail,
                     disclosure_month=month,
                 )
@@ -1177,6 +1202,7 @@ def _analyze_base(
                 source=source,
                 value=value,
                 status=status,
+                kind=lt_kind,
                 reason_code=reason_code,
                 reason_detail=reason_detail,
                 disclosure_month=month,

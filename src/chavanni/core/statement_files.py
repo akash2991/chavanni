@@ -54,8 +54,14 @@ def store_statement(
     fd, tmp_name = tempfile.mkstemp(prefix=f".{file_sha[:12]}-", dir=str(dest.parent))
     tmp_path = Path(tmp_name)
     try:
-        os.chmod(fd, PRIVATE_FILE_MODE)
-        with os.fdopen(fd, "wb") as handle:
+        try:
+            if os.chmod in os.supports_fd:
+                os.chmod(fd, PRIVATE_FILE_MODE)
+            handle = os.fdopen(fd, "wb")
+        except BaseException:
+            os.close(fd)
+            raise
+        with handle:
             handle.write(raw_bytes)
             handle.flush()
             os.fsync(handle.fileno())

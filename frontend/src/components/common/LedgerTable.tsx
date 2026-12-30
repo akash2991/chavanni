@@ -26,6 +26,7 @@ export interface LedgerTableProps<T> {
   getRowId?: (row: T) => string | number;
   selectedRowId?: string | number | null;
   compact?: boolean;
+  tableClassName?: string;
   defaultFilter?: string;
   /** Optional expanded content under a row (controlled by the caller). */
   isRowExpanded?: (row: T) => boolean;
@@ -49,6 +50,7 @@ export function LedgerTable<T>({
   getRowId,
   selectedRowId,
   compact = false,
+  tableClassName = "",
   defaultFilter = "",
   isRowExpanded,
   renderExpandedRow,
@@ -137,7 +139,7 @@ export function LedgerTable<T>({
 
       {renderCards && <div className="md:hidden">{renderCards(visibleRows.slice(0, rowLimit), table)}</div>}
       <Card className={`${renderCards ? "hidden md:block" : ""} overflow-x-auto`} tabIndex={0} aria-label="Scrollable table">
-        <table className={`cv-ledger-table ${compact ? "cv-ledger-table-compact" : ""}`}>
+        <table className={`cv-ledger-table ${compact ? "cv-ledger-table-compact" : ""} ${tableClassName}`}>
           <thead>
             {table.getHeaderGroups().map((hg) => (
               <tr key={hg.id}>

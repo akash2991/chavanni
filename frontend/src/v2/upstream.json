@@ -1,5 +1,5 @@
 {
-  "pulled": "0498fa26007075822e26ec8402502c71510d80b6",
+  "pulled": "9e9c953c097de015e6b866dcfa39a3cd6d62c037",
   "reviewed": "9720c6057b894e17012f4ad0c60ab037cef554ba",
   "stands_for": {
     "v2/pages/HoldingsV2.tsx": [
@@ -57,6 +57,74 @@
     "5c14945f86231dd021a4809cc77788b8dec3ee29": {
       "decision": "not_needed",
       "reason": "Skipped by the user: our Summary has no Asset Mix ring."
+    },
+    "170c590b03b94267fc7e08f670cc1655840feb5d": {
+      "decision": "carried",
+      "reason": "Our Settings page keeps unsaved edits too."
+    },
+    "22fe55b8316887fb71c1d382b441dd5336b920e7": {
+      "decision": "carried",
+      "reason": "Our Settings page has the same comment; the rest is the changelog."
+    },
+    "4d0ffcf55e758df88a8f0f3cd39d2dcd3b52364b": {
+      "decision": "carried",
+      "reason": "Holdings and an open holding can delete and edit several transactions at once, with Undo."
+    },
+    "a5ee5376cc9dddb00a0186242485103363396933": {
+      "decision": "carried",
+      "reason": "The mark beside a type on our Summary says when a cost is unknown or a deposit is only a balance."
+    },
+    "9efa12d70218d360cb859c07362f9621536cea1d": {
+      "decision": "waiting",
+      "reason": "Upstream writes what a type leaves out of its gain under the name, and \"Costed holdings only\" beside the gain. Ours says so only behind the mark."
+    },
+    "0b42009ceba66bab9a9397b2fda0941ae2db48c9": {
+      "decision": "not_needed",
+      "reason": "Our Quality has no line naming the person; the picker at the top does."
+    },
+    "7fad1f58575fa543e15373f68126a0e809ca79d8": {
+      "decision": "waiting",
+      "reason": "Upstream's cashflow chart can show financial years, and the net. Ours shows months over any period; the reasons an amount is left out are carried."
+    },
+    "14586069a6e286a65749c850a1c8fe98498a1a1a": {
+      "decision": "carried",
+      "reason": "Import can be told that a file is from Interactive Brokers."
+    },
+    "171afc8a502be0bc83f4cb4c014eda4a66c6187a": {
+      "decision": "waiting",
+      "reason": "Part of the cashflow chart by financial year."
+    },
+    "21d64cd4e8953f318343f3de868124e4ecdadbc9": {
+      "decision": "carried",
+      "reason": "NPS shows only on Positions, and a refused delete moves to its warning."
+    },
+    "2a62227ea53572ec0408be04d09d764ecd0af8f3": {
+      "decision": "waiting",
+      "reason": "Part of the cashflow chart by financial year."
+    },
+    "7eb45126876e1e0898f9ad94633254a56907d50d": {
+      "decision": "carried",
+      "reason": "Theme menu, NPS table and sector chart are carried. Our holdings tables have their own columns, which already fit a laptop."
+    },
+    "7e6fe4790ebd7c473ee467de008eeb10814f7e64": {
+      "decision": "carried",
+      "reason": "Our NPS table is upstream's."
+    },
+    "ede19d6d725852ddbae5ebb32cd65e386d767fff": {
+      "decision": "carried",
+      "reason": "Our Settings page keeps the Primary role when a person is renamed."
+    },
+    "c2d7cb9bee0ac112c6139a9146d12ccab5c2550d": {
+      "decision": "carried",
+      "reason": "Our app keeps the chosen person on a refresh."
+    },
+    "30fe29401e9e253d8318edb20d200dc35c3ec90a": {
+      "decision": "carried",
+      "reason": "Our app keeps the open holding with that person."
+    },
+    "93206d85d78a294788b77232b34c8949dddfd77e": {
+      "decision": "carried",
+      "reason": "The form for a cost and date offers what the giver paid."
     }
   },
   "changed": {

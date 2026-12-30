@@ -1285,6 +1285,8 @@ class Ledger:
     bank_money: tuple[BankMoney, ...] = ()
     # What the family borrowed, in rupees on every basis. Only net worth uses it.
     loans: tuple[Loan, ...] = ()
+    # The provisional import must not complete an older file's NPS change.
+    preview_import_file_id: int | None = None
 
     @property
     def listed_events(self) -> list[LedgerEvent]:

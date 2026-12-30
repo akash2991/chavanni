@@ -68,7 +68,7 @@ export interface SettingsPageProps {
   onPauseMcpToken?: (id: number) => Promise<void>;
   onResumeMcpToken?: (id: number) => Promise<void>;
   onRevokeMcpToken: (id: number) => Promise<void>;
-  onUpsertPan: (pan: string, label: string, isPrimary: boolean) => Promise<void>;
+  onUpsertPan: (pan: string, label: string, isPrimary: boolean | null) => Promise<void>;
   onReassignAccountPan: (accountId: number, ownerPan: string) => Promise<void>;
   onSetAccountLink: (
     accountId: number,
@@ -174,7 +174,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [confirmSecretName, setConfirmSecretName] = useState<string | null>(null);
 
   // Family PAN form
-  const [panForm, setPanForm] = useState({ pan: "", label: newPanLabel, isPrimary: false });
+  const [panForm, setPanForm] = useState<{ pan: string; label: string; isPrimary: boolean | null }>({
+    pan: "",
+    label: newPanLabel,
+    isPrimary: null,
+  });
   const [acctPanDraft, setAcctPanDraft] = useState<Record<number, string>>({});
 
   // Security / Secret form
@@ -182,7 +186,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [secretName, setSecretName] = useState("cas_password_primary");
   const [secretVal, setSecretVal] = useState("");
 
-  // System preferences & scheduler draft
+  // System preferences & schedules: only the edits not saved yet, so a refresh can't undo them.
   const [prefDraft, setPrefDraft] = useState<Record<string, string>>({});
   const [cronDraft, setCronDraft] = useState<Record<string, string>>({});
   const [schedBusyJob, setSchedBusyJob] = useState<string | null>(null);
@@ -208,15 +212,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   }, [subTab]);
 
   useEffect(() => {
-    if (summary?.preferences) {
-      setPrefDraft(summary.preferences);
-    }
-    if (summary?.scheduled_jobs) {
-      const nextCron: Record<string, string> = {};
-      for (const j of summary.scheduled_jobs) {
-        nextCron[j.job_name] = j.cron;
-      }
-      setCronDraft(nextCron);
+    // A restore or a switch to sample data clears the settings, so edits to the old ones go too.
+    if (!summary) {
+      setPrefDraft({});
+      setCronDraft({});
     }
   }, [summary]);
 

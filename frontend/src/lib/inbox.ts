@@ -1,5 +1,5 @@
 import type { components } from "../api/schema";
-import { PAN_PATTERN } from "./pan";
+import { accountLabel, PAN_PATTERN } from "./pan";
 
 export type ImportPreviewResponse = components["schemas"]["ImportPreviewResponse"];
 export type ImportFileDto = components["schemas"]["ImportFileDto"];
@@ -157,7 +157,7 @@ function commitMissingPoints(
     if (val) {
       if (!PAN_PATTERN.test(val)) {
         missing.push(
-          `Enter a valid PAN for ${acc.institution} · ${acc.external_id} (for example ABCDE1234F).`
+          `Enter a valid PAN for ${accountLabel(acc.institution, acc.external_id)} (for example ABCDE1234F).`
         );
       }
       continue;
@@ -166,7 +166,7 @@ function commitMissingPoints(
     if (linked && !acc.linked_account_without_pan) continue;
     if (acc.pan_required || acc.linked_account_without_pan) {
       missing.push(
-        acc.pan_required_message || `Choose a PAN for ${acc.institution} · ${acc.external_id}.`
+        acc.pan_required_message || `Choose a PAN for ${accountLabel(acc.institution, acc.external_id)}.`
       );
     }
   }

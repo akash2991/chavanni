@@ -79,6 +79,11 @@ export const CashflowChart: React.FC<{
           {m.label}: {m.note ?? "Some amounts are left out."}
         </p>
       ))}
+      {(data?.notes ?? []).map((note) => (
+        <p key={note} role="note" className="mt-1.5 text-sm text-ink-muted">
+          {note}
+        </p>
+      ))}
     </div>
   );
 };

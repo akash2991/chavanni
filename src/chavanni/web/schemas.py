@@ -14,6 +14,7 @@ from pydantic import (
     model_validator,
 )
 
+from chavanni.core.change_sets import MAX_BULK_CHANGE_ROWS
 from chavanni.core.settings import MCP_TOKEN_MAX_DAYS
 
 SQLITE_INT_MIN = -(1 << 63)
@@ -247,6 +248,10 @@ class AccountDto(BaseModel):
         description="The demat proven by the files for this broker account, or null.",
     )
     proven_link_label: str | None = None
+    is_foreign_broker: bool = Field(
+        default=False,
+        description="True for a broker account of foreign shares, which never settles into an Indian demat.",
+    )
     folio_links: list[AccountFolioLinkDto] = Field(
         default_factory=list,
         description="For a broker account: per mutual fund, the linked fund folio choice (issue #138).",
@@ -587,6 +592,17 @@ class BankInNetWorthDto(BaseModel):
     )
 
 
+class GiftCostSuggestionDto(BaseModel):
+    """What the giver paid and when, to confirm on a transfer in from a family member."""
+
+    amount: str = Field(description="The giver's cost of these units in rupees, without charges.")
+    fees: str = Field(description="The giver's purchase charges for these units in rupees.")
+    acquired_on: str = Field(description="The giver's purchase date (YYYY-MM-DD).")
+    giver_account_label: str
+    giver_pan: str | None
+    transfer_date: str = Field(description="Date the units left the giver's account (YYYY-MM-DD).")
+
+
 class RecentEventDto(BaseModel):
     id: int
     trade_date: str
@@ -690,6 +706,10 @@ class RecentEventDto(BaseModel):
         default=None,
         description="Purchase date entered for an opening balance, transfer in, merger allotment or segregation, if it differs from trade_date.",
     )
+    gift_cost_suggestion: GiftCostSuggestionDto | None = Field(
+        default=None,
+        description="On a TRANSFER_IN with an unknown cost or date, when the family member's own statement shows the same transfer: what the giver paid. A suggestion to confirm, used in no figure.",
+    )
     quality_reasons: list[str] = Field(default_factory=list, description=QUALITY_REASONS_DESC)
     quality_note: str | None = None
     quality: QualityDto
@@ -748,11 +768,37 @@ class MonthlyCashflowDto(BaseModel):
     net: str
     unclear: bool = Field(
         default=False,
-        description="True when unmatched transfers between family members in this month are left out.",
+        description=(
+            "True when unmatched family transfers, missing exchange rates, known-date/unknown-cost "
+            "inflows, or unvalued outflows in this month are left out."
+        ),
     )
     note: str | None = Field(
         default=None,
         description="Plain note shown with an unclear month's cashflows.",
+    )
+
+
+class AnnualCashflowDto(BaseModel):
+    fy: str = Field(description="Indian financial year key (April to March).")
+    label: str = Field(description="Display label for the Indian financial year.")
+    inflow: str
+    outflow: str
+    net: str
+    is_current: bool = Field(
+        default=False,
+        description="True when this row is the current financial year (year to date).",
+    )
+    unclear: bool = Field(
+        default=False,
+        description=(
+            "True when unmatched family transfers, missing exchange rates, known-date/unknown-cost "
+            "inflows, or unvalued outflows in this financial year are left out."
+        ),
+    )
+    note: str | None = Field(
+        default=None,
+        description="Plain note shown with an unclear financial year's cashflows.",
     )
 
 
@@ -1059,6 +1105,14 @@ class OverviewResponse(BaseModel):
     )
     us_cashflow_errors: list[str] = Field(
         default_factory=list, description="What is wrong with the saved deposits, when unknown."
+    )
+    annual_cashflows: list[AnnualCashflowDto] = Field(default_factory=list)
+    cashflow_notes: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Scope-level notes for cashflow items whose financial year cannot be placed "
+            "(unknown purchase dates, summary fixed deposits, or unplaced provident fund balances)."
+        ),
     )
     cost_unknown_count: int = Field(
         default=0,
@@ -2467,6 +2521,43 @@ class GainsResponse(BaseModel):
     estimated_total_tax: str = Field(
         default="0.00",
         description="The three estimated capital-gains tax figures added once, shared with the tax pack.",
+    )
+    carry_forward_stcg: str | None = Field(
+        default="0.00",
+        description=(
+            "Short-term capital loss of the year left after set-off, to carry forward (Schedule CFL). "
+            "Null while any sale is left out."
+        ),
+    )
+    carry_forward_ltcg: str | None = Field(
+        default="0.00",
+        description=(
+            "Long-term capital loss of the year left after set-off, to carry forward (Schedule CFL). "
+            "Null while any sale is left out."
+        ),
+    )
+    carry_forward_speculative: str | None = Field(
+        default="0.00",
+        description=(
+            "Net same-day speculative loss of the year left to carry forward (Schedule CFL). "
+            "Null while any sale is left out."
+        ),
+    )
+    carry_forward_unknown: bool = Field(
+        default=False,
+        description="True while any sale of the year has no known figure and could change carry-forward losses.",
+    )
+    carry_forward_capital_years: int = Field(
+        default=8,
+        description="Maximum number of years unused short-term or long-term capital losses can be carried forward.",
+    )
+    carry_forward_speculative_years: int = Field(
+        default=4,
+        description="Maximum number of years an unused speculation loss can be carried forward.",
+    )
+    carry_forward_note: str = Field(
+        default="",
+        description="Plain-language basis and Not verified note for carry-forward losses.",
     )
     tax_pack_complete: bool = Field(
         default=True,
@@ -4527,7 +4618,10 @@ class SecretSetRequest(BaseModel):
 class PanUpsertRequest(BaseModel):
     pan: str
     label: str
-    is_primary: bool = False
+    is_primary: bool | None = Field(
+        default=None,
+        description="Leave out to keep an existing PAN's role; a new PAN is then a member.",
+    )
 
 
 class PanRenameRequest(BaseModel):
@@ -4826,6 +4920,72 @@ class BulkDeleteEventsRequest(BaseModel):
 class BulkDeleteEventsResponse(BaseModel):
     reversed_events: int
     message: str | None = None
+
+
+class BulkEditChangesDto(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_type: str | None = None
+    fees: str | None = None
+    cost_known: StrictBool | None = None
+    acquired_on: str | None = None
+    linked_vest_key: str | None = None
+    grant_number: str | None = None
+    dividend_tax_country: str | None = None
+
+
+class BulkEditExpectedDto(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_type: str
+    trade_date: str
+    quantity: str
+    price: str
+    amount: str
+    fees: str
+    cost_known: StrictBool | None = None
+    acquired_on: str | None = None
+    linked_vest_key: str | None = None
+    grant_number: str | None = None
+    dividend_tax_country: str | None = None
+
+
+class BulkEditEventsPreviewRequest(BaseModel):
+    event_ids: list[SqliteId] = Field(min_length=1, max_length=MAX_BULK_CHANGE_ROWS)
+    changes: BulkEditChangesDto
+    excluded_event_ids: list[SqliteId] = Field(default_factory=list, max_length=MAX_BULK_CHANGE_ROWS)
+
+
+class BulkEditEventsPreviewResponse(BaseModel):
+    preview: ReviewChangeSetPreviewDto
+    expected_snapshots: dict[str, BulkEditExpectedDto]
+
+
+class BulkEditEventsRequest(BaseModel):
+    event_ids: list[SqliteId] = Field(min_length=1, max_length=MAX_BULK_CHANGE_ROWS)
+    changes: BulkEditChangesDto
+    expected_snapshots: dict[str, BulkEditExpectedDto]
+    excluded_event_ids: list[SqliteId] = Field(default_factory=list, max_length=MAX_BULK_CHANGE_ROWS)
+    confirm_shortfall: StrictBool = False
+    shortfalls_signature: str | None = None
+    save_key: str | None = None
+
+
+class BulkEditEventsResponse(BaseModel):
+    edited_events: int
+    unchanged_events: int = 0
+    skipped_events: int = 0
+    undo_token: str | None = None
+    message: str
+
+
+class BulkEditUndoRequest(BaseModel):
+    undo_token: str = Field(min_length=1, max_length=128)
+
+
+class BulkEditUndoResponse(BaseModel):
+    restored_edits: int
+    message: str
 
 
 class RemoveInstrumentRequest(BaseModel):

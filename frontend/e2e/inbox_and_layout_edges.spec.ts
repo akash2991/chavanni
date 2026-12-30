@@ -1,4 +1,5 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { THEMES } from "../src/theme/themes";
 import {
   disposeServer,
   expect,
@@ -54,6 +55,11 @@ test("at 390px every holding gain stays inside its card", async ({ page }) => {
     });
     expect(result.offenders, JSON.stringify(result)).toEqual([]);
   }
+  const npsHidden = await page
+    .getByRole("region", { name: "NPS holdings" })
+    .locator("table")
+    .evaluate((el) => el.parentElement!.scrollWidth - el.parentElement!.clientWidth);
+  expect(npsHidden).toBeLessThanOrEqual(1);
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth
   );
@@ -371,4 +377,77 @@ test("closing unchanged matching keeps Commit, and good files commit beside an u
   await expect(page.getByText(/Committed 1 file/)).toBeVisible();
   await expect(page.getByText(/Could not read: n1-unreadable\.csv/)).toBeVisible();
   await page.unroute("**/api/imports/preview");
+});
+
+test("on a phone the sign-in theme menu stays on screen, with light and dark in reach", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(server.url);
+  await page.getByRole("button", { name: /^Theme:/ }).click();
+  const popup = page.getByRole("dialog", { name: "Theme" });
+  await expect(popup).toBeVisible();
+  // The popover is placed a frame after it mounts.
+  await expect
+    .poll(async () => {
+      const box = await popup.boundingBox();
+      return box !== null && box.y >= 0 && box.y + box.height <= 844;
+    })
+    .toBe(true);
+  await expect(popup.getByText("System", { exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(popup.getByText("Dark", { exact: true })).toBeInViewport({ ratio: 1 });
+});
+
+test("at 390px the sector chart's percentages don't run into each other", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openApp(page, "/#overlap");
+  const chart = page.getByRole("img", { name: /company sector exposure/ });
+  const ticks = chart.locator("svg text").filter({ hasText: /^\d+%$/ });
+  await expect(ticks.first()).toBeAttached();
+  const labels = await ticks.evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const r = node.getBoundingClientRect();
+      return { text: node.textContent, left: r.left, right: r.right };
+    })
+  );
+  expect(labels.length).toBeGreaterThan(2);
+  const touching = labels.filter((a, i) => {
+    const next = labels[i + 1];
+    return next && next.left - a.right < 4;
+  });
+  expect(touching, JSON.stringify(labels)).toEqual([]);
+});
+
+test("on a laptop Holdings and NPS show every column without scrolling, in every theme", async ({ page }) => {
+  test.setTimeout(120_000);
+  const hidden = (table: Locator) =>
+    table.evaluate((el) => {
+      const box = el.parentElement!;
+      return box.scrollWidth - box.clientWidth;
+    });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openApp(page, "/holdings");
+  const holdings = page.locator("table").filter({ hasText: "Avg cost" });
+  const nps = page.getByRole("region", { name: "NPS holdings" });
+  const npsTable = nps.locator("table");
+  await expect(holdings).toBeVisible();
+  await expect(npsTable).toBeVisible();
+  for (const theme of THEMES) {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.getByRole("button", { name: /^Theme:/ }).click();
+    await page.getByRole("radio", { name: theme.name, exact: true }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-look", theme.id);
+    await page.keyboard.press("Escape");
+    await expect.poll(() => hidden(holdings), { message: `${theme.name} Holdings at 1280` }).toBeLessThanOrEqual(1);
+    await expect.poll(() => hidden(npsTable), { message: `${theme.name} NPS at 1280` }).toBeLessThanOrEqual(1);
+    // The details panel sits beside the page from here on, so NPS has about half the width.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await holdings.locator("tbody tr").first().click();
+    const panel = page.getByRole("complementary").filter({ hasText: "Record transaction for this holding" });
+    await expect(panel).toBeVisible();
+    await expect.poll(() => hidden(npsTable), { message: `${theme.name} NPS beside the panel` }).toBeLessThanOrEqual(1);
+    await expect(npsTable.getByText(/^Gain/).filter({ visible: true }).first()).toBeVisible();
+    await expect(npsTable.getByText(/^XIRR/).filter({ visible: true }).first()).toBeVisible();
+    await expect(npsTable.getByText(/\d{4}-\d{2}-\d{2}/).filter({ visible: true }).first()).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+  }
 });

@@ -624,6 +624,8 @@ def xirr(cashflows: list[tuple[date, Decimal]]) -> XirrResult:
                 simple_pct = ((returned - invested) / invested * HUNDRED).quantize(Decimal("0.1"))
                 if not simple_pct.is_finite():
                     raise ValueError("non-finite XIRR")
+                if simple_pct.is_zero():
+                    simple_pct = Decimal("0.0")
         except (DecimalException, OverflowError, ValueError):
             return XirrResult(
                 rate_pct=None,
@@ -714,10 +716,9 @@ def xirr(cashflows: list[tuple[date, Decimal]]) -> XirrResult:
     # Prefer the root closest to 12%
     best = min(roots, key=lambda r: abs(r - 0.12))
     pct = Decimal(str(round(best * 100.0, 1)))
-    if proven_total is not None and pct.is_zero():
-        # Float bisection can end on either side of zero. The exact total says which side the
-        # root is on, so a gain or a round trip never shows as -0.0%.
-        pct = pct.copy_sign(Decimal(-1 if proven_total < 0 else 1))
+    if pct.is_zero():
+        # Float bisection or rounding near zero can produce -0.0; never emit -0.0%.
+        pct = Decimal("0.0")
     return XirrResult(
         rate_pct=pct,
         annualised=True,
@@ -1475,10 +1476,9 @@ def own_moves_with_uncounted_money(ledger: Ledger, cutoff: date) -> frozenset[in
     units, _sources = _units_with_counted_money(ledger, cutoff)
     quantities = {ev.id: abs(ev.quantity) for ev in ledger.events}
     return frozenset(
-        eid
+        mv.in_event_id
         for mv in moves
         if units[mv.out_event_id] < quantities.get(mv.out_event_id, ZERO)
-        for eid in (mv.out_event_id, mv.in_event_id)
     )
 
 

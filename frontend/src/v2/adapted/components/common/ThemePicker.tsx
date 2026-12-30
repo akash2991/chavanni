@@ -170,7 +170,8 @@ export function ThemeMenu({
       side={side}
       align="end"
       // Scrolls on a short screen; otherwise a message inside makes it too tall and it jumps aside.
-      className="w-88! max-h-[calc(100dvh-var(--spacing-header)-1rem)] overflow-y-auto"
+      // The sign-in screen has the button near the bottom, so it can open upwards with less room.
+      className="w-88! max-h-[min(calc(100dvh-var(--spacing-header)-1rem),var(--available-height))] overflow-y-auto"
       trigger={
         <Button
           variant={variant}

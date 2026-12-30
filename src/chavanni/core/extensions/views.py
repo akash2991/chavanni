@@ -25,6 +25,7 @@ from chavanni.core.ledger.engine import (
 from chavanni.core.ledger.models import is_government_bond_saved_as_share
 from chavanni.core.log_redaction import mask_pans_in_text, redact_prans, redact_text
 from chavanni.core.nps import nps_details_for_instrument
+from chavanni.core.tax.fund_class import company_share_answer
 
 ZERO = Decimal("0")
 SAMPLE_FIXTURE_DATE = date(2026, 6, 15)
@@ -88,7 +89,11 @@ def classify_holding_asset_class(ledger: Ledger, holding: HoldingSummary) -> tup
     if is_government_bond_saved_as_share(kind, holding.isin):
         return ("debt", "isin")
     if kind == "equity":
-        return ("equity", "kind")
+        inst = ledger.instruments.get(holding.instrument_id)
+        if inst is not None and company_share_answer(inst.metadata) is False:
+            kind = "etf"
+        else:
+            return ("equity", "kind")
     if kind == "sgb":
         return ("gold", "kind")
     if kind in ("fixed_deposit", "epf", "ppf"):

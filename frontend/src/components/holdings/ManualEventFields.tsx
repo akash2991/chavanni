@@ -14,7 +14,7 @@ import {
   manualFieldPlan,
   showsInstrumentIdentifiers,
 } from "../../lib/manualEntry";
-import { panOptionLabel } from "../../lib/pan";
+import { accountLabel, panOptionLabel } from "../../lib/pan";
 import { EMPLOYER_VALUE_HELP, EMPLOYER_VALUE_LABEL } from "../../lib/tax";
 import { ASSET_TYPES, assetType, type AssetType } from "../../v2/lib/assetTypes";
 import { TdsField } from "../../v2/components/TdsField";
@@ -364,7 +364,7 @@ export const ManualEventFields: React.FC<{
               <option value="">Account by name, or a new one</option>
               {choices.map((a) => (
                 <option key={a.id} value={String(a.id)}>
-                  {a.institution} · {a.external_id}
+                  {accountLabel(a.institution, a.external_id)}
                 </option>
               ))}
             </NativeSelect>

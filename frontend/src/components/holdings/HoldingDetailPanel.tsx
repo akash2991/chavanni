@@ -12,7 +12,7 @@ import { HoldingDetailDangerZone } from "./HoldingDetailDangerZone";
 import { HoldingDetailLots } from "./HoldingDetailLots";
 import { HoldingDetailPriceChart } from "./HoldingDetailPriceChart";
 import { HoldingDetailSummary } from "./HoldingDetailSummary";
-import { HoldingDetailTransactions } from "./HoldingDetailTransactions";
+import { HoldingDetailTransactions, type DeleteShortfallState } from "./HoldingDetailTransactions";
 import { instrumentKindLabel } from "../../lib/labels";
 import { duplicateDisabledReason } from "../../lib/duplicateEvent";
 import { holdingFixIn, needsCostOrDate, type HoldingFix } from "../../lib/holdingsPanel";
@@ -39,6 +39,8 @@ export interface HoldingDetailPanelProps {
   onCorporateActionsChanged: () => Promise<void>;
   onEditEvent: (eventId: number, payload: EventEditPayload) => Promise<void>;
   onDeleteEvent: (eventId: number, confirmShortfall?: boolean) => Promise<void>;
+  onBulkDeleteEvents: (eventIds: number[], confirmShortfall?: boolean) => Promise<void>;
+  onEventsChanged: () => Promise<void>;
   onRemoveInstrument: (instrumentId: number, ignoreFutureImports: boolean) => Promise<void>;
   /** Reload every figure after the fund's tax class is saved or removed. */
   onTaxClassChanged: () => Promise<void>;
@@ -98,6 +100,8 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
   onCorporateActionsChanged,
   onEditEvent,
   onDeleteEvent,
+  onBulkDeleteEvents,
+  onEventsChanged,
   onRemoveInstrument,
   onTaxClassChanged,
   openBonusCreditDate = null,
@@ -144,11 +148,7 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
     message: string;
     eventId: number;
   } | null>(null);
-  const [deleteShortfall, setDeleteShortfall] = useState<{
-    shortfalls: Shortfall[];
-    message: string;
-    eventId: number;
-  } | null>(null);
+  const [deleteShortfall, setDeleteShortfall] = useState<DeleteShortfallState | null>(null);
   const [panelBonusCreditDate, setPanelBonusCreditDate] = useState<string | null>(null);
   const taxClassRef = useRef<HTMLDivElement | null>(null);
   const fmvRef = useRef<HTMLDivElement | null>(null);
@@ -416,6 +416,7 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
                   key={ev.id}
                   event={ev}
                   busy={mutBusy}
+                  privacy={privacy}
                   onCancel={() => {
                     setMutErr(null);
                     setCostEntryEvId(null);
@@ -453,6 +454,8 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
             setCostEntryEvId={setCostEntryEvId}
             onEditEvent={onEditEvent}
             onDeleteEvent={onDeleteEvent}
+            onBulkDeleteEvents={onBulkDeleteEvents}
+            onEventsChanged={onEventsChanged}
             duplicateReason={(ev) => duplicateDisabledReason(ev, detail.holding, accounts)}
             onDuplicateEvent={(ev) => onDuplicateEvent(detail.holding, ev)}
           />

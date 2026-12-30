@@ -40,6 +40,7 @@ class CashflowsResponse(BaseModel):
     net: str | None = Field(description="In less out over the period. None when nothing ever moved.")
     us_cashflow_basis: str | None = Field(description="As in `/api/overview`.")
     us_cashflow_errors: list[str]
+    notes: list[str] = Field(description="As `cashflow_notes` in `/api/overview`.")
 
 
 class PriceHistoryResponse(BaseModel):
@@ -71,7 +72,8 @@ def get_cashflows(
         ledger,
         key_fn(),
         lambda: monthly_cashflows(
-            ledger, conn, pan=pan, bucket=bucket, start=days.start, today=days.end
+            ledger, conn, pan=pan, bucket=bucket, start=days.start, today=days.end,
+            cash_balances=ledger_cache.replay(ledger).cash_balances,
         ),
         key_check=key_fn,
     )
@@ -81,6 +83,7 @@ def get_cashflows(
         net=flows.net if flows.data_from else None,
         us_cashflow_basis=flows.us_basis,
         us_cashflow_errors=flows.us_errors,
+        notes=flows.notes,
     )
 
 

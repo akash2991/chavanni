@@ -1,4 +1,4 @@
-import React, { Suspense, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { HoldingsEventsTab } from "../../components/holdings/HoldingsEventsTab";
 import { HoldingsLotsTab } from "../../components/holdings/HoldingsLotsTab";
 import type { PosFilter } from "../../components/holdings/HoldingsPositionsTab";
@@ -6,7 +6,13 @@ import { useAllEvents } from "../../hooks/useAllEvents";
 import { useHoldingsEvents } from "../../hooks/useHoldingsEvents";
 import { ShortfallNotice } from "../../components/common/ShortfallNotice";
 import NpsPanel from "../adapted/components/nps/NpsPanel";
-import { Callout, Tabs } from "../../components/ui";
+import { Button, Callout, Tabs } from "../../components/ui";
+import { ApiError, apiJson } from "../../lib/api";
+import {
+  bulkDeleteSuccessMessage,
+  selectionDeleteExpansion,
+  singleDeleteSuccessMessage,
+} from "../../lib/eventSelection";
 import type { HoldingsPageProps } from "../../pages/HoldingsPage";
 import { Positions } from "../components/Positions";
 import { ALL_FUNDS } from "../components/holdingFigures";
@@ -100,7 +106,38 @@ export const HoldingsV2: React.FC<Props> = ({
     setActionMsg,
     setSelectedEventIds,
     setConfirmBulkDelete,
+    bulkUndo,
+    setBulkUndo,
   } = ev;
+
+  // The notice sits above the table, so a refused delete further down would seem to do nothing.
+  const shortfallRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!deleteShortfall) return;
+    shortfallRef.current?.scrollIntoView?.({ block: "center" });
+    shortfallRef.current?.focus({ preventScroll: true });
+  }, [deleteShortfall]);
+
+  const undoBulkEdit = async () => {
+    if (!bulkUndo) return;
+    setActionBusy(true);
+    setActionErr(null);
+    try {
+      const res = await apiJson<components["schemas"]["BulkEditUndoResponse"]>("/api/events/bulk-edit/undo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ undo_token: bulkUndo.token }),
+      });
+      setBulkUndo(null);
+      setActionMsg(res.message);
+      await onDataChanged();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) setBulkUndo(null);
+      setActionErr(err instanceof Error ? err.message : "Could not undo bulk edit");
+    } finally {
+      setActionBusy(false);
+    }
+  };
 
   // Most people have no NPS, so the block comes first only for those who do.
   const npsFirst = bucket === "nps" || holdings.some((h) => h.kind === "nps");
@@ -128,11 +165,22 @@ export const HoldingsV2: React.FC<Props> = ({
           <Callout tone="success">{notice}</Callout>
         </div>
       )}
-      {npsFirst && npsPanel}
+      {npsFirst && subTab === "positions" && npsPanel}
 
       {actionMsg && (
         <div role="status">
-          <Callout tone="success">{actionMsg}</Callout>
+          <Callout
+            tone="success"
+            action={
+              bulkUndo && (
+                <Button size="sm" disabled={actionBusy} onClick={undoBulkEdit}>
+                  Undo
+                </Button>
+              )
+            }
+          >
+            {actionMsg}
+          </Callout>
         </div>
       )}
       {actionErr && (
@@ -140,6 +188,7 @@ export const HoldingsV2: React.FC<Props> = ({
       )}
       {deleteShortfall && (
         <ShortfallNotice
+          ref={shortfallRef}
           shortfalls={deleteShortfall.shortfalls}
           message={deleteShortfall.message}
           busy={actionBusy}
@@ -147,21 +196,27 @@ export const HoldingsV2: React.FC<Props> = ({
           onConfirm={async () => {
             setActionBusy(true);
             setActionErr(null);
+            setBulkUndo(null);
             try {
               if (deleteShortfall.eventId !== undefined) {
-                await onDeleteEvent(deleteShortfall.eventId, true);
+                const targetId = deleteShortfall.eventId;
+                const targetEv = events.find((e) => e.id === targetId);
+                await onDeleteEvent(targetId, true);
                 setSelectedEventIds((prev) => {
                   const next = new Set(prev);
-                  next.delete(deleteShortfall.eventId as number);
+                  next.delete(targetId);
                   return next;
                 });
-                setActionMsg(`Deleted transaction #${deleteShortfall.eventId}.`);
+                setActionMsg(
+                  targetEv ? singleDeleteSuccessMessage(targetEv) : `Deleted transaction #${targetId}.`
+                );
               } else {
                 const ids = deleteShortfall.eventIds ?? [];
+                const expansion = selectionDeleteExpansion(events, new Set(ids));
                 await onBulkDeleteEvents(ids, true);
                 setSelectedEventIds(new Set());
                 setConfirmBulkDelete(false);
-                setActionMsg(`Deleted ${ids.length} selected transaction(s).`);
+                setActionMsg(bulkDeleteSuccessMessage(ids.length, expansion));
               }
               setDeleteShortfall(null);
             } catch (err) {
@@ -229,10 +284,12 @@ export const HoldingsV2: React.FC<Props> = ({
           loaded={events.length}
           total={eventTotal}
           loadError={eventsError}
+          privacy={privacy}
           onRetryLoad={retryEvents}
           onEditEvent={onEditEvent}
           onSelectInstrument={onSelectInstrument}
           onBulkDeleteEvents={onBulkDeleteEvents}
+          onDataChanged={onDataChanged}
         />
       )}
     </div>
