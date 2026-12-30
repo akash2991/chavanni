@@ -67,6 +67,32 @@ describe("US holdings on the new Summary", () => {
     expect(screen.getByText("Total").closest("[role=row]")?.textContent).toContain("$1,500.00");
   });
 
+  it("says in words what a type's gain leaves out, and only there", () => {
+    const [us] = data.investment_rows;
+    const other = { ...us, label: "Gold", native_currency: null, cost_unknown_count: 0 };
+    const deposits = {
+      ...other, label: "Fixed deposits", cost_unknown_count: 1, cost_unknown_value: "250000",
+      quality: { ...us.quality, reasons: [{ code: "fd_snapshot_only" }] },
+    };
+    const rows = [{ ...us, cost_unknown_count: 2, cost_unknown_value: "900000" }, other, deposits];
+    const show = (privacy: boolean, view?: CurrencyView) => {
+      const { container, unmount } = render(
+        <CurrencyContext.Provider value={view ?? { choice: "original", usdRate: null }}>
+          <AssetTypes
+            data={{ ...data, investment_rows: rows } as typeof data}
+            breakdown={breakdown} privacy={privacy} onNavigate={vi.fn()} onSelectBucket={vi.fn()}
+          />
+        </CurrencyContext.Provider>
+      );
+      const said = container.textContent?.match(/Leaves out .*?(cost|balance)/g);
+      unmount();
+      return said;
+    };
+    expect(show(false)).toEqual(["Leaves out ₹9.00 L with unknown cost", "Leaves out ₹2.50 L of FD snapshot balance"]);
+    expect(show(false, IN_DOLLARS)?.[0]).toBe("Leaves out $10.0K with unknown cost");
+    expect(show(true)?.[0]).not.toMatch(/\d/);
+  });
+
   it("shows a listed holding in dollars", () => {
     const { container } = render(
       <HoldingList
@@ -94,6 +120,7 @@ describe("US holdings on the new Summary", () => {
           data: { range: YEAR, months: [], net: null, us_cashflow_basis: basis, us_cashflow_errors: errors, notes: [] },
           failed: null, retry: vi.fn(), loading: false, period: "1Y", setPeriod: vi.fn(),
         }}
+        overview={data}
         privacy={false}
         themeKey="t"
       />

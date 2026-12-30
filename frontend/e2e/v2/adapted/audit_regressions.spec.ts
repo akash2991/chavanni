@@ -11,7 +11,7 @@ import {
   type AppServer,
 } from "../fixtures";
 import { ONE_PAN } from "../../testData";
-import { choose } from "../uiChecks";
+import { choose, expectInside } from "../uiChecks";
 
 /** IST calendar date this many days ago; dates are worked out so no year label is written here. */
 function istDaysAgo(days: number): string {
@@ -310,14 +310,14 @@ test("the corporate-action proposer adds one bonus to the Inbox, and approve and
     `${BONUS_SHARE.account},${ONE_PAN.pan},equity,${BONUS_SHARE.isin},${BONUS_SHARE.ticker},${BONUS_SHARE.name},BUY,${istDaysAgo(60)},${BONUS_SHARE.units},900.00,9000.00,0`,
   ]);
   const holdingRow = () => page.getByRole("row").filter({ hasText: BONUS_SHARE.name }).first();
-  const expectUnits = async (units: string) => {
+  const expectUnits = async (units: number) => {
     await goTab(page, "Holdings");
-    await expect(await cellUnder(holdingRow(), "Units")).toContainText(units);
+    await expectInside(holdingRow(), { units });
   };
 
   await openSignedIn(server, page, "/#holdings");
   await holdingRow().waitFor();
-  await expectUnits("10.00");
+  await expectUnits(10);
 
   // The fixtures already switch every scheduled job off; say so explicitly for this feed.
   const off = await page.request.patch(`${server.url}/api/settings/preferences`, {
@@ -357,7 +357,7 @@ test("the corporate-action proposer adds one bonus to the Inbox, and approve and
   await expect(approve).toBeEnabled();
   await approve.click();
   await expect(page.getByRole("status").filter({ hasText: /Approved/ })).toBeVisible();
-  await expectUnits("20.00");
+  await expectUnits(20);
 
   await goTab(page, "Inbox");
   await page.getByRole("tab", { name: /^To review/ }).click();
@@ -367,7 +367,7 @@ test("the corporate-action proposer adds one bonus to the Inbox, and approve and
     .click();
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: /Undid/ })).toBeVisible();
-  await expectUnits("10.00");
+  await expectUnits(10);
 });
 
 test("the plugin dialog keeps keyboard focus and closes on Escape", async ({ page }) => {

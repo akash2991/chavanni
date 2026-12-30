@@ -1,7 +1,6 @@
 import React, { Suspense, useState } from "react";
 import type { components } from "../../api/schema";
 import { LoadError } from "../components/LoadError";
-import { UpdateNotice } from "../../components/overview/UpdateNotice";
 import { Button } from "../../components/ui";
 import { ChevronDown, ChevronRight } from "../../components/ui/icons";
 import { useLoaded } from "../hooks/useLoaded";
@@ -23,6 +22,15 @@ const OverviewOnboarding = React.lazy(() =>
 );
 const OverviewSectionEmpty = React.lazy(() =>
   import("../adapted/components/overview/OverviewSectionEmpty").then((m) => ({ default: m.OverviewSectionEmpty }))
+);
+// Asks the server first, so it always comes after the rest.
+const UpdateLine = React.lazy(() =>
+  import("../../components/overview/UpdateNotice").then((m) => ({ default: m.UpdateNotice }))
+);
+const UpdateNotice: React.FC = () => (
+  <Suspense fallback={null}>
+    <UpdateLine />
+  </Suspense>
 );
 // Below the first screen, so they load after it.
 const CashflowChart = React.lazy(() => import("../components/FlowCharts").then((m) => ({ default: m.CashflowChart })));
@@ -183,7 +191,7 @@ const Filled: React.FC<SummaryV2Props> = ({
       />
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
         <Suspense fallback={<div className="h-64" />}>
-          <CashflowChart report={cashflows} themeKey={themeKey} privacy={privacy} />
+          <CashflowChart report={cashflows} overview={data} themeKey={themeKey} privacy={privacy} />
           <RealizedChart report={soldByYear} themeKey={themeKey} privacy={privacy} />
         </Suspense>
       </div>

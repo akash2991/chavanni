@@ -12,9 +12,8 @@ import {
   panLabel,
   taxEstimate,
   taxGain,
-  unitsLabel,
 } from "../../testData";
-import { choose, openAddForm, openFiles, optionNames } from "../uiChecks";
+import { choose, expectInside, openAddForm, openFiles, optionNames, rowOpener } from "../uiChecks";
 
 async function disableBackgroundPrefetch(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -40,13 +39,13 @@ async function cell(row: Locator, header: RegExp): Promise<Locator> {
   return row.getByRole("cell").nth(index);
 }
 
-async function expectHoldingRow(page: Page, units: number): Promise<void> {
-  const row = page.getByRole("row", { name: new RegExp(HOLDING.name) });
-  await expect(row).toContainText(unitsLabel(units));
+/** An open row has paisa too. */
+async function expectHoldingRow(page: Page, units: number, open = false): Promise<void> {
+  const row = page.getByRole("row", { name: new RegExp(HOLDING.name) }).first();
   const gain = holdingValue(units) - holdingCost(units);
-  await expect(await cell(row, /^Invested/)).toContainText(inr(holdingCost(units)));
-  await expect(await cell(row, /^Value/)).toHaveText(inr(holdingValue(units)));
-  await expect(await cell(row, /^Gain/)).toContainText(inr(gain));
+  await expectInside(row, { units, invested: inr(holdingCost(units), 2) });
+  await expect(await cell(row, /^Value/)).toHaveText(inr(holdingValue(units), open ? 2 : 0));
+  await expect(await cell(row, /^Gain/)).toContainText(inr(gain, open ? 2 : 0));
 }
 
 /** Plain numbers drawn in a chart, such as the prices on its axis. */
@@ -152,7 +151,7 @@ test("undo removes the trade from Ledger events and restores Holdings units", as
   await selectPan(page, panLabel(HOLDING.pan));
   await primaryNav(page).getByRole("button", { name: "Holdings" }).click();
   let holdingRow = page.getByRole("row", { name: new RegExp(HOLDING.name) });
-  await expect(holdingRow).toContainText(unitsLabel(HOLDING.initialUnits));
+  await expectInside(holdingRow, { units: HOLDING.initialUnits });
 
   await primaryNav(page).getByRole("button", { name: "Import & export" }).click();
   await expect(page.getByRole("heading", { name: "Import & export" })).toBeVisible();
@@ -161,7 +160,7 @@ test("undo removes the trade from Ledger events and restores Holdings units", as
   await primaryNav(page).getByRole("button", { name: "Holdings" }).click();
   holdingRow = page.getByRole("row", { name: new RegExp(HOLDING.name) });
   const newUnits = HOLDING.initialUnits + HOLDING.addUnits;
-  await expect(holdingRow).toContainText(unitsLabel(newUnits));
+  await expectInside(holdingRow, { units: newUnits });
 
   await primaryNav(page).getByRole("button", { name: "Import & export" }).click();
   await page.getByRole("tab", { name: "Files", exact: true }).click();
@@ -173,7 +172,7 @@ test("undo removes the trade from Ledger events and restores Holdings units", as
 
   await primaryNav(page).getByRole("button", { name: "Holdings" }).click();
   holdingRow = page.getByRole("row", { name: new RegExp(HOLDING.name) });
-  await expect(holdingRow).toContainText(unitsLabel(HOLDING.initialUnits));
+  await expectInside(holdingRow, { units: HOLDING.initialUnits });
   await page.getByRole("tab", { name: /Ledger events \(/ }).click();
   await expect(page.getByRole("tab", { name: "Ledger events (1)" })).toBeVisible();
   await expect(page.getByRole("row", { name: new RegExp(HOLDING.buyDate) })).toBeVisible();
@@ -274,9 +273,7 @@ test("reading a file again shows the new units as soon as an answer changes", as
   await page.getByRole("button", { name: /^Commit/ }).click();
   await expect(page.getByText(/Committed 1 file/)).toBeVisible();
   await primaryNav(page).getByRole("button", { name: "Holdings" }).click();
-  await expect(page.getByRole("row", { name: new RegExp(HOLDING.name) })).toContainText(
-    unitsLabel(2 * before)
-  );
+  await expectInside(page.getByRole("row", { name: new RegExp(HOLDING.name) }), { units: 2 * before });
 });
 
 test("matches the columns of an unknown CSV by keyboard and imports it", async ({
@@ -715,7 +712,7 @@ test("saves, edits and deletes a share merger from either company's page", async
 
   const newRow = page.getByRole("row", { name: /Chavanni E2E Result Ltd/ });
   await expect(newRow).toBeVisible();
-  await expect(newRow).toContainText(unitsLabel(HOLDING.initialUnits));
+  await expectInside(newRow, { units: HOLDING.initialUnits });
   await newRow.click();
   panel = page.getByRole("complementary", { name: "Chavanni E2E Result Ltd" });
   await expect(panel).toBeVisible();
@@ -735,7 +732,7 @@ test("saves, edits and deletes a share merger from either company's page", async
   await expect(editForm).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
-  await expect(newRow).toContainText(unitsLabel(HOLDING.initialUnits * 2));
+  await expectInside(newRow, { units: HOLDING.initialUnits * 2 });
 
   await newRow.click();
   panel = page.getByRole("complementary", { name: "Chavanni E2E Result Ltd" });
@@ -751,7 +748,7 @@ test("saves, edits and deletes a share merger from either company's page", async
   await expect(panel).toHaveCount(0);
   await expect(newRow).toHaveCount(0);
   await expect(oldRow).toBeVisible();
-  await expect(oldRow).toContainText(unitsLabel(HOLDING.initialUnits));
+  await expectInside(oldRow, { units: HOLDING.initialUnits });
 });
 
 test("switching asset filter keeps page state and handles a failed load", async ({
@@ -797,6 +794,9 @@ test("switching asset filter keeps page state and handles a failed load", async 
     await route.continue();
   });
 
+  // Nothing can be pressed while a new scope loads, so the units are opened before.
+  const holding = page.getByRole("row", { name: new RegExp(HOLDING.name) });
+  await rowOpener(holding).click();
   // While the new scope loads, the page and its filters stay put and say what is shown.
   const holdStartedPromise = beginHold();
   await page.getByRole("button", { name: "India stocks", exact: true }).click();
@@ -806,12 +806,12 @@ test("switching asset filter keeps page state and handles a failed load", async 
   await expect(staleStatus).toContainText("All");
   await expect(staleStatus).toContainText("India stocks");
   await expect(profitFilter).toHaveAttribute("aria-pressed", "true");
-  await expectHoldingRow(page, HOLDING.initialUnits);
+  await expectHoldingRow(page, HOLDING.initialUnits, true);
   mode = "pass";
   release?.();
   await expect(staleStatus).toHaveCount(0);
   await expect(profitFilter).toHaveAttribute("aria-pressed", "true");
-  await expectHoldingRow(page, HOLDING.initialUnits);
+  await expectHoldingRow(page, HOLDING.initialUnits, true);
 
   // Keep the Open lots sub-tab across a failed switch: the error replaces the old figures,
   // and Try again restores the page with the chosen sub-tab still open.
@@ -829,7 +829,7 @@ test("switching asset filter keeps page state and handles a failed load", async 
   await expect(page.getByRole("alert")).toContainText("This page could not be loaded");
   await expect(staleStatus).toHaveCount(0);
   await expect(lotsTab).toBeHidden();
-  await expect(page.getByRole("row", { name: new RegExp(HOLDING.name) })).toBeHidden();
+  await expect(holding).toHaveCount(0);
   await page.getByRole("button", { name: "Try again" }).click();
   await mfResponse;
   await expect(page.getByRole("alert")).toHaveCount(0);

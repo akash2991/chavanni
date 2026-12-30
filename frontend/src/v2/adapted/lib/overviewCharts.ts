@@ -189,59 +189,203 @@ export function buildSectorBarOption(
   };
 }
 
+function formatCompactFyLabel(fy: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(fy);
+  return match ? `'${match[1].slice(2)}-${match[2]}` : fy;
+}
+
 export function buildMonthlyCashflowOption(
   monthlyCfs: NonNullable<OverviewResponse["monthly_cashflows"]>,
   privacy: boolean,
+  mode: "inout" | "net" = "inout",
   view: CurrencyView = OWN_CURRENCIES
 ) {
   const currency = rupeesShownIn(view);
   return (tokens: ChartTokens) => ({
-  tooltip: {
-    trigger: "axis" as const,
-    backgroundColor: tokens.surfaceRaised,
-    borderColor: tokens.rule,
-    textStyle: { color: tokens.ink, fontSize: 12 },
-    valueFormatter: (val: unknown) =>
-      typeof val === "number" ? fmtCompact(Math.abs(val), privacy, currency) : "—",
-  },
-  legend: {
-    top: 0,
-    right: 0,
-    textStyle: { color: tokens.inkMuted, fontSize: 11 },
-  },
-  grid: { left: 62, right: 12, top: 28, bottom: 24 },
-  xAxis: {
-    type: "category" as const,
-    data: monthlyCfs.map((m) => (m.unclear ? `${m.label} *` : m.label)),
-    axisLine: { lineStyle: { color: tokens.rule } },
-    axisLabel: { color: tokens.inkMuted, fontSize: 10 },
-  },
-  yAxis: {
-    type: "value" as const,
-    axisLabel: {
-      color: tokens.inkMuted,
-      fontSize: 10,
-      formatter: (v: number) => fmtCompact(v, privacy, currency),
+    tooltip: {
+      trigger: "axis" as const,
+      confine: true,
+      extraCssText: "white-space: normal; max-width: 280px;",
+      backgroundColor: tokens.surfaceRaised,
+      borderColor: tokens.rule,
+      textStyle: { color: tokens.ink, fontSize: 12 },
+      formatter: (params: unknown) => {
+        const arr = (params as Array<{ dataIndex?: number }>) || [];
+        const idx = arr[0]?.dataIndex ?? -1;
+        const m = monthlyCfs[idx];
+        if (!m) return "";
+        const title = m.unclear ? `${m.label} (unclear)` : m.label;
+        const lines = [
+          `<strong>${title}</strong>`,
+          `Inflows: ${fmtCompactInr(Number(m.inflow), privacy, view)}`,
+          `Outflows: ${fmtCompactInr(Number(m.outflow), privacy, view)}`,
+          `Net: ${fmtCompactInr(Number(m.net), privacy, view)}`,
+        ];
+        if (m.note) lines.push(`<span style="color:${tokens.inkMuted}">${m.note}</span>`);
+        return lines.join("<br/>");
+      },
     },
-    splitLine: { lineStyle: { color: tokens.rule, type: "dashed" as const } },
-  },
-  series: [
-    {
-      name: "Inflows",
-      type: "bar" as const,
-      stack: "cf",
-      barMaxWidth: 16,
-      itemStyle: { color: tokens.gain, borderRadius: [3, 3, 0, 0] },
-      data: monthlyCfs.map((m) => fromRupees(Number(m.inflow), view)),
+    legend:
+      mode === "net"
+        ? { show: false }
+        : {
+            top: 0,
+            right: 0,
+            textStyle: { color: tokens.inkMuted, fontSize: 11 },
+          },
+    grid: { left: 62, right: 12, top: 28, bottom: 24 },
+    xAxis: {
+      type: "category" as const,
+      data: monthlyCfs.map((m) => (m.unclear ? `${m.label} *` : m.label)),
+      axisLine: { lineStyle: { color: tokens.rule } },
+      axisLabel: { color: tokens.inkMuted, fontSize: 10 },
     },
-    {
-      name: "Outflows",
-      type: "bar" as const,
-      stack: "cf",
-      barMaxWidth: 16,
-      itemStyle: { color: tokens.loss, borderRadius: [0, 0, 3, 3] },
-      data: monthlyCfs.map((m) => -fromRupees(Number(m.outflow), view)),
+    yAxis: {
+      type: "value" as const,
+      axisLabel: {
+        color: tokens.inkMuted,
+        fontSize: 10,
+        formatter: (v: number) => fmtCompact(v, privacy, currency),
+      },
+      splitLine: { lineStyle: { color: tokens.rule, type: "dashed" as const } },
     },
-  ],
+    series:
+      mode === "net"
+        ? [
+            {
+              name: "Net",
+              type: "bar" as const,
+              barMaxWidth: 16,
+              data: monthlyCfs.map((m) => {
+                const v = fromRupees(Number(m.net), view);
+                return {
+                  value: v,
+                  itemStyle: {
+                    color: v >= 0 ? tokens.gain : tokens.loss,
+                    borderRadius: v >= 0 ? [3, 3, 0, 0] : [0, 0, 3, 3],
+                  },
+                };
+              }),
+            },
+          ]
+        : [
+            {
+              name: "Inflows",
+              type: "bar" as const,
+              stack: "cf",
+              barMaxWidth: 16,
+              itemStyle: { color: tokens.gain, borderRadius: [3, 3, 0, 0] },
+              data: monthlyCfs.map((m) => fromRupees(Number(m.inflow), view)),
+            },
+            {
+              name: "Outflows",
+              type: "bar" as const,
+              stack: "cf",
+              barMaxWidth: 16,
+              itemStyle: { color: tokens.loss, borderRadius: [0, 0, 3, 3] },
+              data: monthlyCfs.map((m) => -fromRupees(Number(m.outflow), view)),
+            },
+          ],
+  });
+}
+
+export function buildAnnualCashflowOption(
+  annualCfs: NonNullable<OverviewResponse["annual_cashflows"]>,
+  privacy: boolean,
+  mode: "inout" | "net" = "inout",
+  view: CurrencyView = OWN_CURRENCIES
+) {
+  const currency = rupeesShownIn(view);
+  // The running year is lighter: its bar can still grow.
+  const unfinished = (y: { is_current: boolean }) => (y.is_current ? { opacity: 0.55 } : {});
+  return (tokens: ChartTokens) => ({
+    tooltip: {
+      trigger: "axis" as const,
+      confine: true,
+      extraCssText: "white-space: normal; max-width: 280px;",
+      backgroundColor: tokens.surfaceRaised,
+      borderColor: tokens.rule,
+      textStyle: { color: tokens.ink, fontSize: 12 },
+      formatter: (params: unknown) => {
+        const arr = (params as Array<{ dataIndex?: number }>) || [];
+        const idx = arr[0]?.dataIndex ?? -1;
+        const y = annualCfs[idx];
+        if (!y) return "";
+        const heading = `${y.label}${y.is_current ? " so far" : ""}${y.unclear ? " (unclear)" : ""}`;
+        const lines = [
+          `<strong>${heading}</strong>`,
+          `Inflows: ${fmtCompactInr(Number(y.inflow), privacy, view)}`,
+          `Outflows: ${fmtCompactInr(Number(y.outflow), privacy, view)}`,
+          `Net: ${fmtCompactInr(Number(y.net), privacy, view)}`,
+        ];
+        if (y.note) lines.push(`<span style="color:${tokens.inkMuted}">${y.note}</span>`);
+        return lines.join("<br/>");
+      },
+    },
+    legend:
+      mode === "net"
+        ? { show: false }
+        : {
+            top: 0,
+            right: 0,
+            textStyle: { color: tokens.inkMuted, fontSize: 11 },
+          },
+    grid: { left: 62, right: 12, top: 28, bottom: 38 },
+    xAxis: {
+      type: "category" as const,
+      data: annualCfs.map((y) => {
+        const base = formatCompactFyLabel(y.fy);
+        return `${base}${y.unclear ? " *" : ""}${y.is_current ? "\nso far" : ""}`;
+      }),
+      axisLine: { lineStyle: { color: tokens.rule } },
+      axisLabel: { color: tokens.inkMuted, fontSize: 10, lineHeight: 13, showMaxLabel: true },
+    },
+    yAxis: {
+      type: "value" as const,
+      axisLabel: {
+        color: tokens.inkMuted,
+        fontSize: 10,
+        formatter: (v: number) => fmtCompact(v, privacy, currency),
+      },
+      splitLine: { lineStyle: { color: tokens.rule, type: "dashed" as const } },
+    },
+    series:
+      mode === "net"
+        ? [
+            {
+              name: "Net",
+              type: "bar" as const,
+              barMaxWidth: 28,
+              data: annualCfs.map((y) => {
+                const v = fromRupees(Number(y.net), view);
+                return {
+                  value: v,
+                  itemStyle: {
+                    ...unfinished(y),
+                    color: v >= 0 ? tokens.gain : tokens.loss,
+                    borderRadius: v >= 0 ? [3, 3, 0, 0] : [0, 0, 3, 3],
+                  },
+                };
+              }),
+            },
+          ]
+        : [
+            {
+              name: "Inflows",
+              type: "bar" as const,
+              stack: "cf",
+              barMaxWidth: 28,
+              itemStyle: { color: tokens.gain, borderRadius: [3, 3, 0, 0] },
+              data: annualCfs.map((y) => ({ value: fromRupees(Number(y.inflow), view), itemStyle: unfinished(y) })),
+            },
+            {
+              name: "Outflows",
+              type: "bar" as const,
+              stack: "cf",
+              barMaxWidth: 28,
+              itemStyle: { color: tokens.loss, borderRadius: [0, 0, 3, 3] },
+              data: annualCfs.map((y) => ({ value: -fromRupees(Number(y.outflow), view), itemStyle: unfinished(y) })),
+            },
+          ],
   });
 }

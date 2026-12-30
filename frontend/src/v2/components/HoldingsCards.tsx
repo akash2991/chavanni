@@ -7,7 +7,7 @@ import { Button, Card } from "../../components/ui";
 import { useCurrency } from "../lib/currency";
 import { chartSwatches } from "../../lib/overview";
 import { ShareBar } from "./drawings";
-import { CardsOrTable, Fact, FigureCard } from "./FigureCard";
+import { CardsOrTable, Fact, Figure, FigureCard } from "./FigureCard";
 import { groupTitleId, rowTotals, type Group, type Row, type Xirr } from "./holdingFigures";
 import { OneMark } from "./OneMark";
 import { UpdatedOn } from "./UpdatedOn";
@@ -29,10 +29,6 @@ const Rate: React.FC<{ xirr: Xirr | null; inColumn?: boolean }> = ({ xirr, inCol
     <>—</>
   );
 
-const Figure: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="text-lg font-semibold tabular-nums sm:text-xl">{children}</div>
-);
-
 /** What everything in view is worth, cost and earned. */
 export const HoldingsHeadline: React.FC<{
   totals: Totals;
@@ -51,57 +47,60 @@ export const HoldingsHeadline: React.FC<{
     note: "Invested and gain leave them out.",
   };
   return (
-    <section
-      aria-label="Totals"
-      className="grid grid-cols-2 gap-3 xl:grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))]"
-    >
-      <FigureCard
-        strong
-        label="Value"
-        title={`Value · ${count} ${count === 1 ? "holding" : "holdings"}`}
-        className="col-span-2 xl:col-span-1"
-        figure={
-          <div className="py-2 font-serif-display text-3xl font-semibold leading-none tracking-tight 2xl:text-4xl">
-            <Money value={totals.netWorth} {...money} />
-          </div>
-        }
-      >
-        <QualityBadge quality={summary?.market_value_quality} subject="Value" compact />
-        {rate}
-      </FigureCard>
-      <FigureCard label="Gain, not sold yet">
-        <Figure>
-          <Money value={totals.gain} pct={totals.gainPct} signed showArrow wrapPct {...money} />
-        </Figure>
-        <OneMark subject="Gain" figures={[{ of: "gain", quality: summary?.gain_quality }]} notes={[balances]} privacy={privacy} />
-      </FigureCard>
-      <FigureCard label="Invested">
-        <Figure>
-          <Money value={totals.invested} {...money} />
-        </Figure>
-        <OneMark subject="Invested" figures={[{ of: "invested", quality: summary?.invested_quality }]} notes={[balances]} privacy={privacy} />
-      </FigureCard>
-      <FigureCard label="XIRR" tip={<InfoTip term="XIRR" />} className="col-span-2 xl:col-span-1">
-        {xirr || xirrFailed ? (
+    // By its own width, not the window's: the details panel beside it takes some.
+    <section aria-label="Totals" className="@container">
+      <div className="grid grid-cols-2 gap-3 @min-[60rem]:grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))]">
+        <div className="col-span-2 @min-[60rem]:contents">
+          <FigureCard
+            strong
+            label="Value"
+            title={`Value · ${count} ${count === 1 ? "holding" : "holdings"}`}
+            figure={
+              <div className="py-2 font-serif-display text-3xl font-semibold leading-none tracking-tight 2xl:text-4xl">
+                <Money value={totals.netWorth} {...money} />
+              </div>
+            }
+          >
+            <QualityBadge quality={summary?.market_value_quality} subject="Value" compact />
+            {rate}
+          </FigureCard>
+        </div>
+        <FigureCard label="Gain, not sold yet">
           <Figure>
-            <Rate xirr={xirr} />
+            <Money value={totals.gain} pct={totals.gainPct} signed showArrow wrapPct {...money} />
           </Figure>
-        ) : (
-          <p role="status" className="text-sm text-ink-muted">
-            Loading…
-          </p>
-        )}
-        {xirr?.multi_root_warning && (
-          <p className="text-sm text-warning">
-            These cashflows allow more than one answer, so don&apos;t rely on it
-          </p>
-        )}
-        <p className="text-sm text-ink-muted">
-          Counts sold holdings too
-          {xirr && xirr.left_out_count > 0 &&
-            ` · ${xirr.left_out_count} ${xirr.left_out_count === 1 ? "holding" : "holdings"} left out`}
-        </p>
-      </FigureCard>
+          <OneMark subject="Gain" figures={[{ of: "gain", quality: summary?.gain_quality }]} notes={[balances]} privacy={privacy} />
+        </FigureCard>
+        <FigureCard label="Invested">
+          <Figure>
+            <Money value={totals.invested} {...money} />
+          </Figure>
+          <OneMark subject="Invested" figures={[{ of: "invested", quality: summary?.invested_quality }]} notes={[balances]} privacy={privacy} />
+        </FigureCard>
+        <div className="col-span-2 @min-[60rem]:contents">
+          <FigureCard label="XIRR" tip={<InfoTip term="XIRR" />}>
+            {xirr || xirrFailed ? (
+              <Figure>
+                <Rate xirr={xirr} />
+              </Figure>
+            ) : (
+              <p role="status" className="text-sm text-ink-muted">
+                Loading…
+              </p>
+            )}
+            {xirr?.multi_root_warning && (
+              <p className="text-sm text-warning">
+                These cashflows allow more than one answer, so don&apos;t rely on it
+              </p>
+            )}
+            <p className="text-sm text-ink-muted">
+              Counts sold holdings too
+              {xirr && xirr.left_out_count > 0 &&
+                ` · ${xirr.left_out_count} ${xirr.left_out_count === 1 ? "holding" : "holdings"} left out`}
+            </p>
+          </FigureCard>
+        </div>
+      </div>
     </section>
   );
 };

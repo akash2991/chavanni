@@ -54,6 +54,11 @@ export const FigureCard: React.FC<{
   );
 };
 
+/** A card's figure, where it isn't `strong`. */
+export const Figure: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <div className="text-lg font-semibold tabular-nums sm:text-xl">{children}</div>
+);
+
 /** A short word above its figure, for the plain part of a card. */
 export const Fact: React.FC<{ name: string; children: React.ReactNode }> = ({ name, children }) => (
   <div className="min-w-0">

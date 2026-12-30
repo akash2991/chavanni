@@ -58,7 +58,7 @@ describe("amounts under the currency switch", () => {
 
   it("draws charts in dollars", () => {
     const months = [{ month_key: "x", label: "Jan", inflow: "8000", outflow: "800", net: "7200", unclear: false }];
-    const option = buildMonthlyCashflowOption(months, false, usd)({} as ChartTokens);
+    const option = buildMonthlyCashflowOption(months, false, "inout", usd)({} as ChartTokens);
     expect(option.series.map((s) => s.data)).toEqual([[100], [-10]]);
     expect(option.yAxis.axisLabel.formatter(100)).toBe("$100");
   });

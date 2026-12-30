@@ -1,5 +1,6 @@
 // Our own Holdings. Upstream's specs run against the original (see signInWithCreateSession).
 
+import { HOLDING } from "../testData";
 import { expect, signInWithCreateSession, test } from "./fixtures";
 import { expectPrivacyHidesAmounts } from "./privacyChecks";
 import { expectFiguresLineUp } from "./columnEdges";
@@ -71,6 +72,26 @@ test("our Holdings works on a phone and a desktop, and gives way to the original
   await expect(page.getByText("Current Value", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Show new screens" }).click();
   await expect(page.getByRole("heading", { name: /^Mutual funds/ })).toBeVisible();
+});
+
+test("the totals keep their whole figures beside an open holding", async ({ appServer, context, page }) => {
+  await signInWithCreateSession(appServer, context);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${appServer.url}/#holdings`);
+  const cards = page.getByRole("region", { name: "Totals" }).getByRole("group");
+  await expect(cards).toHaveCount(4);
+  const rows = () => cards.evaluateAll((all) => new Set(all.map((el) => el.getBoundingClientRect().top)).size);
+  await expect.poll(rows).toBe(1);
+  await page.getByRole("row", { name: new RegExp(HOLDING.name) }).click();
+  await expect(page.getByRole("complementary", { name: HOLDING.name })).toBeVisible();
+  const cutOff = () =>
+    cards.evaluateAll((all) =>
+      all.filter((card) => {
+        const edge = card.getBoundingClientRect().right;
+        return Array.from(card.querySelectorAll("*")).some((el) => el.getBoundingClientRect().right > edge + 1);
+      }).length
+    );
+  await expect.poll(cutOff).toBe(0);
 });
 
 test("Tax covers every asset type when it is opened from a filtered Holdings, by a link or with Back", async ({
