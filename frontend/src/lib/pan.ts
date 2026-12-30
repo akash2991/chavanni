@@ -67,6 +67,27 @@ export function accountNameWithOwner(name: string, ownerPan: string | null | und
 
 const PAN_ID = /^p[0-9]{12}$/;
 const PAN_TOKEN = /[A-Za-z]{5}[0-9]{4}[A-Za-z]/;
+const SCOPE_KEY = "chavanni_pan_scope";
+
+/** The person chosen in this browser tab before a reload, as an opaque `pan_id`. */
+export function savedPanScope(): string | null {
+  try {
+    const saved = sessionStorage.getItem(SCOPE_KEY);
+    return saved && PAN_ID.test(saved) ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Remember the chosen person for this browser tab; "" (the whole family) forgets it. */
+export function savePanScope(panId: string): void {
+  try {
+    if (PAN_ID.test(panId)) sessionStorage.setItem(SCOPE_KEY, panId);
+    else sessionStorage.removeItem(SCOPE_KEY);
+  } catch {
+    // Storage is blocked: the choice lasts until the page closes.
+  }
+}
 const MAX_DECODE_ROUNDS = 8;
 // Same junk characters as `_PAN_KEY_JUNK` in `src/chavanni/web/security_headers.py`.
 const KEY_JUNK = /[\[\]\u0000;\s]/g;
