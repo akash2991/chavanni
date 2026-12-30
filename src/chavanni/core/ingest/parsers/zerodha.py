@@ -14,6 +14,7 @@ from typing import Any
 import openpyxl
 
 from chavanni.core.ingest.accounts import account_key, broker_external_id
+from chavanni.core.ingest.file_guidance import zerodha_holdings_csv_error
 from chavanni.core.ingest.instrument_kind import instrument_kind_for_row
 from chavanni.core.ingest.models import (
     MAX_FIELD_CHARS,
@@ -201,6 +202,24 @@ def _is_tradebook_header(canon: list[str]) -> bool:
         {"symbol", "trade_type", "quantity", "price"} <= cols
         and bool({"trade_date", "order_execution_time"} & cols)
     )
+
+
+# Console and Kite name the columns of their holdings files differently.
+_HOLDINGS_CSV_HEADINGS = (
+    frozenset({"quantity_available", "average_price", "unrealized_p_l"}),
+    frozenset({"instrument", "qty", "avg_cost", "ltp", "cur_val"}),
+)
+
+
+def _is_holdings_csv(text: str) -> bool:
+    for row in list(csv.reader(io.StringIO(text, newline="")))[:40]:
+        # A file with dates can hold trades, which column matching can read.
+        if {"trade_date", "order_execution_time"} & set(_canonical_headers(row)):
+            continue
+        headings = {_norm_header(cell) for cell in row}
+        if any(wanted <= headings for wanted in _HOLDINGS_CSV_HEADINGS):
+            return True
+    return False
 
 
 def _detect_client_id_in_cells(cells: list[object]) -> str | None:
@@ -501,6 +520,17 @@ def _row_ref(indices: list[int], word: str) -> str:
     return f"{word}{'s' if len(indices) != 1 else ''} {shown}{more}"
 
 
+def _shared_trade_id_warning(groups: list[tuple[str, list[int]]], word: str) -> str:
+    shown = "; ".join(
+        f"trade_id {trade_id[:40]} ({_row_ref(lines, word)})" for trade_id, lines in groups[:5]
+    )
+    more = f"; and {len(groups) - 5} more" if len(groups) > 5 else ""
+    return (
+        "Kept rows that share a trade_id but have a different quantity or price: "
+        f"{shown}{more}. Check that they are separate trades."
+    )
+
+
 def parse_zerodha_tradebook(
     data: bytes,
     *,
@@ -515,6 +545,8 @@ def parse_zerodha_tradebook(
         sections, detected_client_id, found_header, diag = _rows_from_xlsx(data)
     else:
         sections, detected_client_id, found_header, diag = _rows_from_csv(data)
+        if not found_header and _is_holdings_csv(decode_head_text(data, 32768)):
+            raise zerodha_holdings_csv_error()
 
     if not found_header:
         extra = f" ({'; '.join(diag)})" if diag else ""
@@ -532,7 +564,7 @@ def parse_zerodha_tradebook(
     acc_key = account_key("demat", "Zerodha", external_id)
 
     row_word = "row" if is_xlsx else "line"
-    parse_rows: list[tuple[_ZRow, list[int]]] = []
+    parse_rows: list[tuple[_ZRow, list[int], list[str]]] = []
     empty_status_rows: list[tuple[int, str]] = []
     for raw_headers_in, records in sections:
         raw_headers = normalize_heading_cells(raw_headers_in)
@@ -631,7 +663,7 @@ def parse_zerodha_tradebook(
                             empty_status_rows.append(item)
         for row in rows_meta:
             if str(row.data.get("symbol") or "").strip():
-                parse_rows.append((row, status_columns))
+                parse_rows.append((row, status_columns, raw_headers))
 
     instruments: dict[str, ParsedInstrument] = {}
     staged_events: list[tuple[date, str, int, int, dict[str, Any]]] = []
@@ -640,14 +672,17 @@ def parse_zerodha_tradebook(
     max_d: date | None = None
 
     skipped_segments: dict[str, list[int]] = defaultdict(list)
-    seen_trade_keys: set[tuple[str, str, str, date, str]] = set()
+    # Lines of the rows kept for each trade_id, by their quantity and price.
+    kept_trades: dict[
+        tuple[str, str, str, date, str], dict[tuple[Decimal, Decimal], int]
+    ] = defaultdict(dict)
     intra_dups = 0
     malformed_rows = 0
     zero_price_rows = 0
     missing_isin_symbols: set[str] = set()
     status_skips: dict[str, tuple[str, list[int]]] = {}
 
-    for idx, (zrow, status_columns) in enumerate(parse_rows, start=1):
+    for idx, (zrow, status_columns, sheet_headers) in enumerate(parse_rows, start=1):
         line = zrow.line
         row = zrow.data
         raw_symbol = str(row.get("symbol") or "").strip().upper()
@@ -665,8 +700,8 @@ def parse_zerodha_tradebook(
                 suggestion = status_word_suggestion(display)
                 if suggestion is None:
                     raw_heading = (
-                        str(raw_headers[status_col]).strip()
-                        if status_col < len(raw_headers)
+                        str(sheet_headers[status_col]).strip()
+                        if status_col < len(sheet_headers)
                         else ""
                     )
                     label = " ".join(raw_heading.split())
@@ -766,10 +801,10 @@ def parse_zerodha_tradebook(
         inst_key = isin or f"{exchange}:{symbol}"
         if trade_id:
             tkey = (exchange, event_type, inst_key, t_date, trade_id)
-            if tkey in seen_trade_keys:
+            if (qty, price) in kept_trades[tkey]:
                 intra_dups += 1
                 continue
-            seen_trade_keys.add(tkey)
+            kept_trades[tkey][(qty, price)] = line
 
         min_d = t_date if min_d is None or t_date < min_d else min_d
         max_d = t_date if max_d is None or t_date > max_d else max_d
@@ -890,6 +925,11 @@ def parse_zerodha_tradebook(
         )
     if intra_dups:
         warnings.append(f"Skipped {intra_dups} duplicate row(s) sharing an identical trade_id inside the file.")
+    shared_trade_ids = [
+        (tkey[-1], list(kept.values())) for tkey, kept in kept_trades.items() if len(kept) > 1
+    ]
+    if shared_trade_ids:
+        warnings.append(_shared_trade_id_warning(shared_trade_ids, row_word))
     if malformed_rows:
         warnings.append(f"Total malformed rows skipped: {malformed_rows}.")
     if zero_price_rows:
@@ -957,7 +997,10 @@ def detect(data: bytes, filename: str, source_kind: str | None = None) -> Detect
     if lower.endswith(".xls"):
         return Detection(NAME, "filename ends with .xls", 0.8)
     if lower.endswith(".csv") or lower.endswith(".txt"):
-        head = decode_head_text(data, 32768).lower()
+        text = decode_head_text(data, 32768)
+        if _is_holdings_csv(text):
+            return Detection(NAME, "holdings CSV header found", 0.6)
+        head = text.lower()
         if any(
             len(row) >= 4 and _is_tradebook_csv_head(",".join(row))
             for row in list(csv.reader(io.StringIO(head, newline="")))[:40]

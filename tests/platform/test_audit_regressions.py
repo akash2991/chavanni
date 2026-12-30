@@ -229,6 +229,29 @@ def test_zerodha_duplicate_trade_id_and_intraday_ordering() -> None:
     assert any("identical trade_id" in w.lower() for w in parsed.warnings)
 
 
+def test_zerodha_rows_sharing_a_trade_id_with_other_figures_are_kept_and_named(
+    tmp_path: Path,
+) -> None:
+    _cfg, conn = _init_db(tmp_path)
+    head = b"symbol,isin,trade_date,exchange,segment,trade_type,quantity,price,trade_id\n"
+    row = b"INFY,INE009A01021,2026-11-23,NSE,EQ,buy,%s,%s,1001\n"
+    raw = head + b"".join(
+        row % figures
+        for figures in ((b"10", b"1800.50"), (b"10", b"1805"), (b"10", b"1800.5"), (b"4", b"1805"))
+    )
+    parsed = parse_zerodha_tradebook(raw)
+    assert [(e.quantity, e.price) for e in parsed.events] == [
+        (Decimal("10"), Decimal("1800.50")),
+        (Decimal("10"), Decimal("1805")),
+        (Decimal("4"), Decimal("1805")),
+    ]
+    assert any("Skipped 1 duplicate" in w for w in parsed.warnings)
+    prev = preview_import(conn, raw, "tradebook.csv")
+    assert prev.new_count == 3
+    assert any("trade_id 1001 (lines 2, 3, 5)" in w for w in prev.warnings)
+    conn.close()
+
+
 def test_tax_merger_rule9d_rates_etf_and_csv_escaping(tmp_path: Path) -> None:
     cfg, conn = _init_db(tmp_path)
     with write_tx(conn):

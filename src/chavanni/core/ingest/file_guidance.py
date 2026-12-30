@@ -1086,6 +1086,19 @@ def etrade_by_benefit_type_error(conn: sqlite3.Connection | None = None) -> Unkn
     )
 
 
+def zerodha_holdings_csv_error() -> UnknownFileError:
+    """Structured guidance when a user uploads Zerodha's holdings CSV instead of the tradebook."""
+    return _other_report_error(
+        FileInspection(
+            kind="csv", kind_label="CSV file", brand="Zerodha", report_marker="zerodha_holdings"
+        ),
+        "Zerodha Console tradebook",
+        "This is a Zerodha Holdings file, which shows what you hold now and not when you bought it. "
+        "Export your Tradebook from Zerodha Console → Reports → Tradebook (CSV or XLSX).",
+        None,
+    )
+
+
 _SCHWAB_OTHER_FILES = {
     "equity_details": (
         "This is Schwab's Equity Details report. Chavanni can't import it yet. Use it to look up "
@@ -1255,6 +1268,7 @@ __all__ = [
     "detect_csv_delimiter",
     "etrade_by_benefit_type_error",
     "schwab_other_file_error",
+    "zerodha_holdings_csv_error",
     "find_heading_row",
     "header_row_score",
     "inspect_file",
