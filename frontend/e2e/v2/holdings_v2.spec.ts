@@ -31,22 +31,37 @@ test("our Holdings works on a phone and a desktop, and gives way to the original
   await expectFiguresLineUp(page.getByRole("table", { name: "By investment type" }), ["Share", "Gain", "XIRR"]);
   await expectPrivacyHidesAmounts(page);
 
-  // Under the MFs filter, one card and one table follow the chosen fund type.
+  // Under the MFs filter, one band has a column for each type or fund house, and they filter the table.
   await choiceIn(choices(page, "Asset type filter"), "MFs").click();
   await expect(page.getByRole("heading", { name: "By investment type" })).toHaveCount(0);
-  await expect(page.getByRole("group", { name: "All mutual funds" })).toBeVisible();
-  const types = choices(page, "Fund type");
-  await choiceIn(types, /^All/).focus();
-  await page.keyboard.press("ArrowRight");
+  const band = page.getByRole("region", { name: "Totals" });
+  await expect(band.getByRole("heading", { name: "All mutual funds" })).toBeVisible();
+  const types = band.getByRole("group", { name: /^By type/ });
+  const index = types.getByRole("button", { name: /^Index/ });
+  await index.focus();
   await page.keyboard.press("Enter");
-  await expectChosen(choiceIn(types, /^Index/));
+  await expect(index).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("heading", { name: "Mutual funds: Index (1)" })).toBeVisible();
   for (const width of [360, 1280]) {
     await page.setViewportSize({ width, height: 800 });
-    await expect(page.getByRole("group", { name: "Index", exact: true })).toContainText("% of mutual funds");
+    await expect(band.getByRole("heading", { name: "Index" })).toBeVisible();
     await addOverflowFailures(page, `Index funds at ${width}`, failures);
     await addAxeFailures(page, `Index funds at ${width}`, failures);
+    const all = await types.getByRole("button").all();
+    for (const [i, box] of (await Promise.all(all.map((c) => c.boundingBox()))).entries()) {
+      if (box!.width < 24 || box!.height < 24) failures.push(`column ${i} at ${width} is ${box!.width} by ${box!.height}`);
+    }
   }
+  await index.press("Space");
+  await expect(page.getByRole("heading", { name: "Mutual funds (8)" })).toBeVisible();
+  await choiceIn(choices(band, "Show funds"), "By fund house").click();
+  await band.getByRole("button", { name: /^HDFC/ }).click();
+  await expect(page.getByRole("heading", { name: "Mutual funds: HDFC (2)" })).toBeVisible();
+  await addAxeFailures(page, "One fund house", failures);
+  await page.reload();
+  // The address keeps only the stock filters, but the switch is remembered.
+  await choiceIn(choices(page, "Asset type filter"), "MFs").click();
+  await expect(band.getByRole("group", { name: /^By fund house/ })).toBeVisible();
   expect(failures).toEqual([]);
   await expectPrivacyHidesAmounts(page);
 
@@ -77,7 +92,7 @@ test("Tax covers every asset type when it is opened from a filtered Holdings, by
   await page.evaluate(() => (window.location.hash = "#holdings"));
   const filter = choices(page, "Asset type filter");
   await choiceIn(filter, "MFs").click();
-  await expect(page.getByRole("group", { name: "All mutual funds" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "All mutual funds" })).toBeVisible();
   await page.evaluate(() => (window.location.hash = "#tax"));
   await taxReady();
   await expect.poll(() => main.innerText()).toBe(whole);
