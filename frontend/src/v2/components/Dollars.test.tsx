@@ -102,3 +102,4 @@ describe("US holdings on the new Summary", () => {
     else expect(container.textContent).not.toMatch(/US (figures|money|trades)/);
   });
 });
+        overview={data}

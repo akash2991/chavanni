@@ -83,15 +83,15 @@
       "reason": "Our Quality has no line naming the person; the picker at the top does."
     },
     "7fad1f58575fa543e15373f68126a0e809ca79d8": {
-      "decision": "waiting",
-      "reason": "Upstream's cashflow chart can show financial years, and the net. Ours shows months over any period; the reasons an amount is left out are carried."
+      "decision": "carried",
+      "reason": "Our cashflow chart has the same two switches, with upstream's option builders and figures. By month it keeps any period."
     },
     "14586069a6e286a65749c850a1c8fe98498a1a1a": {
       "decision": "carried",
       "reason": "Import can be told that a file is from Interactive Brokers."
     },
     "171afc8a502be0bc83f4cb4c014eda4a66c6187a": {
-      "decision": "waiting",
+      "decision": "carried",
       "reason": "Part of the cashflow chart by financial year."
     },
     "21d64cd4e8953f318343f3de868124e4ecdadbc9": {
@@ -99,7 +99,7 @@
       "reason": "NPS shows only on Positions, and a refused delete moves to its warning."
     },
     "2a62227ea53572ec0408be04d09d764ecd0af8f3": {
-      "decision": "waiting",
+      "decision": "carried",
       "reason": "Part of the cashflow chart by financial year."
     },
     "7eb45126876e1e0898f9ad94633254a56907d50d": {

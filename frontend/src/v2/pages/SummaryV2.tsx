@@ -183,7 +183,7 @@ const Filled: React.FC<SummaryV2Props> = ({
       />
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
         <Suspense fallback={<div className="h-64" />}>
-          <CashflowChart report={cashflows} themeKey={themeKey} privacy={privacy} />
+          <CashflowChart report={cashflows} overview={data} themeKey={themeKey} privacy={privacy} />
           <RealizedChart report={soldByYear} themeKey={themeKey} privacy={privacy} />
         </Suspense>
       </div>

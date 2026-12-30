@@ -3,7 +3,7 @@
 import { expect, signInWithCreateSession, test } from "./fixtures";
 import { expectPrivacyHidesAmounts } from "./privacyChecks";
 import { expectFiguresLineUp } from "./columnEdges";
-import { addAxeFailures, addOverflowFailures, choiceIn } from "./uiChecks";
+import { addAxeFailures, addOverflowFailures, choiceIn, choices } from "./uiChecks";
 
 test("our Summary works on a phone and a desktop, and gives way to the original", async ({
   appServer,
@@ -60,6 +60,26 @@ test("our Summary works on a phone and a desktop, and gives way to the original"
   await expectPrivacyHidesAmounts(page);
   await page.getByRole("button", { name: "← All investment types" }).click();
   await expect(split).toHaveCount(0);
+
+  // The same chart by month and by financial year, and as the difference.
+  await expect(page.getByRole("heading", { name: "Invested and taken out, by month" })).toBeVisible();
+  await choiceIn(choices(page, "Money in and out by"), "By year").click();
+  await choiceIn(choices(page, "Money in and out shown as"), "Net").click();
+  await expect(page.getByRole("heading", { name: "Net invested, by year" })).toBeVisible();
+  await expect(choices(page, "Date range: Net invested, by year")).toHaveCount(0);
+  const chart = page.locator("section").filter({ has: page.getByRole("heading", { name: "Net invested, by year" }) }).last();
+  await chart.getByRole("button", { name: "Show as table" }).click();
+  const byYear = page.getByLabel("Net invested, by year data table");
+  await expect(byYear.getByRole("columnheader")).toHaveText(["Financial year", "Net (₹)"]);
+  await expect(byYear.getByRole("row", { name: / so far/ })).toHaveCount(1);
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await addOverflowFailures(page, `By year at ${width}`, failures);
+    await addAxeFailures(page, `By year at ${width}`, failures);
+  }
+  expect(failures).toEqual([]);
+  await expectPrivacyHidesAmounts(page);
 
   // Gold, however it is held, by the keyboard alone.
   await choiceIn(page.getByLabel("Group by"), "Asset type").click();
