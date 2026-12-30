@@ -168,6 +168,34 @@ def test_generic_unknown_csv_does_not_guess_a_broker(tmp_path: Path) -> None:
     conn.close()
 
 
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"Instrument,Qty.,Avg. cost,LTP,Cur. val,P&L,Net chg.,Day chg.\nMADEUP,10,20,25,250,50,25,1\n",
+        b"Client ID,AB1234\n\nSymbol,ISIN,Quantity Available,Average Price,Unrealized P&L\n"
+        b"MADEUP,INE002A01018,10,20,50\n",
+    ],
+    ids=["kite", "console"],
+)
+def test_zerodha_holdings_csv_asks_for_the_tradebook_instead_of_column_matching(
+    tmp_path: Path, raw: bytes
+) -> None:
+    cfg, conn = setup(tmp_path)
+    with client_for(cfg, conn) as client:
+        r = client.post(
+            "/api/imports/preview", files={"file": ("holdings.csv", raw, "text/csv")}, headers=ORIGIN
+        )
+    assert r.status_code == 400, r.text
+    detail = r.json()["detail"]
+    assert detail["code"] == "unknown_file"
+    assert detail["brand"] == "Zerodha"
+    assert detail["can_match_columns"] is False
+    assert "Tradebook" in detail["guidance_note"]
+    assert [f["name"] for f in detail["recommended_downloads"]] == ["Zerodha Console tradebook"]
+    assert "MADEUP" not in r.text
+    conn.close()
+
+
 def test_groww_xlsx_gives_guidance_masks_personal_numbers_and_hides_rows(tmp_path: Path) -> None:
     cfg, conn = setup(tmp_path)
     raw = _groww_xlsx()
