@@ -791,6 +791,9 @@ const AppRoot: React.FC = () => {
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
 
+  // The scope and open holding that the effect closing a holding on a scope change last saw.
+  const prevScopePanelRef = useRef({ scope: `${selectedPan}|${selectedBucket}`, instrument: selectedInstrumentId });
+
   // Resolve the opaque scope after sign-in and clear it if the PAN was removed.
   useEffect(() => {
     if (!meta) return;
@@ -799,6 +802,11 @@ const AppRoot: React.FC = () => {
       pendingPanRef.current = null;
       const hit = panById(meta.pans, pending);
       if (hit) {
+        // A holding opened by the same link or refresh belongs to this person, so it stays open.
+        prevScopePanelRef.current = {
+          scope: `${hit.pan_id}|${selectedBucket}`,
+          instrument: selectedInstrumentId,
+        };
         setSelectedPan(hit.pan_id);
         return;
       }
@@ -808,7 +816,7 @@ const AppRoot: React.FC = () => {
       return;
     }
     savePanScope(selectedPan);
-  }, [meta, selectedPan, hashPanTick]);
+  }, [meta, selectedPan, selectedBucket, selectedInstrumentId, hashPanTick]);
 
   // Global keyboard shortcuts: Cmd/Ctrl+K, P privacy, ? shortcuts, g+<key> nav chords
   useEffect(() => {
@@ -1128,7 +1136,6 @@ const AppRoot: React.FC = () => {
   // Close a holding detail panel when the person or asset filter changes: it belonged to the
   // old scope and must not stay interactive while the new scope loads. A deep-link that opens a
   // panel together with the new scope (previous panel closed) is kept.
-  const prevScopePanelRef = useRef({ scope: `${selectedPan}|${selectedBucket}`, instrument: selectedInstrumentId });
   useEffect(() => {
     const prev = prevScopePanelRef.current;
     const next = { scope: `${selectedPan}|${selectedBucket}`, instrument: selectedInstrumentId };

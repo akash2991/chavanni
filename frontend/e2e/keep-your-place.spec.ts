@@ -169,19 +169,47 @@ test("a refresh keeps the chosen person, until that person isn't there", async (
   await page.goto(`${appServer.url}/?pan_id=${other}#tax`);
   await expect(scope).toContainText("234F");
 
+  // Choosing the family again is kept too.
+  await choose(scope, /Family/);
+  await page.reload();
+  await expect(picker).toBeVisible();
+  await expect(scope).toHaveText("Family (All PANs)");
+
   // Sample data has other people, so it starts with the family, and so does going back.
+  await choose(scope, /678K/);
   await page.evaluate(() => fetch("/api/sample-data/enter", { method: "POST" }));
   await page.reload();
   await expect(page.getByRole("status", { name: "Sample data" })).toBeVisible();
   await expect(picker).toBeVisible();
   await expect(scope).toHaveText("Family (All PANs)");
 
-  // Choosing the family again is kept too.
   await choose(scope, /678K/);
-  await choose(scope, /Family/);
-  await page.reload();
+  await page.getByRole("button", { name: "Leave", exact: true }).click();
+  await expect(page.getByRole("status", { name: "Sample data" })).toHaveCount(0);
   await expect(picker).toBeVisible();
   await expect(scope).toHaveText("Family (All PANs)");
+});
+
+test("a refresh keeps a holding open for the chosen person, and choosing another closes it", async ({
+  appServer,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(appServer, page, "#holdings");
+  const scope = page.getByLabel("PAN scope");
+  const holding = page.getByRole("complementary", { name: HOLDING.name });
+  await expect(positions(page)).toBeVisible();
+  await choose(scope, new RegExp(HOLDING.pan.slice(-4)));
+  await page.locator("tr", { hasText: HOLDING.name }).first().click();
+  await expect(holding.getByRole("heading", { name: /^Transactions \(/ })).toBeVisible();
+
+  await page.reload();
+  await expect(scope).toContainText(HOLDING.pan.slice(-4));
+  await expect(holding.getByRole("heading", { name: /^Transactions \(/ })).toBeVisible();
+  await expect(page).toHaveURL(/#holdings\?instrument=\d+$/);
+
+  await choose(scope, /Family/);
+  await expect(holding).toHaveCount(0);
 });
 
 test("in sample data, ✕ closes a holding after scrolling, and the page stays where it was", async ({
