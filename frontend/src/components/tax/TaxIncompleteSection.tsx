@@ -193,6 +193,7 @@ export const TaxIncompleteSection: React.FC<{
                     <CostEntryForm
                       event={r.lot_event}
                       busy={costEntryBusy}
+                      privacy={privacy}
                       onCancel={() => setCostEntryKey(null)}
                       onSubmit={async (payload) => {
                         setCostEntryBusy(true);

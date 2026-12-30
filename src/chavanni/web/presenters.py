@@ -14,6 +14,7 @@ from fastapi import (
 )
 
 from chavanni.core.account_labels import account_label as format_account_label
+from chavanni.core.analytics.family_gifts import gift_cost_suggestions
 from chavanni.core.analytics.overview import _s
 from chavanni.core.config import Config
 from chavanni.core.labels import join_notes as _join_notes
@@ -73,6 +74,7 @@ from chavanni.web.schemas import (
     CorporateActionPreviewCompanyDto,
     CorporateActionPreviewResponse,
     FreshnessChipDto,
+    GiftCostSuggestionDto,
     HoldingDto,
     MonthlyCashflowDto,
     NpsDetailsDto,
@@ -424,6 +426,25 @@ def _display_event_amount(ev: LedgerEvent) -> Decimal:
     return raw_amt
 
 
+def _gift_cost_suggestion(
+    ledger: Ledger, ev: LedgerEvent, replay
+) -> GiftCostSuggestionDto | None:
+    if replay is None or ev.event_type != "TRANSFER_IN":
+        return None
+    found = gift_cost_suggestions(ledger, replay).get(ev.id)
+    if found is None:
+        return None
+    giver = ledger.accounts[found.giver_account_id]
+    return GiftCostSuggestionDto(
+        amount=format_event_decimal(found.amount, 2),
+        fees=format_event_decimal(found.fees, 2),
+        acquired_on=found.acquired_on.isoformat(),
+        giver_account_label=format_account_label(giver.institution, giver.external_id, giver.kind),
+        giver_pan=giver.owner_pan,
+        transfer_date=found.debit_date.isoformat(),
+    )
+
+
 def _event_dto(ledger: Ledger, ev: LedgerEvent, *, replay=None) -> RecentEventDto:
     from chavanni.core.log_redaction import redact_text
 
@@ -502,6 +523,7 @@ def _event_dto(ledger: Ledger, ev: LedgerEvent, *, replay=None) -> RecentEventDt
             else None
         ),
         source_kind=ev.source_kind,
+        gift_cost_suggestion=_gift_cost_suggestion(ledger, ev, replay),
         **_event_quality(ledger, ev, replay=replay),
         **_statement_fields(ev),
     )

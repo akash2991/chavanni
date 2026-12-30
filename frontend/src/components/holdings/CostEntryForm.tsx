@@ -4,6 +4,8 @@ import { derivedPriceHint, rupeesInput, type EventEditPayload } from "../../lib/
 import { currencySymbol } from "../../lib/manualEntry";
 import { makeSaveKey } from "../../lib/saveKey";
 import { ACQUIRED_ON_EVENT_TYPES } from "../../lib/holdingsPanel";
+import { accountNameWithOwner } from "../../lib/pan";
+import { Money } from "../money/Money";
 import { Button, Callout, Field, Input } from "../ui";
 
 type RecentEventDto = components["schemas"]["RecentEventDto"];
@@ -11,6 +13,7 @@ type RecentEventDto = components["schemas"]["RecentEventDto"];
 interface CostEntryFormProps {
   event: RecentEventDto;
   busy: boolean;
+  privacy: boolean;
   onSubmit: (payload: EventEditPayload) => Promise<void>;
   onCancel: () => void;
 }
@@ -19,7 +22,7 @@ interface CostEntryFormProps {
  * Lets the user enter what they paid and when, for units a statement listed without either.
  * Saves through the append-only event edit (a reversal plus a corrected row).
  */
-export const CostEntryForm: React.FC<CostEntryFormProps> = ({ event, busy, onSubmit, onCancel }) => {
+export const CostEntryForm: React.FC<CostEntryFormProps> = ({ event, busy, privacy, onSubmit, onCancel }) => {
   const dateField = ACQUIRED_ON_EVENT_TYPES.has(event.event_type);
   const [cost, setCost] = useState(event.cost_known ? event.amount : "");
   const [charges, setCharges] = useState(event.cost_known ? event.fees : "0");
@@ -34,6 +37,7 @@ export const CostEntryForm: React.FC<CostEntryFormProps> = ({ event, busy, onSub
     formRef.current?.querySelector("input")?.focus({ preventScroll: true });
   }, []);
   const costHint = derivedPriceHint(cost, event.quantity, event.currency);
+  const suggested = event.gift_cost_suggestion;
   const sym = currencySymbol(event.currency);
   return (
     <form
@@ -68,6 +72,29 @@ export const CostEntryForm: React.FC<CostEntryFormProps> = ({ event, busy, onSub
         for all of them, from your contract notes or broker statement.
         {" "}Leave a field empty if you don't know it yet.
       </p>
+      {suggested && (
+        <Callout
+          title="Was this a gift?"
+          action={
+            <Button
+              size="sm"
+              onClick={() => {
+                setCost(suggested.amount);
+                setCharges(suggested.fees);
+                setAcquiredOn(suggested.acquired_on);
+              }}
+            >
+              Use these
+            </Button>
+          }
+        >
+          These units left {accountNameWithOwner(suggested.giver_account_label, suggested.giver_pan)} on{" "}
+          {suggested.transfer_date}. They were bought on {suggested.acquired_on} for{" "}
+          <Money value={suggested.amount} privacy={privacy} decimals={2} /> plus{" "}
+          <Money value={suggested.fees} privacy={privacy} decimals={2} /> charges. A gift keeps the giver&apos;s
+          cost and purchase date. If you paid for the units, enter what you paid instead.
+        </Callout>
+      )}
       {err && (
         <Callout tone="error">{err}</Callout>
       )}

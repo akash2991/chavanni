@@ -6716,6 +6716,36 @@ export interface components {
             gains_quality: components["schemas"]["QualityDto"];
             tax_quality: components["schemas"]["QualityDto"];
         };
+        /**
+         * GiftCostSuggestionDto
+         * @description What the giver paid and when, to confirm on a transfer in from a family member.
+         */
+        GiftCostSuggestionDto: {
+            /**
+             * Amount
+             * @description The giver's cost of these units in rupees, without charges.
+             */
+            amount: string;
+            /**
+             * Fees
+             * @description The giver's purchase charges for these units in rupees.
+             */
+            fees: string;
+            /**
+             * Acquired On
+             * @description The giver's purchase date (YYYY-MM-DD).
+             */
+            acquired_on: string;
+            /** Giver Account Label */
+            giver_account_label: string;
+            /** Giver Pan */
+            giver_pan: string | null;
+            /**
+             * Transfer Date
+             * @description Date the units left the giver's account (YYYY-MM-DD).
+             */
+            transfer_date: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -10159,6 +10189,8 @@ export interface components {
              * @description Purchase date entered for an opening balance, transfer in, merger allotment or segregation, if it differs from trade_date.
              */
             acquired_on?: string | null;
+            /** @description On a TRANSFER_IN with an unknown cost or date, when the family member's own statement shows the same transfer: what the giver paid. A suggestion to confirm, used in no figure. */
+            gift_cost_suggestion?: components["schemas"]["GiftCostSuggestionDto"] | null;
             /**
              * Quality Reasons
              * @description Reason codes for a missing or estimated figure: `cost_unknown`, `purchase_date_unknown`, `sale_price_unknown`, `disposal_value_unknown`, `price_missing`, `unmatched_disposal`, `fmv_2018_missing`, `units_mismatch`, `price_stale`, `classification_guessed`, `holding_period_unverified`, `epf_employee_amount_missing`, `epf_split_unknown`, `provident_invested_unknown`, `bonus_stripping`, `segregation_cost_unverified` and `sgb_price_estimated`. The `quality` object carries the state, counts and affected value; see core/ledger/quality.py (issue #17).

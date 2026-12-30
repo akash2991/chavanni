@@ -528,6 +528,17 @@ class TwrPointDto(BaseModel):
     benchmark_pct: str | None
 
 
+class GiftCostSuggestionDto(BaseModel):
+    """What the giver paid and when, to confirm on a transfer in from a family member."""
+
+    amount: str = Field(description="The giver's cost of these units in rupees, without charges.")
+    fees: str = Field(description="The giver's purchase charges for these units in rupees.")
+    acquired_on: str = Field(description="The giver's purchase date (YYYY-MM-DD).")
+    giver_account_label: str
+    giver_pan: str | None
+    transfer_date: str = Field(description="Date the units left the giver's account (YYYY-MM-DD).")
+
+
 class RecentEventDto(BaseModel):
     id: int
     trade_date: str
@@ -626,6 +637,10 @@ class RecentEventDto(BaseModel):
     acquired_on: str | None = Field(
         default=None,
         description="Purchase date entered for an opening balance, transfer in, merger allotment or segregation, if it differs from trade_date.",
+    )
+    gift_cost_suggestion: GiftCostSuggestionDto | None = Field(
+        default=None,
+        description="On a TRANSFER_IN with an unknown cost or date, when the family member's own statement shows the same transfer: what the giver paid. A suggestion to confirm, used in no figure.",
     )
     quality_reasons: list[str] = Field(default_factory=list, description=QUALITY_REASONS_DESC)
     quality_note: str | None = None
