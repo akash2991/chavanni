@@ -161,4 +161,27 @@ describe("OverviewHero", () => {
     expect(unknown.container.textContent).toContain("If invested in Nifty 50: —");
     expect(unknown.container.textContent).toContain("Withdrawals exceeded the simulated Nifty 50 balance.");
   });
+
+  it("explains If invested in Nifty 50 in the XIRR help tip when shown", () => {
+    const { unmount } = hero(false, {
+      benchmark_equivalent: {
+        benchmark_xirr_pct: "8.3",
+        benchmark_annualised: true,
+        simulated_value: "1825000.00",
+        counted_value: "2500000.00",
+        diff_amount: "675000.00",
+        reason_code: null,
+        reason: null,
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Explain XIRR (Extended Internal Rate of Return)" }));
+    expect(screen.getByRole("tooltip").textContent).toContain(
+      "If invested in Nifty 50 puts those same cashflows into Nifty 50 TRI (dividends reinvested) over all history"
+    );
+    unmount();
+
+    hero(false, { benchmark_equivalent: null });
+    fireEvent.click(screen.getByRole("button", { name: "Explain XIRR (Extended Internal Rate of Return)" }));
+    expect(screen.getByRole("tooltip").textContent).not.toContain("If invested in Nifty 50");
+  });
 });

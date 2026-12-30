@@ -36,6 +36,8 @@ export const OverviewHero: React.FC<{
     : null;
   const hasException = data.cost_unknown_count > 0 || data.unpriced_count > 0;
   const noPriceCount = data.unpriced_count - (data.rate_missing_count ?? 0);
+  const showBenchmarkEquivalent =
+    !!data.benchmark_equivalent && data.benchmark_equivalent.reason_code !== "no_cashflows";
 
   return (
     <section className="cv-hero border-t-2 border-ink border-b border-rule pt-4 pb-4 space-y-4">
@@ -220,7 +222,14 @@ export const OverviewHero: React.FC<{
         <div className="py-3 min-[360px]:pl-3 sm:pl-5">
           <div className="font-label text-2xs label-case tracking-label text-ink-muted flex items-center gap-1">
             <span>Your Money (XIRR)</span>
-            <InfoTip term="XIRR" />
+            <InfoTip
+              term="XIRR"
+              explanation={
+                showBenchmarkEquivalent
+                  ? "Annualised return on your money, weighted by the dates and amounts of each cashflow.\n\nIf invested in Nifty 50 puts those same cashflows into Nifty 50 TRI (dividends reinvested) over all history and compares the result with the value counted in XIRR."
+                  : undefined
+              }
+            />
           </div>
           <div className="mt-1">
             <ReturnBadge kind="XIRR" ratePct={data.xirr_pct} annualised={data.xirr_annualised} />
@@ -232,8 +241,7 @@ export const OverviewHero: React.FC<{
               ? `${data.xirr_excluded_count} of ${data.holdings_count} left out`
               : "Money-weighted"}
           </div>
-          {data.benchmark_equivalent &&
-            data.benchmark_equivalent.reason_code !== "no_cashflows" && (
+          {showBenchmarkEquivalent && data.benchmark_equivalent && (
               <div className="text-xs text-ink-muted mt-1 leading-snug">
                 {data.benchmark_equivalent.simulated_value !== null &&
                 data.benchmark_equivalent.diff_amount !== null ? (
