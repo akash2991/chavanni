@@ -62,6 +62,8 @@ _NON_US_EXCHANGES = frozenset(
         "XTSE",
         "TSXV",
         "XETRA",
+        "IBIS",
+        "IBIS2",
         "FRA",
         "XFRA",
         "AMS",
@@ -88,8 +90,11 @@ _NON_US_EXCHANGES = frozenset(
         "SHE",
     }
 )
+_YAHOO_SUFFIX_BY_EXCHANGE = {
+    "LSEETF": ".L",
+}
 # Recognised US venues where a discounted trade (ESPP / option exercise) shouldn't be mistaken
-# for a wrong-exchange ticker collision. Any blank or unrecognised exchange (e.g. LSEETF, IBIS,
+# for a wrong-exchange ticker collision. Any blank or unrecognised exchange (e.g. LSEETF,
 # "London", "LSE - USD") still runs the own-price check unless the ISIN starts with "US".
 _KNOWN_US_EXCHANGES = frozenset(
     {
@@ -207,13 +212,24 @@ def iter_yahoo_chart_closes(entry: dict, *, tz: tzinfo = IST) -> list[tuple[date
     return out
 
 
-def yahoo_us_symbol(ticker: str) -> str | None:
-    """Normalize a stored US ticker for Yahoo Finance (e.g. BRK.B / BRK B / BRK/B -> BRK-B)."""
+def yahoo_us_symbol(ticker: str, exchange: object = None) -> str | None:
+    """Normalize a stored US/LSEETF ticker for Yahoo Finance (e.g. BRK.B -> BRK-B, CSPX on LSEETF -> CSPX.L)."""
     clean = " ".join(str(ticker or "").strip().upper().split())
-    if not clean or ".." in clean or "/" in clean and clean.startswith("/"):
+    if not clean or ".." in clean or clean.startswith("/"):
         return None
     if not re.match(r"^[A-Z0-9][A-Z0-9.\-/ ^]{0,19}$", clean):
         return None
+    clean_exch = str(exchange or "").strip().upper()
+    suffix = _YAHOO_SUFFIX_BY_EXCHANGE.get(clean_exch)
+    if suffix:
+        if clean.endswith(suffix):
+            clean = clean[: -len(suffix)]
+        if not clean or clean.endswith("."):
+            return None
+        sym = clean.replace(".", "-").replace(" ", "-").replace("/", "-")
+        if "--" in sym or sym.endswith("-"):
+            return None
+        return f"{sym}{suffix}"
     # US class shares use dot, space (IBKR), or slash in broker files and hyphen on Yahoo Finance.
     sym = clean.replace(".", "-").replace(" ", "-").replace("/", "-")
     if "--" in sym or sym.endswith("-"):
@@ -2389,7 +2405,7 @@ def sync_us_equity_prices(
             inst_id = int(r["id"])
             is_open = inst_id in open_holdings
             ticker = str(r["ticker"]).strip().upper()
-            sym = yahoo_us_symbol(ticker)
+            sym = yahoo_us_symbol(ticker, exchange=r["exchange"])
             if sym is None:
                 failed_tickers.append(ticker)
                 continue
@@ -2561,7 +2577,7 @@ def sync_us_equity_prices(
                         )
                         WHERE id = ?
                         """,
-                        [(ticker, gid) for gid in group],
+                        [(sym, gid) for gid in group],
                     )
                 failed_tickers.append(ticker)
                 continue
