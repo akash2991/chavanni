@@ -34,6 +34,7 @@ _OFFICIAL = {
     "epfo_passbook": "EPF passbook",
     "zerodha_tradebook": "Broker's trade list",
     "column_mapping": "Broker's trade list",
+    "ibkr_activity_csv": "Broker's trade list",
     "cdsl_dpc9": "Depository statement",
     "cas_cdsl": "Depository statement",
     "cas_mfcentral": "Fund statement",

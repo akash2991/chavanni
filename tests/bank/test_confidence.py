@@ -15,6 +15,7 @@ from chavanni.cli.main import main
 from chavanni.core.bank import store
 from chavanni.core.bank.choices_file import export_choices, read_choices, restore_choices
 from chavanni.core.broker_deposits import save_broker_deposits
+from chavanni.core.confidence.evidence import official_source
 from chavanni.core.confidence.levels import ANSWER, DOCUMENT, NET_WORTH, Level, Rated
 from chavanni.core.confidence.papers import rate_recurring
 from chavanni.core.confidence.report import (
@@ -69,6 +70,11 @@ def test_a_fund_statement_and_the_bank_that_agree_are_proof(world: World) -> Non
     found = one(world, "investments")
     assert (found.level, found.amount) == (Level.PROVEN, 5000)
     assert len(found.part("Amount").sources) == 2
+
+
+def test_a_brokers_own_statement_is_a_second_source() -> None:
+    assert official_source("ibkr_activity_csv") == official_source("zerodha_tradebook") == "Broker's trade list"
+    assert official_source("manual") is None
 
 
 def test_your_own_copy_of_the_bank_is_not_a_second_source(world: World) -> None:
