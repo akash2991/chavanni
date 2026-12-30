@@ -1,6 +1,7 @@
 import type { Browser, Page } from "@playwright/test";
 import { expect, signInWithCreateSession, test, type AppServer } from "./fixtures";
 import { HOLDING } from "./testData";
+import { choose } from "./uiChecks";
 
 async function open(server: AppServer, page: Page, hash: string) {
   await signInWithCreateSession(server, page.context());
@@ -138,6 +139,49 @@ test("Back returns to the page before, asks about typed text and never gets stuc
   await expect(menu(page, "Settings")).toHaveAttribute("aria-current", "page");
   await page.goBack();
   await expect(menu(page, "Summary")).toHaveAttribute("aria-current", "page");
+});
+
+test("a refresh keeps the chosen person, until that person isn't there", async ({
+  appServer,
+  page,
+}) => {
+  await open(appServer, page, "#tax");
+  const scope = page.getByLabel("PAN scope");
+  const picker = page.getByRole("button", { name: /View FY .* tax worksheet/ }).first();
+  await expect(picker).toBeVisible();
+  await choose(scope, /678K/);
+  await expect(page.getByLabel("Financial Year")).toBeVisible();
+
+  await page.reload();
+  await expect(scope).toContainText("678K");
+  await expect(page.getByLabel("Financial Year")).toBeVisible();
+  await expect(picker).toHaveCount(0);
+  // Neither the address nor the browser's storage may hold a PAN.
+  expect(page.url()).toMatch(/#tax$/);
+  const stored = await page.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }]));
+  expect(stored).not.toMatch(/[A-Z]{5}[0-9]{4}[A-Z]/);
+
+  // A link that names a person wins over the one from before.
+  const other = await page.evaluate(async () => {
+    const { pans } = await (await fetch("/api/meta")).json();
+    return pans.find((p: { pan: string }) => p.pan.endsWith("234F")).pan_id as string;
+  });
+  await page.goto(`${appServer.url}/?pan_id=${other}#tax`);
+  await expect(scope).toContainText("234F");
+
+  // Sample data has other people, so it starts with the family, and so does going back.
+  await page.evaluate(() => fetch("/api/sample-data/enter", { method: "POST" }));
+  await page.reload();
+  await expect(page.getByRole("status", { name: "Sample data" })).toBeVisible();
+  await expect(picker).toBeVisible();
+  await expect(scope).toHaveText("Family (All PANs)");
+
+  // Choosing the family again is kept too.
+  await choose(scope, /678K/);
+  await choose(scope, /Family/);
+  await page.reload();
+  await expect(picker).toBeVisible();
+  await expect(scope).toHaveText("Family (All PANs)");
 });
 
 test("in sample data, ✕ closes a holding after scrolling, and the page stays where it was", async ({
