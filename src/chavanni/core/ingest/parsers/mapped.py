@@ -1675,11 +1675,12 @@ def _evaluate(
                 }
         assert instrument is not None
 
+        # The key keeps its first form for dollar files too: saved owner and account choices use it.
         acc_key = account_key(acc_kind, institution, ext_id)
         if acc_key not in accounts:
             accounts[acc_key] = ParsedAccount(
                 account_key=acc_key,
-                kind=acc_kind,
+                kind="broker" if foreign else acc_kind,
                 institution=institution,
                 external_id=ext_id,
                 detected_pan=None,

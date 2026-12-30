@@ -53,6 +53,13 @@ export function panOptionLabel(p: PanLike): string {
   return `${maskPanText(p.label)} · ${maskPan(p.pan)}`;
 }
 
+/** "Institution · account", or the institution once when the account is only named after it. */
+export function accountLabel(institution: string, externalId: string): string {
+  return institution.trim().toLowerCase() === externalId.trim().toLowerCase()
+    ? institution
+    : `${institution} · ${externalId}`;
+}
+
 /** An account name with its owner's masked PAN beside it, so two same-named accounts tell apart. */
 export function accountNameWithOwner(name: string, ownerPan: string | null | undefined): string {
   return ownerPan ? `${name} (${maskPan(ownerPan)})` : name;

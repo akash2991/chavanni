@@ -1,6 +1,6 @@
 import { CheckCircle2, ChevronDown, ChevronRight, Eye, EyeOff } from "../ui/icons";
 import React, { useEffect, useRef, useState } from "react";
-import { accountNameWithOwner, maskPan, PAN_PATTERN, panOptionLabel } from "../../lib/pan";
+import { accountLabel, accountNameWithOwner, maskPan, PAN_PATTERN, panOptionLabel } from "../../lib/pan";
 import type { InboxImportState } from "../../hooks/useInboxImport";
 import { cardKey, hasUnfinishedPreview, type AccountDto, type PanDto } from "../../lib/inbox";
 import { InboxPreviewItem } from "./InboxPreviewItem";
@@ -353,7 +353,7 @@ export const InboxPreview: React.FC<{
                             <div className="min-w-0">
                               <div className="text-base font-semibold break-words">
                                 {accountNameWithOwner(
-                                  `${acc.institution} · ${acc.external_id}`,
+                                  accountLabel(acc.institution, acc.external_id),
                                   (panValid ? panValue : "") ||
                                     (acc.owner_choice_required ? "" : acc.existing_pan) ||
                                     acc.detected_pan ||
@@ -560,7 +560,7 @@ export const InboxPreview: React.FC<{
                                   { value: "", label: "Auto (create or match)" },
                                   ...accounts.map((a) => ({
                                     value: String(a.id),
-                                    label: `${a.institution} · ${a.external_id} (${a.owner_pan ? maskPan(a.owner_pan) : "No PAN"})`,
+                                    label: `${accountLabel(a.institution, a.external_id)} (${a.owner_pan ? maskPan(a.owner_pan) : "No PAN"})`,
                                   })),
                                 ]}
                               />

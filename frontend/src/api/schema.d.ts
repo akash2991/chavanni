@@ -3094,6 +3094,12 @@ export interface components {
             /** Proven Link Label */
             proven_link_label?: string | null;
             /**
+             * Is Foreign Broker
+             * @description True for a broker account of foreign shares, which never settles into an Indian demat.
+             * @default false
+             */
+            is_foreign_broker: boolean;
+            /**
              * Folio Links
              * @description For a broker account: per mutual fund, the linked fund folio choice (issue #138).
              */
@@ -9290,9 +9296,9 @@ export interface components {
             label: string;
             /**
              * Is Primary
-             * @default false
+             * @description Leave out to keep an existing PAN's role; a new PAN is then a member.
              */
-            is_primary: boolean;
+            is_primary?: boolean | null;
         };
         /** PasskeyDto */
         PasskeyDto: {
