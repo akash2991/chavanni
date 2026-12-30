@@ -1,5 +1,6 @@
--- Clear yahoo_us closes and mismatch flags previously saved from bare (non-.L) tickers
--- for LSEETF, IBIS, and IBIS2 instruments (issue #575). Hand-entered prices are kept.
+-- Prices and notes saved for LSEETF, IBIS and IBIS2 holdings may belong to an unrelated US share
+-- with the same ticker. A blocked venue is never synced again, so nothing else would clear them.
+-- Hand-entered prices are kept.
 DELETE FROM prices
 WHERE source = 'yahoo_us'
   AND instrument_id IN (
@@ -8,7 +9,12 @@ WHERE source = 'yahoo_us'
   );
 
 UPDATE instruments
-SET metadata = json_remove(metadata, '$.yahoo_us_exchange_mismatch')
+SET metadata = json_remove(
+    metadata,
+    '$.yahoo_us_exchange_mismatch',
+    '$.yahoo_us_unrecorded_split_dates',
+    '$.yahoo_us_unrecorded_split_factors',
+    '$.yahoo_us_split_ratio_checks'
+)
 WHERE upper(trim(coalesce(exchange, ''))) IN ('LSEETF', 'IBIS', 'IBIS2')
-  AND json_valid(coalesce(metadata, ''))
-  AND json_type(metadata, '$.yahoo_us_exchange_mismatch') IS NOT NULL;
+  AND json_valid(metadata);

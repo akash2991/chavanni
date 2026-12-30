@@ -2936,15 +2936,20 @@ def test_lseetf_usd_saved_gbp_refused_opening_lot_and_ibis_blocked(tmp_path: Pat
 
 
 def test_migration_019_clears_lseetf_ibis_yahoo_prices_and_keeps_manual(tmp_path: Path) -> None:
-    """Migration 019 removes stale yahoo_us closes & mismatch flags for LSEETF/IBIS/IBIS2 only."""
+    """Migration 019 removes stale yahoo_us closes, mismatch and split flags for LSEETF/IBIS/IBIS2 only."""
     import json
 
+    split_flags = {
+        "yahoo_us_unrecorded_split_dates": ["2026-03-02"],
+        "yahoo_us_unrecorded_split_factors": {"2026-03-02": 4.0},
+        "yahoo_us_split_ratio_checks": {"2026-03-02": 4.0},
+    }
+    mismatch = {"yahoo_us_exchange_mismatch": "TST"}
     cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
     cfg.ensure_dirs()
     migrate(cfg.db_path)
     conn = connect_rw(cfg.db_path)
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 19
         sql = (
             Path(__file__).resolve().parents[2]
             / "src"
@@ -2956,11 +2961,11 @@ def test_migration_019_clears_lseetf_ibis_yahoo_prices_and_keeps_manual(tmp_path
         ).read_text(encoding="utf-8")
         with write_tx(conn):
             ids: dict[str, int] = {}
-            for key, exch in (
-                ("lseetf", "LSEETF"),
-                ("ibis", "IBIS"),
-                ("ibis2", "IBIS2"),
-                ("nasdaq", "NASDAQ"),
+            for key, exch, flags in (
+                ("lseetf", "LSEETF", mismatch | split_flags),
+                ("ibis", "IBIS", split_flags),
+                ("ibis2", "IBIS2", mismatch),
+                ("nasdaq", "NASDAQ", mismatch | split_flags),
             ):
                 iid = int(
                     conn.execute(
@@ -2970,7 +2975,7 @@ def test_migration_019_clears_lseetf_ibis_yahoo_prices_and_keeps_manual(tmp_path
                             f"IE00000000{len(ids)}0",
                             exch,
                             f"Test {exch}",
-                            json.dumps({"yahoo_us_exchange_mismatch": "TST", "other": 1}),
+                            json.dumps({**flags, "other": 1}),
                         ),
                     ).lastrowid
                 )
@@ -3000,8 +3005,7 @@ def test_migration_019_clears_lseetf_ibis_yahoo_prices_and_keeps_manual(tmp_path
             meta = json.loads(
                 conn.execute("SELECT metadata FROM instruments WHERE id = ?", (iid,)).fetchone()[0]
             )
-            assert "yahoo_us_exchange_mismatch" not in meta
-            assert meta["other"] == 1
+            assert meta == {"other": 1}
 
         # Unrelated US venue untouched.
         nq = ids["nasdaq"]
@@ -3009,8 +3013,8 @@ def test_migration_019_clears_lseetf_ibis_yahoo_prices_and_keeps_manual(tmp_path
             "SELECT COUNT(*) FROM prices WHERE instrument_id = ? AND source = 'yahoo_us'",
             (nq,),
         ).fetchone()[0] == 1
-        assert "yahoo_us_exchange_mismatch" in json.loads(
+        assert json.loads(
             conn.execute("SELECT metadata FROM instruments WHERE id = ?", (nq,)).fetchone()[0]
-        )
+        ) == mismatch | split_flags | {"other": 1}
     finally:
         conn.close()

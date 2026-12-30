@@ -90,12 +90,12 @@ _NON_US_EXCHANGES = frozenset(
         "SHE",
     }
 )
-# Recognised US venues where a discounted trade (ESPP / option exercise) shouldn't be mistaken
-# for a wrong-exchange ticker collision. Any blank or unrecognised exchange (e.g. LSEETF,
-# "London", "LSE - USD") still runs the own-price check unless the ISIN starts with "US".
 _YAHOO_SUFFIX_BY_EXCHANGE = {
     "LSEETF": ".L",
 }
+# Recognised US venues where a discounted trade (ESPP / option exercise) shouldn't be mistaken
+# for a wrong-exchange ticker collision. Any blank or unrecognised exchange (e.g. LSEETF,
+# "London", "LSE - USD") still runs the own-price check unless the ISIN starts with "US".
 _KNOWN_US_EXCHANGES = frozenset(
     {
         "NASDAQ",
