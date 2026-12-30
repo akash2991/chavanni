@@ -56,11 +56,15 @@ from chavanni.core.bank.store import (
     SMALL_AMOUNT_KEY,
     RecurringAnswer,
     dismiss_loan,
+    load_confirmed,
     load_recurring,
     load_rent_choices,
     load_rent_rules,
+    payee_said,
+    payment_said,
     save_links,
     set_choice,
+    set_confirmed,
     set_family_name,
     set_payee_rules,
     set_recurring,
@@ -98,9 +102,12 @@ PREMIUMS = "insurance_premiums"
 CLAIMS = "insurance_claims"
 POLICIES = "insurance_policies"
 PARTS = "insurance_policy_parts"
+SAID_PAYMENTS = "confirmed_payments"
+SAID_PAYEES = "confirmed_payees"
 
 LABELS = {
     CATEGORIES: "Categories you chose", RULES: "Payee rules (loans included)",
+    SAID_PAYMENTS: "Payments you confirmed", SAID_PAYEES: "Payees you confirmed",
     LINKS: "Investment links and rejected matches", NOT_LOANS: "Payees that aren't loans",
     FAMILY_NAMES: "Family names", HUF_PANS: "HUF PAN links", LIMIT: "Small-amount limit",
     RECURRING: "Payments that repeat, or don't",
@@ -257,6 +264,7 @@ def _choices(conn: sqlite3.Connection) -> Entry:
         "SELECT txn_id, movement, link_group, state FROM bank_links ORDER BY link_group, txn_id, movement"
     ).fetchall()
     records = {m.key: entry for m, entry in _records(conn)} if links else {}
+    said = load_confirmed(conn)
     groups: dict[tuple[str, str], list[Entry]] = defaultdict(list)
     for txn_id, key, group, state in links:
         # A record that is gone now can only be named by its key, which its own file gives it again.
@@ -274,6 +282,13 @@ def _choices(conn: sqlite3.Connection) -> Entry:
         RULES: [
             {"payee": r[0], "direction": r[1], "category": r[2]}
             for r in conn.execute("SELECT payee, direction, category FROM bank_rules ORDER BY payee, direction")
+        ],
+        SAID_PAYMENTS: [
+            {"payment": payments[int(thing)], "category": c} for (kind, thing), c in said.items() if kind == "payment"
+        ],
+        SAID_PAYEES: [
+            {"payee": thing.partition(":")[2], "direction": thing.partition(":")[0], "category": c}
+            for (kind, thing), c in said.items() if kind == "payee"
         ],
         LINKS: [{"linked": state == "linked", "pairs": pairs} for (_, state), pairs in groups.items()],
         NOT_LOANS: [
@@ -332,7 +347,9 @@ def _choices(conn: sqlite3.Connection) -> Entry:
         ],
         POLICIES: [
             {
-                "owner": people.get(p.owner_id, {"id": p.owner_id}), "policy": entry_of(p),
+                "owner": people.get(p.owner_id, {"id": p.owner_id}), "policy": {
+                    **entry_of(p), "also_covers": [people.get(i, {"id": i}) for i in p.also_covers],
+                },
                 "payments": [payments[i] for i in p.payments],
                 # The files are in the backups' `imports/`, by this hash.
                 "documents": [{"file": f.name, "kind": f.kind, "sha256": f.sha256} for f in p.files],
@@ -358,7 +375,7 @@ def read_choices(raw: bytes) -> Entry:
         raise ChoicesFileError("Another version of Chavanni wrote this file, in a form this one can't read.")
     later = (
         RECURRING, LOANS, PROPERTIES, FAMILY_RENT, RENT_RULES, INSURANCE, INSURERS, PREMIUMS, PARTS, CLAIMS,
-        POLICIES,
+        POLICIES, SAID_PAYMENTS, SAID_PAYEES,
     )
     for name in later:
         data.setdefault(name, [])
@@ -420,6 +437,7 @@ def restore_choices(conn: sqlite3.Connection, data: Entry, *, apply: bool) -> Re
         _limit(conn, data, done)
         payments = _Finder(payment_entries(conn), _PAYMENT)
         _categories(conn, data, done, payments)
+        _confirmed(conn, data, done, payments)
         _recurring(conn, data, done, payments)
         _rent_rules(conn, data, done)
         _family_rent(conn, data, done, payments)
@@ -509,19 +527,25 @@ def _huf_pans(conn: sqlite3.Connection, data: Entry, done: Restored) -> None:
         done.saved[HUF_PANS] += 1
 
 
-def _rules(conn: sqlite3.Connection, data: Entry, done: Restored) -> None:
-    for n, e in enumerate(data[RULES], 1):
+def _payee_answers(data: Entry, kind: str, done: Restored) -> Iterator[tuple[str, str, str]]:
+    """(payee, direction, category) of each entry that isn't damaged."""
+    for n, e in enumerate(data[kind], 1):
         payee, direction, category = e.get("payee"), e.get("direction"), e.get("category")
         if not isinstance(payee, str) or not payee or direction not in (cat.IN, cat.OUT):
-            done.miss(RULES, n, "the entry is damaged")
+            done.miss(kind, n, "the entry is damaged")
         elif not isinstance(category, str) or not cat.fits(category, direction):
-            done.miss(RULES, n, "this version has no such category")
+            done.miss(kind, n, "this version has no such category")
         else:
-            found = conn.execute(
-                "SELECT category FROM bank_rules WHERE payee = ? AND direction = ?", (payee, direction)
-            ).fetchone()
-            if done.note(RULES, found and found[0], category):
-                set_payee_rules(conn, payee, {direction: category})
+            yield payee, direction, category
+
+
+def _rules(conn: sqlite3.Connection, data: Entry, done: Restored) -> None:
+    for payee, direction, category in _payee_answers(data, RULES, done):
+        found = conn.execute(
+            "SELECT category FROM bank_rules WHERE payee = ? AND direction = ?", (payee, direction)
+        ).fetchone()
+        if done.note(RULES, found and found[0], category):
+            set_payee_rules(conn, payee, {direction: category})
 
 
 def _not_loans(conn: sqlite3.Connection, data: Entry, done: Restored) -> None:
@@ -561,18 +585,38 @@ def _part(entry: object, name: str) -> Entry:
     return found if isinstance(found, dict) else {}
 
 
-def _categories(conn: sqlite3.Connection, data: Entry, done: Restored, payments: _Finder[int]) -> None:
-    for n, e in enumerate(data[CATEGORIES], 1):
+def _payment_answers(
+    data: Entry, kind: str, done: Restored, payments: _Finder[int]
+) -> Iterator[tuple[int, str]]:
+    """(payment, category) of each entry that fits one payment here."""
+    for n, e in enumerate(data[kind], 1):
         payment, category = _part(e, "payment"), e.get("category")
         txn_id, why = payments.find(payment)
         if txn_id is None:
-            done.miss(CATEGORIES, n, why, _about(payment))
+            done.miss(kind, n, why, _about(payment))
         elif not isinstance(category, str) or not cat.fits(category, payment["direction"]):
-            done.miss(CATEGORIES, n, "this version has no such category", _about(payment))
+            done.miss(kind, n, "this version has no such category", _about(payment))
         else:
-            found = conn.execute("SELECT category FROM bank_choices WHERE txn_id = ?", (txn_id,)).fetchone()
-            if done.note(CATEGORIES, found and found[0], category):
-                set_choice(conn, txn_id, category)
+            yield txn_id, category
+
+
+def _categories(conn: sqlite3.Connection, data: Entry, done: Restored, payments: _Finder[int]) -> None:
+    for txn_id, category in _payment_answers(data, CATEGORIES, done, payments):
+        found = conn.execute("SELECT category FROM bank_choices WHERE txn_id = ?", (txn_id,)).fetchone()
+        if done.note(CATEGORIES, found and found[0], category):
+            set_choice(conn, txn_id, category)
+
+
+def _confirmed(conn: sqlite3.Connection, data: Entry, done: Restored, payments: _Finder[int]) -> None:
+    said = load_confirmed(conn)
+    found = [
+        (SAID_PAYMENTS, payment_said(i), c) for i, c in _payment_answers(data, SAID_PAYMENTS, done, payments)
+    ] + [
+        (SAID_PAYEES, payee_said(p, d), c) for p, d, c in _payee_answers(data, SAID_PAYEES, done)
+    ]
+    for kind, key, category in found:
+        if done.note(kind, said.get(key), category):
+            set_confirmed(conn, {key: category})
 
 
 def _unseen(answer: RecurringAnswer) -> Entry:
@@ -755,7 +799,11 @@ def _papers(conn: sqlite3.Connection, data: Entry, done: Restored, payments: _Fi
             files = [PaperFile(f["file"], f["kind"], f["sha256"]) for f in e["documents"]]
             if not all(isinstance(f.name, str) and f.kind in FILE_KINDS and _SHA_RE.fullmatch(f.sha256) for f in files):
                 raise KeyError
-            paper = read_paper(e["policy"], owner, files)
+            also = [_find_owner(conn, who) for who in e["policy"].get("also_covers", [])]
+            if None in also:
+                done.miss(POLICIES, n, "someone it covers isn't here")
+                continue
+            paper = read_paper({**e["policy"], "also_covers": also}, owner, files)
             state = save_paper(conn, replace(paper, payments=tuple(i for i, _ in found if i is not None)))
         except (KeyError, TypeError, AttributeError):
             done.miss(POLICIES, n, "the entry is damaged")

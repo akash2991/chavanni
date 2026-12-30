@@ -74,6 +74,8 @@ export interface TaxPageProps {
   /** Opens the holding panel (with the tax-class chooser) for a fund on a sale row. */
   onOpenTaxClass: (instrumentId: number) => void;
   sampleMode?: boolean;
+  /** Opened from a link to the tax returns. */
+  returnsFirst?: boolean;
   /** Shows an error in the app's normal banner; falls back to an inline alert. */
 }
 
@@ -95,10 +97,13 @@ export const TaxPage: React.FC<TaxPageProps> = ({
   onPricesSaved,
   onOpenTaxClass,
   sampleMode = false,
+  returnsFirst = false,
 }) => {
   // Labels still loading for a newly picked year must not show the previous year's rates.
   const taxLabels = loadedTaxLabels?.fy === selectedFy ? loadedTaxLabels : null;
-  const [chosenTab, setTab] = useState<"realized" | "harvest" | "income" | "foreign" | "returns">("realized");
+  const [chosenTab, setTab] = useState<"realized" | "harvest" | "income" | "foreign" | "returns">(
+    returnsFirst ? "returns" : "realized"
+  );
   const hasForeign = !!selectedPan && !!gains?.foreign_worksheets;
   // The choice is kept while another person or year without foreign shares is on screen.
   const tab = chosenTab === "foreign" && !hasForeign ? "realized" : chosenTab;

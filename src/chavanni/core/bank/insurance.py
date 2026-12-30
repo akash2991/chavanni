@@ -371,12 +371,12 @@ class Insurance:
     premiums: list[ins.HandPremium]
     # Newest first.
     claims: list[claims.Outcome] = field(default_factory=list)
-    # The person chosen: what someone else pays for them is shown, not added.
+    # The person chosen: what they pay for someone else's policy is shown, not added.
     owner: str = ""
 
     def _counted(self) -> Iterator[tuple[Policy, Item]]:
         for p in self.policies:
-            if p.state == CURRENT and p.item and self.owner in ("", p.owner_id):
+            if p.state == CURRENT and p.item and self.owner in ("", _insured(p)):
                 yield p, p.item
 
     def yearly(self) -> dict[str, Cost]:
@@ -387,9 +387,10 @@ class Insurance:
         return {t: cost_of(items) for t, items in by_type.items()}
 
     def yearly_by_owner(self) -> dict[str, Cost]:
+        """By the person insured, whoever pays."""
         by_owner: dict[str, list[Item]] = defaultdict(list)
         for p, item in self._counted():
-            by_owner[p.owner_id].append(item)
+            by_owner[_insured(p)].append(item)
         return {o: cost_of(items) for o, items in by_owner.items()}
 
 
@@ -421,6 +422,11 @@ def _add_papers(policies: list[Policy], book: BankBook, said: Said, today: date)
 
 def _insured(policy: Policy) -> str:
     return policy.paper.paper.owner_id if policy.paper else policy.owner_id
+
+
+def _concerns(policy: Policy, owner: str) -> bool:
+    """Whether it covers this person."""
+    return owner == _insured(policy) or bool(policy.paper and owner in policy.paper.paper.also_covers)
 
 
 def work_out(book: BankBook, found: Found, said: Said, today: date) -> Insurance:
@@ -468,9 +474,13 @@ def work_out(book: BankBook, found: Found, said: Said, today: date) -> Insurance
 def of_owner(insurance: Insurance, owner: str | None) -> Insurance:
     if not owner:
         return insurance
+    policies = [p for p in insurance.policies if owner == p.owner_id or _concerns(p, owner)]
+    # Someone else may pay for them, or get the money for them.
+    theirs = {t.id for p in policies if _concerns(p, owner) for t in p.payments}
+    theirs |= {i for p in policies if p.paper and _concerns(p, owner) for i in p.paper.paper.payments}
     return Insurance(
-        [p for p in insurance.policies if owner in (p.owner_id, _insured(p))],
-        [r for r in insurance.rows if r.txn.account.owner_id == owner],
+        policies,
+        [r for r in insurance.rows if r.txn.account.owner_id == owner or r.txn.id in theirs],
         insurance.seen_in_bank, [p for p in insurance.premiums if p.owner_id == owner],
         [c for c in insurance.claims if c.claim.owner_id == owner], owner,
     )

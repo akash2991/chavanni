@@ -129,6 +129,7 @@ const PolicyCard: React.FC<{ policy: Policy; privacy: boolean; decisions: Decisi
   const ended = p.state === "ended";
   const button = open ? "Hide details" : p.payments.length ? `Details · ${count(p.payments.length, "premium")}` : "Details";
   const paidBy = p.paper && p.paper.insured_id !== p.owner_id;
+  const alsoCovers = p.paper?.also_covers.map((c) => c.label).join(", ");
   const papersOnly = p.state === "paper";
   const person = p.paper?.insured_label ?? p.owner_label;
   const about = papersOnly ? p.paper?.premium?.every === "once" || !p.paper?.premium ? "" : per(p.paper.premium.every as Every)
@@ -137,7 +138,7 @@ const PolicyCard: React.FC<{ policy: Policy; privacy: boolean; decisions: Decisi
     <FigureCard
       label={`${name}, ${person}`}
       title={<span className="break-words [overflow-wrap:anywhere] text-ink">{name}</span>}
-      action={<span className="text-xs">{person}{paidBy && !papersOnly && `, paid by ${p.owner_label}`}</span>}
+      action={<span className="text-xs">{person}{alsoCovers && `, also covers ${alsoCovers}`}{paidBy && !papersOnly && `, paid by ${p.owner_label}`}</span>}
       figure={
         <>
           <p>

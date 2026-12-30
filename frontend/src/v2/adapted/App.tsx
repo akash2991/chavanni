@@ -66,8 +66,8 @@ async function loadPageFiles() {
 const AuthScreen = lazyPage(() =>
   import("../../pages/AuthScreen").then((m) => ({ default: m.AuthScreen }))
 );
-const DataHealthPage = lazyPage(() =>
-  import("./pages/DataHealthPage").then((m) => ({ default: m.DataHealthPage }))
+const QualityPage = lazyPage(() =>
+  import("../pages/QualityPage").then((m) => ({ default: m.QualityPage }))
 );
 const InboxPage = lazyPage(() =>
   import("./pages/InboxPage").then((m) => ({ default: m.InboxPage }))
@@ -115,7 +115,7 @@ function loadPageFile(tab: NavTab) {
     overview: SummaryV2,
     holdings: HoldingsV2,
     attention: AttentionPage,
-    health: DataHealthPage,
+    health: QualityPage,
     tax: TaxPage,
     inbox: InboxPage,
     files: FilesPage,
@@ -356,6 +356,7 @@ const AppRoot: React.FC = () => {
   );
   // What to look for on Bank, from the quick search. Never in the URL: it can be a payment reference.
   const [bankFind, setBankFind] = useState("");
+  const [taxReturnsFirst, setTaxReturnsFirst] = useState(false);
   const [newPanLabel, setNewPanLabel] = useState("");
   const [bankLinks, setBankLinks] = useState(0);
   // Set by the Inbox while files wait in Import; it keeps the page mounted on other tabs.
@@ -491,8 +492,9 @@ const AppRoot: React.FC = () => {
   const dataTab =
     tab === "files" || loadsItself ? "inbox" : tab === "attention" ? "overview" : tab;
   const { syncFailed, setLedgerError, runSync } = useSyncOutcome(setBannerError);
-  // A tax year covers every asset type, and Tax has no filter to undo one chosen on another page.
-  const scopeBucket = tab === "tax" ? "all" : selectedBucket;
+  // A tax year and the levels of confidence cover every asset type, and their pages have no filter
+  // to undo one chosen on another page.
+  const scopeBucket = tab === "tax" || tab === "health" ? "all" : selectedBucket;
   const {
     meta,
     overview,
@@ -544,7 +546,7 @@ const AppRoot: React.FC = () => {
     selectedFy,
     setSelectedFy,
     setBannerError: setLedgerError,
-    buckets: tab === "tax" ? NO_BUCKETS : ASSET_BUCKETS,
+    buckets: tab === "tax" || tab === "health" ? NO_BUCKETS : ASSET_BUCKETS,
   });
   const handleSyncAll = useCallback(() => runSync(syncAll), [runSync, syncAll]);
   const tabReady = loadsItself || loadedTabs[dataTab];
@@ -974,6 +976,7 @@ const AppRoot: React.FC = () => {
             setInboxJob(null);
             setReconcileView("bank");
             setBankFind("");
+            setTaxReturnsFirst(false);
             setFilesTab("import");
             setTab(target);
             if (target !== "holdings") {
@@ -1091,7 +1094,8 @@ const AppRoot: React.FC = () => {
     if (target === "reconcile") {
       setReconcileView(params.get("view") === "bank" ? "bank" : "units");
     }
-    setBankFind("");
+    setBankFind(target === "bank" ? (params.get("find") ?? "") : "");
+    setTaxReturnsFirst(target === "tax" && tabParam === "returns");
     if (target === "files") setFilesTab(moved ?? filesTabIn(tabParam));
     if (target === "inbox") {
       const jobParam = params.get("job");
@@ -1237,10 +1241,6 @@ const AppRoot: React.FC = () => {
       out.reconcile = { count: reconcileMismatches, tone: "warning" };
     }
     if (attentionCount > 0) out.attention = { count: attentionCount, tone: "warning" };
-    const healthCount = dataHealth?.summary.attention_count || 0;
-    if (healthCount > 0) {
-      out.health = { count: healthCount, tone: "warning" };
-    }
     return out;
   }, [overview, reconcileRows, loadedTabs.reconcile, dataHealth, pendingReviewCount, otherAlertCount, attentionCount]);
 
@@ -1616,6 +1616,7 @@ const AppRoot: React.FC = () => {
           setInboxJob(null);
           setReconcileView("bank");
           setBankFind("");
+          setTaxReturnsFirst(false);
           setNewPanLabel("");
           setFilesTab("import");
           setTab(t);
@@ -1629,7 +1630,7 @@ const AppRoot: React.FC = () => {
         })
       }
       // On these a person is chosen, but no asset type.
-      extraOwners={bankScope.extraOwners ?? (["files", "loans", "tax"].includes(tab) ? [] : undefined)}
+      extraOwners={bankScope.extraOwners ?? (["files", "loans", "tax", "health"].includes(tab) ? [] : undefined)}
       pans={pans}
       selectedPan={bankScope.owner}
       onSelectPan={(pan) => leavePanel(() => bankScope.selectOwner(pan))}
@@ -1842,7 +1843,8 @@ const AppRoot: React.FC = () => {
           )}
 
           {tab === "health" && dataHealth && (
-            <DataHealthPage
+            <QualityPage
+              owner={pagePan}
               data={dataHealth}
               privacy={privacy}
               accounts={meta?.accounts || []}
@@ -1887,6 +1889,7 @@ const AppRoot: React.FC = () => {
           {tab === "tax" && (
             <KeepsCurrency note="Tax figures are always in rupees.">
             <TaxPage
+              returnsFirst={taxReturnsFirst}
               pans={pans}
               selectedPan={pagePan}
               onSelectPan={(pan) => leavePanel(() => setSelectedPan(pan))}

@@ -15,12 +15,15 @@ import time
 from collections.abc import Callable
 
 from chavanni.core.clock import today_ist
+from chavanni.core.confidence.report import day_totals
+from chavanni.core.confidence.store import save_day
 from chavanni.core.config import Config
 from chavanni.core.data_mode import DataModeController
 from chavanni.core.db.connect import connect_rw
 from chavanni.core.ledger.cache import LedgerCache
 from chavanni.web.restore_coordinator import RestoreCoordinator
 from chavanni.web.routes.bank import bank_snapshot
+from chavanni.web.routes.confidence import rated
 from chavanni.web.routes.portfolio import build_overview, data_health
 
 log = logging.getLogger(__name__)
@@ -49,6 +52,8 @@ def _steps(cache: LedgerCache) -> list[Step]:
             lambda c, conn, cfg, bucket=bucket: build_overview(c, conn, cfg, None, bucket, _PERIOD)
             for bucket in _FILTERS
         ),
+        # Last, as it is only for the Quality page. Also what keeps the levels of each day.
+        lambda c, conn, cfg: save_day(conn, today_ist(), day_totals(rated(c, conn, cfg))),
     ]
 
 

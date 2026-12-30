@@ -14,6 +14,9 @@ import { moveBetweenRows } from "./Results";
 type Answer = components["schemas"]["BankTransactionsResponse"];
 type Transaction = Answer["rows"][number];
 
+type Doubts = components["schemas"]["DoubtsResponse"];
+type Doubt = Doubts["payments"][string];
+
 const PAGE_SIZE = 50;
 
 export interface TransactionFilters {
@@ -34,8 +37,8 @@ const amountOf = (typed: string) => {
 };
 
 const Row: React.FC<
-  { row: Transaction; data: BankOverview; account: string; refreshToken: number; privacy: boolean } & PaymentActions
-> = ({ row, data, account, refreshToken, privacy, ...actions }) => {
+  { row: Transaction; doubt?: Doubt; data: BankOverview; account: string; refreshToken: number; privacy: boolean } & PaymentActions
+> = ({ row, doubt, data, account, refreshToken, privacy, ...actions }) => {
   const [open, setOpen] = useState(false);
   return (
     <li className="border-t border-rule first:border-t-0">
@@ -52,6 +55,7 @@ const Row: React.FC<
           <span className="block text-sm text-ink-muted">
             <span className={cx(row.category === "needs_review" && "text-warning")}>{categoryText(data, row)}</span> · {account}
             {row.matched !== null && (row.matched ? " · Matched with its investment" : " · No investment matched")}
+            {doubt && " · Not sure"}
           </span>
         </span>
         <span className="shrink-0 font-semibold tabular-nums">
@@ -59,6 +63,11 @@ const Row: React.FC<
           <Rupees value={row.amount} privacy={privacy} />
         </span>
       </button>
+      {open && doubt && (
+        <p className="border-t border-rule bg-surface-sunken px-4 pt-3 text-sm sm:pl-8">
+          Not sure: {doubt.reason}{doubt.step && ` ${doubt.step}.`}
+        </p>
+      )}
       {open && <Detail id={row.id} data={data} refreshToken={refreshToken} privacy={privacy} {...actions} />}
     </li>
   );
@@ -123,6 +132,9 @@ export const Transactions: React.FC<
   qs.set("limit", String(PAGE_SIZE));
   qs.set("offset", String(offset));
   const { data: found, failed, retry } = useLoaded<Answer>(`/api/bank/transactions?${qs}`, refreshToken);
+  // Loaded after the rows, which don't wait for it.
+  const ids = found?.rows.map((r) => `payment=${r.id}`).join("&");
+  const { data: doubts } = useLoaded<Doubts>(ids ? `/api/confidence/doubts?${ids}` : null, refreshToken);
   const names = new Map(data.accounts.map((a) => [a.id, accountText(a, privacy)]));
   const filtered = Object.values({ ...f, accountId }).some((v) => v !== "");
   const wrong = [min, max].some((v) => v.trim() !== "" && !amountOf(v));
@@ -206,6 +218,7 @@ export const Transactions: React.FC<
                   <Row
                     key={row.id}
                     row={row}
+                    doubt={doubts?.payments[row.id]}
                     data={data}
                     account={names.get(row.account_id) ?? row.owner_label}
                     refreshToken={refreshToken}

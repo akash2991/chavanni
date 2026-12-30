@@ -16,7 +16,7 @@ import hashlib
 import re
 import sqlite3
 from collections import Counter, defaultdict
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -336,14 +336,13 @@ def deposit_keys(deposits: Iterable[BrokerDeposit]) -> list[str]:
     return keys
 
 
-def load_movements(conn: sqlite3.Connection, ledger: Ledger) -> tuple[list[Movement], tuple[str, ...]]:
-    """Every investment movement that has a bank side, and what kept some from being read."""
+def ledger_movements(ledger: Ledger) -> Iterator[tuple[LedgerEvent, Movement]]:
+    """Each record in the ledger that has a bank side, with the movement it is."""
     # Interest a deposit paid out is recorded as earned and withdrawn on one day.
     earned = Counter(
         (ev.account_id, ev.instrument_id, ev.trade_date, ev.amount)
         for ev in ledger.events if ev.event_type == "INTEREST"
     )
-    found: list[Movement] = []
     for ev in ledger.events:
         movement = _event_movement(ledger, ev)
         if movement is None:
@@ -352,7 +351,12 @@ def load_movements(conn: sqlite3.Connection, ledger: Ledger) -> tuple[list[Movem
         if ev.event_type == "WITHDRAWAL" and earned[payout]:
             earned[payout] -= 1
             movement.interest = True
-        found.append(movement)
+        yield ev, movement
+
+
+def load_movements(conn: sqlite3.Connection, ledger: Ledger) -> tuple[list[Movement], tuple[str, ...]]:
+    """Every investment movement that has a bank side, and what kept some from being read."""
+    found = [movement for _event, movement in ledger_movements(ledger)]
     problems: tuple[str, ...] = ()
     try:
         deposits = load_broker_deposits(conn)
