@@ -25,6 +25,7 @@ from chavanni import __version__
 from chavanni.cli import (
     bank_choices,
     bank_statements,
+    confidence,
     export,
     insurance,
     loans,
@@ -442,6 +443,7 @@ def _main(argv: list[str] | None = None) -> None:
     export.add_parser(sub)
     loans.add_parser(sub)
     insurance.add_parser(sub)
+    confidence.add_parser(sub)
 
     p_ext = sub.add_parser("ext", help="Test local WASM plugins offline in the sandbox")
     ext_sub = p_ext.add_subparsers(dest="ext_command", required=True)
@@ -1445,16 +1447,16 @@ def _run_command(
             raise SystemExit(code)
         return
 
-    if args.command == "loans":
+    if args.command in ("loans", "confidence"):
         # Listing only reads, so it can't create or upgrade anything.
-        listing = args.loans_cmd == "list"
+        listing = args.loans_cmd == "list" if args.command == "loans" else not confidence.writes(args)
         if listing:
             _require_existing_database(cfg)
         else:
             _prepare_nonservice_database(cfg, state=db_state)
         conn = connect_ro(cfg.db_path) if listing else connect_rw(cfg.db_path)
         try:
-            code = loans.run(args, conn)
+            code = loans.run(args, conn) if args.command == "loans" else confidence.run(args, conn, cfg)
         except (OSError, sqlite3.Error) as exc:
             print(f"Error: {exc}", file=sys.stderr)
             raise SystemExit(1) from exc

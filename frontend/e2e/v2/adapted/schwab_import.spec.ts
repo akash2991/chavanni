@@ -10,7 +10,7 @@ import {
   test,
   type AppServer,
 } from "../fixtures";
-import { addAxeFailures, addOverflowFailures, openAddForm, openHoldings } from "../uiChecks";
+import { addAxeFailures, addOverflowFailures, openAddForm, openHoldings, openOtherChecks } from "../uiChecks";
 
 const AWARDS = "EquityAwardsCenter_Transactions_20250601.csv";
 const BROKERAGE = "Individual_XXX123_Transactions_20250601.csv";
@@ -103,6 +103,7 @@ test("both Schwab files import, the missing vest is asked for, and rows not adde
 
   await page.setViewportSize({ width: 1280, height: 850 });
   await page.goto(`${server.url}/health`);
+  await openOtherChecks(page);
   const asked = page.getByText(/12\.5 shares of award C000001/).first();
   await expect(asked).toBeVisible();
 
@@ -125,7 +126,7 @@ test("both Schwab files import, the missing vest is asked for, and rows not adde
   await openHoldings(page);
   await expect(page.getByRole("row", { name: /ACME/ })).toContainText("0.5");
   await page.goto(`${server.url}/health`);
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await openOtherChecks(page);
   await expect(asked).toHaveCount(0);
 });
 

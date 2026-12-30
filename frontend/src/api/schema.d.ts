@@ -1822,6 +1822,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/confidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Confidence
+         * @description How much money is at each of the five levels, by area, person and year.
+         */
+        get: operations["get_confidence_api_confidence_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/confidence/work": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Confidence Work
+         * @description What to settle first: one line for everything that one answer or document would settle.
+         */
+        get: operations["get_confidence_work_api_confidence_work_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/confidence/doubts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Doubts
+         * @description The guesses and unknowns among some payments, to mark them where they are listed.
+         *
+         *     A payment that waits for a category isn't in it: its page says so already.
+         */
+        get: operations["get_doubts_api_confidence_doubts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/missing-files": {
         parameters: {
             query?: never;
@@ -4724,6 +4786,14 @@ export interface components {
              */
             source: string;
         };
+        /** AreaPayload */
+        AreaPayload: {
+            /** Area */
+            area: string;
+            /** Name */
+            name: string;
+            tally: components["schemas"]["TallyPayload"];
+        };
         /**
          * AssetFigureDto
          * @description One Schedule FA figure. `amount` is null unless `state` is known; it is never a guess.
@@ -6936,6 +7006,42 @@ export interface components {
             /** Answers */
             answers: components["schemas"]["CompanyShareAnswer"][];
         };
+        /** ConfidencePayload */
+        ConfidencePayload: {
+            held: components["schemas"]["TallyPayload"];
+            moved: components["schemas"]["TallyPayload"];
+            /** Areas */
+            areas: components["schemas"]["AreaPayload"][];
+            /** People */
+            people: components["schemas"]["PersonPayload"][];
+            /** Years */
+            years: components["schemas"]["YearPayload"][];
+        };
+        /** ConfidenceResponse */
+        ConfidenceResponse: {
+            range: components["schemas"]["RangeDto"];
+            levels: components["schemas"]["ConfidencePayload"];
+            /**
+             * Rated Checks
+             * @description Codes of the data checks that the levels already count.
+             */
+            rated_checks: string[];
+            /**
+             * Days
+             * @description One for each day it was saved, oldest first. Not for a date range.
+             */
+            days: components["schemas"]["DayPayload"][];
+        };
+        /** ConfidenceWorkResponse */
+        ConfidenceWorkResponse: {
+            /**
+             * Total
+             * @description Lines in the whole list; `items` has the first ones.
+             */
+            total: number;
+            /** Items */
+            items: components["schemas"]["WorkPayload"][];
+        };
         /** ConnectedAppRunDto */
         ConnectedAppRunDto: {
             /**
@@ -8033,6 +8139,15 @@ export interface components {
             /** File Name */
             file_name: string | null;
         };
+        /** DayPayload */
+        DayPayload: {
+            /** Day */
+            day: string;
+            /** Held Sure Pct */
+            held_sure_pct: string | null;
+            /** Moved Sure Pct */
+            moved_sure_pct: string | null;
+        };
         /** DeleteEventRequest */
         DeleteEventRequest: {
             /**
@@ -8432,6 +8547,25 @@ export interface components {
             fy: string;
             sums: components["schemas"]["DividendSumsDto"];
         };
+        /** DoubtDto */
+        DoubtDto: {
+            /** Level */
+            level: number;
+            /** Reason */
+            reason: string;
+            /** Step */
+            step: string | null;
+        };
+        /** DoubtsResponse */
+        DoubtsResponse: {
+            /**
+             * Payments
+             * @description Of the payments asked about, those that aren't sure.
+             */
+            payments: {
+                [key: string]: components["schemas"]["DoubtDto"];
+            };
+        };
         /**
          * EventUpdateRequest
          * @description Fields left out keep their current value. A PATCH that changes nothing appends no rows.
@@ -8608,6 +8742,17 @@ export interface components {
              * @default false
              */
             confirm_shortfall: boolean;
+        };
+        /** ExamplePayload */
+        ExamplePayload: {
+            /** Name */
+            name: string;
+            /** Person */
+            person: string;
+            /** Day */
+            day: string | null;
+            /** Amount */
+            amount: string | null;
         };
         /**
          * ExchangeRateUsedDto
@@ -11520,6 +11665,19 @@ export interface components {
             /** Error */
             error: string | null;
         };
+        /** LevelPayload */
+        LevelPayload: {
+            /** Level */
+            level: number;
+            /** Name */
+            name: string;
+            /** Meaning */
+            meaning: string;
+            /** Count */
+            count: number;
+            /** Amount */
+            amount: string;
+        };
         /** LoanBalanceDto */
         LoanBalanceDto: {
             /** As Of */
@@ -13543,6 +13701,15 @@ export interface components {
             bonus_stripping_adjustment: string;
             /** Bonus Stripping Note */
             bonus_stripping_note?: string | null;
+        };
+        /** PersonPayload */
+        PersonPayload: {
+            /** Owner Id */
+            owner_id: string;
+            /** Name */
+            name: string;
+            held: components["schemas"]["TallyPayload"];
+            moved: components["schemas"]["TallyPayload"];
         };
         /** PlanAuditRowDto */
         PlanAuditRowDto: {
@@ -16674,6 +16841,21 @@ export interface components {
             /** Download */
             download: string;
         };
+        /** TallyPayload */
+        TallyPayload: {
+            /** Count */
+            count: number;
+            /** Amount */
+            amount: string | null;
+            /** Sure Pct */
+            sure_pct: string | null;
+            /** Unsure Pct */
+            unsure_pct: string | null;
+            /** Without Amount */
+            without_amount: number;
+            /** Levels */
+            levels: components["schemas"]["LevelPayload"][];
+        };
         /**
          * TaxAtFilingDto
          * @description How the tax deducted and paid in advance was settled when the return was filed.
@@ -18178,6 +18360,51 @@ export interface components {
             error?: string | null;
             /** Tested At */
             tested_at: string;
+        };
+        /** WorkPayload */
+        WorkPayload: {
+            /** Key */
+            key: string;
+            /** Area */
+            area: string;
+            /** Name */
+            name: string;
+            /** Level */
+            level: number;
+            /** Level Name */
+            level_name: string;
+            /** Count */
+            count: number;
+            /** Amount */
+            amount: string | null;
+            /** Difference */
+            difference: string | null;
+            /** Without Amount */
+            without_amount: number;
+            /** Part */
+            part: string;
+            /** Reason */
+            reason: string;
+            /** Sources */
+            sources: string[];
+            /** Who */
+            who: string | null;
+            /** Step */
+            step: string | null;
+            /** Link */
+            link: string;
+            /** Examples */
+            examples: components["schemas"]["ExamplePayload"][];
+            /** Confirm Txn Ids */
+            confirm_txn_ids: number[];
+            /** Confirm Category */
+            confirm_category: string | null;
+        };
+        /** YearPayload */
+        YearPayload: {
+            /** Fy */
+            fy: string;
+            moved: components["schemas"]["TallyPayload"];
         };
         /** BankGapDto */
         chavanni__web__bank_schemas__BankGapDto: {
@@ -21675,6 +21902,109 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LoanSavedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_confidence_api_confidence_get: {
+        parameters: {
+            query?: {
+                owner?: string | null;
+                /** @description 1M, 6M, 1Y, 5Y, FY, CY or ALL, up to today. */
+                period?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfidenceResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_confidence_work_api_confidence_work_get: {
+        parameters: {
+            query?: {
+                owner?: string | null;
+                /** @description 1M, 6M, 1Y, 5Y, FY, CY or ALL, up to today. */
+                period?: string;
+                area?: string | null;
+                /** @description Only this level. */
+                level?: number | null;
+                /** @description Only levels under this one. */
+                below?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfidenceWorkResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_doubts_api_confidence_doubts_get: {
+        parameters: {
+            query: {
+                payment: number[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DoubtsResponse"];
                 };
             };
             /** @description Validation Error */

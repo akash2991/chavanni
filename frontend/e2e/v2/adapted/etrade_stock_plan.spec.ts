@@ -10,7 +10,7 @@ import {
   test,
   type AppServer,
 } from "../fixtures";
-import { addAxeFailures, addOverflowFailures } from "../uiChecks";
+import { addAxeFailures, addOverflowFailures, openOtherChecks } from "../uiChecks";
 
 let server: AppServer;
 let fixtureDir: string;
@@ -145,6 +145,7 @@ test("E*TRADE wrong-file guidance, mixed-batch upload, and Data Health reminder 
 
   // 4. Open Quality (Data Health) and verify missing G&L_Expanded.xlsx reminder appears
   await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Quality" }).click();
+  await openOtherChecks(page);
   await expect(page.getByText(/E\*TRADE sales report missing/i)).toBeVisible({ timeout: 10000 });
 
   // Phone width check (390px)

@@ -9,7 +9,7 @@ import {
   test,
   type AppServer,
 } from "../fixtures";
-import { addAxeFailures, addOverflowFailures, choose, openFiles } from "../uiChecks";
+import { addAxeFailures, addOverflowFailures, choose, openFiles, openOtherChecks } from "../uiChecks";
 
 const FY = "2025-26";
 const MISSING_SALE_FY = "2019-20";
@@ -130,6 +130,7 @@ test("foreign sales are left out until residency and share kind are answered, th
 
   // Staff shares are company shares already; the bought one could be a fund.
   await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: /^Quality/ }).click();
+  await openOtherChecks(page);
   const question = page.getByRole("group", {
     name: "Is Example Inc a company share, or an ETF or fund?",
   });
@@ -254,8 +255,10 @@ test("Quality opens the right person's residency question and the rate form for 
     fs.writeFileSync(csv, GAPS_CSV, { mode: 0o600 });
     gaps.runPython([path.resolve("e2e/prepare_dataset.py"), "--csv", csv]);
     await signInWithCreateSession(gaps, page.context());
-    const openQuality = () =>
-      page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: /^Quality/ }).click();
+    const openQuality = async () => {
+      await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: /^Quality/ }).click();
+      await openOtherChecks(page);
+    };
 
     await page.goto(gaps.url);
     await openQuality();

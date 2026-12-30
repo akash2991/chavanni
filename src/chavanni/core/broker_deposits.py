@@ -84,12 +84,17 @@ class BrokerDeposit:
         return self.direction == DIRECTION_OUT
 
     @property
+    def bank_sets_rupees(self) -> bool:
+        """Whether this bank sells the dollars itself, so the broker's list has its rupees or an estimate."""
+        return (self.bank or "").casefold().startswith(_GST_ON_TOP_BANK)
+
+    @property
     def gst_on_top(self) -> bool:
         """Whether GST was paid on top of `amount_inr`, as HDFC Bank lists it.
 
         A row whose amount only agrees with its dollars and rate once GST is taken off has it inside.
         """
-        if self.is_withdrawal or not (self.bank or "").casefold().startswith(_GST_ON_TOP_BANK):
+        if self.is_withdrawal or not self.bank_sets_rupees:
             return False
         if self.gst_inr is None or self.usd is None or self.rate is None:
             return True

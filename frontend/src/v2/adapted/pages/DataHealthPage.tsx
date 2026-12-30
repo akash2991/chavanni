@@ -3,7 +3,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  ShieldCheck,
 } from "../../../components/ui/icons";
 import React, { useMemo, useState } from "react";
 import type { components } from "../../../api/schema";
@@ -12,11 +11,7 @@ import { BackupHealthSection } from "../../../components/datahealth/BackupHealth
 import { Money } from "../../../components/money/Money";
 import { Badge, Button, Callout, Card } from "../../../components/ui";
 import {
-  attentionCountLabel,
-  completeHoldingsLabel,
-  formatHealthPct,
   groupHealthItems,
-  unpricedHoldingsLabel,
   type HealthItemLike,
 } from "../../../lib/dataHealth";
 import { apiJson } from "../../../lib/api";
@@ -25,13 +20,12 @@ import { formatDayMonth, formatIst } from "../../../lib/istDate";
 import { maskQualityText } from "../../../lib/quality";
 import { accountNameWithOwner } from "../../../lib/pan";
 import { DataAgeList } from "../../components/DataAgeList";
-import { FilesLink } from "../../components/FilesLink";
 
 type DataHealthResponse = components["schemas"]["DataHealthResponse"];
 type DataHealthItemDto = components["schemas"]["DataHealthItemDto"];
 type DataHealthSourceDto = components["schemas"]["DataHealthSourceDto"];
 
-export interface DataHealthPageProps {
+export interface DataChecksProps {
   data: DataHealthResponse;
   privacy: boolean;
   /** Accounts from /api/meta, to show the owner's masked PAN beside an account name. */
@@ -610,15 +604,20 @@ const HealthFacts: React.FC<{
   );
 };
 
-export const DataHealthPage: React.FC<DataHealthPageProps> = ({
+/** What the levels of confidence don't cover: questions, the age of each source, feeds and backup. */
+export const DataChecks: React.FC<DataChecksProps & { rated: string[] }> = ({
   data,
   privacy,
   accounts = [],
   onNavigate,
   onChanged,
+  rated,
 }) => {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const groups = useMemo(() => groupHealthItems(data.items as HealthItemLike[]), [data.items]);
+  const groups = useMemo(
+    () => groupHealthItems((data.items as HealthItemLike[]).filter((i) => !rated.includes(i.code))),
+    [data.items, rated]
+  );
   const ownerByAccount = useMemo(
     () => new Map(accounts.map((a) => [a.id, a.owner_pan])),
     [accounts]
@@ -632,178 +631,15 @@ export const DataHealthPage: React.FC<DataHealthPageProps> = ({
     [groups]
   );
 
-  if (data.empty) {
-    return (
-      <div className="space-y-5">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-ink">
-            Quality
-          </h1>
-          <p className="text-base text-ink-muted">
-            What can be trusted, and what to fix first.
-          </p>
-        </div>
-        <Card className="p-6 sm:p-8 space-y-3 max-w-3xl">
-          <div>
-            <Badge tone="accent" caps>
-              {data.scope}
-            </Badge>
-          </div>
-          <h2 className="font-serif-display text-2xl leading-tight text-ink">
-            Nothing to check yet
-          </h2>
-          <p className="text-base text-ink-muted leading-relaxed max-w-xl">
-            No holdings or sales in this scope yet. Import a statement or add a holding, then
-            this page shows what can be trusted and what to fix first.
-          </p>
-          <div className="pt-1">
-            <FilesLink />
-          </div>
-        </Card>
-        {typedGroups.length > 0 && (
-          <section className="space-y-3" aria-label="What to fix first">
-            <h2 className="text-md font-semibold text-ink">What to fix first</h2>
-            <div className="space-y-3">
-              {typedGroups.map((group) => (
-                <Card key={group.key} className="overflow-hidden">
-                  <div className="p-4 border-b border-rule bg-surface-sunken/60 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-base font-semibold text-ink">
-                        {group.label}
-                      </h3>
-                      <Badge>
-                        {group.items.length} item{group.items.length === 1 ? "" : "s"}
-                      </Badge>
-                    </div>
-                    <LongText
-                      className="text-sm text-ink-muted leading-relaxed max-w-3xl"
-                      text={maskText(group.explanation, privacy)}
-                    />
-                  </div>
-                  <ul className="divide-y divide-rule">
-                    {group.items.map((item) => (
-                      <ItemRow
-                        key={item.key}
-                        item={item}
-                        privacy={privacy}
-                        onNavigate={onNavigate}
-                        onChanged={onChanged}
-                      />
-                    ))}
-                  </ul>
-                </Card>
-              ))}
-            </div>
-          </section>
-        )}
-        <DataAgeList panId={data.pan_id ?? ""} token={data} privacy={privacy} />
-        <HealthFacts
-          data={data}
-          privacy={privacy}
-          accounts={accounts}
-          onNavigate={onNavigate}
-        />
-      </div>
-    );
-  }
-
-  const pct = formatHealthPct(data.summary.complete_pct);
-  const checked = data.summary.checked;
-  const sWord = (n: number) => (n === 1 ? "" : "s");
-
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h1 className="text-2xl sm:text-2xl font-semibold tracking-tight text-ink">
-            Quality
-          </h1>
-          <p className="text-base text-ink-muted">
-            What can be trusted, and what to fix first.
-          </p>
-        </div>
-        <Badge variant="outline">
-          <span>{data.scope}</span>
-          <span>·</span>
-          <span>as of {formatDayMonth(data.as_of)}</span>
-        </Badge>
-      </div>
-
-      {/* Summary */}
-      <Card as="section" className="p-5 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-2 min-w-0">
-            {pct ? (
-              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                <span className="text-3xl sm:text-3xl font-semibold tracking-tight leading-none text-ink">
-                  {pct}
-                </span>
-                <span className="text-lg sm:text-lg font-serif-lead text-ink-muted">
-                  of your net worth has complete data
-                </span>
-              </div>
-            ) : (
-              <div className="font-serif-lead text-xl sm:text-xl text-ink">
-                No holding has a value yet — there is no completeness percentage.
-              </div>
-            )}
-            <p className="text-base text-ink-muted">
-              {unpricedHoldingsLabel(data.summary.unpriced_count, data.summary.rate_missing_count)}
-            </p>
-            {data.summary.priced_value !== null && data.summary.complete_value !== null && (
-              <p className="text-base text-ink-muted">
-                Complete value <Money value={data.summary.complete_value} privacy={privacy} compact /> of{" "}
-                <Money value={data.summary.priced_value} privacy={privacy} compact /> across{" "}
-                {data.summary.priced_holdings_count} priced holding
-                {sWord(data.summary.priced_holdings_count)}.{" "}
-                {completeHoldingsLabel(
-                  data.summary.complete_holdings_count,
-                  data.summary.priced_holdings_count
-                )}
-              </p>
-            )}
-          </div>
-          {data.summary.attention_count > 0 ? (
-            <Badge tone="warning">
-              <AlertTriangle />
-              <span>{attentionCountLabel(data.summary.attention_count)}</span>
-            </Badge>
-          ) : (
-            <Badge tone="gain">
-              <CheckCircle2 />
-              <span>Everything checked is in order</span>
-            </Badge>
-          )}
-        </div>
-
-        {data.summary.all_clear && (
-          <Callout tone="success" title="Everything checked is fine.">
-            Checked {checked.holdings} holding{sWord(checked.holdings)} against prices, costs,
-            purchase dates, tax readings and returns, {checked.reconcile_rows} statement balance
-            {sWord(checked.reconcile_rows)}, {checked.sources} statement source
-            {sWord(checked.sources)}, {checked.feeds} feed{sWord(checked.feeds)} and the last
-            backup — no problems found.
-          </Callout>
-        )}
-
-        {data.summary.all_clear && (
-          <div className="flex flex-wrap items-center gap-2 text-sm text-ink-muted">
-            <ShieldCheck className="w-3.5 h-3.5 text-gain" />
-            <span>
-              Nothing needs attention. Keep importing statements and syncing feeds as they fall
-              due.
-            </span>
-          </div>
-        )}
-      </Card>
-
       <DataAgeList panId={data.pan_id ?? ""} token={data} privacy={privacy} />
 
       {/* To-do list */}
       {typedGroups.length > 0 && (
-        <section className="space-y-3" aria-label="What to fix first">
+        <section className="space-y-3" aria-label="Other things to fix">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-lg font-semibold text-ink">What to fix first</h2>
+            <h2 className="text-lg font-semibold text-ink">Other things to fix</h2>
             <span className="text-sm text-ink-muted">
               Ordered by affected value; unknown values last
             </span>
