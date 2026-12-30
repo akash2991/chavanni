@@ -196,6 +196,18 @@ def test_zerodha_holdings_csv_asks_for_the_tradebook_instead_of_column_matching(
     conn.close()
 
 
+def test_dated_trades_with_holdings_columns_can_still_be_matched(tmp_path: Path) -> None:
+    cfg, conn = setup(tmp_path)
+    raw = (
+        b"Date,Instrument,Side,Qty,Price,Avg. cost,LTP,Cur. val\n"
+        b"2026-11-23,MADEUP,BUY,10,20,20,25,250\n"
+    )
+    with pytest.raises(UnknownFileError) as excinfo:
+        preview_import(conn, raw, "trades.csv")
+    assert excinfo.value.detail()["can_match_columns"] is True
+    conn.close()
+
+
 def test_groww_xlsx_gives_guidance_masks_personal_numbers_and_hides_rows(tmp_path: Path) -> None:
     cfg, conn = setup(tmp_path)
     raw = _groww_xlsx()

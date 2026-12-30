@@ -213,6 +213,9 @@ _HOLDINGS_CSV_HEADINGS = (
 
 def _is_holdings_csv(text: str) -> bool:
     for row in list(csv.reader(io.StringIO(text, newline="")))[:40]:
+        # A file with dates can hold trades, which column matching can read.
+        if {"trade_date", "order_execution_time"} & set(_canonical_headers(row)):
+            continue
         headings = {_norm_header(cell) for cell in row}
         if any(wanted <= headings for wanted in _HOLDINGS_CSV_HEADINGS):
             return True
