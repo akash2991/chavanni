@@ -383,7 +383,7 @@ def _detect_and_parse(
     except IngestionError as exc:
         if str(exc).startswith("Unsupported source_kind"):
             raise
-        unknown_exc = unknown_file_error(raw_bytes, filename, conn)
+        unknown_exc = unknown_file_error(raw_bytes, filename, conn, password)
         detection = None
     if detection is not None:
         try:
@@ -398,7 +398,7 @@ def _detect_and_parse(
             raise
         except IngestionError as exc:
             if _format_mismatch_error(detection.parser, exc):
-                unknown_exc = unknown_file_error(raw_bytes, filename, conn)
+                unknown_exc = unknown_file_error(raw_bytes, filename, conn, password)
             else:
                 raise
     assert unknown_exc is not None
