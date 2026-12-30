@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight } from "../ui/icons";
 import React, { useCallback, useEffect, useState } from "react";
 import type { components } from "../../api/schema";
 import { apiJson } from "../../lib/api";
+import { EnterRateButton } from "../common/EnterRateButton";
 import { Money } from "../money/Money";
 import { Badge, Button, Callout, Card } from "../ui";
 import { ResidencyQuestion } from "./ForeignTax";
@@ -200,7 +201,13 @@ const MissingList: React.FC<{
               </p>
             )}
           </div>
-          {item.kind !== "rate" && (
+          {item.kind === "rate" ? (
+            <EnterRateButton
+              date={item.dates[0]}
+              variant="secondary"
+              aria-label={`Enter exchange rate for ${item.dates[0]}: ${item.instrument_name}`}
+            />
+          ) : (
             <Button
               size="sm"
               variant="link"

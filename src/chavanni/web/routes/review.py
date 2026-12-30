@@ -347,7 +347,7 @@ def api_preview_review_item(
             duplicate_count=prev.duplicate_count,
             conflict_count=prev.conflict_count,
             skipped_before_count=prev.skipped_before_count,
-            snapshot_count=len(prev.snapshots),
+            snapshot_count=prev.snapshot_count,
             unconfirmed_accounts=[
                 ReviewStatementUnconfirmedAccountDto(
                     account_key=int_to_opq.get(u.account_key, opaque_account_key(u.account_key)),
