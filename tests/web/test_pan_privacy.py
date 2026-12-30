@@ -120,6 +120,7 @@ def test_renaming_the_primary_pan_keeps_its_role(tmp_path: Path) -> None:
 
     assert primaries() == {PRIMARY}
     assert save(PRIMARY)["is_primary"] is True
+    assert save(PRIMARY, is_primary=None)["is_primary"] is True
     assert primaries() == {PRIMARY}
     assert save("PQRST6789K")["is_primary"] is False
     # A role that was asked for is still changed.

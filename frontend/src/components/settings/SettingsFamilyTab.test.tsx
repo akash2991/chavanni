@@ -74,17 +74,24 @@ describe("SettingsFamilyTab", () => {
     await user.click(screen.getByRole("button", { name: "Save PAN" }));
     expect(onUpsertPan).toHaveBeenLastCalledWith("ABCDE1234F", "Asha S", null);
 
-    // A choice made for one member is dropped when another PAN is typed.
-    await user.type(pan, "ABCDE1234F");
-    await user.click(screen.getByRole("checkbox", { name: "Primary" }));
-    expect(primary()).toBe("false");
-    await user.clear(pan);
+    // A choice made for one PAN is dropped when another is typed over it.
     await user.type(pan, "PQRST6789K");
     expect(screen.queryByRole("status")).toBeNull();
     await user.click(screen.getByRole("checkbox", { name: "Primary" }));
-    await user.type(screen.getByLabelText("Member label"), "Meera");
+    expect(primary()).toBe("true");
+    await user.clear(pan);
+    await user.type(pan, "FGHIJ5678K");
+    expect(primary()).toBe("false");
+    await user.type(screen.getByLabelText("Member label"), "Ravi K");
     await user.click(screen.getByRole("button", { name: "Save PAN" }));
-    expect(onUpsertPan).toHaveBeenLastCalledWith("PQRST6789K", "Meera", true);
+    expect(onUpsertPan).toHaveBeenLastCalledWith("FGHIJ5678K", "Ravi K", null);
+
+    // A choice made for the saved PAN is sent.
+    await user.type(pan, "FGHIJ5678K");
+    await user.click(screen.getByRole("checkbox", { name: "Primary" }));
+    await user.type(screen.getByLabelText("Member label"), "Ravi K");
+    await user.click(screen.getByRole("button", { name: "Save PAN" }));
+    expect(onUpsertPan).toHaveBeenLastCalledWith("FGHIJ5678K", "Ravi K", true);
   });
 
   it("keeps full PANs out of the page and still reassigns to the chosen person", async () => {

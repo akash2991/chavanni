@@ -2,7 +2,7 @@ import React, { useEffect } from "react";
 import type { components } from "../../api/schema";
 import { PanText } from "../common/PanText";
 import { Badge, Button, Card, Checkbox, Field, Input, NativeSelect } from "../ui";
-import { accountLabel, accountNameWithOwner, maskPan, maskPanText, panById } from "../../lib/pan";
+import { accountLabel, accountNameWithOwner, maskPan, maskPanText, PAN_PATTERN, panById } from "../../lib/pan";
 import { accountKindLabel } from "../../lib/labels";
 
 type PanDto = components["schemas"]["PanDto"];
@@ -100,8 +100,8 @@ export const SettingsFamilyTab: React.FC<{
                     setPanForm({
                       ...panForm,
                       pan: e.target.value.toUpperCase(),
-                      // A choice made for one member must not carry over to the next PAN.
-                      isPrimary: enteredMember ? null : panForm.isPrimary,
+                      // A choice made for one person must not carry over to the next PAN.
+                      isPrimary: PAN_PATTERN.test(panForm.pan.trim()) ? null : panForm.isPrimary,
                     })
                   }
                   placeholder="ABCDE1234F"
