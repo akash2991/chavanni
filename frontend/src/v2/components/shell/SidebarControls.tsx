@@ -1,10 +1,26 @@
-import React from "react";
-import { ThemeMenu } from "../../adapted/components/common/ThemePicker";
+import React, { Suspense } from "react";
 import { CurrencySwitch } from "../money/CurrencySwitch";
 import { Button, IconButton, Menu, Spinner } from "../../../components/ui";
-import { Check, Eye, EyeOff, Keyboard, LogOut, Search, Users } from "../../../components/ui/icons";
+import { Check, Eye, EyeOff, Keyboard, LogOut, Palette, Search, Users } from "../../../components/ui/icons";
 import type { CurrencySwitchState } from "../../hooks/useCurrencyChoice";
 import { SyncButton, SyncStatus, type SyncState } from "./SyncFeeds";
+
+const LoadedThemeMenu = React.lazy(() =>
+  import("../../adapted/components/common/ThemePicker").then((m) => ({ default: m.ThemeMenu }))
+);
+
+/** The Theme button. Its list of themes loads after the page; until then the button looks the same. */
+const ThemeMenu: React.FC<{ side: "top" | "right"; showName: boolean; className?: string }> = (props) => (
+  <Suspense
+    fallback={
+      <Button variant="ghost" size="sm" icon={<Palette />} aria-label="Theme" aria-busy className={props.className}>
+        {props.showName && <span>Theme</span>}
+      </Button>
+    }
+  >
+    <LoadedThemeMenu {...props} />
+  </Suspense>
+);
 
 /**
  * The controls that work on every page, in the sidebar instead of a bar across the top. `narrow`

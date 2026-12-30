@@ -6,9 +6,6 @@ import { PageLoadErrorBoundary } from "../../components/common/PageLoadError";
 import { QualityUiContext } from "../../components/common/QualityBadge";
 import type { EventEditPayload } from "../../lib/eventEdit";
 import type { ManualPrefill } from "../../components/holdings/ManualEventPanel";
-import { duplicateForm } from "../../lib/duplicateEvent";
-import { manualPanelTitle } from "../../lib/manualEntry";
-import { holdingFixIn, type HoldingFix } from "../../lib/holdingsPanel";
 import { AppShell, pageName, type NavBadge, type NavTab } from "./components/shell/AppShell";
 import { leavePanel, panelHasTypedText, RightPanel } from "../../components/shell/RightPanel";
 import { SessionEnded } from "../../components/shell/SessionEnded";
@@ -16,7 +13,6 @@ import { Button, Callout, Card, Spinner, TooltipProvider } from "../../component
 import { hasOpenFocusTrap } from "../../hooks/useFocusTrap";
 import { useCurrencyChoice } from "../hooks/useCurrencyChoice";
 import { useAuthStatus } from "../../hooks/useAuthStatus";
-import { HufPanNote } from "../components/bank/HufPanNote";
 import { useBankScope } from "../hooks/useBankScope";
 import { usePanelRange } from "../hooks/usePanelRange";
 import { useHoldingDetail } from "../../hooks/useHoldingDetail";
@@ -77,8 +73,8 @@ const AuthScreen = lazyPage(() =>
 const QualityPage = lazyPage(() =>
   import("../pages/QualityPage").then((m) => ({ default: m.QualityPage }))
 );
-const InboxPage = lazyPage(() =>
-  import("./pages/InboxPage").then((m) => ({ default: m.InboxPage }))
+const InboxScreen = lazyPage(() =>
+  import("../components/InboxScreen").then((m) => ({ default: m.InboxScreen }))
 );
 const OverlapRiskPage = lazyPage(() =>
   import("./pages/OverlapRiskPage").then((m) => ({ default: m.OverlapRiskPage }))
@@ -99,17 +95,18 @@ const MissingPage = lazyPage(() => import("../pages/MissingPage").then((m) => ({
 const AttentionPage = lazyPage(() =>
   import("../pages/AttentionPage").then((m) => ({ default: m.AttentionPage }))
 );
+const HufPanNote = lazyPage(() =>
+  import("../components/bank/HufPanNote").then((m) => ({ default: m.HufPanNote }))
+);
 const FilesPage = lazyPage(() => import("../pages/FilesPage").then((m) => ({ default: m.FilesPage })));
-const SettingsPage = lazyPage(() =>
-  import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage }))
+const SettingsScreen = lazyPage(() =>
+  import("../components/SettingsScreen").then((m) => ({ default: m.SettingsScreen }))
 );
 const TaxPage = lazyPage(() =>
   import("./pages/TaxPage").then((m) => ({ default: m.TaxPage }))
 );
 const HoldingDetailPanel = lazyPage(() =>
-  import("./components/holdings/HoldingDetailPanel").then((m) => ({
-    default: m.HoldingDetailPanel,
-  }))
+  import("../components/LinkedHoldingPanel").then((m) => ({ default: m.LinkedHoldingPanel }))
 );
 const ManualEventPanel = lazyPage(() =>
   import("../../components/holdings/ManualEventPanel").then((m) => ({
@@ -125,7 +122,7 @@ function loadPageFile(tab: NavTab) {
     attention: AttentionPage,
     health: QualityPage,
     tax: TaxPage,
-    inbox: InboxPage,
+    inbox: InboxScreen,
     files: FilesPage,
     reconcile: ReconcileV2,
     bank: BankPage,
@@ -134,19 +131,14 @@ function loadPageFile(tab: NavTab) {
     loans: LoansPage,
     missing: MissingPage,
     overlap: OverlapRiskPage,
-    settings: SettingsPage,
+    settings: SettingsScreen,
   };
   void files[tab]?.loadFile().catch(() => undefined);
 }
 
-type PreferencesUpdateResponse = components["schemas"]["PreferencesUpdateResponse"];
 type AuthStatusResponse = components["schemas"]["AuthStatusResponse"];
 type RestoreResponse = components["schemas"]["RestoreResponse"];
 
-type ReverseImportDto = components["schemas"]["ReverseImportDto"];
-type ImportPreviewResponse = components["schemas"]["ImportPreviewResponse"];
-type McpTokenCreatedResponse = components["schemas"]["McpTokenCreatedResponse"];
-type RecoveryKeyCreatedResponse = components["schemas"]["RecoveryKeyCreatedResponse"];
 
 const TAB_LOADING_LABELS: Record<NavTab, string> = {
   overview: "Loading portfolio & computing returns…",
@@ -468,12 +460,11 @@ const AppRoot: React.FC = () => {
   const [manualPrefill, setManualPrefill] = useState<ManualPrefill | null>(null);
   const [holdingsNotice, setHoldingsNotice] = useState<string | null>(null);
   const [pendingEditEventId, setPendingEditEventId] = useState<number | null>(null);
-  // A form that a fix link opens in the holding panel, once.
-  const [pendingFix, setPendingFix] = useState<HoldingFix | null>(() =>
+  // The link that opened the holding panel. The panel reads from it which form to open, once.
+  const [pendingFix, setPendingFix] = useState<string | null>(() =>
     typeof window === "undefined"
       ? null
-      : holdingFixIn(new URLSearchParams(window.location.search)) ??
-        holdingFixIn(new URLSearchParams(INITIAL_URL_STATE.hash.split("?")[1] ?? ""))
+      : `${window.location.search.slice(1)}&${INITIAL_URL_STATE.hash.split("?")[1] ?? ""}`
   );
 
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -1158,7 +1149,7 @@ const AppRoot: React.FC = () => {
           ? Number(editEvent)
           : null
       );
-      setPendingFix(target === "holdings" && instId !== null ? holdingFixIn(params) : null);
+      setPendingFix(target === "holdings" && instId !== null ? params.toString() : null);
       setManualPanelOpen(false);
       const bonusCredit = target === "holdings" ? params.get("bonus_credit") : null;
       setBonusCreditOpen(
@@ -1374,7 +1365,7 @@ const AppRoot: React.FC = () => {
     setPendingFix(null);
   };
   const rightPanelTitle = manualPanelOpen
-    ? manualPanelTitle(!!manualPrefill?.duplicate)
+    ? "Add manual transaction or asset"
     : holdingDetail
       ? holdingName(holdingDetail.holding)
       : "Holding details";
@@ -1461,7 +1452,9 @@ const AppRoot: React.FC = () => {
             setManualPanelOpen(true);
           });
         }}
-        onDuplicateEvent={(holding, ev) =>
+        onDuplicateEvent={async (holding, ev) => {
+          // Already here: the holding panel, where this is pressed, uses it too.
+          const { duplicateForm } = await import("../../lib/duplicateEvent");
           leavePanel(() => {
             setSelectedInstrumentId(null);
             setBonusCreditOpen(null);
@@ -1487,8 +1480,8 @@ const AppRoot: React.FC = () => {
             });
             setTab("holdings");
             setManualPanelOpen(true);
-          })
-        }
+          });
+        }}
         onFixedDepositChanged={async (instrumentId) => {
           setSelectedInstrumentId(instrumentId);
           await refreshData();
@@ -1504,7 +1497,7 @@ const AppRoot: React.FC = () => {
         editEventId={pendingEditEventId}
         onEditEventHandled={() => setPendingEditEventId(null)}
         // While the linked holding loads, the panel still shows the previous one.
-        openFix={
+        fixLink={
           holdingDetail.holding.instrument_id === selectedInstrumentId ? pendingFix : null
         }
         onFixOpened={() => setPendingFix(null)}
@@ -1706,21 +1699,25 @@ const AppRoot: React.FC = () => {
         </Callout>
       )}
 
-      <HufPanNote
-        scope={bankScope}
-        onAddPan={(label) =>
-          leavePanel(() => {
-            setNewPanLabel(label);
-            setSettingsSubTabRequest("family");
-            setTab("settings");
-          })
-        }
-        onLinked={(panId) => {
-          bankScope.refreshOwners();
-          setBankLinks((n) => n + 1);
-          setSelectedPan(panId);
-        }}
-      />
+      {bankScope.extraOwners && (
+        <React.Suspense fallback={null}>
+          <HufPanNote
+            scope={bankScope}
+            onAddPan={(label) =>
+              leavePanel(() => {
+                setNewPanLabel(label);
+                setSettingsSubTabRequest("family");
+                setTab("settings");
+              })
+            }
+            onLinked={(panId) => {
+              bankScope.refreshOwners();
+              setBankLinks((n) => n + 1);
+              setSelectedPan(panId);
+            }}
+          />
+        </React.Suspense>
+      )}
       <PageLoadErrorBoundary resetKey={tab}>
         <React.Suspense fallback={<LoadingCard message={TAB_LOADING_LABELS[tab]} />}>
           {!tabReady ? (
@@ -2058,7 +2055,7 @@ const AppRoot: React.FC = () => {
           )}
 
           {tab === "settings" && (
-            <SettingsPage
+            <SettingsScreen
               summary={settingsSummary}
               mcpTokens={mcpTokens}
               passkeys={passkeys}
@@ -2081,155 +2078,7 @@ const AppRoot: React.FC = () => {
               newPanLabel={newPanLabel}
               initialInstrumentId={settingsInstrumentRequest}
               initialFxDate={settingsFxDateRequest}
-              onUpdatePreferences={async (prefs, confirmBackupSecondDir = false) => {
-                const res = await apiJson<PreferencesUpdateResponse>("/api/settings/preferences", {
-                  method: "PATCH",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    preferences: prefs,
-                    confirm_backup_second_dir: confirmBackupSecondDir,
-                  }),
-                });
-                await refreshData();
-                return res;
-              }}
-              onCreateMcpToken={async (label, expiresInDays, panIds, preset, autoApplyCas) => {
-                const res = await apiJson<McpTokenCreatedResponse>("/api/settings/mcp-tokens", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    label,
-                    expires_in_days: expiresInDays,
-                    pan_ids: panIds,
-                    ...(preset ? { preset } : {}),
-                    auto_apply_cas: Boolean(autoApplyCas),
-                  }),
-                });
-                await refreshData();
-                return res;
-              }}
-              onToggleAutoApplyCas={async (id, enabled) => {
-                await apiJson(`/api/settings/mcp-tokens/${id}`, {
-                  method: "PATCH",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ auto_apply_cas: enabled }),
-                });
-                await refreshData();
-              }}
-              onPauseMcpToken={async (id) => {
-                await apiJson(`/api/settings/mcp-tokens/${id}/pause`, { method: "POST" });
-                await refreshData();
-              }}
-              onResumeMcpToken={async (id) => {
-                await apiJson(`/api/settings/mcp-tokens/${id}/resume`, { method: "POST" });
-                await refreshData();
-              }}
-              onRevokeMcpToken={async (id) => {
-                await apiJson(`/api/settings/mcp-tokens/${id}`, { method: "DELETE" });
-                await refreshData();
-              }}
-              onUpsertPan={async (pan, label, isPrimary) => {
-                await apiJson("/api/settings/pans", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ pan, label, is_primary: isPrimary }),
-                });
-                setNewPanLabel("");
-                await refreshData();
-              }}
-              onReassignAccountPan={async (accountId, ownerPan) => {
-                await apiJson(`/api/settings/accounts/${accountId}/reassign-pan`, {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ owner_pan: ownerPan }),
-                });
-                await refreshData();
-              }}
-              onSetAccountLink={async (accountId, holdsInAccountId, targetKind, instrumentId) => {
-                await apiJson(`/api/settings/accounts/${accountId}/link`, {
-                  method: "PUT",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    holds_in_account_id: holdsInAccountId,
-                    ...(targetKind ? { target_kind: targetKind } : {}),
-                    ...(instrumentId != null ? { instrument_id: instrumentId } : {}),
-                  }),
-                });
-                await refreshData();
-              }}
-              onSignOutSession={async (id) => {
-                await apiJson(`/api/settings/sessions/${id}`, { method: "DELETE" });
-                await refreshData();
-              }}
-              onSignOutOtherSessions={async () => {
-                const res = await apiJson<{ signed_out: number }>(
-                  "/api/settings/sessions/sign-out-others",
-                  { method: "POST" }
-                );
-                await refreshData();
-                return res.signed_out;
-              }}
-              onCreateRecoveryKey={async () => {
-                const res = await apiJson<RecoveryKeyCreatedResponse>(
-                  "/api/settings/recovery-key",
-                  { method: "POST" }
-                );
-                await refreshData();
-                return res;
-              }}
-              onDeletePasskey={async (id) => {
-                const res = await apiJson<{ signed_out: number }>(
-                  `/api/settings/passkeys/${id}`,
-                  { method: "DELETE" }
-                );
-                await refreshData();
-                return res.signed_out;
-              }}
-              onSaveSecret={async (name, value) => {
-                await apiJson("/api/settings/secrets", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ name, value }),
-                });
-                await refreshData();
-              }}
-              onDeleteSecret={async (name) => {
-                await apiJson(`/api/settings/secrets/${encodeURIComponent(name)}`, {
-                  method: "DELETE",
-                });
-                await refreshData();
-              }}
-              onUpdateSchedule={async (jobName, enabled, cron) => {
-                await apiJson(`/api/settings/schedules/${encodeURIComponent(jobName)}`, {
-                  method: "PUT",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ enabled, cron }),
-                });
-                await refreshData();
-              }}
-              onRunJob={async (jobName) => {
-                const res = await apiJson<{
-                  job_name: string;
-                  status: string;
-                  summary: Record<string, unknown>;
-                }>(`/api/jobs/${encodeURIComponent(jobName)}/run`, { method: "POST" });
-                await refreshData();
-                return res;
-              }}
-              onRestoreIgnoredInstrument={async (instrumentId) => {
-                await apiJson(`/api/settings/ignored-instruments/${instrumentId}`, {
-                  method: "DELETE",
-                });
-                await refreshData();
-              }}
-              onRunBackup={async () => {
-                await apiJson("/api/jobs/backup/run", { method: "POST" });
-                await refreshData();
-              }}
-              onResetNotes={async () => {
-                await apiJson("/api/settings/notes/reset", { method: "POST" });
-                await refreshData();
-              }}
+              onPanSaved={() => setNewPanLabel("")}
               onRestored={async (res) => {
                 setSelectedPan("");
                 setSelectedBucket("all");
@@ -2245,7 +2094,7 @@ const AppRoot: React.FC = () => {
                   await refreshData();
                 }
               }}
-              onRefresh={refreshData}
+              refreshData={refreshData}
             />
           )}
           </div>
@@ -2255,7 +2104,7 @@ const AppRoot: React.FC = () => {
           {(inboxShown || inboxUnfinished) && (
             <React.Activity mode={inboxShown ? "visible" : "hidden"}>
             <KeepsCurrency note="Amounts here stay in the currency your files give.">
-            <InboxPage
+            <InboxScreen
               unfinishedRef={unfinishedImport}
               onUnfinishedChange={setInboxUnfinished}
               imports={imports}
@@ -2277,9 +2126,6 @@ const AppRoot: React.FC = () => {
                 setInboxSubTabExplicit(true);
                 setInboxJob(null);
               }}
-              onReviewMutated={async () => {
-                await refreshAfterWrite();
-              }}
               onQueueStatus={(count, version) => {
                 setPolledPendingReviewCount(count);
                 if (version) setPolledReviewQueueVersion(version);
@@ -2287,75 +2133,8 @@ const AppRoot: React.FC = () => {
               onAlertsStatus={handleAlertsStatus}
               privacy={privacy}
               sampleMode={dataMode === "sample"}
-              onPreview={async (fd) =>
-                apiJson<ImportPreviewResponse>("/api/imports/preview", {
-                  method: "POST",
-                  body: fd,
-                })
-              }
-              onRereadImport={async (id, fd) =>
-                apiJson<ImportPreviewResponse>(`/api/imports/${id}/reread`, {
-                  method: "POST",
-                  body: fd,
-                })
-              }
-              onCommit={async (
-                token,
-                panConfirmations,
-                includeConflicts,
-                conflictResolutions,
-                depositoryAnswers,
-                accountOverrides,
-                confirmLostEdits,
-                skipRefresh,
-                instrumentAnswers,
-                confirmForeignIsinRupees
-              ) => {
-                const res = await apiJson<{
-                  already_imported: boolean;
-                  inserted_events: number;
-                  skipped_duplicates: number;
-                  inserted_snapshots: number;
-                  settled_events?: number;
-                  settled_stored_rows?: number;
-                }>("/api/imports/commit", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    preview_token: token,
-                    pan_confirmations: panConfirmations,
-                    include_conflicts: includeConflicts,
-                    conflict_resolutions: conflictResolutions,
-                    depository_answers: depositoryAnswers,
-                    account_overrides: accountOverrides,
-                    confirm_lost_edits: confirmLostEdits ?? false,
-                    instrument_answers: instrumentAnswers ?? {},
-                    confirm_foreign_isin_rupees: confirmForeignIsinRupees ?? false,
-                  }),
-                });
-                if (!skipRefresh) {
-                  await refreshAfterWrite();
-                }
-                return res;
-              }}
-              onBatchComplete={async () => {
-                await refreshAfterWrite();
-              }}
-              onEditsLostByReverse={(id) =>
-                apiJson<components["schemas"]["LostEditDto"][]>(`/api/imports/${id}/lost-edits`)
-              }
-              onReverseImport={async (id) => {
-                const res = await apiJson<ReverseImportDto>(`/api/imports/${id}/reverse`, {
-                  method: "POST",
-                });
-                await refreshAfterWrite();
-                return res;
-              }}
-              onRunJob={async (jobName) => {
-                await apiJson(`/api/jobs/${encodeURIComponent(jobName)}/run`, { method: "POST" });
-                await refreshAfterWrite();
-                setInboxJob(null);
-              }}
+              refreshAfterWrite={refreshAfterWrite}
+              onJobRun={() => setInboxJob(null)}
             />
             </KeepsCurrency>
             </React.Activity>

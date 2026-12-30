@@ -1,4 +1,4 @@
-import React from "react";
+import React, { Suspense } from "react";
 import type { components } from "../../api/schema";
 import { InfoTip } from "../../components/common/InfoTip";
 import { ReturnBadge } from "../../components/money/Money";
@@ -8,22 +8,17 @@ import type { RangeChoice, RangedReport } from "../hooks/useRangedReport";
 import { formatDayMonth } from "../../lib/istDate";
 import { screenText } from "../../lib/privacy";
 import { rupeeText, useCurrency } from "../lib/currency";
+import { lazyPage } from "../lib/lazyPage";
 import { CONTRIBUTIONS_CARD_ID, REALIZED_CARD_ID } from "./cards";
-import { FigureCard } from "./FigureCard";
+import { Figure, FigureCard } from "./FigureCard";
 import { AfterLoans, besidesHoldings, sinceOldBalances } from "./NetWorthParts";
 import { ShortMoney } from "./money/ShortMoney";
 import { OneMark } from "./OneMark";
-import { PanelRange, rangeText } from "./PanelRange";
-import { RealizedMoney } from "./RealizedMoney";
-import { SplitParts } from "./SplitParts";
+import { PanelRange } from "./PanelRange";
 
 type OverviewResponse = components["schemas"]["OverviewResponse"];
 type ContributionsResponse = components["schemas"]["ContributionsResponse"];
 type RealizedProfitResponse = components["schemas"]["RealizedProfitResponse"];
-
-const Figure: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="text-lg sm:text-xl font-semibold tabular-nums">{children}</div>
-);
 
 const Tile: React.FC<{
   label: string;
@@ -66,94 +61,23 @@ function Loaded<T>({
       </div>
     );
   }
-  if (!report.data) {
-    return (
-      <p role="status" className="text-sm text-ink-muted">
-        Loading…
-      </p>
-    );
-  }
-  return <div className={`space-y-1 ${report.loading ? "opacity-60" : ""}`} aria-busy={report.loading}>{children(report.data)}</div>;
+  const loading = (
+    <p role="status" className="text-sm text-ink-muted">
+      Loading…
+    </p>
+  );
+  if (!report.data) return loading;
+  return (
+    <div className={`space-y-1 ${report.loading ? "opacity-60" : ""}`} aria-busy={report.loading}>
+      <Suspense fallback={loading}>{children(report.data)}</Suspense>
+    </div>
+  );
 }
 
-const SoldTile: React.FC<{ data: RealizedProfitResponse; privacy: boolean }> = ({ data, privacy }) => {
-  const row = data.total?.row;
-  if (!row) {
-    return (
-      <p className="text-sm text-ink-muted">
-        {data.range.data_from === null
-          ? "Nothing sold yet under this filter."
-          : `Nothing sold: ${rangeText(data.range)}`}
-      </p>
-    );
-  }
-  const unknown = row.lifetime.inr.unknown_count;
-  return (
-    <>
-      <Figure>
-        <RealizedMoney period={row.lifetime} currency={row.native_currency} privacy={privacy} short />
-      </Figure>
-      <p className="text-sm text-ink-muted">{rangeText(data.range)}</p>
-      <p className="text-sm text-ink-muted">Already sold (realized), before tax</p>
-      {unknown > 0 && (
-        <p className="text-sm text-warning">
-          {unknown === 1 ? "1 sale is" : `${unknown} sales are`} left out, in full or in part: a cost,
-          price or exchange rate isn&apos;t known.
-        </p>
-      )}
-    </>
-  );
-};
-
-const PutInTile: React.FC<{ data: ContributionsResponse; privacy: boolean }> = ({ data, privacy }) => {
-  const { split, us_purchases_without_deposits: withoutDeposits } = data.total;
-  const counted = [
-    data.mutual_funds && "mutual fund purchases",
-    data.us_deposits && "US bank deposits",
-  ].filter(Boolean);
-  return (
-    <>
-      {split && (
-        <>
-          <Figure>
-            <ShortMoney reach value={split.total} privacy={privacy} />
-          </Figure>
-          <SplitParts money={data.total} privacy={privacy} />
-          <p className="text-sm text-ink-muted">{rangeText(data.range)}</p>
-          <p className="text-sm text-ink-muted">Only {counted.join(" and ")}, also for units since sold</p>
-          {split.unknown_count > 0 && (
-            <p className="text-sm text-warning">
-              {split.unknown_count === 1 ? "1 payment has" : `${split.unknown_count} payments have`} no
-              known amount and {split.unknown_count === 1 ? "is" : "are"} left out.
-            </p>
-          )}
-        </>
-      )}
-      {!split && data.us_deposits_errors.length > 0 && (
-        <>
-          <Figure>
-            <ShortMoney value={null} privacy={privacy} />
-          </Figure>
-          <p className="text-sm text-error">
-            The total isn&apos;t known: the saved list of US deposits has a problem.
-          </p>
-        </>
-      )}
-      {!split && data.us_deposits_errors.length === 0 && (
-        <p className="text-sm text-ink-muted">
-          No mutual fund purchases or US bank deposits
-          {data.range.data_from === null ? " under this filter" : `: ${rangeText(data.range)}`}. Other
-          purchases aren&apos;t counted here.
-        </p>
-      )}
-      {withoutDeposits.length > 0 && (
-        <p className="text-sm text-warning">
-          US purchases aren&apos;t included for {withoutDeposits.join(", ")}: no bank deposits are saved.
-        </p>
-      )}
-    </>
-  );
-};
+// Their figures come later than the page, so what draws them does too.
+const SoldTile = lazyPage(() => import("./ReturnTiles").then((m) => ({ default: m.SoldTile })));
+const PutInTile = lazyPage(() => import("./ReturnTiles").then((m) => ({ default: m.PutInTile })));
+for (const tile of [SoldTile, PutInTile]) void tile.loadFile().catch(() => undefined);
 
 /** Net worth, its change in a day, and the two ways to bring it up to date. */
 export const NetWorthCard: React.FC<{

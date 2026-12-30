@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import type { components } from "../../api/schema";
 import { LedgerChart } from "../../charts/LedgerChart";
 import { InfoTip } from "../../components/common/InfoTip";
@@ -8,11 +8,29 @@ import { Button, SegmentedControl } from "../../components/ui";
 import { ReturnBadge } from "../../components/money/Money";
 import { pastAmountsNote, rupeeSymbol, tableRupees, useCurrency } from "../lib/currency";
 import type { OverviewNavigate } from "../lib/navigate";
-import { buildHeroChartOption } from "../adapted/lib/overviewCharts";
-import { withBankMarks } from "./bankMarks";
 import { BankOnChart } from "./NetWorthParts";
 
 type OverviewResponse = components["schemas"]["OverviewResponse"];
+
+type BuildOption = typeof import("./netWorthOption").netWorthOption;
+
+/** Loads beside ECharts, not with the page. Null until then, while the chart is empty anyway. */
+function useNetWorthOption(): BuildOption | null {
+  const [loaded, setLoaded] = useState<{ build?: BuildOption; error?: unknown }>({});
+  useEffect(() => {
+    let here = true;
+    import("./netWorthOption").then(
+      (m) => here && setLoaded({ build: m.netWorthOption }),
+      (error: unknown) => here && setLoaded({ error })
+    );
+    return () => {
+      here = false;
+    };
+  }, []);
+  // The page then says that a file is missing, as for any other of its files.
+  if (loaded.error) throw loaded.error;
+  return loaded.build ?? null;
+}
 
 export const NetWorthChart: React.FC<{
   data: OverviewResponse;
@@ -27,12 +45,10 @@ export const NetWorthChart: React.FC<{
   const benchmark = data.benchmark_label ?? "Nifty 50";
   const series = data.twr_series;
   const splitDateShares = data.twr_split_date_shares ?? [];
+  const build = useNetWorthOption();
   const option = useMemo(
-    () => {
-      const build = buildHeroChartOption(series, mode, privacy, benchmark, view);
-      return mode === "wealth" ? withBankMarks(build, data, view) : build;
-    },
-    [data, series, mode, privacy, benchmark, view]
+    () => build?.(data, mode, privacy, benchmark, view) ?? (() => ({})),
+    [build, data, mode, privacy, benchmark, view]
   );
   return (
     <div className="min-w-0">
