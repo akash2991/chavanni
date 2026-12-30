@@ -75,8 +75,8 @@
       "reason": "The mark beside a type on our Summary says when a cost is unknown or a deposit is only a balance."
     },
     "9efa12d70218d360cb859c07362f9621536cea1d": {
-      "decision": "waiting",
-      "reason": "Upstream writes what a type leaves out of its gain under the name, and \"Costed holdings only\" beside the gain. Ours says so only behind the mark."
+      "decision": "carried",
+      "reason": "Ours says what a gain leaves out in one short line under it, with upstream's words. \"Costed holdings only\" would say the same again."
     },
     "0b42009ceba66bab9a9397b2fda0941ae2db48c9": {
       "decision": "not_needed",

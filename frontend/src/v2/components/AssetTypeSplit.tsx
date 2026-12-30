@@ -6,7 +6,7 @@ import type { OverviewNavigate } from "../lib/navigate";
 import { BANK_ACCOUNTS } from "../lib/assetTypes";
 import { digitsHidden } from "./bank/bankText";
 import { ShareBar } from "./drawings";
-import { TypeGain, TypeValue } from "./TypeAmounts";
+import { GainLeavesOut, TypeGain, TypeValue } from "./TypeAmounts";
 
 type Row = components["schemas"]["AllocationRowDto"];
 type Split = components["schemas"]["AssetTypeSplitDto"];
@@ -100,6 +100,7 @@ export const AssetTypeSplit: React.FC<{
             <td className="num hidden sm:table-cell" />
             <td className="num hidden sm:table-cell">
               <TypeGain of={row} privacy={privacy} inColumn />
+              <GainLeavesOut of={row} privacy={privacy} />
             </td>
           </tr>
         </tfoot>

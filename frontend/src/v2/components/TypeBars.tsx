@@ -4,7 +4,7 @@ import { QualityBadge } from "../../components/common/QualityBadge";
 import { Button } from "../../components/ui";
 import { showsNative, useCurrency, type CurrencyView } from "../lib/currency";
 import { ShortMoney } from "./money/ShortMoney";
-import { TypeGain, TypeValue } from "./TypeAmounts";
+import { GainLeavesOut, TypeGain, TypeValue } from "./TypeAmounts";
 import "./typeBars.css";
 
 type Row = components["schemas"]["AllocationRowDto"];
@@ -103,6 +103,7 @@ export const TypeBars: React.FC<{
             {row.unrealized_gain !== null && <GainBar pct={gainPct(row, view)} most={most} />}
             <span className="v2-type-figure">
               <TypeGain of={row} privacy={privacy} short />
+              <GainLeavesOut of={row} privacy={privacy} />
             </span>
           </span>
           {Number(row.pct ?? 0) > 0 && (

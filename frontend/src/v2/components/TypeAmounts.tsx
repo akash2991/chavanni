@@ -1,5 +1,7 @@
 import React from "react";
 import type { components } from "../../api/schema";
+import { fmtCompactInr } from "../lib/compact";
+import { useCurrency } from "../lib/currency";
 import { DualMoney } from "./money/DualMoney";
 import { ShortMoney } from "./money/ShortMoney";
 
@@ -47,5 +49,26 @@ export const TypeGain: React.FC<{ of: Amounts; privacy: boolean; inColumn?: bool
       inColumn={inColumn}
       wrapPct={!inColumn && !short}
     />
+  );
+};
+
+/** Upstream's words for what a type's gain leaves out, for under the gain. Nothing where it covers all of it. */
+export const GainLeavesOut: React.FC<{
+  of: Pick<Row, "cost_unknown_count" | "cost_unknown_value" | "quality">;
+  privacy: boolean;
+}> = ({ of, privacy }) => {
+  const view = useCurrency();
+  const count = of.cost_unknown_count ?? 0;
+  if (count === 0) return null;
+  const codes = (of.quality?.reasons ?? []).map((r) => r.code);
+  const onlyBalances =
+    codes.includes("fd_snapshot_only") && !codes.includes("cost_unknown") && !codes.includes("provident_invested_unknown");
+  const amount = of.cost_unknown_value == null ? null : fmtCompactInr(Number(of.cost_unknown_value), privacy, view);
+  return (
+    <span className="block text-balance text-xs font-normal text-ink-muted">
+      {amount === null
+        ? `Leaves out ${count} ${count === 1 ? "holding" : "holdings"}`
+        : `Leaves out ${amount} ${onlyBalances ? "of FD snapshot balance" : "with unknown cost"}`}
+    </span>
   );
 };

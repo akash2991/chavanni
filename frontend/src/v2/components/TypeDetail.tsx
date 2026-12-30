@@ -10,7 +10,7 @@ import type { OverviewNavigate } from "../lib/navigate";
 import { AssetTypeSplit } from "./AssetTypeSplit";
 import { digitsHidden } from "./bank/bankText";
 import { ShareBar } from "./drawings";
-import { TypeGain, TypeValue } from "./TypeAmounts";
+import { GainLeavesOut, TypeGain, TypeValue } from "./TypeAmounts";
 import { UpdatedOn } from "./UpdatedOn";
 
 type Row = components["schemas"]["AllocationRowDto"];
@@ -99,10 +99,22 @@ const HeldAs: React.FC<{
                     </div>
                   )}
                   <div className="text-xs font-normal text-ink-muted sm:hidden">{share(part)}</div>
-                  {gain && <div className="text-xs font-normal sm:hidden"><TypeGain of={row} privacy={privacy} /></div>}
+                  {gain && (
+                    <div className="text-xs font-normal sm:hidden">
+                      <TypeGain of={row} privacy={privacy} />
+                      <GainLeavesOut of={row} privacy={privacy} />
+                    </div>
+                  )}
                 </td>
                 <td className="num hidden font-semibold sm:table-cell">{share(part)}</td>
-                <td className="num hidden sm:table-cell">{gain && <TypeGain of={row} privacy={privacy} inColumn />}</td>
+                <td className="num hidden sm:table-cell">
+                  {gain && (
+                    <>
+                      <TypeGain of={row} privacy={privacy} inColumn />
+                      <GainLeavesOut of={row} privacy={privacy} />
+                    </>
+                  )}
+                </td>
               </tr>
               {(all || more <= 1 ? part.holdings : part.holdings.slice(0, FEW)).map((h, i) => (
                 <tr key={i}>
@@ -179,6 +191,7 @@ const HeldAs: React.FC<{
               <td className="num hidden sm:table-cell" />
               <td className="num hidden sm:table-cell">
                 <TypeGain of={row} privacy={privacy} inColumn />
+                <GainLeavesOut of={row} privacy={privacy} />
               </td>
             </tr>
           </tfoot>
