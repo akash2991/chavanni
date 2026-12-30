@@ -14,7 +14,7 @@ import { downloadBlob } from "../../lib/download";
 import { formatDayMonth, formatIst, formatIstDate, todayIst } from "../../lib/istDate";
 import { isBalanceAsset } from "../../lib/manualAccounts";
 import { hidesEventUnitsAndPrice } from "../../lib/holdingsPanel";
-import { maskPan, maskPanText } from "../../lib/pan";
+import { accountLabel, maskPan, maskPanText } from "../../lib/pan";
 import { maskInrText } from "../../lib/privacy";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { sourceKindLabel } from "../../lib/sourceLabels";
@@ -1714,7 +1714,7 @@ const InboxReviewTab: React.FC<{
                             >
                               <div>
                                 <div>
-                                  <strong>{u.institution}</strong> · {u.external_id}
+                                  <strong>{accountLabel(u.institution, u.external_id)}</strong>
                                 </div>
                                 {u.pan_required_message && (
                                   <div className="text-xs text-ink-muted">

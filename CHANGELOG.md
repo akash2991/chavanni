@@ -24,6 +24,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 
 ### Fixed
 - **Family members:** the person you choose at the top stays chosen when you refresh the page, instead of going back to **Family (All PANs)** (#555).
+- **Settings → Family & PANs:** renaming the Primary person no longer removes their Primary role, and the page says when a PAN you type is already in your family. Foreign broker accounts (E\*TRADE, Charles Schwab, INDmoney US) no longer ask which Indian demat they settle into, an account named only after its broker shows the name once, and full PANs are no longer kept in the page behind the owner list (#554).
 - **Phones and laptops:** the theme menu on the sign-in screen no longer goes off the top of a phone, percentages under the Look-through sector chart no longer run together, and Holdings and NPS tables show every figure up to XIRR on a 1280px screen, also NPS beside an open holding, by [crank4giri](https://github.com/crank4giri) (#578).
 - **Holdings:** the NPS section no longer stays above **Open lots** and **Ledger events**, and when deleting a transaction would leave a sale without enough purchases, the page now moves to the warning instead of leaving it off screen, by [crank4giri](https://github.com/crank4giri) (#577).
 - **Foreign ETFs in Look-through and Overview:** a foreign equity marked as **ETF or fund** now moves out of direct company exposure and **Direct Stocks** into **ETFs** (or **Gold & SGB** for gold and silver ETFs) across Look-through, Overview Asset Mix, and plugin views (#547).

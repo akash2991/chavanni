@@ -615,6 +615,7 @@ describe("InboxPreview while a preview is running", () => {
             external_id: "OTHER",
             owner_pan: "ABCDE1234F",
             status: "active",
+            is_foreign_broker: false,
           },
         ]}
         privacy={false}

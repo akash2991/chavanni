@@ -103,6 +103,33 @@ def test_scope_by_pan_id(tmp_path: Path, path: str) -> None:
         assert len(by_id.json()) < len(family)
 
 
+def test_renaming_the_primary_pan_keeps_its_role(tmp_path: Path) -> None:
+    client, _cfg = _client(tmp_path)
+
+    def save(pan: str, **extra: object) -> dict:
+        r = client.post(
+            "/api/settings/pans",
+            json={"pan": pan, "label": "Renamed", **extra},
+            headers={"Origin": "https://localhost"},
+        )
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    def primaries() -> set[str]:
+        return {p["pan"] for p in client.get("/api/meta").json()["pans"] if p["is_primary"]}
+
+    assert primaries() == {PRIMARY}
+    assert save(PRIMARY)["is_primary"] is True
+    assert save(PRIMARY, is_primary=None)["is_primary"] is True
+    assert primaries() == {PRIMARY}
+    assert save("PQRST6789K")["is_primary"] is False
+    # A role that was asked for is still changed.
+    assert save(SPOUSE, is_primary=True)["is_primary"] is True
+    assert primaries() == {SPOUSE}
+    assert save(SPOUSE, is_primary=False)["is_primary"] is False
+    assert primaries() == set()
+
+
 def test_unknown_pan_id_is_404(tmp_path: Path) -> None:
     client, _cfg = _client(tmp_path)
     assert client.get("/api/holdings?pan_id=nosuchid").status_code == 404
