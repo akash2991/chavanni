@@ -107,6 +107,18 @@ def test_one_asset_type_leaves_both_out_and_says_so(world: UsWorld) -> None:
     assert world.flows(PAN_B, "stocks")[1] is None
 
 
+def test_years_follow_the_months_and_say_when_us_trades_are_missing(world: UsWorld) -> None:
+    save_broker_deposits(world.conn, [deposit("2026-05-04", "18100.50"), deposit("2024-01-01", "5")])
+
+    def years(bucket: str) -> list[tuple[str, str, str | None]]:
+        return [(y.fy, y.inflow, y.note) for y in world.overview(PAN_A, bucket).annual_cashflows]
+
+    assert years("all") == [
+        ("2023-24", "5.00", None), ("2024-25", "0.00", None), ("2025-26", "0.00", None), ("2026-27", "19100.50", None),
+    ]
+    assert years("stocks") == [("2026-27", "1000.00", "US trades in this financial year are left out.")]
+
+
 def test_dollar_cash_isnt_counted_beside_the_deposits(world: UsWorld) -> None:
     cash = world.us_holding("Broker USD cash", "custom")
     bond = world.us_holding("Sample US note", "custom")

@@ -527,14 +527,13 @@ def test_foreign_equity_marked_etf_or_fund_uses_etf_asset_class_in_plugin_views(
         set_company_share_batch(conn, [(voo_id, False), (gld_id, False), (aapl_id, True)])
         views = build_plugin_views(conn, ["holdings", "overview"], as_of=date(2026, 6, 15))
         items_by_id = {it["instrument_id"]: it for it in views["holdings"]["items"]}
-        assert items_by_id[voo_id]["allocation_label"] == "ETFs"
+        # Everything in dollars has one row here, whether a fund, gold or a company.
+        assert {it["allocation_label"] for it in items_by_id.values()} == {"US Stocks & ETFs"}
         assert items_by_id[voo_id]["asset_class"] == "other"
-        assert items_by_id[gld_id]["allocation_label"] == "Gold & SGB"
         assert items_by_id[gld_id]["asset_class"] == "gold"
-        assert items_by_id[aapl_id]["allocation_label"] == "Direct Stocks"
         assert items_by_id[aapl_id]["asset_class"] == "equity"
 
         ov_labels = {row["label"] for row in views["overview"]["allocation_rows"]}
-        assert ov_labels == {"ETFs", "Gold & SGB", "Direct Stocks"}
+        assert ov_labels == {"US Stocks & ETFs"}
     finally:
         conn.close()

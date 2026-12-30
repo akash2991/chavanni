@@ -2871,15 +2871,14 @@ def test_foreign_equity_marked_etf_or_fund_leaves_direct_stocks_in_lookthrough_a
         for u in lt_api["uncovered_holdings"]
     )
 
-    # Asset allocation and Overview Asset Mix bucket VOO into ETFs and AAPL into Direct Stocks.
+    # Both are in dollars, so they share a row in the asset allocation and Asset Mix.
     lt_alloc = {s["label"]: s["value"] for s in lt_api["asset_allocation"]}
     ov_alloc = {r["label"]: r["market_value"] for r in ov_api["allocation_rows"]}
     ov_mix = {s["label"]: s["value"] for s in ov_api["asset_mix"]}
     expected_voo = f"{Decimal('2') * Decimal('550') * Decimal('86'):.2f}"
     expected_aapl = f"{Decimal('1') * Decimal('250') * Decimal('86'):.2f}"
-    assert lt_alloc == {"ETFs": expected_voo, "Direct Stocks": expected_aapl}
-    assert ov_alloc == {"ETFs": expected_voo, "Direct Stocks": expected_aapl}
-    assert ov_mix == {"ETFs": expected_voo, "Direct Stocks": expected_aapl}
+    expected = {"US Stocks & ETFs": f"{Decimal(expected_voo) + Decimal(expected_aapl):.2f}"}
+    assert lt_alloc == ov_alloc == ov_mix == expected
     assert ov_api["market_cap_eligible_count"] == 1
 
     # When a monthly disclosure exists for VOO, look-through opens it rather than leaving it uncovered.

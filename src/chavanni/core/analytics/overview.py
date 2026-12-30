@@ -387,7 +387,8 @@ def _allocation_label(ledger: Ledger, instrument_id: int) -> str:
 
 def _snapshot_only_reasons(holdings: Sequence[HoldingSummary]) -> list[QualityReason]:
     """Deposits known only by a balance: their cost and history are missing from the row."""
-    values = [h.market_value for h in holdings if h.balance_only and h.market_value is not None]
+    snapshots = [h for h in holdings if h.balance_only and not h.is_cash]
+    values = [h.market_value for h in snapshots if h.market_value is not None]
     return [make_reason(FD_SNAPSHOT_ONLY, count=len(values), value=sum(values, ZERO))] if values else []
 
 

@@ -206,6 +206,9 @@ def test_net_worth_and_returns_count_it(world: UsWorld) -> None:
     ov = world.overview()
     assert ov.us_wallet_value == "29317.50"
     assert {a.label: a.market_value for a in ov.allocation_rows}["Cash"] == "29317.50"
+    # What was paid for it is known, unlike a deposit saved only as a balance.
+    rows = (*ov.allocation_rows, *ov.asset_rows, *ov.investment_rows)
+    assert "fd_snapshot_only" not in {r.code for row in rows for r in row.quality.reasons}
     assert "Cash at US brokers counts in rupees" in ov.lead_sentence
     assert ov.net_worth_quality.state == "exact"
     (native,) = [h for h in compute_holdings(world.ledger("native")) if h.us_wallet]
