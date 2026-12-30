@@ -63,7 +63,7 @@ describe("useHoldingsEvents units and price display (#233)", () => {
   });
 });
 
-describe("useHoldingsEvents source (#567)", () => {
+describe("useHoldingsEvents source", () => {
   it("names the source in words instead of its code", () => {
     expect(cellText("equity", "BUY", "source_kind", { source_kind: "manual" })).toBe("Entered by hand");
     expect(cellText("equity", "BUY", "source_kind", { source_kind: "manual_edit" })).toBe("Edited by hand");
