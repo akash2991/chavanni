@@ -1398,6 +1398,31 @@ def create_ext_read_service(
             "twr_period_note": "TWR covers the whole history up to as_of, matching /api/overview without a period.",
             "xirr_pct": str(xirr_res.rate_pct) if xirr_res.rate_pct is not None else None,
             "xirr_annualised": xirr_res.annualised,
+            "benchmark_equivalent": {
+                "benchmark_xirr_pct": (
+                    f"{totals.benchmark_equivalent.benchmark_xirr_pct:.1f}"
+                    if totals.benchmark_equivalent.benchmark_xirr_pct is not None
+                    else None
+                ),
+                "benchmark_annualised": totals.benchmark_equivalent.benchmark_annualised,
+                "simulated_value": (
+                    f"{to_paisa(totals.benchmark_equivalent.simulated_value):.2f}"
+                    if totals.benchmark_equivalent.simulated_value is not None
+                    else None
+                ),
+                "counted_value": (
+                    f"{to_paisa(totals.benchmark_equivalent.counted_value):.2f}"
+                    if totals.benchmark_equivalent.counted_value is not None
+                    else None
+                ),
+                "diff_amount": (
+                    f"{to_paisa(totals.benchmark_equivalent.diff_amount):.2f}"
+                    if totals.benchmark_equivalent.diff_amount is not None
+                    else None
+                ),
+                "reason_code": totals.benchmark_equivalent.reason_code,
+                "reason": totals.benchmark_equivalent.reason,
+            },
             "net_worth_quality": quality_payload(net_quality),
             "day_change_quality": quality_payload(day_quality),
             "invested_quality": quality_payload(invested_quality),

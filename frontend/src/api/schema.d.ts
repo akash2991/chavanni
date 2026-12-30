@@ -3656,6 +3656,26 @@ export interface components {
              */
             is_bundle: boolean;
         };
+        /** BenchmarkEquivalentDto */
+        BenchmarkEquivalentDto: {
+            /** Benchmark Xirr Pct */
+            benchmark_xirr_pct?: string | null;
+            /**
+             * Benchmark Annualised
+             * @default true
+             */
+            benchmark_annualised: boolean;
+            /** Simulated Value */
+            simulated_value?: string | null;
+            /** Counted Value */
+            counted_value?: string | null;
+            /** Diff Amount */
+            diff_amount?: string | null;
+            /** Reason Code */
+            reason_code?: string | null;
+            /** Reason */
+            reason?: string | null;
+        };
         /** Body_api_import_preview_api_imports_preview_post */
         Body_api_import_preview_api_imports_preview_post: {
             /**
@@ -9128,6 +9148,8 @@ export interface components {
             xirr_annualised: boolean;
             /** Xirr Multi Root Warning */
             xirr_multi_root_warning: boolean;
+            /** @description All-history cashflow-matched Nifty 50 TRI comparison using the same flows and counted value as XIRR. Fields are null with a reason when unavailable. */
+            benchmark_equivalent?: components["schemas"]["BenchmarkEquivalentDto"] | null;
             /** Lead Sentence */
             lead_sentence: string;
             /** Freshness Chips */

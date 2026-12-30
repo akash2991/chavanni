@@ -103,4 +103,85 @@ describe("OverviewHero", () => {
     expect(gainAmount.parentElement?.getAttribute("title")).toBe("+₹89,76,993");
     expect(container.querySelectorAll('[title*="₹"]').length).toBe(2);
   });
+
+  it("shows the If invested in Nifty 50 line, masks it in privacy mode, and shows unknown reasons", () => {
+    const { container, unmount } = hero(false, {
+      benchmark_equivalent: {
+        benchmark_xirr_pct: "8.3",
+        benchmark_annualised: true,
+        simulated_value: "1825000.00",
+        counted_value: "2500000.00",
+        diff_amount: "675000.00",
+        reason_code: null,
+        reason: null,
+      },
+    });
+    expect(container.textContent).toContain("If invested in Nifty 50: 8.3% p.a. · ₹6.75 L ahead");
+    unmount();
+
+    const priv = hero(true, {
+      benchmark_equivalent: {
+        benchmark_xirr_pct: "8.3",
+        benchmark_annualised: true,
+        simulated_value: "1825000.00",
+        counted_value: "2500000.00",
+        diff_amount: "675000.00",
+        reason_code: null,
+        reason: null,
+      },
+    });
+    expect(priv.container.textContent).not.toContain("6.75");
+    priv.unmount();
+
+    const behind = hero(false, {
+      benchmark_equivalent: {
+        benchmark_xirr_pct: "14.2",
+        benchmark_annualised: true,
+        simulated_value: "1125000.00",
+        counted_value: "1000000.00",
+        diff_amount: "-125000.00",
+        reason_code: null,
+        reason: null,
+      },
+    });
+    expect(behind.container.textContent).toContain("If invested in Nifty 50: 14.2% p.a. · ₹1.25 L behind");
+    behind.unmount();
+
+    const unknown = hero(false, {
+      benchmark_equivalent: {
+        benchmark_xirr_pct: null,
+        benchmark_annualised: true,
+        simulated_value: null,
+        counted_value: "500000.00",
+        diff_amount: null,
+        reason_code: "negative_units",
+        reason: "Withdrawals exceeded the simulated Nifty 50 balance.",
+      },
+    });
+    expect(unknown.container.textContent).toContain("If invested in Nifty 50: —");
+    expect(unknown.container.textContent).toContain("Withdrawals exceeded the simulated Nifty 50 balance.");
+  });
+
+  it("explains If invested in Nifty 50 in the XIRR help tip when shown", () => {
+    const { unmount } = hero(false, {
+      benchmark_equivalent: {
+        benchmark_xirr_pct: "8.3",
+        benchmark_annualised: true,
+        simulated_value: "1825000.00",
+        counted_value: "2500000.00",
+        diff_amount: "675000.00",
+        reason_code: null,
+        reason: null,
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Explain XIRR (Extended Internal Rate of Return)" }));
+    expect(screen.getByRole("tooltip").textContent).toContain(
+      "If invested in Nifty 50 puts those same cashflows into Nifty 50 TRI (dividends reinvested) over all history"
+    );
+    unmount();
+
+    hero(false, { benchmark_equivalent: null });
+    fireEvent.click(screen.getByRole("button", { name: "Explain XIRR (Extended Internal Rate of Return)" }));
+    expect(screen.getByRole("tooltip").textContent).not.toContain("If invested in Nifty 50");
+  });
 });
