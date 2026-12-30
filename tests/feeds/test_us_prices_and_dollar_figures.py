@@ -169,6 +169,10 @@ def test_yahoo_us_session_close_half_day_timezone_dedup_and_currency() -> None:
     assert yahoo_us_symbol("BRK/B") == "BRK-B"
     assert yahoo_us_symbol("AAPL") == "AAPL"
     assert yahoo_us_symbol("../bad") is None
+    assert yahoo_us_symbol("CSPX", "LSEETF") == "CSPX.L"
+    assert yahoo_us_symbol("CSPX.L", "LSEETF") == "CSPX.L"
+    assert yahoo_us_symbol("NATO", "lseetf") == "NATO.L"
+    assert yahoo_us_symbol(".L", "LSEETF") is None
 
     # 2026-06-16 21:00 IST = 2026-06-16 11:30 EDT (US session open from 09:30 to 16:00 EDT).
     # Note 16:00 EDT on 2026-06-15 is 01:30 IST on 2026-06-16 — must still be dated 2026-06-15!
@@ -1261,15 +1265,15 @@ def test_split_ratio_guard_espp_two_splits_reverse_split_and_non_us_exchanges(
     assert hg_rev.market_value == Decimal("7") * Decimal("42.00") * Decimal("83.00")
     assert not any(r.code == UNRECORDED_US_SPLIT for r in holding_quality(lg_rev, hg_rev).reasons)
 
-    # 4. Unrecognised non-US exchanges (LSEETF, IBIS, "London", "LSE - USD") with non-US ISIN
-    # still run the own-price check and refuse wrong-exchange collisions; blocklisted LSE shows
-    # enter-by-hand guidance without blaming US price sync.
+    # 4. LSEETF maps to Yahoo `.L` (never bare ticker) and still runs the own-price check.
+    # IBIS and IBIS2 are blocklisted so no Yahoo request is sent and enter-by-hand guidance shows.
+    # Unrecognised free-text venues ("London", "LSE - USD") keep the own-price check on bare ticker.
     nato_payload = _yahoo_payload(
         [(datetime(2024, 7, 10, 16, 0, tzinfo=ET), 124.00)],
         regular_start=datetime(2024, 7, 10, 9, 30, tzinfo=ET),
         regular_end=datetime(2024, 7, 10, 16, 0, tzinfo=ET),
     )
-    for idx, exch in enumerate(("LSEETF", "IBIS", "London", "LSE - USD"), start=1):
+    for idx, exch in enumerate(("LSEETF", "IBIS", "IBIS2", "London", "LSE - USD"), start=1):
         with write_tx(conn):
             iid = int(
                 conn.execute(
@@ -1289,7 +1293,13 @@ def test_split_ratio_guard_espp_two_splits_reverse_split_and_non_us_exchanges(
                 """,
                 (acc, iid, f"nato-{idx}"),
             )
-        with _mock_client(lambda req: httpx.Response(200, json=nato_payload)) as http:
+        seen_paths: list[str] = []
+
+        def _nato_handler(req: httpx.Request, _seen: list[str] = seen_paths) -> httpx.Response:
+            _seen.append(req.url.path)
+            return httpx.Response(200, json=nato_payload)
+
+        with _mock_client(_nato_handler) as http:
             sync_us_equity_prices(
                 conn, http=http, as_of=date(2024, 7, 10), now_utc=now_after, instrument_ids=[iid]
             )
@@ -1303,7 +1313,18 @@ def test_split_ratio_guard_espp_two_splits_reverse_split_and_non_us_exchanges(
         lg_n = load_ledger(conn, as_of=date(2024, 7, 10))
         hg_n = next(h for h in compute_holdings(lg_n) if h.instrument_id == iid)
         q_n = holding_quality(lg_n, hg_n)
-        assert any("different price for NATO" in r.detail for r in q_n.reasons), exch
+        if exch in ("IBIS", "IBIS2"):
+            assert seen_paths == [], exch
+            assert any(
+                f"skips {exch} listings; enter the closing price by hand" in r.detail
+                for r in q_n.reasons
+            ), exch
+        elif exch == "LSEETF":
+            assert seen_paths and all(p.endswith("/NATO.L") for p in seen_paths), seen_paths
+            assert any("different price for NATO.L" in r.detail for r in q_n.reasons), q_n.reasons
+        else:
+            assert seen_paths and all(p.endswith("/NATO") for p in seen_paths), seen_paths
+            assert any("different price for NATO" in r.detail for r in q_n.reasons), exch
 
     # Recognised US venue with a non-US ISIN (e.g. ADR / Cayman issuer on NasdaqGS) still skips
     # the own-price check so discounted ESPP buys price cleanly.
@@ -2777,3 +2798,219 @@ def test_schedule_fa_prices_each_persons_units_after_an_unrecorded_split(tmp_pat
     assert _YEAR_END not in unpriced
     assert [r.closing.amount for r in sheet.rows] == [100 * 136 * 85]
     conn.close()
+
+
+def test_lseetf_usd_saved_gbp_refused_opening_lot_and_ibis_blocked(tmp_path: Path) -> None:
+    """Issue #575: LSEETF queries `.L` (never bare ticker); GBP refused; IBIS/IBIS2 blocked."""
+    from chavanni.core.feeds.historical_equity import is_us_exchange
+    from chavanni.core.feeds.immediate import instruments_needing_prices
+
+    assert is_us_exchange("LSEETF") is True
+    assert is_us_exchange("IBIS") is False
+    assert is_us_exchange("IBIS2") is False
+
+    cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
+    cfg.ensure_dirs()
+    migrate(cfg.db_path)
+    conn = connect_rw(cfg.db_path)
+    try:
+        lon_tz = ZoneInfo("Europe/London")
+        as_of = date(2026, 6, 15)
+        now_after = datetime(2026, 6, 15, 22, 0, tzinfo=UTC)
+        with write_tx(conn):
+            conn.execute(
+                "INSERT INTO pans (pan, label, is_primary, created_at) VALUES (?, 'Self', 1, '2026-01-01')",
+                (PAN_A,),
+            )
+            acc = int(
+                conn.execute(
+                    "INSERT INTO accounts (kind, institution, external_id, owner_pan, created_at) "
+                    "VALUES ('broker', 'Interactive Brokers', 'U1234567', ?, '2026-01-01')",
+                    (PAN_A,),
+                ).lastrowid
+            )
+            conn.execute(
+                "INSERT INTO fx_rates (base, quote, as_of, source, rate) VALUES ('USD', 'INR', '2026-06-15', 'manual', '85.00')"
+            )
+
+            def _add(isin: str, ticker: str, exch: str, ev_type: str, price: str, ref: str) -> int:
+                iid = int(
+                    conn.execute(
+                        "INSERT INTO instruments (kind, isin, ticker, exchange, name, currency, metadata) "
+                        "VALUES ('etf', ?, ?, ?, ?, 'USD', '{}')",
+                        (isin, ticker, exch, f"{ticker} {exch}"),
+                    ).lastrowid
+                )
+                conn.execute(
+                    """
+                    INSERT INTO ledger_events (
+                        event_type, account_id, instrument_id, trade_date, settle_date,
+                        quantity, price, amount, fees, currency, source_kind, dedup_key,
+                        occurrence_index, detail, created_at
+                    ) VALUES (?, ?, ?, '2026-06-15', '2026-06-15', '2', ?, ?, '0',
+                              'USD', 'manual', ?, 0, '{"cost_known": true, "acquired_known": true}', '2026-06-15')
+                    """,
+                    (ev_type, acc, iid, price, str(Decimal(price) * 2), ref),
+                )
+                return iid
+
+            cspx_id = _add("IE00B5BMR087", "CSPX", "LSEETF", "BUY", "500.00", "cspx-1")
+            vusa_id = _add("IE00B3XXRP09", "VUSA", "LSEETF", "BUY", "80.00", "vusa-1")
+            nato_id = _add("IE0000000012", "NATO", "LSEETF", "OPENING_LOT", "15.00", "nato-open")
+            ibis_id = _add("IE0000000020", "SXR8", "IBIS", "BUY", "500.00", "ibis-1")
+            ibis2_id = _add("IE0000000038", "VUAA", "IBIS2", "BUY", "100.00", "ibis2-1")
+
+        # Post-import refresh keeps LSEETF and skips IBIS/IBIS2.
+        needing = set(instruments_needing_prices(conn))
+        assert {cspx_id, vusa_id, nato_id} <= needing
+        assert ibis_id not in needing
+        assert ibis2_id not in needing
+
+        usd_payload = _yahoo_payload(
+            [(datetime(2026, 6, 15, 16, 30, tzinfo=lon_tz), 505.00)],
+            regular_start=datetime(2026, 6, 15, 8, 0, tzinfo=lon_tz),
+            regular_end=datetime(2026, 6, 15, 16, 30, tzinfo=lon_tz),
+        )
+        usd_payload["chart"]["result"][0]["meta"]["exchangeTimezoneName"] = "Europe/London"
+        gbp_payload = _yahoo_payload(
+            [(datetime(2026, 6, 15, 16, 30, tzinfo=lon_tz), 81.00)],
+            regular_start=datetime(2026, 6, 15, 8, 0, tzinfo=lon_tz),
+            regular_end=datetime(2026, 6, 15, 16, 30, tzinfo=lon_tz),
+        )
+        gbp_payload["chart"]["result"][0]["meta"]["currency"] = "GBP"
+        gbp_payload["chart"]["result"][0]["meta"]["exchangeTimezoneName"] = "Europe/London"
+
+        requested_paths: list[str] = []
+
+        def _handler(req: httpx.Request) -> httpx.Response:
+            requested_paths.append(req.url.path)
+            if req.url.path.endswith("/CSPX.L"):
+                return httpx.Response(200, json=usd_payload)
+            if req.url.path.endswith("/VUSA.L"):
+                return httpx.Response(200, json=gbp_payload)
+            if req.url.path.endswith("/NATO.L"):
+                return httpx.Response(404)
+            raise AssertionError(f"Unexpected ticker requested: {req.url.path}")
+
+        with _mock_client(_handler) as http:
+            sync_us_equity_prices(conn, http=http, as_of=as_of, now_utc=now_after)
+
+        # Requested `.L` only — never bare CSPX/VUSA/NATO, and zero requests for IBIS/IBIS2.
+        assert set(requested_paths) == {
+            "/v8/finance/chart/CSPX.L",
+            "/v8/finance/chart/VUSA.L",
+            "/v8/finance/chart/NATO.L",
+        }
+        assert conn.execute(
+            "SELECT price, currency FROM prices WHERE instrument_id = ? AND source = ?",
+            (cspx_id, US_PRICE_SOURCE),
+        ).fetchone()[:] == ("505.00", "USD")
+        for empty_id in (vusa_id, nato_id, ibis_id, ibis2_id):
+            assert (
+                conn.execute(
+                    "SELECT COUNT(*) FROM prices WHERE instrument_id = ? AND source = ?",
+                    (empty_id, US_PRICE_SOURCE),
+                ).fetchone()[0]
+                == 0
+            )
+
+        # Schedule FA worksheet includes LSEETF and instructs hand entry for IBIS/IBIS2.
+        set_tax_residency(conn, PAN_A, "2026-27", True)
+        year_over = date(2027, 1, 5)
+        ledger = load_ledger(conn, as_of=year_over)
+        sheet = foreign_assets_worksheet(
+            ledger,
+            load_ledger(conn, as_of=year_over, basis="native"),
+            "2026-27",
+            PAN_A,
+            replay_lots(ledger),
+        )
+        missing_by_hand = {
+            m.instrument_name: m.what_to_do.lower() for m in sheet.missing if m.kind == "by_hand"
+        }
+        assert "no daily prices for this exchange" in missing_by_hand["SXR8 IBIS"]
+        assert "no daily prices for this exchange" in missing_by_hand["VUAA IBIS2"]
+        assert "CSPX LSEETF" not in missing_by_hand
+    finally:
+        conn.close()
+
+
+def test_migration_019_clears_lseetf_ibis_yahoo_prices_and_keeps_manual(tmp_path: Path) -> None:
+    """Migration 019 removes stale yahoo_us closes & mismatch flags for LSEETF/IBIS/IBIS2 only."""
+    import json
+
+    cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
+    cfg.ensure_dirs()
+    migrate(cfg.db_path)
+    conn = connect_rw(cfg.db_path)
+    try:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 19
+        sql = (
+            Path(__file__).resolve().parents[2]
+            / "src"
+            / "chavanni"
+            / "core"
+            / "db"
+            / "migrations"
+            / "019_clear_lseetf_ibis_yahoo_prices.sql"
+        ).read_text(encoding="utf-8")
+        with write_tx(conn):
+            ids: dict[str, int] = {}
+            for key, exch in (
+                ("lseetf", "LSEETF"),
+                ("ibis", "IBIS"),
+                ("ibis2", "IBIS2"),
+                ("nasdaq", "NASDAQ"),
+            ):
+                iid = int(
+                    conn.execute(
+                        "INSERT INTO instruments (kind, isin, ticker, exchange, name, currency, metadata) "
+                        "VALUES ('etf', ?, 'TST', ?, ?, 'USD', ?)",
+                        (
+                            f"IE00000000{len(ids)}0",
+                            exch,
+                            f"Test {exch}",
+                            json.dumps({"yahoo_us_exchange_mismatch": "TST", "other": 1}),
+                        ),
+                    ).lastrowid
+                )
+                ids[key] = iid
+                conn.execute(
+                    "INSERT INTO prices (instrument_id, as_of, source, price, currency) "
+                    "VALUES (?, '2026-06-15', 'yahoo_us', '100.00', 'USD')",
+                    (iid,),
+                )
+                conn.execute(
+                    "INSERT INTO prices (instrument_id, as_of, source, price, currency) "
+                    "VALUES (?, '2026-06-15', 'manual', '101.00', 'USD')",
+                    (iid,),
+                )
+        conn.executescript(sql)
+
+        for key in ("lseetf", "ibis", "ibis2"):
+            iid = ids[key]
+            assert conn.execute(
+                "SELECT COUNT(*) FROM prices WHERE instrument_id = ? AND source = 'yahoo_us'",
+                (iid,),
+            ).fetchone()[0] == 0
+            assert conn.execute(
+                "SELECT COUNT(*) FROM prices WHERE instrument_id = ? AND source = 'manual'",
+                (iid,),
+            ).fetchone()[0] == 1
+            meta = json.loads(
+                conn.execute("SELECT metadata FROM instruments WHERE id = ?", (iid,)).fetchone()[0]
+            )
+            assert "yahoo_us_exchange_mismatch" not in meta
+            assert meta["other"] == 1
+
+        # Unrelated US venue untouched.
+        nq = ids["nasdaq"]
+        assert conn.execute(
+            "SELECT COUNT(*) FROM prices WHERE instrument_id = ? AND source = 'yahoo_us'",
+            (nq,),
+        ).fetchone()[0] == 1
+        assert "yahoo_us_exchange_mismatch" in json.loads(
+            conn.execute("SELECT metadata FROM instruments WHERE id = ?", (nq,)).fetchone()[0]
+        )
+    finally:
+        conn.close()
