@@ -757,7 +757,7 @@ def get_gains(
                         ForeignGainDto(
                             **foreign_gain_payload(r.foreign),
                             lot_event=(
-                                _event_dto(ledger, lot_events[r.foreign.origin_event_id])
+                                _event_dto(ledger, lot_events[r.foreign.origin_event_id], replay=replay)
                                 if r.foreign.origin_event_id in employee_lot_ids
                                 and r.foreign.origin_event_id in lot_events
                                 else None
@@ -811,7 +811,7 @@ def get_gains(
                     upper_limit=r.upper_limit,
                     unsupported_note=r.unsupported_note,
                     lot_event=(
-                        _event_dto(ledger, lot_events[r.edit_event_id])
+                        _event_dto(ledger, lot_events[r.edit_event_id], replay=replay)
                         if r.edit_event_id in lot_events
                         else None
                     ),

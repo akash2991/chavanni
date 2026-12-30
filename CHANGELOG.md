@@ -5,6 +5,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 ## [Unreleased]
 
 ### Added
+- **Gifts between family members:** when both people's demat statements show the same transfer, **Enter cost & date** on the receiver's units now offers the giver's cost and purchase date for you to confirm (#198).
 - **NPS:** Import a change to several schemes in the same tier when all credits settle together. Chavanni carries the original purchase dates, costs and fees to each scheme, by [Himanshu Garg](https://github.com/himanshugarg574) (#532).
 - **INDmoney US stocks import:** upload the US Stocks Transaction Report as downloaded; a bundled broker recipe reads it in dollars. Recipes can now say `currency = "USD"`, by [shikharvaish28](https://github.com/shikharvaish28) (#478).
 - **Exit-load terms in Tax harvesting:** each mutual fund suggestion shows the fund's published exit-load terms word for word, with their source and date, or why they aren't shown. The estimate still doesn't include exit load. Suggested by [pveleneni](https://github.com/pveleneni) (#484).

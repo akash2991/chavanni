@@ -245,7 +245,7 @@ def _match_quantity(ev: LedgerEvent) -> Decimal:
     return abs(ev.quantity)
 
 
-def _corporate_action_between(
+def corporate_action_between(
     ledger: Ledger,
     instrument_ids: Iterable[int],
     out_date: date,
@@ -327,7 +327,7 @@ def match_own_transfers(ledger: Ledger, cutoff: date | None = None) -> EventPair
             return False
         if not counterparty_ok(lev, lacc, rev, racc):
             return False
-        return not _corporate_action_between(
+        return not corporate_action_between(
             ledger, (lev.instrument_id,), lev.trade_date, rev.trade_date
         )
 
@@ -438,7 +438,7 @@ def match_fund_mergers(ledger: Ledger, cutoff: date | None = None) -> EventPairM
             return False
         if (rev.trade_date - lev.trade_date).days > FUND_MERGER_MATCH_DAYS:
             return False
-        if _corporate_action_between(
+        if corporate_action_between(
             ledger,
             (lev.instrument_id, rev.instrument_id),
             lev.trade_date,
