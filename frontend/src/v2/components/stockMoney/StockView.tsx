@@ -48,6 +48,12 @@ export interface FactProps {
   note?: React.ReactNode;
 }
 
+export interface EvenFigure extends FactProps {
+  /** Smaller, after the figure on its line. */
+  beside?: React.ReactNode;
+  quiet?: boolean;
+}
+
 /** The first thing to read: one number, and at most two facts beside it. */
 export const ViewTop: React.FC<FactProps & { mark?: React.ReactNode; facts: FactProps[] }> = ({ name, value, note, mark, facts }) => (
   <dl className="flex flex-wrap items-start gap-x-12 gap-y-3">
@@ -63,6 +69,24 @@ export const ViewTop: React.FC<FactProps & { mark?: React.ReactNode; facts: Fact
         <dt className="text-sm text-ink-muted">{f.name}</dt>
         <dd>
           <span className="block text-lg leading-8 font-semibold tabular-nums">{f.value}</span>
+          {f.note && <span className="block text-sm text-ink-muted">{f.note}</span>}
+        </dd>
+      </div>
+    ))}
+  </dl>
+);
+
+/** Figures of equal weight side by side, two to a line on a phone where they fit. A `quiet` one steps back. */
+const FigureRow: React.FC<{ figures: EvenFigure[] }> = ({ figures }) => (
+  <dl className="flex flex-wrap items-start gap-x-4 gap-y-3 md:gap-x-14">
+    {figures.map((f) => (
+      <div key={f.name} className="max-md:grow max-md:basis-2/5">
+        <dt className="text-sm text-ink-muted">{f.name}</dt>
+        <dd>
+          <span className={cx("flex flex-wrap items-baseline gap-x-2.5 tabular-nums", f.quiet ? "text-lg leading-10" : "font-serif-display text-xl leading-10 font-semibold tracking-tight sm:text-2xl sm:leading-10 xl:text-3xl")}>
+            {f.value}
+            {f.beside && <span className="font-sans text-base tracking-normal sm:text-lg">{f.beside}</span>}
+          </span>
           {f.note && <span className="block text-sm text-ink-muted">{f.note}</span>}
         </dd>
       </div>
@@ -86,20 +110,28 @@ export const PIE_OR_BARS = [["pie", "Pie"], ["bars", "Bars"]] as const;
 export const ViewCard: React.FC<{
   /** The view's name, for a screen reader and the "?". */
   name: string;
-  top: Omit<React.ComponentProps<typeof ViewTop>, "mark"> & { mark?: React.ReactNode };
+  top?: Omit<React.ComponentProps<typeof ViewTop>, "mark"> & { mark?: React.ReactNode };
+  /** What the card is about now, with its mark and how to undo a choice. */
+  title?: React.ReactNode;
+  /** In place of `top`, for figures that are read together. */
+  figures?: EvenFigure[];
   /** What the figures mean, behind the "?". */
   about?: string[];
   /** Grouping, then chart type. */
   choices?: React.ReactNode;
   range?: RangeChoice;
   children?: React.ReactNode;
-}> = ({ name, top, about = [], choices, range, children }) => (
+}> = ({ name, top, title, figures, about = [], choices, range, children }) => (
   <Card>
     <div className="space-y-3 p-4">
-      <ViewTop
-        {...top}
-        mark={<>{about.length > 0 && <InfoTip label={name} ariaLabel={`About ${name}`} explanation={about.join("\n")} />}{top.mark}</>}
-      />
+      {title && <div className="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1">{title}</div>}
+      {top && (
+        <ViewTop
+          {...top}
+          mark={<>{about.length > 0 && <InfoTip label={name} ariaLabel={`About ${name}`} explanation={about.join("\n")} />}{top.mark}</>}
+        />
+      )}
+      {figures && <FigureRow figures={figures} />}
       {(choices || range) && (
         <div className="flex flex-wrap items-center gap-2">
           {choices}

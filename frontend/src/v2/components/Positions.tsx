@@ -6,6 +6,7 @@ import type { PosFilter } from "../../components/holdings/HoldingsPositionsTab";
 import { Button, Card, IconButton, Input, SegmentedControl, Select } from "../../components/ui";
 import { Search, X } from "../../components/ui/icons";
 import { useLoaded } from "../hooks/useLoaded";
+import { useRemembered } from "../hooks/useRemembered";
 import { useCurrency, usdRateText, type CurrencyView } from "../lib/currency";
 import { holdingName } from "../lib/holdingName";
 import { isStockBucket } from "../lib/holdingsView";
@@ -17,6 +18,8 @@ import { accountNameWithOwner } from "../../lib/pan";
 import { unmatchedSectionTitle } from "../../lib/unmatched";
 import { COLUMN_NAMES, columnsOf, sortValue, type ColumnId } from "./holdingColumns";
 import { HoldingGroup, type Sort } from "./HoldingGroup";
+import { FundBand } from "./FundBand";
+import { columnColour, fundChoice, type FundsBy } from "./fundParts";
 import { FundTypeCard, FundTypeChoice } from "./FundTypes";
 import {
   ALL_FUNDS,
@@ -162,7 +165,7 @@ export const Positions: React.FC<{
   ownerByAccount: Map<number, string | null>;
   filter: PosFilter;
   onFilter: (filter: PosFilter) => void;
-  /** Kept while a person who has none of this type is chosen, who sees all funds. */
+  /** The type or fund house that is on. Kept while a person who has none of it is chosen, who sees all funds. */
   fundType: string;
   onFundType: (id: string) => void;
   selectedInstrumentId: number | null;
@@ -223,7 +226,15 @@ export const Positions: React.FC<{
     const held = split.data?.fund_types.filter((t) => inGroup.has(t.id)) ?? [];
     return held.length > 1 ? held : [];
   }, [funds, split.data]);
-  const chosen = fundTypes.find((t) => t.id === fundType) ?? null;
+  // The mutual funds tab filters by its columns, and has every fund, also one not grouped yet.
+  const onlyFunds = bucket === FUNDS_GROUP;
+  const [fundsBy, setFundsBy] = useRemembered<FundsBy>("funds_by", ["type", "house"], "type");
+  const byColumn = useMemo(
+    () => (onlyFunds ? fundChoice(allGroups.flatMap((g) => g.rows), fundsBy, fundType) : null),
+    [onlyFunds, allGroups, fundsBy, fundType]
+  );
+  const type = onlyFunds ? null : (fundTypes.find((t) => t.id === fundType) ?? null);
+  const chosen = byColumn?.chosen ?? type;
   const groups = useMemo(() => {
     const words = search.toLowerCase().split(/\s+/).filter(Boolean);
     return allGroups
@@ -232,7 +243,8 @@ export const Positions: React.FC<{
         rows: sorted(
           rows.filter((row) => {
             const h = row.holding;
-            if (chosen && group.id === FUNDS_GROUP && row.fundType?.id !== chosen.id) return false;
+            if (byColumn?.chosen && !byColumn.chosen.rows.includes(row)) return false;
+            if (type && group.id === FUNDS_GROUP && row.fundType?.id !== type.id) return false;
             const gain = Number(shownFigure(h, "unrealized_gain", view) ?? 0);
             if (filter === "profit" && !(gain > 0)) return false;
             if (filter === "loss" && !(gain < 0)) return false;
@@ -243,9 +255,9 @@ export const Positions: React.FC<{
           view
         ),
       }))
-      // With no match in it, a fund type that is on still shows, so it can be turned off.
+      // With no match in it, a fund type that is on still says so.
       .filter((g) => g.rows.length > 0 || (chosen && g.group.id === FUNDS_GROUP));
-  }, [allGroups, search, filter, sort, view, chosen]);
+  }, [allGroups, search, filter, sort, view, chosen, byColumn, type]);
 
   const accountName = (s: UnmatchedSale) =>
     accountNameWithOwner(s.account_label, ownerByAccount.get(s.account_id));
@@ -254,11 +266,17 @@ export const Positions: React.FC<{
     () => (isStockBucket(bucket) ? byShare(allGroups.flatMap((g) => g.rows)) : []),
     [bucket, allGroups]
   );
+  const fundColumns = byColumn?.columns;
   const colours = useGroupColours(Math.min(shares.length, MOST));
   // Those past the last colour are one part of the chart, so they have its colour.
   const colourOf = useMemo(
-    () => new Map(shares.map((r, i) => [r.holding.instrument_id, colours[Math.min(i, MOST - 1)]])),
-    [shares, colours]
+    () =>
+      new Map(
+        fundColumns
+          ? fundColumns.flatMap((p, i) => p.rows.map((r) => [r.holding.instrument_id, columnColour(p, i)] as const))
+          : shares.map((r, i) => [r.holding.instrument_id, colours[Math.min(i, MOST - 1)]] as const)
+      ),
+    [fundColumns, shares, colours]
   );
   if (holdings.length === 0 && soldOut.length === 0) {
     return (
@@ -296,7 +314,23 @@ export const Positions: React.FC<{
           onSelect={onSelectInstrument}
         />
       )}
-      {holdings.length > 0 && !isStockBucket(bucket) && (
+      {holdings.length > 0 && onlyFunds && (
+        <FundBand
+          holdings={holdings}
+          choice={byColumn}
+          loading={!split.data && !split.failed}
+          onBy={(by) => {
+            setFundsBy(by);
+            onFundType(ALL_FUNDS);
+          }}
+          onChoose={onFundType}
+          xirr={split.data?.xirr ?? null}
+          summary={summary}
+          rate={rate}
+          privacy={privacy}
+        />
+      )}
+      {holdings.length > 0 && !isStockBucket(bucket) && !onlyFunds && (
         <HoldingsHeadline
           totals={totals}
           count={holdings.length}
@@ -371,18 +405,16 @@ export const Positions: React.FC<{
           rows={rows}
           only={group.id === FUNDS_GROUP ? chosen : null}
           choice={
-            group.id === FUNDS_GROUP && funds && fundTypes.length > 0 ? (
+            !onlyFunds && group.id === FUNDS_GROUP && funds && fundTypes.length > 0 ? (
               <>
                 <FundTypeChoice
                   types={fundTypes}
                   count={funds.length}
                   elsewhere={allGroups.flatMap((g) => (g.group.id === group.id ? [] : g.rows)).filter((r) => r.fundType).length}
-                  value={chosen?.id ?? ALL_FUNDS}
+                  value={type?.id ?? ALL_FUNDS}
                   onChange={onFundType}
                 />
-                {(chosen || bucket === group.id) && (
-                  <FundTypeCard group={group} rows={funds} type={chosen} privacy={privacy} />
-                )}
+                {type && <FundTypeCard group={group} rows={funds} type={type} privacy={privacy} />}
               </>
             ) : null
           }
@@ -405,7 +437,7 @@ export const Positions: React.FC<{
           selectedInstrumentId={selectedInstrumentId}
           onSelectInstrument={onSelectInstrument}
           accountName={accountName}
-          colours={shares.length > 1 ? colourOf : undefined}
+          colours={fundColumns || shares.length > 1 ? colourOf : undefined}
         />
       ))}
       {bucket === "rsus" && (

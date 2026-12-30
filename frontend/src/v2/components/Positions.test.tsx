@@ -132,6 +132,7 @@ const openLines = () =>
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  localStorage.clear();
   onSelect.mockReset();
 });
 
@@ -328,14 +329,14 @@ describe("Positions", () => {
   });
 
   describe("with several types of fund", () => {
-    const fund = (id: number, name: string, value: string, gain: string) =>
+    const fund = (id: number, name: string, value: string | null, gain: string, amc: string | null = null) =>
       holding({
-        instrument_id: id, name, kind: "mutual_fund", market_value: value, unrealized_gain: gain,
-        cost_basis: String(Number(value) - Number(gain)),
+        instrument_id: id, name, kind: "mutual_fund", market_value: value, unrealized_gain: value && gain,
+        cost_basis: value && String(Number(value) - Number(gain)), amc,
       });
-    const INDEX = fund(11, "Sample Nifty Fund", "6000.00", "1000.00");
-    const INDEX_TWO = fund(12, "Sample Next Fund", "1500.00", "-500.00");
-    const GOLD = fund(13, "Sample Gold Fund", "2500.00", "500.00");
+    const INDEX = fund(11, "Sample Nifty Fund", "6000.00", "1000.00", "Example Mutual Fund");
+    const INDEX_TWO = fund(12, "Sample Next Fund", "1500.00", "-500.00", "quant Mutual Fund");
+    const GOLD = fund(13, "Sample Gold Fund", "2500.00", "500.00", "EXAMPLE MF");
     const types: FundType[] = [
       { id: "index", label: "Index", count: 2, xirr: { ...XIRR, pct: "7.7" } },
       { id: "gold_silver", label: "Gold & silver", count: 1, xirr: { ...XIRR, pct: "21.0" } },
@@ -345,47 +346,124 @@ describe("Positions", () => {
     ];
     const funds = { ...GROUPS[1], rows: fundRows };
     const options = { holdings: [INDEX, INDEX_TWO, GOLD], groups: [funds], types, bucket: "mutual_funds" };
-    const choice = (name: string) =>
-      within(screen.getByRole("group", { name: "Fund type" })).getByRole("button", { name });
+    const band = () => screen.getByRole("region", { name: "Totals" });
+    const columns = () => within(band()).getAllByRole("button").filter((b) => b.classList.contains("v2-column"));
+    const column = (name: RegExp) => columns().find((b) => name.test(b.textContent!))!;
+    const pressed = () => columns().filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
+    const by = (name: string) => fireEvent.click(within(band()).getByRole("button", { name }));
+    const listed = () => within(table("Mutual funds")).getAllByRole("row").slice(1, -1).map((r) => cells(r)[0]);
 
-    it("has one card for all funds, which follows the chosen type", async () => {
+    it("has one band for all funds, and a column that shows only its type and clears again", async () => {
       await show(options);
       expect(screen.queryByRole("heading", { name: "By investment type" })).toBeNull();
-      const all = card("All mutual funds").textContent;
-      for (const text of ["₹10,000", "+₹1,000", "−3.0% p.a.", "3 holdings"]) expect(all).toContain(text);
-      expect(all).not.toContain("100.0%");
-      expect(choice("All 3").getAttribute("aria-pressed")).toBe("true");
-      fireEvent.click(choice("Index 2"));
-      const index = card("Index").textContent;
-      for (const text of ["₹7,500", "75.0% of mutual funds", "+₹500", "+7.7% p.a.", "2 holdings"]) {
-        expect(index).toContain(text);
+      expect(screen.queryByRole("group", { name: "Value" })).toBeNull();
+      expect(screen.queryByRole("group", { name: "Fund type" })).toBeNull();
+      for (const text of ["All mutual funds", "Invested₹9,000", "Value₹10,000", "+₹1,000▲ +11.1%", "XIRR▲ +9.9% p.a."]) {
+        expect(band().textContent).toContain(text);
       }
+      expect(columns().map((c) => c.textContent)).toEqual(["Index 75.0% ₹7,500", "Gold & silver 25.0% ₹2,500"]);
+      expect(pressed()).toEqual([]);
+      fireEvent.click(column(/^Index/));
+      expect(pressed()).toEqual(["Index 75.0% ₹7,500"]);
+      expect(within(band()).getByRole("heading", { name: "Index" })).toBeTruthy();
+      for (const text of ["Invested₹7,000", "Value₹7,500", "+₹500", "+7.7% p.a."]) expect(band().textContent).toContain(text);
       expect(screen.getByRole("heading", { name: "Mutual funds: Index (2)" })).toBeTruthy();
       expect(screen.getByText("2 of 3 shown")).toBeTruthy();
       const subtotal = cells(within(table("Mutual funds")).getByRole("row", { name: /^Subtotal/ }));
       expect(subtotal[0]).toBe("Subtotal: Index");
       expect(subtotal).toContain("₹7,500");
       expect(within(table("Mutual funds")).queryByText("Sample Gold Fund")).toBeNull();
-      fireEvent.click(choice("All 3"));
+      fireEvent.click(column(/^Index/));
+      expect(pressed()).toEqual([]);
       expect(within(table("Mutual funds")).getByText("Sample Gold Fund")).toBeTruthy();
+    });
+
+    it("clears with its button too, which leaves the keyboard on the column", async () => {
+      await show(options);
+      expect(screen.queryByRole("button", { name: "Show all funds" })).toBeNull();
+      fireEvent.click(column(/^Gold/));
+      expect(listed()).toHaveLength(1);
+      fireEvent.click(screen.getByRole("button", { name: "Show all funds" }));
+      expect(listed()).toHaveLength(3);
+      expect(document.activeElement).toBe(column(/^Gold/));
+    });
+
+    it("groups by fund house however its name is written, without an XIRR of its own, and remembers the switch", async () => {
+      const unnamed = fund(14, "Sample Unnamed Fund", "500.00", "0.00", "Mutual Fund");
+      const priceless = fund(15, "Sample Unpriced Fund", null, "0.00", "Other AMC Ltd");
+      const held = { ...options, holdings: [...options.holdings, unnamed, priceless], groups: [{ ...funds, rows: [...fundRows, row(14, []), row(15, [])] }] };
+      await show(held);
+      fireEvent.click(column(/^Index/));
+      by("By fund house");
+      // The choice of a type doesn't carry over.
+      expect(listed()).toHaveLength(5);
+      // An unknown value is a dash, never 0, and still has a column to press.
+      expect(columns().map((c) => c.textContent)).toEqual([
+        "Example 81.0% ₹8,500", "quant 14.3% ₹1,500", "Not known 4.8% ₹500", "Other — —",
+      ]);
+      fireEvent.click(column(/^Example/));
+      expect(listed()).toHaveLength(2);
+      expect(band().textContent).not.toContain("XIRR");
+      expect(screen.getByRole("heading", { name: "Mutual funds: Example (2)" })).toBeTruthy();
+      fireEvent.click(column(/^Other/));
+      expect(band().textContent).toMatch(/Invested—Value—Gain, not sold yet—/);
+      fireEvent.click(column(/^Not known/));
+      expect(listed()).toEqual([expect.stringContaining("Sample Unnamed Fund")]);
+      cleanup();
+      await show(held);
+      expect(columns()).toHaveLength(4);
+    });
+
+    it("puts the small houses past the seventh in Others, each still in reach", async () => {
+      const many = Array.from({ length: 9 }, (_, i) => fund(20 + i, `Sample Fund ${i}`, String(1000 - i * 100), "10.00", `House ${"ABCDEFGHI"[i]} Mutual Fund`));
+      await show({ ...options, holdings: many, groups: [{ ...funds, rows: many.map((h) => row(h.instrument_id, [], { fund_type: "index" })) }], types: [types[0]] });
+      // One type is nothing to choose from, so there is no switch.
+      expect(within(band()).queryByRole("button", { name: "By type" })).toBeNull();
+      expect(columns()).toHaveLength(8);
+      expect(columns()[7].textContent).toBe("Others 9.3% ₹500");
+      fireEvent.click(columns()[7]);
+      expect(listed()).toEqual([expect.stringContaining("Sample Fund 7"), expect.stringContaining("Sample Fund 8")]);
+      fireEvent.click(within(screen.getByRole("group", { name: "In Others" })).getByRole("button", { name: "House I" }));
+      expect(listed()).toEqual([expect.stringContaining("Sample Fund 8")]);
+      expect(pressed()).toEqual(["Others 9.3% ₹500"]);
+      fireEvent.click(columns()[7]);
+      expect(listed()).toHaveLength(9);
+      expect(screen.queryByRole("group", { name: "In Others" })).toBeNull();
+    });
+
+    it("marks a chosen type for its own doubts only", async () => {
+      const reasons = [{ code: "cost", label: "Cost missing", note: "Add the purchase.", count: 1, value: null, value_unknown: false, link_path: null }];
+      const doubtful = { ...INDEX_TWO, quality: { state: "incomplete", label: "Cost missing", note: "", reasons } } as unknown as Holding;
+      await show({ ...options, holdings: [INDEX, doubtful, GOLD] });
+      fireEvent.click(column(/^Index/));
+      expect(within(band()).getByRole("button", { name: "Explain Index: Cost missing" })).toBeTruthy();
+      fireEvent.click(column(/^Gold/));
+      expect(within(band()).getByRole("button", { name: "Explain Gold & silver" })).toBeTruthy();
+    });
+
+    it("hides the amounts of its columns in privacy mode, not the shares", async () => {
+      await show({ ...options, privacy: true });
+      fireEvent.click(column(/^Index/));
+      expect(band().textContent).not.toMatch(/[₹$]\s?\d/);
+      expect(column(/^Index/).textContent).toBe("Index 75.0% ₹ •••••");
     });
 
     it("shows all funds of a person who has none of the chosen type, and keeps the type for the next", async () => {
       const { choosePerson } = await show(options);
-      fireEvent.click(choice("Index 2"));
+      fireEvent.click(column(/^Index/));
       choosePerson("id-Ravi", [GOLD], [{ ...funds, rows: [fundRows[2]] }], [types[1]]);
       expect(await screen.findByRole("heading", { name: "Mutual funds (1)" })).toBeTruthy();
       expect(within(table("Mutual funds")).getByText("Sample Gold Fund")).toBeTruthy();
       choosePerson("id-Asha", [INDEX, GOLD], [{ ...funds, rows: [fundRows[0], fundRows[2]] }], [{ ...types[0], count: 1 }, types[1]]);
       expect(await screen.findByRole("heading", { name: "Mutual funds: Index (1)" })).toBeTruthy();
-      expect(card("Index").textContent).toContain("₹6,000");
+      expect(band().textContent).toContain("Value₹6,000");
     });
 
     it("keeps to the chosen type in dollars", async () => {
       await show({ ...options, view: VIEWS.USD });
-      fireEvent.click(choice("Index 2"));
+      fireEvent.click(column(/^Index/));
       // 7,500 rupees at 90 to the dollar.
-      expect(card("Index").textContent).toContain("$83.33");
+      expect(band().textContent).toContain("Value$83.33");
       const subtotal = cells(within(table("Mutual funds")).getByRole("row", { name: /^Subtotal/ }));
       expect(subtotal).toContain("$83.33");
       expect(within(table("Mutual funds")).queryByText("Sample Gold Fund")).toBeNull();
@@ -393,15 +471,15 @@ describe("Positions", () => {
 
     it("keeps the choice in reach when a search matches nothing of that type", async () => {
       await show(options);
-      fireEvent.click(choice("Index 2"));
+      fireEvent.click(column(/^Index/));
       fireEvent.change(screen.getByRole("textbox", { name: "Search holdings" }), { target: { value: "gold" } });
       expect(screen.getByText("No Index funds match.")).toBeTruthy();
-      expect(card("Index").textContent).toContain("₹7,500");
-      fireEvent.click(choice("All 3"));
+      expect(band().textContent).toContain("Value₹7,500");
+      fireEvent.click(column(/^Index/));
       expect(within(table("Mutual funds")).getByText("Sample Gold Fund")).toBeTruthy();
     });
 
-    it("says where gold funds are when they have a group of their own", async () => {
+    it("keeps its row of types and one card beside the other asset types, and says where gold funds are", async () => {
       const metals = { ...US_GROUP, id: "metals", label: "Gold & silver", rows: [fundRows[2]] };
       const other = row(2, [], { fund_type: "elss" });
       await show({
@@ -409,14 +487,23 @@ describe("Positions", () => {
         groups: [{ ...funds, rows: [fundRows[0], other] }, metals],
         types: [types[0], { ...types[0], id: "elss", label: "ELSS (tax saver)", count: 1 }, types[1]],
       });
-      expect(within(screen.getByRole("group", { name: "Fund type" })).queryByRole("button", { name: /Gold/ })).toBeNull();
+      const choice = within(screen.getByRole("group", { name: "Fund type" }));
+      expect(choice.queryByRole("button", { name: /Gold/ })).toBeNull();
       expect(screen.getByText("1 more fund is under Gold & silver")).toBeTruthy();
-      expect(screen.queryByRole("group", { name: "All mutual funds" })).toBeNull();
+      expect(document.querySelector(".v2-column")).toBeNull();
+      fireEvent.click(choice.getByRole("button", { name: "Index 2" }));
+      for (const text of ["₹6,000", "57.1% of mutual funds", "+₹1,000", "+7.7% p.a.", "1 holding"]) {
+        expect(card("Index").textContent).toContain(text);
+      }
+      expect(screen.getByRole("heading", { name: "Mutual funds: Index (1)" })).toBeTruthy();
+      fireEvent.click(choice.getByRole("button", { name: "All 2" }));
+      expect(screen.queryByRole("group", { name: "Index" })).toBeNull();
     });
 
-    it("has no choice when only one type is held", async () => {
+    it("has no columns when only one type and house are held", async () => {
       await show({ ...options, holdings: [INDEX], groups: [{ ...funds, rows: [fundRows[0]] }], types: [types[0]] });
-      expect(screen.queryByRole("group", { name: "Fund type" })).toBeNull();
+      expect(columns()).toEqual([]);
+      expect(band().textContent).toContain("Value₹6,000");
     });
   });
 });
