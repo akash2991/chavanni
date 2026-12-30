@@ -761,8 +761,16 @@ def benchmark_equivalent(
 ) -> BenchmarkEquivalentResult:
     """Replay `external_cfs` into `BENCHMARK:NIFTY50` TRI and compare against `counted_value`."""
     end = cutoff or ledger.as_of
-    if not external_cfs or counted_value is None:
+    if not external_cfs:
         return BenchmarkEquivalentResult(reason_code="no_cashflows")
+    if counted_value is None:
+        return BenchmarkEquivalentResult(
+            reason_code="counted_value_missing",
+            reason=(
+                "Some holdings are missing a price or exchange rate, "
+                "so the counted value is unknown."
+            ),
+        )
 
     counted_rounded = counted_value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     bench_id = _benchmark_instrument_id(ledger)
@@ -828,9 +836,15 @@ def benchmark_equivalent(
     with localcontext() as ctx:
         ctx.prec = 50
         units = ZERO
-        # Process same-day inflows (cf < 0) before outflows (cf > 0) so same-day buy+sell
-        # does not dip simulated units below zero.
-        for flow_date, cf in sorted(external_cfs, key=lambda item: (item[0], item[1] > ZERO)):
+        # Group by date so same-day inflows and outflows net cleanly before dividing by that day's price.
+        daily_cfs: dict[date, Decimal] = {}
+        for flow_date, cf in external_cfs:
+            daily_cfs[flow_date] = daily_cfs.get(flow_date, ZERO) + cf
+        # Ignore tiny division rounding noise (e.g. ~1e-50 after a full withdrawal) while still
+        # catching any real overdraft (even ₹0.01 at TRI 1,00,000 is 1e-7 units).
+        unit_tol = Decimal("1e-30")
+        for flow_date in sorted(daily_cfs):
+            net_cf = daily_cfs[flow_date]
             px = _latest_source_price(
                 tri_dates,
                 tri_prices,
@@ -846,20 +860,18 @@ def benchmark_equivalent(
                         f"{_BENCHMARK_MAX_STEP_BACK_DAYS} days before it."
                     ),
                 )
-            units += (-cf) / px.price
-            if units < ZERO:
+            units += (-net_cf) / px.price
+            if units < -unit_tol:
                 return BenchmarkEquivalentResult(
                     counted_value=counted_rounded,
                     reason_code="negative_units",
                     reason="Withdrawals exceeded the simulated Nifty 50 balance.",
                 )
+            if units < ZERO:
+                units = ZERO
         sim_value = (units * end_pt.price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
-    sim_xirr = (
-        xirr([*external_cfs, (end, sim_value)])
-        if sim_value > ZERO
-        else XirrResult(rate_pct=None, annualised=True)
-    )
+    sim_xirr = xirr([*external_cfs, (end, sim_value)] if sim_value > ZERO else external_cfs)
     return BenchmarkEquivalentResult(
         benchmark_xirr_pct=sim_xirr.rate_pct,
         benchmark_annualised=sim_xirr.annualised,

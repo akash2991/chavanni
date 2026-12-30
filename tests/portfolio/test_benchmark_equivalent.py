@@ -268,3 +268,110 @@ def test_demo_seed_computes_benchmark_equivalent(tmp_path: Path) -> None:
         assert be.diff_amount is not None
     finally:
         conn.close()
+
+
+def test_benchmark_equivalent_review_edge_cases(tmp_path: Path) -> None:
+    """Covers PR #590 review cases: full-withdrawal rounding noise, zero-balance XIRR, and missing counted value."""
+    cfg, conn = fresh_db(tmp_path)
+    try:
+        with write_tx(conn):
+            acc = _seed_pan_and_account(conn)
+            sold = _add_inst(conn, "equity", "INE000A01037", "SOLD", "Sold Ltd")
+            unpriced = _add_inst(conn, "equity", "INE000A01045", "NOPX", "No Price Ltd")
+            bench = _add_inst(conn, "benchmark", "BENCHMARK:NIFTY50", "NIFTY50", "Nifty 50")
+
+            _add_price(conn, bench, "2024-01-01", "100.00", source=TRI_SOURCE)
+            _add_price(conn, bench, "2025-01-01", "110.00", source=TRI_SOURCE)
+            _add_price(conn, bench, "2025-01-02", "30010.00", source=TRI_SOURCE)
+            _add_price(conn, bench, "2025-01-03", "30010.00", source=TRI_SOURCE)
+            _add_price(conn, bench, "2025-01-04", "30010.00", source=TRI_SOURCE)
+
+            # 1. Full withdrawal at TRI 30,010 (both same-day and cross-day) must not trigger negative_units,
+            #    while a real ₹0.01 overdraft still does.
+            ledger_round = load_ledger(conn, as_of=date(2025, 1, 4))
+            same_day_full = benchmark_equivalent(
+                ledger_round,
+                [
+                    (date(2025, 1, 2), Decimal("-10000")),
+                    (date(2025, 1, 2), Decimal("-5000")),
+                    (date(2025, 1, 2), Decimal("15000")),
+                    (date(2025, 1, 3), Decimal("-10000")),
+                ],
+                Decimal("10000"),
+                cutoff=date(2025, 1, 4),
+            )
+            assert same_day_full.reason_code is None
+            assert same_day_full.simulated_value == Decimal("10000.00")
+
+            cross_day_full = benchmark_equivalent(
+                ledger_round,
+                [
+                    (date(2025, 1, 2), Decimal("-10000")),
+                    (date(2025, 1, 2), Decimal("-5000")),
+                    (date(2025, 1, 3), Decimal("15000")),
+                    (date(2025, 1, 4), Decimal("-10000")),
+                ],
+                Decimal("10000"),
+                cutoff=date(2025, 1, 4),
+            )
+            assert cross_day_full.reason_code is None
+            assert cross_day_full.simulated_value == Decimal("10000.00")
+
+            real_overdraft = benchmark_equivalent(
+                ledger_round,
+                [
+                    (date(2025, 1, 2), Decimal("-10000")),
+                    (date(2025, 1, 2), Decimal("-5000")),
+                    (date(2025, 1, 3), Decimal("15000.01")),
+                    (date(2025, 1, 4), Decimal("-10000")),
+                ],
+                Decimal("10000"),
+                cutoff=date(2025, 1, 4),
+            )
+            assert real_overdraft.reason_code == "negative_units"
+            assert real_overdraft.simulated_value is None
+
+            # 2. Everything sold and simulated balance is 0 -> still computes benchmark XIRR from cashflows.
+            _add_ev(conn, acc, sold, "BUY", "2024-01-01", "100", "100", "10000", "s1")
+            _add_ev(conn, acc, sold, "SELL", "2025-01-01", "100", "110", "11000", "s2")
+            ov_sold = compute_overview(
+                load_ledger(conn, as_of=date(2025, 1, 1)),
+                conn,
+                cfg,
+                pan=None,
+                bucket="all",
+                period="ALL",
+                today=date(2025, 1, 1),
+            )
+            assert ov_sold.xirr_pct == "10.0"
+            be_sold = ov_sold.benchmark_equivalent
+            assert be_sold.reason_code is None
+            assert be_sold.simulated_value == "0.00"
+            assert be_sold.counted_value == "0.00"
+            assert be_sold.diff_amount == "0.00"
+            assert be_sold.benchmark_xirr_pct == "10.0"
+
+            # 3. Cashflows exist, but another holding has no price (counted_value is None) ->
+            #    must NOT return no_cashflows (which hides the line); show — with a reason instead.
+            _add_ev(conn, acc, unpriced, "BUY", "2024-06-01", "10", "100", "1000", "u1")
+            ov_missing = compute_overview(
+                load_ledger(conn, as_of=date(2025, 1, 1)),
+                conn,
+                cfg,
+                pan=None,
+                bucket="all",
+                period="ALL",
+                today=date(2025, 1, 1),
+            )
+            assert ov_missing.xirr_pct == "10.0"
+            be_missing = ov_missing.benchmark_equivalent
+            assert be_missing.reason_code == "counted_value_missing"
+            assert be_missing.reason_code != "no_cashflows"
+            assert be_missing.simulated_value is None
+            assert be_missing.reason
+
+            # True empty cashflows still return no_cashflows (so UI hides the line).
+            empty = benchmark_equivalent(ledger_round, [], None, cutoff=date(2025, 1, 4))
+            assert empty.reason_code == "no_cashflows"
+    finally:
+        conn.close()
