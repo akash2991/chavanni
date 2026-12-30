@@ -67,6 +67,7 @@ from chavanni.core.tax.foreign import foreign_lot_no_term_reason, is_foreign_cur
 from chavanni.web.schemas import (
     AllocationRowDto,
     AnnualCashflowDto,
+    BenchmarkEquivalentDto,
     BreakdownSliceDto,
     CorporateActionDto,
     CorporateActionEffectDto,
@@ -933,6 +934,15 @@ def overview_response(data, ledger: Ledger, *, replay=None) -> OverviewResponse:
         xirr_pct=data.xirr_pct,
         xirr_annualised=data.xirr_annualised,
         xirr_multi_root_warning=data.xirr_multi_root_warning,
+        benchmark_equivalent=BenchmarkEquivalentDto(
+            benchmark_xirr_pct=data.benchmark_equivalent.benchmark_xirr_pct,
+            benchmark_annualised=data.benchmark_equivalent.benchmark_annualised,
+            simulated_value=data.benchmark_equivalent.simulated_value,
+            counted_value=data.benchmark_equivalent.counted_value,
+            diff_amount=data.benchmark_equivalent.diff_amount,
+            reason_code=data.benchmark_equivalent.reason_code,
+            reason=data.benchmark_equivalent.reason,
+        ),
         lead_sentence=data.lead_sentence,
         freshness_chips=freshness_chip_dtos(data.freshness_chips),
         allocation_rows=[

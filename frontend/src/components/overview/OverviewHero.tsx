@@ -232,6 +232,46 @@ export const OverviewHero: React.FC<{
               ? `${data.xirr_excluded_count} of ${data.holdings_count} left out`
               : "Money-weighted"}
           </div>
+          {data.benchmark_equivalent &&
+            data.benchmark_equivalent.reason_code !== "no_cashflows" && (
+              <div className="text-xs text-ink-muted mt-1 leading-snug">
+                {data.benchmark_equivalent.simulated_value !== null &&
+                data.benchmark_equivalent.diff_amount !== null ? (
+                  (() => {
+                    const be = data.benchmark_equivalent;
+                    const diff = Number(be.diff_amount);
+                    const rateTxt =
+                      be.benchmark_xirr_pct !== null
+                        ? `${be.benchmark_xirr_pct}%${be.benchmark_annualised ? " p.a." : ""}`
+                        : "—";
+                    const gapTxt =
+                      diff === 0
+                        ? "matched"
+                        : `${fmtCompactInr(Math.abs(diff), privacy)} ${diff > 0 ? "ahead" : "behind"}`;
+                    return (
+                      <>
+                        If invested in Nifty 50:{" "}
+                        <span className="font-mono-figure text-ink">{rateTxt}</span> ·{" "}
+                        <span
+                          className={`font-mono-figure whitespace-nowrap ${
+                            diff > 0 ? "text-gain" : diff < 0 ? "text-loss" : ""
+                          }`}
+                        >
+                          {gapTxt}
+                        </span>
+                      </>
+                    );
+                  })()
+                ) : (
+                  <>
+                    If invested in Nifty 50: <span className="font-mono-figure">—</span>
+                    {data.benchmark_equivalent.reason && (
+                      <span className="block">{data.benchmark_equivalent.reason}</span>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
         </div>
       </div>
     </section>

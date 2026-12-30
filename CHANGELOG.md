@@ -5,6 +5,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 ## [Unreleased]
 
 ### Added
+- **If invested in Nifty 50:** **Overview → Your Money (XIRR)** now shows a one-line all-history comparison using the exact same external cashflows and counted value as XIRR (for example `If invested in Nifty 50: 8.3% p.a. · ₹6.75 L ahead`), also returned by `/api/overview` and MCP `get_overview`. Shows `—` with a reason when TRI prices are missing within 15 days, only the price index without dividends is available, or withdrawals pushed simulated units below zero, by [Jatin Rungta](https://github.com/urdarinda) (#579).
 - **Gifts between family members:** when both people's demat statements show the same transfer, **Enter cost & date** on the receiver's units now offers the giver's cost and purchase date for you to confirm (#198).
 - **NPS:** Import a change to several schemes in the same tier when all credits settle together. Chavanni carries the original purchase dates, costs and fees to each scheme, by [Himanshu Garg](https://github.com/himanshugarg574) (#532).
 - **INDmoney US stocks import:** upload the US Stocks Transaction Report as downloaded; a bundled broker recipe reads it in dollars. Recipes can now say `currency = "USD"`, by [shikharvaish28](https://github.com/shikharvaish28) (#478).

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field, replace
@@ -13,7 +14,7 @@ from fractions import Fraction
 from itertools import accumulate
 
 from chavanni.core.analytics.family_gifts import FamilyGiftMatch, match_family_gifts
-from chavanni.core.benchmark import benchmark_label
+from chavanni.core.benchmark import PRICE_INDEX_SOURCE, TRI_SOURCE, benchmark_label
 from chavanni.core.ledger.cash import is_summary_deposit
 from chavanni.core.ledger.engine import (
     ACQUISITION_EVENTS,
@@ -717,6 +718,154 @@ def xirr(cashflows: list[tuple[date, Decimal]]) -> XirrResult:
         rate_pct=pct,
         annualised=True,
         multi_root_warning=(len(roots) > 1),
+    )
+
+
+_BENCHMARK_MAX_STEP_BACK_DAYS = 15
+
+
+@dataclass(frozen=True, slots=True)
+class BenchmarkEquivalentResult:
+    """Cashflow-matched Nifty 50 TRI comparison over all history (same flows as XIRR).
+
+    When `simulated_value` is None, `reason` explains why the comparison is unknown.
+    """
+
+    benchmark_xirr_pct: Decimal | None = None
+    benchmark_annualised: bool = True
+    simulated_value: Decimal | None = None
+    counted_value: Decimal | None = None
+    diff_amount: Decimal | None = None  # counted_value - simulated_value (+ = ahead)
+    reason_code: str | None = None
+    reason: str | None = None
+
+
+def _latest_source_price(
+    dates: list[date], prices: list, target: date, *, max_step_back_days: int
+):
+    idx = bisect_right(dates, target) - 1
+    if idx < 0:
+        return None
+    pt = prices[idx]
+    if (target - pt.as_of).days > max_step_back_days:
+        return None
+    return pt
+
+
+def benchmark_equivalent(
+    ledger: Ledger,
+    external_cfs: list[tuple[date, Decimal]],
+    counted_value: Decimal | None,
+    *,
+    cutoff: date | None = None,
+) -> BenchmarkEquivalentResult:
+    """Replay `external_cfs` into `BENCHMARK:NIFTY50` TRI and compare against `counted_value`."""
+    end = cutoff or ledger.as_of
+    if not external_cfs or counted_value is None:
+        return BenchmarkEquivalentResult(reason_code="no_cashflows")
+
+    counted_rounded = counted_value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    bench_id = _benchmark_instrument_id(ledger)
+    all_bench = ledger.prices_by_inst.get(bench_id, []) if bench_id is not None else []
+    if not all_bench:
+        return BenchmarkEquivalentResult(
+            counted_value=counted_rounded,
+            reason_code="benchmark_missing",
+            reason="No Nifty 50 benchmark prices stored yet. Run Sync feeds.",
+        )
+
+    tri_prices = [pt for pt in all_bench if pt.source == TRI_SOURCE and pt.price > ZERO]
+    has_price_index = any(pt.source == PRICE_INDEX_SOURCE and pt.price > ZERO for pt in all_bench)
+    if not tri_prices:
+        if has_price_index:
+            return BenchmarkEquivalentResult(
+                counted_value=counted_rounded,
+                reason_code="price_index_only",
+                reason=(
+                    "Only the Nifty 50 price index (without dividends) is available; "
+                    "total return prices are needed."
+                ),
+            )
+        return BenchmarkEquivalentResult(
+            counted_value=counted_rounded,
+            reason_code="benchmark_missing",
+            reason="No Nifty 50 total return prices stored yet. Run Sync feeds.",
+        )
+
+    tri_dates = [pt.as_of for pt in tri_prices]
+    end_pt = _latest_source_price(
+        tri_dates, tri_prices, end, max_step_back_days=_BENCHMARK_MAX_STEP_BACK_DAYS
+    )
+    if end_pt is None:
+        if has_price_index:
+            pi_prices = [
+                pt for pt in all_bench if pt.source == PRICE_INDEX_SOURCE and pt.price > ZERO
+            ]
+            pi_dates = [pt.as_of for pt in pi_prices]
+            if (
+                _latest_source_price(
+                    pi_dates, pi_prices, end, max_step_back_days=_BENCHMARK_MAX_STEP_BACK_DAYS
+                )
+                is not None
+            ):
+                return BenchmarkEquivalentResult(
+                    counted_value=counted_rounded,
+                    reason_code="price_index_only",
+                    reason=(
+                        "Only the Nifty 50 price index (without dividends) is available; "
+                        "total return prices are needed."
+                    ),
+                )
+        return BenchmarkEquivalentResult(
+            counted_value=counted_rounded,
+            reason_code="missing_end_price",
+            reason=(
+                f"No Nifty 50 TRI price on {end.isoformat()} or in the "
+                f"{_BENCHMARK_MAX_STEP_BACK_DAYS} days before it."
+            ),
+        )
+
+    with localcontext() as ctx:
+        ctx.prec = 50
+        units = ZERO
+        # Process same-day inflows (cf < 0) before outflows (cf > 0) so same-day buy+sell
+        # does not dip simulated units below zero.
+        for flow_date, cf in sorted(external_cfs, key=lambda item: (item[0], item[1] > ZERO)):
+            px = _latest_source_price(
+                tri_dates,
+                tri_prices,
+                flow_date,
+                max_step_back_days=_BENCHMARK_MAX_STEP_BACK_DAYS,
+            )
+            if px is None:
+                return BenchmarkEquivalentResult(
+                    counted_value=counted_rounded,
+                    reason_code="missing_flow_price",
+                    reason=(
+                        f"No Nifty 50 TRI price on {flow_date.isoformat()} or in the "
+                        f"{_BENCHMARK_MAX_STEP_BACK_DAYS} days before it."
+                    ),
+                )
+            units += (-cf) / px.price
+            if units < ZERO:
+                return BenchmarkEquivalentResult(
+                    counted_value=counted_rounded,
+                    reason_code="negative_units",
+                    reason="Withdrawals exceeded the simulated Nifty 50 balance.",
+                )
+        sim_value = (units * end_pt.price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    sim_xirr = (
+        xirr([*external_cfs, (end, sim_value)])
+        if sim_value > ZERO
+        else XirrResult(rate_pct=None, annualised=True)
+    )
+    return BenchmarkEquivalentResult(
+        benchmark_xirr_pct=sim_xirr.rate_pct,
+        benchmark_annualised=sim_xirr.annualised,
+        simulated_value=sim_value,
+        counted_value=counted_rounded,
+        diff_amount=(counted_rounded - sim_value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
     )
 
 
@@ -2636,6 +2785,9 @@ class PortfolioTotals:
     # Fixed-deposit balances with no transactions: in net worth, not in invested or gain.
     fd_snapshot_value: Decimal | None = None
     bonus_stripping_adjustment: Decimal = ZERO
+    benchmark_equivalent: BenchmarkEquivalentResult = field(
+        default_factory=BenchmarkEquivalentResult
+    )
 
 
 def _portfolio_totals_impl(
@@ -2698,13 +2850,19 @@ def _portfolio_totals_impl(
         if net_worth is not None
         else None
     )
-    cfs = portfolio_cashflows(
+    external_cfs = portfolio_cashflows(
         ledger,
         pan=pan,
         bucket=bucket,
-        current_value=xirr_value,
+        current_value=None,
         exclude_instruments=left_out_ids,
     )
+    cfs = (
+        [*external_cfs, (ledger.as_of, xirr_value)]
+        if xirr_value is not None and xirr_value > ZERO
+        else external_cfs
+    )
+    bench_eq = benchmark_equivalent(ledger, external_cfs, xirr_value, cutoff=ledger.as_of)
     return PortfolioTotals(
         net_worth=net_worth,
         invested=invested,
@@ -2722,6 +2880,7 @@ def _portfolio_totals_impl(
         bonus_stripping_adjustment=sum(
             (h.bonus_stripping_adjustment for h in holdings_list), ZERO
         ),
+        benchmark_equivalent=bench_eq,
     )
 
 
