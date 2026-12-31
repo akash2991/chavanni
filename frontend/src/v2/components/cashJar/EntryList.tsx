@@ -99,7 +99,14 @@ export const EntryRow: React.FC<{
               <Badge tone="warning">{unsure.map((u) => UNSURE[u.about]).join(", ")} not confirmed</Badge>
             )}
           </span>
-          {entry.problems.map((p) => (
+          {entry.direct.map((d) => (
+            <span key={d.entry} className="block text-ink-muted">
+              {!d.whole && <><Money value={d.amount} privacy={privacy} />{" "}</>}
+              {isIn ? (d.whole ? "Went to " : "went to ") : d.whole ? "From " : "from "}
+              {hidden(d.name, privacy)}
+            </span>
+          ))}
+          {[...entry.problems, ...entry.not_direct.map((n) => n.why)].map((p) => (
             <span key={p} className="block text-warning">{hidden(p, privacy)}</span>
           ))}
         </span>

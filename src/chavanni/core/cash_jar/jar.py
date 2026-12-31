@@ -5,6 +5,9 @@ there is (`ledger/cash_in_hand.py`), what the entries can't explain is unknown: 
 out than came in, else a use. That is worked out each time and never saved, so it shrinks as entries
 are added. An entry without a day counts in the total, but on no day.
 
+Where the person says that cash went directly from one entry to another, that part passes the pool by.
+It is on both sides, so neither what is unknown nor what is in hand depends on it.
+
 It is only about cash in hand. A bank account is never in it: only cash withdrawn from one, or paid
 into one, is. Nothing here changes net worth.
 """
@@ -47,12 +50,26 @@ class Line:
     txn_id: int | None = None
     # Why it can't be counted, or what no longer fits.
     problems: list[str] = field(default_factory=list)
+    # The other entries of cash that went directly, and how much. The line itself is in both lists.
+    direct: list[tuple[Line, Decimal]] = field(default_factory=list)
+    # Entries it is said to be linked to directly though that can't be so, each with why. It is in the pool.
+    not_direct: list[tuple[str, str]] = field(default_factory=list)
     # In the jar after it. None without a day.
     balance: Decimal | None = None
 
     @property
     def is_in(self) -> bool:
         return self.entry.direction == IN
+
+    @property
+    def name(self) -> str:
+        """What it is shown under in the picture."""
+        return self.entry.group or self.what
+
+    @property
+    def pooled(self) -> Decimal:
+        """How much of it went through the pool."""
+        return (self.amount or ZERO) - sum((amount for _other, amount in self.direct), ZERO)
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,6 +134,11 @@ def total(lines: Iterable[Line], *, is_in: bool) -> Decimal:
     return sum((line.amount or ZERO for line in lines if line.is_in == is_in), ZERO)
 
 
+def pooled(lines: Iterable[Line], *, is_in: bool) -> Decimal:
+    """As `total`, without what went directly."""
+    return sum((line.pooled for line in lines if line.is_in == is_in), ZERO)
+
+
 @dataclass(frozen=True, slots=True)
 class Flow:
     """What came from, or went to, one thing. Several small ones may be one flow."""
@@ -129,20 +151,48 @@ class Flow:
 
 
 def flows(lines: Iterable[Line], *, is_in: bool, most: int = 8) -> list[Flow]:
-    """By group, largest first, with what is past `most` as one. Entries without an amount have none to show."""
+    """What went through the pool, by group, largest first, with what is past `most` as one."""
     groups: dict[str, list[Line]] = defaultdict(list)
     for line in lines:
-        if line.is_in == is_in and line.amount is not None:
-            groups[line.entry.group or line.what].append(line)
+        if line.is_in == is_in and line.pooled > 0:
+            groups[line.name].append(line)
     found = sorted(
-        (Flow(name, tuple(own), total(own, is_in=is_in)) for name, own in groups.items()),
+        (Flow(name, tuple(own), pooled(own, is_in=is_in)) for name, own in groups.items()),
         key=lambda f: f.amount, reverse=True,
     )
     if len(found) <= most:
         return found
     rest = found[most - 1:]
     small = tuple(line for f in rest for line in f.lines)
-    return [*found[:most - 1], Flow("Others", small, total(small, is_in=is_in), len(rest))]
+    return [*found[:most - 1], Flow("Others", small, pooled(small, is_in=is_in), len(rest))]
+
+
+@dataclass(frozen=True, slots=True)
+class DirectFlow:
+    """Cash that went from one thing straight to another."""
+
+    source: str
+    use: str
+    amount: Decimal
+    lines: tuple[Line, ...]
+
+
+def direct_flows(jar: Jar, shown: Iterable[Line]) -> list[DirectFlow]:
+    """Largest first: those with either end among the lines shown."""
+    ids = {line.entry.id for line in shown}
+    pairs: dict[tuple[str, str], list[tuple[Line, Line, Decimal]]] = defaultdict(list)
+    for source in jar.lines:
+        for use, amount in source.direct if source.is_in else ():
+            if ids & {source.entry.id, use.entry.id}:
+                pairs[source.name, use.name].append((source, use, amount))
+    found = [
+        DirectFlow(
+            source, use, sum((amount for _s, _u, amount in own), ZERO),
+            tuple(dict.fromkeys(line for s, u, _amount in own for line in (s, u))),
+        )
+        for (source, use), own in pairs.items()
+    ]
+    return sorted(found, key=lambda f: f.amount, reverse=True)
 
 
 def mark(amount: Decimal, day: date | None) -> str:
@@ -196,6 +246,35 @@ def _split(lines: Sequence[Line]) -> None:
                 line.problems.append("The parts its record is split into come to more than the record says.")
 
 
+def _link(lines: Sequence[Line]) -> None:
+    """Join the entries cash went between directly. What doesn't fit both of them stays in the pool."""
+    uses = {line.entry.id: line for line in lines if not line.is_in}
+    asked: list[tuple[Line, Line, Decimal]] = []
+    for source in lines:
+        fixed = sum((amount for _to, amount in source.entry.direct if amount is not None), ZERO)
+        rest = (source.amount or ZERO) - fixed
+        for to, amount in source.entry.direct:
+            if (use := uses.get(to)) is None:
+                source.not_direct.append((to, f"It is said to have gone directly to “{to}”, which is no cash out here."))
+            elif rest < 0 or (amount is None and rest <= 0):
+                why = f"More of it is said to have gone directly to “{use.what}” and others than there is."
+                source.not_direct.append((to, why))
+            else:
+                asked.append((source, use, rest if amount is None else amount))
+    wanted: dict[str, Decimal] = defaultdict(lambda: ZERO)
+    for _source, use, amount in asked:
+        wanted[use.entry.id] += amount
+    for source, use, amount in asked:
+        if use.amount is None or wanted[use.entry.id] > use.amount:
+            why = f"More cash is said to have come directly from “{source.what}” and others than this comes to."
+            use.not_direct.append((source.entry.id, why))
+            why = f"More cash is said to have gone directly to “{use.what}” than that comes to."
+            source.not_direct.append((use.entry.id, why))
+        else:
+            source.direct.append((use, amount))
+            use.direct.append((source, amount))
+
+
 def _newest_first(line: Line) -> int:
     return -line.day.toordinal() if line.day else 0
 
@@ -205,6 +284,7 @@ def fill_jar(of: Sources, entries: Iterable[Entry]) -> Jar:
     lines = [line for line in found if line.entry.direction != ASIDE]
     aside = sorted((line for line in found if line.entry.direction == ASIDE), key=_newest_first)
     _split(lines)
+    _link(lines)
     # Of one day, cash comes before it goes; then the order they were given in.
     lines.sort(key=lambda line: (line.day or date.max, not line.is_in))
     count = _count(of.ledger)
@@ -213,10 +293,17 @@ def fill_jar(of: Sources, entries: Iterable[Entry]) -> Jar:
         if line.day is None:
             continue
         if count and line.day > count.day and not counted:
-            there, counted = count.amount, True
-        there += (line.amount or ZERO) * (1 if line.is_in else -1)
+            # Cash that had come in and goes directly to something later was in the count, but isn't in the pool.
+            before = [x for x in lines if x.day is None or x.day <= count.day]
+            held = _direct(before, is_in=True) - _direct(before, is_in=False)
+            there, counted = count.amount - held, True
+        there += line.pooled * (1 if line.is_in else -1)
         line.balance = there
     return Jar(tuple(lines), count, tuple(aside))
+
+
+def _direct(lines: Sequence[Line], *, is_in: bool) -> Decimal:
+    return total(lines, is_in=is_in) - pooled(lines, is_in=is_in)
 
 
 def _count(ledger: Ledger) -> Count | None:

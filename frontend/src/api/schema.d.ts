@@ -879,6 +879,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash-jar/direct": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Cash Direct
+         * @description Say that cash went directly from one entry to another, change that, or take it away.
+         */
+        post: operations["post_cash_direct_api_cash_jar_direct_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/attention": {
         parameters: {
             query?: never;
@@ -7136,6 +7156,59 @@ export interface components {
              */
             limit: string;
         };
+        /**
+         * CashDirectDto
+         * @description One other entry that cash went to, or came from, past the pool.
+         */
+        CashDirectDto: {
+            /** Entry */
+            entry: string;
+            /** Name */
+            name: string;
+            /** What */
+            what: string;
+            /** Amount */
+            amount: string;
+            /**
+             * Whole
+             * @description Whether it is all of this entry.
+             */
+            whole: boolean;
+        };
+        /** CashDirectFlowDto */
+        CashDirectFlowDto: {
+            /** Source */
+            source: string;
+            /** Use */
+            use: string;
+            /** Amount */
+            amount: string;
+            /**
+             * Entries
+             * @description The ids of both ends.
+             */
+            entries: string[];
+        };
+        /** CashDirectLinkDto */
+        CashDirectLinkDto: {
+            /** Source */
+            source: string;
+            /** Use */
+            use: string;
+            /**
+             * Amount
+             * @description Null is as much as fits both.
+             */
+            amount: number | string | null;
+        };
+        /**
+         * CashDirectRequest
+         * @description Both at once change a link.
+         */
+        CashDirectRequest: {
+            take_away?: components["schemas"]["CashPairDto"] | null;
+            link?: components["schemas"]["CashDirectLinkDto"] | null;
+        };
         /** CashEntryDto */
         CashEntryDto: {
             /** Id */
@@ -7199,6 +7272,16 @@ export interface components {
              * @description The family's cash after it, among entries with a day.
              */
             balance: string | null;
+            /**
+             * Direct
+             * @description Where it went to, or came from, directly. Not in the balance.
+             */
+            direct: components["schemas"]["CashDirectDto"][];
+            /**
+             * Not Direct
+             * @description Links that can't be so any more. It is in the pool.
+             */
+            not_direct: components["schemas"]["CashNotDirectDto"][];
             /**
              * Movable
              * @description Whether `/api/cash-jar/bank-row` can take it out again.
@@ -7295,7 +7378,7 @@ export interface components {
             financial_years: string[];
             /**
              * Came
-             * @description Of the person and days asked for, as everything below.
+             * @description Through the pool, of the person and days asked for, as everything below.
              */
             came: string;
             /** Went */
@@ -7305,6 +7388,21 @@ export interface components {
              * @description Entries that aren't shown for these days because theirs isn't known.
              */
             without_day: number;
+            /**
+             * Direct
+             * @description What went directly from a source to a use. Neither came nor went has it.
+             */
+            direct: string;
+            /**
+             * Flows Direct
+             * @description With either end of the person and days asked for.
+             */
+            flows_direct: components["schemas"]["CashDirectFlowDto"][];
+            /**
+             * Linkable
+             * @description Of everyone and all days, newest first.
+             */
+            linkable: components["schemas"]["CashLinkableDto"][];
             /** Flows In */
             flows_in: components["schemas"]["CashFlowDto"][];
             /** Flows Out */
@@ -7333,6 +7431,42 @@ export interface components {
             what: string;
             /** Amount */
             amount: string;
+        };
+        /**
+         * CashLinkableDto
+         * @description An entry with a known amount, as another one can be linked to it.
+         */
+        CashLinkableDto: {
+            /** Id */
+            id: string;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "in" | "out";
+            /** What */
+            what: string;
+            /** Day */
+            day: string | null;
+            /**
+             * Pooled
+             * @description How much of it isn't linked yet.
+             */
+            pooled: string;
+        };
+        /** CashNotDirectDto */
+        CashNotDirectDto: {
+            /** Entry */
+            entry: string;
+            /** Why */
+            why: string;
+        };
+        /** CashPairDto */
+        CashPairDto: {
+            /** Source */
+            source: string;
+            /** Use */
+            use: string;
         };
         /** CashPersonDto */
         CashPersonDto: {
@@ -21435,6 +21569,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CashBankRowRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashJarSaved"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_cash_direct_api_cash_jar_direct_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashDirectRequest"];
             };
         };
         responses: {

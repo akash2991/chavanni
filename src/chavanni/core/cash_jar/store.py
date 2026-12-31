@@ -60,6 +60,9 @@ class Entry:
     # Of UNSURE, with why.
     unsure: Mapping[str, str] = field(default_factory=dict)
     note: str = ""
+    # Only of what came in: the entries it went to directly, past the pool, each with how much. None is
+    # all that its other parts leave.
+    direct: tuple[tuple[str, Decimal | None], ...] = ()
     # A mark of the record's amount and day when it was linked, to notice a change.
     seen: str = ""
 
@@ -84,6 +87,7 @@ def _read(text: str) -> Entry:
             **e,
             "part": part if part in (None, REST) else Decimal(part),
             "less": tuple((what, Decimal(amount)) for what, amount in e.get("less", ())),
+            "direct": tuple((to, None if amount is None else Decimal(amount)) for to, amount in e.get("direct", ())),
             "amount": Decimal(e["amount"]) if "amount" in e else None,
             "day": date.fromisoformat(e["day"]) if "day" in e else None,
         }

@@ -13,7 +13,7 @@ export interface Band {
 }
 
 /** Thin ones still show, but only a stream with an amount does. */
-const thick = (amount: number, all: number, room: number) =>
+export const thick = (amount: number, all: number, room: number) =>
   amount > 0 && all > 0 ? Math.max(2, (amount / all) * room) : 0;
 
 export const sum = (streams: Stream[]) => streams.reduce((all, s) => all + s.amount, 0);

@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from chavanni.core.bank.book import Txn
 from chavanni.core.bank.display import masked
 from chavanni.core.bank.periods import ALL, PATTERN, PeriodError, read_period
-from chavanni.core.cash_jar.file import movable, set_bank_row
+from chavanni.core.cash_jar.file import movable, set_bank_row, set_direct
 from chavanni.core.cash_jar.jar import (
     DAILY_LIMIT,
     Flow,
@@ -20,10 +20,11 @@ from chavanni.core.cash_jar.jar import (
     Line,
     cash_rows,
     daily_spending,
+    direct_flows,
     fill_jar,
     flows,
     lines_of,
-    total,
+    pooled,
 )
 from chavanni.core.cash_jar.records import GoneError, Sources
 from chavanni.core.cash_jar.store import ASIDE, IN, OUT, CashJarError, load_entries
@@ -66,7 +67,41 @@ class CashEntryDto(BaseModel):
     instrument_id: int | None = Field(description="The investment its record is of.")
     txn_id: int | None = Field(description="The bank payment that is its record.")
     balance: str | None = Field(description="The family's cash after it, among entries with a day.")
+    direct: list[CashDirectDto] = Field(description="Where it went to, or came from, directly. Not in the balance.")
+    not_direct: list[CashNotDirectDto] = Field(description="Links that can't be so any more. It is in the pool.")
     movable: bool = Field(description="Whether `/api/cash-jar/bank-row` can take it out again.")
+
+
+class CashDirectDto(BaseModel):
+    """One other entry that cash went to, or came from, past the pool."""
+
+    entry: str
+    name: str
+    what: str
+    amount: str
+    whole: bool = Field(description="Whether it is all of this entry.")
+
+
+class CashNotDirectDto(BaseModel):
+    entry: str
+    why: str
+
+
+class CashLinkableDto(BaseModel):
+    """An entry with a known amount, as another one can be linked to it."""
+
+    id: str
+    direction: Literal["in", "out"]
+    what: str
+    day: str | None
+    pooled: str = Field(description="How much of it isn't linked yet.")
+
+
+class CashDirectFlowDto(BaseModel):
+    source: str
+    use: str
+    amount: str
+    entries: list[str] = Field(description="The ids of both ends.")
 
 
 class CashFlowDto(BaseModel):
@@ -129,9 +164,12 @@ class CashJarResponse(BaseModel):
     )
     years: list[str] = Field(description="Calendar years with entries, newest first.")
     financial_years: list[str]
-    came: str = Field(description="Of the person and days asked for, as everything below.")
+    came: str = Field(description="Through the pool, of the person and days asked for, as everything below.")
     went: str
     without_day: int = Field(description="Entries that aren't shown for these days because theirs isn't known.")
+    direct: str = Field(description="What went directly from a source to a use. Neither came nor went has it.")
+    flows_direct: list[CashDirectFlowDto] = Field(description="With either end of the person and days asked for.")
+    linkable: list[CashLinkableDto] = Field(description="Of everyone and all days, newest first.")
     flows_in: list[CashFlowDto]
     flows_out: list[CashFlowDto]
     entries: list[CashEntryDto] = Field(description="Without a day first, then newest first.")
@@ -146,6 +184,26 @@ class CashBankRowRequest(BaseModel):
     txn_id: SqliteId
     put: Literal["jar", "not_tracked"] | None = Field(description="Null takes back what was chosen.")
     note: Annotated[str, Field(max_length=500)] = Field(default="", description="Why it isn't tracked in cash.")
+
+
+class CashPairDto(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source: Annotated[str, Field(max_length=500)]
+    use: Annotated[str, Field(max_length=500)]
+
+
+class CashDirectLinkDto(CashPairDto):
+    amount: Decimal | None = Field(gt=0, decimal_places=2, max_digits=15, description="Null is as much as fits both.")
+
+
+class CashDirectRequest(BaseModel):
+    """Both at once change a link."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    take_away: CashPairDto | None = None
+    link: CashDirectLinkDto | None = None
 
 
 class CashJarSaved(BaseModel):
@@ -165,7 +223,16 @@ def _entry_dto(line: Line) -> CashEntryDto:
         less=[CashLessDto(what=masked(what), amount=_text(amount)) for what, amount in e.less],
         part_of_record=e.part is not None, problems=[masked(p) for p in line.problems], note=masked(e.note),
         instrument_id=line.instrument_id, txn_id=line.txn_id, balance=_s(line.balance),
-        movable=movable(e),
+        direct=[_direct_dto(line, other, amount) for other, amount in line.direct],
+        not_direct=[CashNotDirectDto(entry=other, why=masked(why)) for other, why in line.not_direct],
+        movable=movable(e) and not line.direct and not line.not_direct,
+    )
+
+
+def _direct_dto(line: Line, other: Line, amount: Decimal) -> CashDirectDto:
+    return CashDirectDto(
+        entry=other.entry.id, name=masked(other.name), what=masked(other.what), amount=_text(amount),
+        whole=amount == line.amount,
     )
 
 
@@ -223,6 +290,7 @@ def get_cash_jar(
     daily = asked_for(daily_spending(of.book, jar)) if of.book else []
     dated = [line.day for line in jar.lines if line.day]
     below = jar.below_zero
+    direct = direct_flows(jar, lines)
     return CashJarResponse(
         balance=_text(jar.balance), missing=_text(jar.missing), unconfirmed=_text(jar.unconfirmed),
         missing_without_unconfirmed=_text(jar.missing - jar.unconfirmed),
@@ -231,7 +299,21 @@ def get_cash_jar(
         below_zero_from=below.day.isoformat() if below and below.day else None,
         years=sorted({str(day.year) for day in dated}, reverse=True),
         financial_years=sorted({indian_fy(day) for day in dated}, reverse=True),
-        came=_text(total(lines, is_in=True)), went=_text(total(lines, is_in=False)), without_day=without_day,
+        came=_text(pooled(lines, is_in=True)), went=_text(pooled(lines, is_in=False)), without_day=without_day,
+        direct=_text(sum((f.amount for f in direct), ZERO)),
+        flows_direct=[
+            CashDirectFlowDto(
+                source=masked(f.source), use=masked(f.use), amount=_text(f.amount), entries=[x.entry.id for x in f.lines]
+            )
+            for f in direct
+        ],
+        linkable=[
+            CashLinkableDto(
+                id=x.entry.id, direction=IN if x.is_in else OUT, what=masked(x.what),  # type: ignore[arg-type]
+                day=x.day.isoformat() if x.day else None, pooled=_text(x.pooled),
+            )
+            for x in reversed(jar.lines) if x.amount is not None
+        ],
         flows_in=[_flow_dto(f) for f in flows(lines, is_in=True)],
         flows_out=[_flow_dto(f) for f in flows(lines, is_in=False)],
         entries=[_entry_dto(line) for line in reversed(lines)],
@@ -260,5 +342,20 @@ def post_cash_bank_row(body: CashBankRowRequest, request: Request, conn: DbDep) 
     try:
         set_bank_row(conn, of, t.id, way, body.note if way == ASIDE else "")
     except (CashJarError, GoneError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return CashJarSaved(balance=_text(_jar(of).balance))
+
+
+@router.post("/api/cash-jar/direct", response_model=CashJarSaved)
+def post_cash_direct(body: CashDirectRequest, request: Request, conn: DbDep) -> CashJarSaved:
+    """Say that cash went directly from one entry to another, change that, or take it away."""
+    require_full_session(request, conn, get_config(request))
+    of = _sources(request, conn)
+    away, link = body.take_away, body.link
+    try:
+        set_direct(
+            conn, of, (away.source, away.use) if away else None, (link.source, link.use, link.amount) if link else None
+        )
+    except CashJarError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return CashJarSaved(balance=_text(_jar(of).balance))

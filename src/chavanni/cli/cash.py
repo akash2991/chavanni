@@ -11,7 +11,7 @@ from pathlib import Path
 from chavanni.core.bank.schema import bank_tables_readable
 from chavanni.core.bank.summary import load_snapshot
 from chavanni.core.cash_jar.file import export_entries, read_file, restore_entries
-from chavanni.core.cash_jar.jar import DAILY_LIMIT, daily_spending, fill_jar, total
+from chavanni.core.cash_jar.jar import DAILY_LIMIT, daily_spending, fill_jar, pooled, total
 from chavanni.core.cash_jar.records import Sources
 from chavanni.core.cash_jar.store import load_entries
 from chavanni.core.clock import today_ist
@@ -76,10 +76,14 @@ def _list(of: Sources) -> int:
     for line in jar.lines:
         amount, balance = ("—" if value is None else f"{value:.2f}" for value in (line.amount, line.balance))
         print(f"{line.day or 'no day    '}  {line.entry.direction:3}  {amount}  {line.what} ({line.known})  in hand {balance}")
-        for problem in line.problems:
+        for other, part in line.direct:
+            print(f"    {part:.2f} {'went directly to' if line.is_in else 'came directly from'} {other.what}")
+        for problem in (*line.problems, *(why for _id, why in line.not_direct)):
             print(f"    NOTE: {problem}")
-    came, went = total(jar.lines, is_in=True), total(jar.lines, is_in=False)
+    came, went = pooled(jar.lines, is_in=True), pooled(jar.lines, is_in=False)
     print(f"In {came:.2f}, out {went:.2f}")
+    if direct := total(jar.lines, is_in=True) - came:
+        print(f"Directly from a source to a use, in neither: {direct:.2f}")
     if jar.count:
         print(f"Counted in hand: {jar.count.amount:.2f} on {jar.count.day}")
         print(f"Cash in hand: {jar.balance:.2f}")
