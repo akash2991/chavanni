@@ -143,6 +143,14 @@ const Gain: React.FC<{ totals: Totals; privacy: boolean; inColumn?: boolean }> =
   />
 );
 
+/** Why the gain on cash and its XIRR can point two ways. */
+const OnSpentDollars: React.FC<{ group: Pick<Group, "spent_dollars_gain">; privacy: boolean }> = ({ group, privacy }) =>
+  Number(group.spent_dollars_gain ?? 0) !== 0 && (
+    <p className="text-xs whitespace-normal text-ink-muted">
+      XIRR also has <Money value={group.spent_dollars_gain} signed decimals={0} privacy={privacy} /> on dollars already spent
+    </p>
+  );
+
 /** The plain part of a type's card: its gain, return, how many holdings and how old the data is. */
 export const TypeFigures: React.FC<{
   totals: Totals;
@@ -217,7 +225,10 @@ export const GroupCards: React.FC<{ groups: GroupRows[]; totalValue: number | nu
                     <Money value={totals.netWorth} {...moneyIn(totals, privacy)} />
                   </td>
                   <td className="num">{shareText(share)}</td>
-                  <td className="num"><Gain totals={totals} privacy={privacy} inColumn /></td>
+                  <td className="num">
+                    <Gain totals={totals} privacy={privacy} inColumn />
+                    <OnSpentDollars group={group} privacy={privacy} />
+                  </td>
                   <td className="num">
                     <Rate xirr={group.xirr} inColumn />
                   </td>
@@ -251,6 +262,7 @@ export const GroupCards: React.FC<{ groups: GroupRows[]; totalValue: number | nu
                 subject={group.label}
                 privacy={privacy}
               />
+              <OnSpentDollars group={group} privacy={privacy} />
             </FigureCard>
           </li>
         ))}

@@ -10892,6 +10892,11 @@ export interface components {
             prices_as_of: string | null;
             /** @description With what was sold from the group since. */
             xirr: components["schemas"]["ReturnDto"];
+            /**
+             * Spent Dollars Gain
+             * @description Of the cash: the gain or loss in rupees on dollars already spent or sent back. `xirr` has it, and the gain of the rows, which is on the dollars still there, doesn't.
+             */
+            spent_dollars_gain: string | null;
             /** Rows */
             rows: components["schemas"]["HoldingRowDto"][];
         };

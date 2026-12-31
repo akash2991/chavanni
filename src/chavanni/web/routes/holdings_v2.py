@@ -24,6 +24,7 @@ from chavanni.core.analytics.summary import share_pct
 from chavanni.core.ledger.asset_types import manager_of
 from chavanni.core.ledger.engine import foreign_holding_breakdowns
 from chavanni.core.ledger.models import ZERO, HoldingSummary
+from chavanni.core.ledger.us_account import gain_on_dollars_spent, rupee_wallets
 from chavanni.core.log_redaction import redact_text
 from chavanni.core.rounding import to_paisa
 from chavanni.web.auth import require_full_session
@@ -102,6 +103,10 @@ class HoldingGroupDto(BaseModel):
     label: str
     prices_as_of: str | None = Field(description="The newest price day in this group.")
     xirr: ReturnDto = Field(description="With what was sold from the group since.")
+    spent_dollars_gain: str | None = Field(
+        description="Of the cash: the gain or loss in rupees on dollars already spent or sent back. `xirr` "
+        "has it, and the gain of the rows, which is on the dollars still there, doesn't."
+    )
     rows: list[HoldingRowDto]
 
 
@@ -224,6 +229,7 @@ def get_holdings_v2(
         total = portfolio_totals(
             ledger, [h for h, _native in whole.values()], pan=pan, bucket=bucket, replay=replay
         )
+        wallets = rupee_wallets(ledger, pan=pan, bucket=bucket)
         returns = group_returns(ledger, replay, members, pan=pan, bucket=bucket)
         type_returns = fund_type_returns(ledger, replay, funds, pan=pan, bucket=bucket)
         return HoldingsV2Response(
@@ -233,6 +239,7 @@ def get_holdings_v2(
                     label=label,
                     prices_as_of=day.isoformat() if (day := latest_price_day(held)) else None,
                     xirr=_return_dto(returns[group].xirr, returns[group].left_out),
+                    spent_dollars_gain=_s(gain_on_dollars_spent(wallets)) if group == "cash" and wallets else None,
                     rows=[row(h.instrument_id) for h in held],
                 )
                 for group, label in GROUP_LABELS.items()

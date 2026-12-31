@@ -41,7 +41,7 @@ type HoldingsV2Response = components["schemas"]["HoldingsV2Response"];
 type HoldingsSummary = components["schemas"]["HoldingsSummaryResponse"];
 type UnmatchedSale = components["schemas"]["UnmatchedSaleDto"];
 
-const LEFT_OVER: Omit<Group, "rows"> = { id: "other", label: "Other assets", prices_as_of: null, xirr: null };
+const LEFT_OVER: Omit<Group, "rows"> = { id: "other", label: "Other assets", prices_as_of: null, xirr: null, spent_dollars_gain: null };
 
 /** Every holding once, in the server's groups. One it hasn't grouped yet still shows, at the end. */
 function groupRows(
