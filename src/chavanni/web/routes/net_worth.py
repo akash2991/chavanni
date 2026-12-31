@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
 from chavanni.core.analytics.us_account_returns import UsAccountReturns, us_account_returns
-from chavanni.core.analytics.yearly_worth import yearly_worth
+from chavanni.core.analytics.yearly_worth import year_name, yearly_worth
 from chavanni.core.bank.display import masked
 from chavanni.core.bank.money import UnsureBalance, bank_in_scope, unsure_balances, untold_transfers
-from chavanni.core.clock import indian_fy, today_ist
+from chavanni.core.clock import today_ist
 from chavanni.web.auth import require_full_session
 from chavanni.web.presenters import _s, _scope_pan
 from chavanni.web.routes.bank import bank_snapshot
@@ -130,8 +132,8 @@ def get_net_worth_notes(
 
 
 class YearWorthDto(BaseModel):
-    fy: str
-    as_of: str = Field(description="31 March, or today in the current year.")
+    year: str = Field(description="`2026`, or `2026-27` for a financial year.")
+    as_of: str = Field(description="31 December or 31 March, or today in the current year.")
     net_worth: str | None = Field(description="Null when a holding can't be valued that day.")
     first_counted: str = Field(
         description="Money that was there before: opening balances of bank accounts whose statements "
@@ -143,24 +145,27 @@ class YearWorthDto(BaseModel):
 
 
 class YearlyWorthResponse(BaseModel):
-    current_fy: str
+    current_year: str
     years: list[YearWorthDto] = Field(description="Oldest first.")
 
 
 @router.get("/api/net-worth-by-year", response_model=YearlyWorthResponse, tags=["portfolio"])
 def get_net_worth_by_year(
-    request: Request, conn: DbDep, pan_id: str | None = Query(default=None)
+    request: Request,
+    conn: DbDep,
+    pan_id: str | None = Query(default=None),
+    kind: Literal["calendar", "financial"] = Query(default="calendar"),
 ) -> YearlyWorthResponse:
     cache = get_ledger_cache(request)
     require_full_session(request, conn, get_config(request))
     pan = _scope_pan(conn, pan_id)
     ledger = cache.get(today_ist())
-    years = cache.derived(ledger, ("net-worth-by-year", pan), lambda: yearly_worth(ledger, pan=pan))
+    years = cache.derived(ledger, ("net-worth-by-year", pan, kind), lambda: yearly_worth(ledger, kind, pan=pan))
     return YearlyWorthResponse(
-        current_fy=indian_fy(today_ist()),
+        current_year=year_name(today_ist(), kind),
         years=[
             YearWorthDto(
-                fy=y.fy,
+                year=y.year,
                 as_of=y.as_of.isoformat(),
                 net_worth=_s(y.net_worth),
                 first_counted=_s(y.first_counted) or "0.00",

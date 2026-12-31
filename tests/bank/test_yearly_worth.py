@@ -1,11 +1,11 @@
-"""Net worth at the end of each financial year and what each added. All money is made up."""
+"""Net worth at the end of each year and what each added. All money is made up."""
 
 from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
 
-from chavanni.core.analytics.yearly_worth import yearly_worth
+from chavanni.core.analytics.yearly_worth import YearKind, yearly_worth
 from chavanni.core.ledger.engine import load_ledger
 from tests.bank.test_money import client, overview
 from tests.bank.world import World
@@ -14,8 +14,11 @@ D = Decimal
 TODAY = date(2026, 6, 10)
 
 
-def _years(world: World) -> dict[str, tuple[Decimal | None, Decimal, Decimal | None]]:
-    return {y.fy: (y.net_worth, y.first_counted, y.added) for y in yearly_worth(load_ledger(world.conn, as_of=TODAY))}
+def _years(world: World, kind: YearKind = "financial") -> dict[str, tuple[Decimal | None, Decimal, Decimal | None]]:
+    return {
+        y.year: (y.net_worth, y.first_counted, y.added)
+        for y in yearly_worth(load_ledger(world.conn, as_of=TODAY), kind)
+    }
 
 
 def test_each_year_adds_what_net_worth_grew_by(world: World) -> None:
@@ -29,6 +32,21 @@ def test_each_year_adds_what_net_worth_grew_by(world: World) -> None:
         "2025-26": (D(8500), D(0), D(-2000)),
         "2026-27": (D(8500), D(0), D(0)),
     }
+
+
+def test_a_calendar_year_ends_in_december(world: World) -> None:
+    world.bank(
+        [("2024-05-01", "Salary", "", "", "500"), ("2025-01-01", "Rent", "", "2000", ""), ("2026-02-01", "Gift", "", "", "10")],
+        start="2024-04-01", end="2026-05-31",
+    )
+    assert _years(world, "calendar") == {
+        "2024": (D(10500), D(10000), None),
+        "2025": (D(8500), D(0), D(-2000)),
+        "2026": (D(8510), D(0), D(10)),
+    }
+    answer = client(world).get("/api/net-worth-by-year").json()
+    assert [y["year"] for y in answer["years"]][:2] == ["2024", "2025"]
+    assert client(world).get("/api/net-worth-by-year?kind=financial").json()["years"][0]["year"] == "2024-25"
 
 
 def test_an_account_first_seen_later_adds_only_what_came_after(world: World) -> None:

@@ -14,20 +14,24 @@ import { LoadError } from "./LoadError";
 type Answer = components["schemas"]["YearlyWorthResponse"];
 
 const NAME = "Net worth by year";
+const KINDS = [{ value: "calendar", label: "Calendar year" }, { value: "financial", label: "Financial year" }] as const;
 const SPANS = [{ value: "5", label: "5 years" }, { value: "all", label: "All" }] as const;
 const FEW_YEARS = 5;
 
-/** Net worth at the end of each financial year, with what the year added on top of the one before. */
+/** Net worth at the end of each calendar or financial year, with what the year added on top of the one before. */
 export const NetWorthByYear: React.FC<{ panId: string; refreshToken: unknown; themeKey: string; privacy: boolean }> = ({
   panId, refreshToken, themeKey, privacy,
 }) => {
   const view = useCurrency();
   const [span, setSpan] = useRemembered("net_worth_years", ["5", "all"], "5");
-  const { data, failed, retry } = useLoaded<Answer>(`/api/net-worth-by-year${panId ? `?pan_id=${encodeURIComponent(panId)}` : ""}`, refreshToken);
+  const [kind, setKind] = useRemembered("net_worth_year_kind", ["calendar", "financial"], "calendar");
+  const scope = new URLSearchParams({ kind });
+  if (panId) scope.set("pan_id", panId);
+  const { data, failed, retry } = useLoaded<Answer>(`/api/net-worth-by-year?${scope}`, refreshToken);
   const years = useMemo(() => {
     const all = (data?.years ?? []).map((y, i, list) => {
       const last = i > 0 ? list[i - 1].net_worth : null;
-      return { ...y, label: y.fy === data?.current_fy ? `${y.fy} so far` : y.fy, bar: yearBar(y, last === null ? null : Number(last)) };
+      return { ...y, label: y.year === data?.current_year ? `${y.year} so far` : y.year, bar: yearBar(y, last === null ? null : Number(last)) };
     });
     return span === "all" ? all : all.slice(-FEW_YEARS);
   }, [data, span]);
@@ -60,7 +64,7 @@ export const NetWorthByYear: React.FC<{ panId: string; refreshToken: unknown; th
           formatter: (points: unknown) => {
             const y = years[(points as { dataIndex: number }[])[0]?.dataIndex ?? 0];
             return [
-              `FY ${y.label}`,
+              kind === "financial" ? `FY ${y.label}` : y.label,
               `Net worth ${y.net_worth === null ? "—" : short(Number(y.net_worth))}`,
               ...(y.added === null ? [] : [`Added ${signed(Number(y.added))}`]),
               ...(Number(y.first_counted) === 0 ? [] : [`First counted ${short(Number(y.first_counted))}`]),
@@ -110,7 +114,7 @@ export const NetWorthByYear: React.FC<{ panId: string; refreshToken: unknown; th
         ],
       };
     },
-    [years, privacy, view, labelled]
+    [years, privacy, view, labelled, kind]
   );
   if (failed) return <LoadError title={`${NAME} couldn't be loaded`} message={failed} onRetry={retry} />;
   if (data && data.years.length === 0) return null;
@@ -120,16 +124,19 @@ export const NetWorthByYear: React.FC<{ panId: string; refreshToken: unknown; th
     <div className="min-w-0">
       <LedgerChart
         title={NAME}
-        subtitle={`On 31 March, and what each year added${pastAmountsNote(view)}`}
-        ariaSummary="Bar chart of net worth at the end of each financial year and how much the year added."
+        subtitle={`On 31 ${kind === "calendar" ? "December" : "March"}, and what each year added${pastAmountsNote(view)}`}
+        ariaSummary="Bar chart of net worth at the end of each year and how much the year added."
         height={280}
         headingLevel={2}
-        themeKey={`${themeKey}-years-${privacy}-${rupeesShownIn(view)}-${span}-${labelled}`}
+        themeKey={`${themeKey}-years-${privacy}-${rupeesShownIn(view)}-${span}-${labelled}-${kind}`}
         buildOption={option}
         headerExtra={
-          (data?.years.length ?? 0) > FEW_YEARS ? (
-            <SegmentedControl label="Years shown" size="sm" value={span} onValueChange={setSpan} items={[...SPANS]} />
-          ) : undefined
+          <>
+            <SegmentedControl label="Kind of year" size="sm" value={kind} onValueChange={setKind} items={[...KINDS]} />
+            {(data?.years.length ?? 0) > FEW_YEARS && (
+              <SegmentedControl label="Years shown" size="sm" value={span} onValueChange={setSpan} items={[...SPANS]} />
+            )}
+          </>
         }
         emptyMessage="Loading…"
         tableHeaders={["Year", `Net worth (${symbol})`, `Added (${symbol})`, ...(joined ? [`First counted (${symbol})`] : [])]}

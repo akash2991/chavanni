@@ -18848,11 +18848,14 @@ export interface components {
         };
         /** YearWorthDto */
         YearWorthDto: {
-            /** Fy */
-            fy: string;
+            /**
+             * Year
+             * @description `2026`, or `2026-27` for a financial year.
+             */
+            year: string;
             /**
              * As Of
-             * @description 31 March, or today in the current year.
+             * @description 31 December or 31 March, or today in the current year.
              */
             as_of: string;
             /**
@@ -18873,8 +18876,8 @@ export interface components {
         };
         /** YearlyWorthResponse */
         YearlyWorthResponse: {
-            /** Current Fy */
-            current_fy: string;
+            /** Current Year */
+            current_year: string;
             /**
              * Years
              * @description Oldest first.
@@ -20273,6 +20276,7 @@ export interface operations {
         parameters: {
             query?: {
                 pan_id?: string | null;
+                kind?: "calendar" | "financial";
             };
             header?: never;
             path?: never;

@@ -1,4 +1,4 @@
-"""Net worth at the end of each financial year, and how much each year added.
+"""Net worth at the end of each calendar or financial year, and how much each year added.
 
 The same money as the net worth chart: holdings, bank and cash in hand, less loans. An account
 whose statements begin in a year, or cash first counted in it, was there before, so that part isn't
@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from typing import Literal
 
 from chavanni.core.analytics.returns import _portfolio_values_on_dates
 from chavanni.core.bank.money import bank_in_scope, bank_total_on
@@ -18,11 +19,14 @@ from chavanni.core.ledger.cash_in_hand import cash_in_hand_in_scope, cash_in_han
 from chavanni.core.ledger.models import ZERO, Ledger
 from chavanni.core.loans.owed import loan_totals, loans_in_scope
 
+YearKind = Literal["calendar", "financial"]
+
 
 @dataclass(frozen=True, slots=True)
 class YearWorth:
-    fy: str
-    # 31 March, or today in the current year.
+    # "2026", or "2026-27" for a financial year.
+    year: str
+    # 31 December or 31 March, or today in the current year.
     as_of: date
     # None when a holding can't be valued that day.
     net_worth: Decimal | None
@@ -32,7 +36,11 @@ class YearWorth:
     added: Decimal | None
 
 
-def yearly_worth(ledger: Ledger, *, pan: str | None = None) -> list[YearWorth]:
+def year_name(day: date, kind: YearKind) -> str:
+    return str(day.year) if kind == "calendar" else indian_fy(day)
+
+
+def yearly_worth(ledger: Ledger, kind: YearKind, *, pan: str | None = None) -> list[YearWorth]:
     """Oldest first, from the year of the first record. Empty without any."""
     today = ledger.as_of
     bank = bank_in_scope(ledger, pan=pan)
@@ -49,7 +57,10 @@ def yearly_worth(ledger: Ledger, *, pan: str | None = None) -> list[YearWorth]:
     if not starts:
         return []
     first = min(starts)
-    ends = [date(y, 3, 31) for y in range(first.year, today.year + 1) if first <= date(y, 3, 31) < today]
+    month = 12 if kind == "calendar" else 3
+    ends = [
+        end for y in range(first.year, today.year + 1) if first <= (end := date(y, month, 31)) < today
+    ]
     ends.append(today)
     no_rate: dict[int, set[int]] = {}
     split_unsafe: dict[int, set[int]] = {}
@@ -73,6 +84,6 @@ def yearly_worth(ledger: Ledger, *, pan: str | None = None) -> list[YearWorth]:
         joined += sum((c.amounts[0] or ZERO for c in cash if after < c.days[0] <= end), ZERO)
         before = out[-1].net_worth if out else None
         added = worth - before - joined if worth is not None and before is not None else None
-        out.append(YearWorth(indian_fy(end), end, worth, joined, added))
+        out.append(YearWorth(year_name(end, kind), end, worth, joined, added))
         after = end
     return out

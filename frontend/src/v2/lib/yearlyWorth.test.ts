@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { yearBar } from "./yearlyWorth";
 
 const year = (net_worth: string | null, added: string | null, first_counted = "0.00") => ({
-  fy: "2025-26", as_of: "2026-03-31", net_worth, added, first_counted,
+  year: "2025", as_of: "2026-03-31", net_worth, added, first_counted,
 });
 
 it("puts what a year added on top of what was there", () => {
