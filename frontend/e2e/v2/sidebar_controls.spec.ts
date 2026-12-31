@@ -80,6 +80,24 @@ test("a narrow sidebar names every icon and picks a person from a list", async (
   await expect(side.getByRole("button", { name: "Sync feeds" })).toBeInViewport({ ratio: 1 });
 });
 
+test("every screen in the menu shows without scrolling from a height of 800 px, in every theme", async ({ page }) => {
+  await open(page, 1280, 800);
+  const menu = page.getByRole("navigation", { name: "Primary" });
+  const hidden: string[] = [];
+  for (const look of ["passbook", "graphite", "quartz", "glaze", "lime", "sodium", "contrast"]) {
+    await page.evaluate((l) => localStorage.setItem("chavanni_look", l), look);
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-look", look);
+    await expect(menu).toBeVisible();
+    for (const [width, height] of [[1280, 800], [1280, 900], [1500, 1000], [1500, 1001], [1000, 800], [1000, 1001]]) {
+      await page.setViewportSize({ width, height });
+      const over = await menu.evaluate((el) => el.scrollHeight - el.clientHeight);
+      if (over > 0) hidden.push(`${look} at ${width} x ${height}: ${over}px`);
+    }
+  }
+  expect(hidden).toEqual([]);
+});
+
 test("in a short window the screens scroll and the other controls stay reachable", async ({ page }) => {
   await open(page, 1280, 440);
   await expect(rail(page).getByRole("button", { name: "Sign out" })).toBeInViewport({ ratio: 1 });
