@@ -27,13 +27,30 @@ const report = (over: Partial<RangedReport<Overview>> = {}): RangedReport<Overvi
   data: DATA, failed: null, retry: vi.fn(), loading: false, period: "1Y", setPeriod: vi.fn(), ...over,
 });
 const header = (overview: RangedReport<Overview>, privacy = false, holdings = HELD, bucket = "funds") => {
-  render(<TypeHeader bucket={bucket} holdings={holdings} summary={null} overview={overview} privacy={privacy} />);
+  render(<TypeHeader bucket={bucket} holdings={holdings} summary={null} overview={overview} privacy={privacy} onSelectBucket={vi.fn()} />);
   return screen.getByRole("group", { name: "Totals" });
 };
 
 afterEach(cleanup);
 
 describe("TypeHeader", () => {
+  it("says where the gold and silver ones are, with their value, and goes there", () => {
+    const under = { inr: { value: "202672.00" } };
+    const summary = { totals: null, under_metals: under } as unknown as components["schemas"]["HoldingsSummaryResponse"];
+    const go = vi.fn();
+    const at = (bucket: string, given: typeof summary | null) => (
+      <TypeHeader bucket={bucket} holdings={HELD} summary={given} overview={report()} privacy={false} onSelectBucket={go} />
+    );
+    const { container, rerender } = render(at("india_stocks", summary));
+    expect(container.textContent).toContain("Gold and silver ETFs, ₹2,02,672, are under Metals");
+    fireEvent.click(screen.getByRole("button", { name: "Metals" }));
+    expect(go).toHaveBeenCalledWith("metals");
+    rerender(at("funds", summary));
+    expect(container.textContent).toContain("Gold and silver funds, ₹2,02,672");
+    rerender(at("funds", { ...summary, under_metals: null }));
+    expect(container.textContent).not.toContain("Gold and silver");
+  });
+
   it("has the type's name, value, cost, gain and XIRR, and one mark for what they mean", () => {
     const text = header(report()).textContent!;
     expect(screen.getByRole("heading", { level: 1, name: "Mutual funds" })).toBeTruthy();

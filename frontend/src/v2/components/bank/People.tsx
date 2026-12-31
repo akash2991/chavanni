@@ -6,7 +6,7 @@ import type { components } from "../../../api/schema";
 import { count, payeeText, type BankOverview } from "./bankText";
 import { FriendCash, FriendPayments } from "../loans/FriendLoan";
 import { PaidBar } from "../loans/PaidBar";
-import { PaymentLine } from "../loans/paymentList";
+import { friendKind, PaymentLine } from "../loans/paymentList";
 import { PaymentNote } from "./PaymentNote";
 import type { Decisions } from "./useDecisions";
 
@@ -107,7 +107,7 @@ export const Friends: React.FC<{ friends: Friend[]; unnamed: Unnamed[]; privacy:
           <p className="text-sm text-ink-muted">The bank doesn't name anyone, so they are in no balance yet.</p>
           <ul>
             {unnamed.map((p) => (
-              <PaymentLine key={p.txn_id} payment={p} privacy={privacy}>
+              <PaymentLine key={p.txn_id} payment={p} kind={friendKind(p.direction)} privacy={privacy}>
                 <PaymentNote
                   asking
                   // After a save the server's answer is what the form starts from.

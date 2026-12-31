@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Button, ConfirmDialog, Dialog, Field, Input, NativeSelect, Textarea } from "../../../components/ui";
+import { Button, Checkbox, ConfirmDialog, Dialog, Field, Input, NativeSelect, Textarea } from "../../../components/ui";
 import { apiJson } from "../../../lib/api";
 import { formatDayMonth, todayIst } from "../../../lib/istDate";
 import { postJson, Rupees } from "../bank/bankShared";
@@ -18,6 +18,7 @@ export const LoanForm: React.FC<{
   onSaved: () => void;
 }> = ({ data, loan, panId, onClose, onSaved }) => {
   const [form, setForm] = useState({
+    purpose: loan?.purpose ?? "",
     lender: loan?.lender ?? "",
     lender_id: loan?.lender_id ?? "",
     kind: loan?.kind ?? "home",
@@ -29,9 +30,16 @@ export const LoanForm: React.FC<{
     property_id: loan?.property_id?.toString() ?? "",
     note: loan?.note ?? "",
     closed_on: loan?.closed_on ?? "",
+    start_about: loan?.start_about ?? "",
+    store: loan?.store ?? "",
+    price: loan?.price ?? "",
+    down_payment: loan?.down_payment ?? "",
   });
+  const [downCertain, setDownCertain] = useState(loan?.down_payment_certain ?? true);
+  const [allPayments, setAllPayments] = useState(loan?.all_payments ?? false);
   const first = panId || data.people[0]?.pan_id;
   const [shares, setShares] = useState(() => (loan ? sharesOf(loan.borrowers) : first ? { [first]: "100" } : {}));
+  const [closed, setClosed] = useState(loan?.closed ?? false);
   const [removing, setRemoving] = useState(false);
   const { busy, error, save } = useSaving(onSaved);
   const set =
@@ -39,6 +47,8 @@ export const LoanForm: React.FC<{
     (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
       setForm((f) => ({ ...f, [name]: e.target.value }));
   const lenderHere = form.kind === "family" && data.people.find((p) => p.pan_id === form.lender_id);
+  // Only a finished loan can be without its start date.
+  const finished = closed || form.closed_on !== "";
   const listed = data.properties.some((p) => String(p.instrument_id) === form.property_id);
 
   const submit = (e: React.FormEvent) => {
@@ -53,7 +63,14 @@ export const LoanForm: React.FC<{
       term_months: months ? Number(months) : null,
       emi: orNull(form.emi),
       property_id: form.property_id ? Number(form.property_id) : null,
+      start_date: form.start_date || null,
+      closed: finished,
       closed_on: form.closed_on || null,
+      start_about: finished && !form.start_date ? form.start_about.trim() : "",
+      price: orNull(form.price),
+      down_payment: orNull(form.down_payment),
+      down_payment_certain: downCertain,
+      all_payments: allPayments,
       borrowers: givenShares(shares),
     };
     void save(() =>
@@ -103,16 +120,19 @@ export const LoanForm: React.FC<{
               </NativeSelect>
             </Field>
           )}
+          <Field label="What it was for" optional description="Such as TV. It becomes the loan's title.">
+            <Input maxLength={120} value={form.purpose} onChange={set("purpose")} />
+          </Field>
           {!lenderHere && (
-            <Field label="Lender">
-              <Input required maxLength={120} value={form.lender} onChange={set("lender")} />
+            <Field label="Lender" optional={form.purpose !== ""}>
+              <Input required={form.purpose === ""} maxLength={120} value={form.lender} onChange={set("lender")} />
             </Field>
           )}
           <Field label="Amount borrowed (₹)" optional description="Leave empty if you don't know it yet.">
             <Input inputMode="decimal" value={form.amount} onChange={set("amount")} />
           </Field>
-          <Field label="Start date">
-            <Input required type="date" max={todayIst()} value={form.start_date} onChange={set("start_date")} />
+          <Field label="Start date" optional={finished}>
+            <Input required={!finished} type="date" max={todayIst()} value={form.start_date} onChange={set("start_date")} />
           </Field>
           <Field label="Interest, % a year" optional description="0 for no interest. Leave empty if you don't know it.">
             <Input inputMode="decimal" value={form.rate} onChange={set("rate")} />
@@ -135,7 +155,43 @@ export const LoanForm: React.FC<{
           <Field label="Closed on" optional>
             <Input type="date" max={todayIst()} value={form.closed_on} onChange={set("closed_on")} />
           </Field>
+          {finished && form.start_date === "" && (
+            <Field label="Began about" optional description="A month such as 2025-04, shown as approximate.">
+              <Input maxLength={10} value={form.start_about} onChange={set("start_about")} />
+            </Field>
+          )}
+          {form.purpose !== "" && (
+            <>
+              <Field label="Store" optional>
+                <Input maxLength={120} value={form.store} onChange={set("store")} />
+              </Field>
+              <Field label="Price (₹)" optional>
+                <Input inputMode="decimal" value={form.price} onChange={set("price")} />
+              </Field>
+              <Field label="Down payment (₹)" optional>
+                <Input inputMode="decimal" value={form.down_payment} onChange={set("down_payment")} />
+              </Field>
+            </>
+          )}
         </div>
+        {form.down_payment !== "" && (
+          <Checkbox checked={!downCertain} onCheckedChange={(on) => setDownCertain(!on)} label="I'm not certain of the down payment" />
+        )}
+        <Checkbox
+          checked={finished}
+          disabled={form.closed_on !== ""}
+          onCheckedChange={setClosed}
+          label="Finished"
+          description="Nothing is owed any more. The dates can then stay empty."
+        />
+        {finished && (
+          <Checkbox
+            checked={allPayments}
+            onCheckedChange={setAllPayments}
+            label="Every payment is linked"
+            description="Then the interest paid in all is shown."
+          />
+        )}
         <ShareFields legend="Who borrowed it, % each" people={data.people} shares={shares} onChange={setShares} />
         <Field label="Note" optional>
           <Textarea maxLength={1000} value={form.note} onChange={set("note")} />

@@ -8,11 +8,10 @@ import { useCurrency } from "../lib/currency";
 import { chartSwatches } from "../../lib/overview";
 import { ShareBar } from "./drawings";
 import { CardsOrTable, Fact, Figure, FigureCard } from "./FigureCard";
-import { groupTitleId, rowTotals, type Group, type Row, type Xirr } from "./holdingFigures";
+import { groupTitleId, RUPEES, totalsFor, type Group, type Row, type Totals, type Xirr } from "./holdingFigures";
 import { OneMark } from "./OneMark";
 import { UpdatedOn } from "./UpdatedOn";
 
-type Totals = ReturnType<typeof rowTotals>;
 type HoldingsSummary = components["schemas"]["HoldingsSummaryResponse"];
 type GroupRows = { group: Group; rows: Row[] };
 
@@ -190,11 +189,11 @@ export const GroupCards: React.FC<{ groups: GroupRows[]; totalValue: number | nu
   const view = useCurrency();
   const all = groups.map(({ group, rows }) => {
     const holdings = rows.map((r) => r.holding);
-    const rupees = rowTotals(holdings, { choice: "INR", usdRate: null }).netWorth;
+    const rupees = totalsFor(holdings, RUPEES, group.totals).netWorth;
     return {
       group,
       count: rows.length,
-      totals: rowTotals(holdings, view),
+      totals: totalsFor(holdings, view, group.totals),
       share: rupees !== null && totalValue ? (rupees / totalValue) * 100 : null,
     };
   });

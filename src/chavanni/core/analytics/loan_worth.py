@@ -19,13 +19,15 @@ from chavanni.core.rounding import to_paisa
 
 
 def loan_name(part: LoanPart) -> str:
-    """Such as "Home loan from Sample Bank"."""
-    return f"{KINDS.get(part.loan.terms.kind, KINDS['other'])} from {redact_text(part.loan.terms.lender)}"
+    """Such as "Home loan from Sample Bank", or "TV: Loan from Sample Finance"."""
+    t = part.loan.terms
+    lender = f" from {redact_text(t.lender)}" if t.lender else ", lender not known"
+    return f"{redact_text(t.purpose)}: " * bool(t.purpose) + KINDS.get(t.kind, KINDS["other"]) + lender
 
 
 def loans_not_known(parts: Iterable[LoanPart], day: date) -> list[LoanPart]:
     """Loans that had begun by then with no known amount: net worth leaves them out."""
-    return [p for p in parts if day >= p.loan.terms.start and p.loan.owed(day) is None]
+    return [p for p in parts if (start := p.loan.terms.start) and day >= start and p.loan.owed(day) is None]
 
 
 def loan_reasons(parts: Sequence[LoanPart], day: date) -> list[QualityReason]:
@@ -82,11 +84,11 @@ def loans_payload(totals: PortfolioTotals, parts: Iterable[LoanPart], day: date)
             {
                 "loan": loan_name(p), "owed": _money(owed.amount * p.owes) if owed else None,
                 "lent": _money(owed.amount * p.lent) if owed else None, "lender_here": bool(p.lent),
-                "as_of": owed.as_of.isoformat() if owed else None, "how": owed.how if owed else UNKNOWN,
+                "as_of": owed.as_of.isoformat() if owed and owed.as_of else None, "how": owed.how if owed else UNKNOWN,
                 "estimated": owed is not None and owed.estimated,
             }
             for p in parts
-            if day >= p.loan.terms.start
+            if p.loan.terms.start is None or day >= p.loan.terms.start
             for owed in (p.loan.owed(day),)
         ],
     }

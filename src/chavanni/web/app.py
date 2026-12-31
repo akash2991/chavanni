@@ -51,6 +51,7 @@ from chavanni.web.routes import (
     auth,
     bank,
     cards,
+    cash_jar,
     confidence,
     contributions,
     data_age,
@@ -519,6 +520,7 @@ def create_app(
     app.include_router(stock_money.router)
     app.include_router(net_worth.router)
     app.include_router(summary_v2.router)
+    app.include_router(cash_jar.router)
     app.include_router(attention.router)
     app.include_router(data_age.router)
     app.include_router(nps.router)

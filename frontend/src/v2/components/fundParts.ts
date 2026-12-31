@@ -1,4 +1,4 @@
-import { ALL_FUNDS, rowTotals, type Row, type Xirr } from "./holdingFigures";
+import { ALL_FUNDS, RUPEES, totalsFor, type Row, type ServerTotals, type Xirr } from "./holdingFigures";
 
 export type FundsBy = "type" | "house";
 
@@ -11,6 +11,8 @@ export interface FundPart {
   value: number | null;
   /** Left out where the server gives no return, as for a fund house. */
   xirr?: Xirr | null;
+  /** Left out for a fund house and for the small ones together, which the server doesn't add up. */
+  totals?: ServerTotals;
 }
 
 /** More columns than this can't be read, so the smallest share the last one. */
@@ -32,12 +34,12 @@ export function fundHouse(amc: string | null | undefined): { id: string; label: 
   return key === "" || key === "unknown" ? null : { id: `house:${SAME_HOUSE[key] ?? key}`, label };
 }
 
-const partOf = (row: Row, by: FundsBy): Pick<FundPart, "id" | "label" | "xirr"> =>
+const partOf = (row: Row, by: FundsBy): Pick<FundPart, "id" | "label" | "xirr" | "totals"> =>
   by === "house"
     ? (fundHouse(row.holding.amc) ?? { id: "house:", label: "Not known" })
     : (row.fundType ?? { id: "unknown", label: "Type not known" });
 
-const inRupees = (rows: Row[]) => rowTotals(rows.map((r) => r.holding), { choice: "INR", usdRate: null }).netWorth;
+const inRupees = (rows: Row[], totals?: ServerTotals) => totalsFor(rows.map((r) => r.holding), RUPEES, totals).netWorth;
 
 /** Every fund in one part, the largest part first and one without a value last. */
 export function fundParts(rows: Row[], by: FundsBy): FundPart[] {
@@ -45,13 +47,13 @@ export function fundParts(rows: Row[], by: FundsBy): FundPart[] {
   // The largest fund's spelling names the house.
   const bySize = [...rows].sort((a, b) => Number(b.holding.market_value ?? 0) - Number(a.holding.market_value ?? 0));
   for (const row of bySize) {
-    const { id, label, xirr } = partOf(row, by);
+    const { id, label, xirr, totals } = partOf(row, by);
     const part = parts.get(id);
     if (part) part.rows.push(row);
-    else parts.set(id, { id, label, xirr, rows: [row] });
+    else parts.set(id, { id, label, xirr, totals, rows: [row] });
   }
   return [...parts.values()]
-    .map((part) => ({ ...part, value: inRupees(part.rows) }))
+    .map((part) => ({ ...part, value: inRupees(part.rows, part.totals) }))
     .sort((a, b) => (b.value ?? -1) - (a.value ?? -1));
 }
 

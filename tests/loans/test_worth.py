@@ -353,9 +353,9 @@ def test_loans_that_only_the_bank_shows(world: World, client: TestClient) -> Non
 
     def seen(pan: str = "") -> list[tuple[object, ...]]:
         rows = client.get("/api/loans", params={"pan_id": world.ids[pan]} if pan else {}).json()["from_bank"]
-        return [(r["name"], r["borrowed"], r["repaid"], r["settled"], r["paid_pct"], r["count"]) for r in rows]
+        return [(r["name"], r["borrowed"], r["repaid"], r["settled"], r["paid_pct"], r["repaid_count"]) for r in rows]
 
-    old, lender = ("OLD BANK", None, "13000.00", False, None, 2), ("SAMPLE LENDER", "50000.00", "50000.00", True, "100.0", 2)
+    old, lender = ("OLD BANK", None, "13000.00", False, None, 2), ("SAMPLE LENDER", "50000.00", "50000.00", True, "100.0", 1)
     assert seen() == seen("Asha") == [old, lender]
     assert seen("Ravi") == []
     # A payment that a saved loan counts isn't listed again.
@@ -369,3 +369,200 @@ def test_loans_that_only_the_bank_shows(world: World, client: TestClient) -> Non
     for payee in "OLD BANK", "OLD BANK LOAN":
         set_payee(world.conn, saved, payee, True)
     assert seen() == [lender]
+
+
+def test_borrowed_money_belongs_to_its_saved_loan(world: World, client: TestClient, tmp_path: Path) -> None:
+    """One loan entered by hand, whose money came in as two payments."""
+    def moved(day: str, n: int, out: str = "", back: str = "") -> tuple[str, str, str, str, str]:
+        return (day, f"UPI-SAMPLE LENDER-SAMPLE{n}@YBL-UTIB0000001-{500000000000 + n}-UPI", "", out, back)
+
+    # The first part came in before the day the loan is said to begin.
+    rows = [moved("2025-04-02", 1, back="180000"), moved("2025-04-12", 2, back="70000"), moved("2025-05-12", 3, out="9000")]
+    world.bank(rows)
+    set_payee_rules(world.conn, "SAMPLE LENDER", {"in": "borrowed", "out": "loan_repayment"})
+    body = {
+        "lender": "Family Friend", "kind": "other", "amount": "250000", "start_date": "2025-04-10",
+        "borrowers": [{"pan_id": world.ids["Asha"], "share": "100"}],
+    }
+    loan_id = save(client, body)
+
+    def page() -> dict[str, Any]:
+        return client.get("/api/loans").json()
+
+    def link(txn_ids: list[int], status: int = 200, to: int = loan_id, **more: bool) -> None:
+        res = client.post(
+            f"/api/loans/{to}/payments", headers=ORIGIN, json={"txn_ids": txn_ids, "linked": True, **more}
+        )
+        assert res.status_code == status, res.text
+
+    before = page()
+    (seen,), (saved,) = before["from_bank"], before["loans"]
+    assert (seen["borrowed"], seen["repaid_count"], saved["received"], saved["received_count"]) == ("250000.00", 1, None, 0)
+    found = client.get(f"/api/loans/{loan_id}/payments").json()["found"]
+    borrowed = [p for p in found if p["direction"] == "in"]
+    assert [(p["amount"], p["can_always"]) for p in borrowed] == [("70000.00", False), ("180000.00", False)]
+    link([p["txn_id"] for p in borrowed], 400, always=True)
+    link([p["txn_id"] for p in borrowed])
+
+    after = page()
+    (seen,), (saved,) = after["from_bank"], after["loans"]
+    assert (seen["borrowed"], seen["repaid"], saved["received"], saved["received_count"]) == (None, "9000.00", "250000.00", 2)
+    # It proves the loan and changes nothing that is owed.
+    assert (after["net_worth"], saved["owed"], saved["paid_count"]) == (before["net_worth"], "250000.00", 0)
+    listed = client.get(f"/api/loans/{loan_id}/payments").json()
+    assert [(p["direction"], p["by_payee"]) for p in listed["linked"]] == [("in", False), ("in", False)]
+    other = save(client, {**body, "lender": "Somebody Else"})
+    link([borrowed[0]["txn_id"]], 400, to=other)
+
+    # A file says the same, and a rebuild keeps it.
+    kept = read_choices(json.dumps(export_choices(world.conn)).encode())
+    (entry,) = [e for e in kept["loans"] if e["lender"] == "Family Friend"]
+    assert ([p["amount"] for p in entry["received"]], entry["payments"], entry["not_payments"]) == (["180000.00", "70000.00"], [], [])
+    link([p["txn_id"] for p in borrowed], linked=False)
+    assert page()["from_bank"] == before["from_bank"]
+    assert world.conn.execute("SELECT COUNT(*) FROM loan_payments").fetchone()[0] == 0
+    file = tmp_path / "loans.json"
+    file.write_text(json.dumps({"loans": [{
+        "lender": "Family Friend", "kind": "other", "amount": "250000", "start_date": "2025-04-10",
+        "borrowers": [{"person": "Asha", "share": "100"}],
+        "received": [{"date": "2025-04-02", "amount": "180000"}, {"date": "2025-04-12", "amount": "70000"}],
+    }]}))
+    assert not main(["loans", "load", str(file), "--apply"])
+    assert page()["from_bank"] == after["from_bank"]
+    (tmp_path / "again").mkdir()
+    again = World(tmp_path / "again")
+    again.bank(rows)
+    assert restore_choices(again.conn, kept, apply=True).saved["loans"] == 2
+    received = {one.terms.lender: len(one.received) for one in load_ledger(again.conn).loans}
+    assert received == {"Family Friend": 2, "Somebody Else": 0}
+    again.conn.close()
+
+
+def test_finished_shopping_emis_from_a_file(world: World, client: TestClient, tmp_path: Path) -> None:
+    who = {"kind": "other", "closed": True, "borrowers": [{"person": "Asha", "share": "100"}]}
+    entries: list[dict[str, Any]] = [
+        {**who, "for": "TV", "lender": "Sample Finance", "emi": "3000", "term_months": 6},
+        {**who, "for": "Laptop", "lender": "Sample Finance", "emi": "2000", "term_months": 12},
+        {**who, "for": "Sofa", "emi": "1500"},
+        {**who, "for": "Phone", "lender": "Sample Bank", "start_date": "2025-04-10", "closed_on": "2025-10-10"},
+    ]
+    file = tmp_path / "loans.json"
+
+    def load(*given: dict[str, Any]) -> bool:
+        file.write_text(json.dumps({"loans": given}))
+        return not main(["loans", "load", str(file), "--apply"])
+
+    def rows() -> list[tuple[object, ...]]:
+        return [tuple(r) for r in world.conn.execute("SELECT * FROM loans ORDER BY id")]
+
+    before = client.get("/api/overview").json()
+    assert load(*entries)
+    saved = rows()
+    assert len(saved) == 4
+    assert (load(*entries), rows()) == (True, saved)
+
+    page = client.get("/api/loans").json()
+    assert (page["net_worth"], page["loans_total"]) == (before["net_worth"], None)
+    assert client.get("/api/overview").json()["twr_series"] == before["twr_series"]
+    shown = {
+        one["purpose"]: tuple(one[n] for n in (
+            "name", "lender", "how", "start_date", "closed_on", "owed_as_of", "ends_on", "amount", "paid_in_all",
+            "paid_in_all_from",
+        ))
+        for one in page["loans"]
+    }
+    nothing = ("closed", None, None, None, None, None)
+    assert shown == {
+        "TV": ("TV: Loan from Sample Finance", "Sample Finance", *nothing, "18000.00", "emi"),
+        "Laptop": ("Laptop: Loan from Sample Finance", "Sample Finance", *nothing, "24000.00", "emi"),
+        "Sofa": ("Sofa: Loan, lender not known", None, *nothing, None, None),
+        "Phone": (
+            "Phone: Loan from Sample Bank", "Sample Bank", "closed", "2025-04-10", "2025-10-10", "2025-10-10",
+            "2025-10-10", None, None, None,
+        ),
+    }
+
+    # The page sends back what it was given, with one thing changed.
+    tv = next(one for one in page["loans"] if one["purpose"] == "TV")
+    body = {
+        "purpose": "TV", "lender": tv["lender"], "kind": "other", "closed": True, "emi": "3000", "term_months": 5,
+        "borrowers": [{"pan_id": world.ids["Asha"], "share": "100"}],
+    }
+    url = f"/api/loans/{tv['id']}"
+    assert client.put(url, headers=ORIGIN, json=body).status_code == 200
+    assert "Only a finished loan" in client.put(url, headers=ORIGIN, json={**body, "closed": False}).json()["detail"]
+    paid = [one["paid_in_all"] for one in client.get("/api/loans").json()["loans"] if one["id"] == tv["id"]]
+    assert paid == ["15000.00"]
+
+    # A day learned later belongs to the same loan, and an open one still needs its start.
+    assert load({**entries[0], "start_date": "2025-06-01"})
+    assert (len(rows()), client.get("/api/loans").json()["loans"][1]["start_date"]) == (4, "2025-06-01")
+    with pytest.raises(SystemExit):
+        load({**entries[1], "for": "Oven", "closed": False})
+    assert len(rows()) == 4
+
+    kept = read_choices(json.dumps(export_choices(world.conn)).encode())
+    (tmp_path / "again").mkdir()
+    again = World(tmp_path / "again")
+    assert restore_choices(again.conn, kept, apply=True).saved["loans"] == 4
+    assert [one.terms for one in load_ledger(again.conn).loans] == [
+        replace(one.terms, borrowers=((again.ids["Asha"], D(100)),)) for one in load_ledger(world.conn).loans
+    ]
+    again.conn.close()
+
+
+def test_a_finished_personal_loan_and_a_purchase_as_far_as_they_are_known(
+    world: World, client: TestClient, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rows = [
+        ("2025-04-05", "ACH D- SAMPLE FINANCE-1001", "", "7000", ""), ("2025-05-05", "ACH D- SAMPLE FINANCE-1002", "", "7000", ""),
+        ("2025-08-05", "UPI-SAMPLE FINANCE-PAY@YBL-UTIB0000001-500000000001-UPI", "", "21000", ""),
+        ("2025-09-10", "CHQ PAID-MICR CTS-SAMPLE FINANCE", "", "16500", ""),
+    ]
+    world.bank(rows)
+    who = {"closed": True, "borrowers": [{"person": "Asha", "share": "100"}]}
+    entries = [
+        {
+            **who, "lender": "Sample Finance", "kind": "personal", "amount": "45000", "emi": "7000",
+            "closed_on": "2025-09-10", "all_payments": True,
+            "payments": [{"date": day, "amount": out} for day, _, _, out, _ in rows],
+        },
+        {
+            **who, "for": "Fridge", "store": "Sample Mart", "kind": "other", "price": "50000", "emi": "3500", "term_months": 12,
+            "down_payment": "8000", "down_payment_certain": False, "start_about": "2024-10",
+        },
+    ]
+    file = tmp_path / "loans.json"
+    file.write_text(json.dumps({"loans": entries}))
+    before = client.get("/api/overview").json()
+    assert not main(["loans", "load", str(file), "--apply"])
+    kept = export_choices(world.conn)
+    assert not main(["loans", "load", str(file), "--apply"])
+    assert export_choices(world.conn)["loans"] == kept["loans"]
+
+    capsys.readouterr()
+    main(["loans", "list"])
+    assert capsys.readouterr().out.splitlines()[1:3] == [
+        "Personal loan from Sample Finance: owed 0.00 on 2025-09-10", "Fridge: Loan, lender not known: owed 0.00 and closed",
+    ]
+    page = client.get("/api/loans").json()
+    assert (page["net_worth"], page["loans_total"]) == (before["net_worth"], None)
+    assert client.get("/api/overview").json()["twr_series"] == before["twr_series"]
+    personal, fridge = page["loans"]
+    assert {n: personal[n] for n in ("name", "start_date", "closed_on", "rate", "paid_count", "paid_in_all", "interest_paid")} == {
+        "name": "Personal loan from Sample Finance", "start_date": None, "closed_on": "2025-09-10", "rate": None,
+        "paid_count": 4, "paid_in_all": "51500.00", "interest_paid": "6500.00",
+    }
+    assert {n: fridge[n] for n in (
+        "store", "price", "down_payment", "down_payment_certain", "start_date", "start_about", "amount", "paid_in_all",
+        "interest_paid",
+    )} == {
+        "store": "Sample Mart", "price": "50000.00", "down_payment": "8000.00", "down_payment_certain": False,
+        "start_date": None, "start_about": "2024-10", "amount": None, "paid_in_all": "42000.00", "interest_paid": None,
+    }
+    (tmp_path / "again").mkdir()
+    again = World(tmp_path / "again")
+    again.bank(rows)
+    assert restore_choices(again.conn, read_choices(json.dumps(kept).encode()), apply=True).saved["loans"] == 2
+    assert [one.interest_paid for one in load_ledger(again.conn).loans] == [D(6500), None]
+    again.conn.close()

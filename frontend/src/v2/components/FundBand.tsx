@@ -7,8 +7,8 @@ import { useCurrency } from "../lib/currency";
 import { holdingName } from "../lib/holdingName";
 import { Columns } from "./Columns";
 import { Fact } from "./FigureCard";
-import { columnColour, OTHERS, type FundChoice, type FundsBy } from "./fundParts";
-import { ALL_FUNDS, rowTotals, type Holding } from "./holdingFigures";
+import { columnColour, OTHERS, type FundChoice, type FundPart, type FundsBy } from "./fundParts";
+import { ALL_FUNDS, totalsFor, type Holding } from "./holdingFigures";
 import { moneyIn } from "./HoldingsCards";
 import { OneMark } from "./OneMark";
 import { Choice, Dot, several, ViewCard } from "./stockMoney/StockView";
@@ -19,16 +19,17 @@ const NAMES: Record<FundsBy, string> = { type: "By type", house: "By fund house"
 /** A column for each type or fund house, which filters the funds. The one chosen has its figures beside the switch. */
 export const FundBand: React.FC<{
   holdings: Holding[];
+  /** What all of them are worth, in rupees. */
+  totalValue: number | null;
   /** Null until the funds are grouped, or when there is only one kind. */
   choice: FundChoice | null;
   loading: boolean;
   onBy: (by: FundsBy) => void;
   onChoose: (id: string) => void;
   privacy: boolean;
-}> = ({ holdings, choice, loading, onBy, onChoose, privacy }) => {
+}> = ({ holdings, totalValue, choice, loading, onBy, onChoose, privacy }) => {
   const box = useRef<HTMLElement>(null);
   const chosen = choice?.chosen ?? null;
-  const all = rowTotals(holdings, { choice: "INR", usdRate: null }).netWorth;
   const column = choice?.inOthers ? OTHERS : (chosen?.id ?? null);
   const at = choice?.columns.findIndex((p) => p.id === column) ?? -1;
   const clear = () => {
@@ -59,8 +60,8 @@ export const FundBand: React.FC<{
                   parts={choice.columns.map((part, i) => ({
                     id: part.id,
                     name: part.label,
-                    pct: part.value !== null && all ? (part.value / all) * 100 : null,
-                    amount: <PartValue holdings={part.rows.map((r) => r.holding)} privacy={privacy} />,
+                    pct: part.value !== null && totalValue ? (part.value / totalValue) * 100 : null,
+                    amount: <PartValue part={part} privacy={privacy} />,
                     colour: columnColour(part, i),
                   }))}
                   chosen={column}
@@ -94,7 +95,7 @@ const Chosen: React.FC<{ part: NonNullable<FundChoice["chosen"]>; colour?: strin
   part, colour, privacy, onClear,
 }) => {
   const holdings = part.rows.map((r) => r.holding);
-  const totals = rowTotals(holdings, useCurrency());
+  const totals = totalsFor(holdings, useCurrency(), part.totals);
   const money = moneyIn(totals, privacy);
   const { xirr } = part;
   const updated = useOldestDay(holdings.map((h) => h.instrument_id));
@@ -131,7 +132,7 @@ const Chosen: React.FC<{ part: NonNullable<FundChoice["chosen"]>; colour?: strin
   );
 };
 
-const PartValue: React.FC<{ holdings: Holding[]; privacy: boolean }> = ({ holdings, privacy }) => {
-  const totals = rowTotals(holdings, useCurrency());
+const PartValue: React.FC<{ part: FundPart; privacy: boolean }> = ({ part, privacy }) => {
+  const totals = totalsFor(part.rows.map((r) => r.holding), useCurrency(), part.totals);
   return <Money value={totals.netWorth} {...moneyIn(totals, privacy)} />;
 };

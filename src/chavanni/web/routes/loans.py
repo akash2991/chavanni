@@ -23,6 +23,7 @@ from chavanni.core.loans.entries import Entry
 from chavanni.core.loans.find import possible_payments
 from chavanni.core.loans.from_bank import BankLoan, loans_in_bank
 from chavanni.core.loans.owed import (
+    CLOSED,
     UNKNOWN,
     Loan,
     LoanPart,
@@ -82,19 +83,22 @@ def _bank_loan_dto(one: BankLoan) -> BankLoanDto:
         name=masked(one.name), owner_label=masked(one.owner_label), borrowed=_s(one.borrowed),
         repaid=_s(one.repaid) or "0.00", settled=one.settled,
         paid_pct=None if one.borrowed is None else _paid_pct(one.repaid, max(ZERO, one.borrowed - one.repaid)),
-        count=len(one.txns), first_day=one.first.isoformat(), last_day=one.last.isoformat(),
+        repaid_count=one.repaid_count, first_day=one.first.isoformat(), last_day=one.last.isoformat(),
     )
 
 
 def _loan_dto(part: LoanPart, ledger: Ledger, labels: dict[str, str]) -> LoanDto:
     loan, t = part.loan, part.loan.terms
     owed, paid = loan.owed(ledger.as_of), loan.paid(ledger.as_of)
-    ends = t.closed_on or (add_months(t.start, t.term_months) if t.term_months else None)
+    by_term = add_months(t.start, t.term_months) if t.start and t.term_months and not t.closed else None
+    ends = t.closed_on or by_term
+    in_all = loan.paid_in_all if owed and owed.how == CLOSED else None
     # In the family's view what one member lent another counts for nobody, but is listed whole.
     here = (part.owes + part.lent) or 1
     return LoanDto(
-        id=loan.id, name=loan_name(part), lender=masked(t.lender), lender_id=t.lender_id, kind=t.kind,
-        amount=_s(t.amount), start_date=t.start.isoformat(),
+        id=loan.id, name=loan_name(part), purpose=masked(t.purpose) or None, lender=masked(t.lender) or None,
+        lender_id=t.lender_id, kind=t.kind,
+        amount=_s(t.amount), start_date=t.start.isoformat() if t.start else None,
         borrowers=[
             LoanBorrowerDto(pan_id=owner, label=labels.get(owner, "—"), share=f"{share.normalize():f}")
             for owner, share in t.borrowers
@@ -102,17 +106,24 @@ def _loan_dto(part: LoanPart, ledger: Ledger, labels: dict[str, str]) -> LoanDto
         rate=None if t.rate is None else f"{t.rate:f}", term_months=t.term_months, emi=_s(t.emi),
         ends_on=ends.isoformat() if ends else None,
         property_id=t.property_id, note=masked(t.note),
-        closed_on=t.closed_on.isoformat() if t.closed_on else None,
+        closed=t.closed, closed_on=t.closed_on.isoformat() if t.closed_on else None,
         balances=[
             LoanBalanceDto(as_of=day.isoformat(), balance=_s(amount) or "0.00")
             for day, amount in reversed(loan.balances)
         ],
         owed=_s(owed and owed.amount), owed_here=_s(owed and owed.amount * here),
         lent_here=bool(part.lent), in_family=t.lender_id is not None,
-        owed_as_of=owed.as_of.isoformat() if owed else None, how=owed.how if owed else UNKNOWN,
+        owed_as_of=owed.as_of.isoformat() if owed and owed.as_of else None, how=owed.how if owed else UNKNOWN,
         estimated=owed is not None and owed.estimated, explanation=explain(loan, owed),
         paid_pct=_paid_pct(paid, owed.amount) if owed else None, paid=_s(paid) or "0.00",
         paid_count=len(loan.payments),
+        start_about=t.start_about or None, store=masked(t.store) or None, price=_s(t.price),
+        down_payment=_s(t.down_payment), down_payment_certain=t.down_payment_certain, all_payments=t.all_payments,
+        paid_in_all=_s(in_all and in_all.amount), paid_in_all_from=in_all and in_all.how,
+        paid_in_all_complete=in_all is not None and in_all.complete,
+        interest_paid=_s(loan.interest_paid) if in_all else None,
+        received=_s(sum((p.amount for p in loan.received), ZERO)) if loan.received else None,
+        received_count=len(loan.received),
         last_paid_on=loan.payments[-1].day.isoformat() if loan.payments else None,
     )
 
@@ -157,7 +168,7 @@ def get_loans(
     listed = counted if pan else [LoanPart(loan, *loan.part(None)) for loan in ledger.loans]
     totals = portfolio_totals(ledger, compute_holdings(ledger, replay, pan=pan), pan=pan, replay=replay)
     snapshot = bank_snapshot(cache, conn)
-    linked = {p.txn_id for loan in ledger.loans for p in loan.payments}
+    linked = _in_a_loan(ledger)
     return LoansResponse(
         as_of=ledger.as_of.isoformat(),
         total_assets=_s(totals.total_assets),
@@ -218,7 +229,9 @@ def _terms(body: LoanRequest) -> LoanTerms:
         lender=body.lender, lender_id=body.lender_id, kind=body.kind, amount=body.amount,
         start=body.start_date, borrowers=tuple((b.pan_id, b.share) for b in body.borrowers),
         rate=body.rate, term_months=body.term_months, emi=body.emi, property_id=body.property_id,
-        note=body.note, closed_on=body.closed_on,
+        note=body.note, closed_on=body.closed_on, closed=body.closed, purpose=body.purpose,
+        start_about=body.start_about, store=body.store, price=body.price, down_payment=body.down_payment,
+        down_payment_certain=body.down_payment_certain, all_payments=body.all_payments,
     )
 
 
@@ -235,13 +248,14 @@ def change_loan(
 ) -> LoanSavedResponse:
     """Replace everything said about a loan. Its balances and payments stay."""
     require_full_session(request, conn, get_config(request))
-    saved = conn.execute("SELECT lender, note FROM loans WHERE id = ?", (loan_id,)).fetchone() if (
+    saved = conn.execute("SELECT * FROM loans WHERE id = ?", (loan_id,)).fetchone() if (
         loan_schema_version(conn)
     ) else None
     terms = _terms(body)
     if saved:
         # The page got them with long numbers masked, which mustn't replace the numbers.
-        kept = {n: saved[n] for n in ("lender", "note") if getattr(terms, n) == masked(saved[n])}
+        kept = {n: saved[n] for n in ("lender", "note", "purpose", "store")
+                if n in saved.keys() and getattr(terms, n) == masked(saved[n])}
         terms = replace(terms, **kept)
     with _explained():
         return LoanSavedResponse(id=store.save_loan(conn, terms, loan_id))
@@ -266,6 +280,11 @@ def set_loan_balance(
     return LoanSavedResponse(id=loan_id)
 
 
+def _in_a_loan(ledger: Ledger) -> set[int]:
+    """Every bank payment that a saved loan has, borrowed or paid back."""
+    return {p.txn_id for loan in ledger.loans for p in (*loan.received, *loan.payments)}
+
+
 def _need_loan(ledger: Ledger, loan_id: int) -> Loan:
     found = next((loan for loan in ledger.loans if loan.id == loan_id), None)
     if found is None:
@@ -274,13 +293,14 @@ def _need_loan(ledger: Ledger, loan_id: int) -> Loan:
 
 
 def _payment_dtos(txns: list[Txn], singles: Collection[int] = ()) -> list[LoanPaymentDto]:
-    payees = Counter(loan_payee(t.narration) for t in txns)
+    payees = Counter(loan_payee(t.narration) for t in txns if t.debit)
     return [
         LoanPaymentDto(
             txn_id=t.id, day=t.posted.isoformat(), account=t.account.label,
             owner_label=masked(t.account.owner_label),
             payee=masked(t.party.name or t.party.upi_id or t.narration), amount=_s(t.amount) or "0.00",
-            can_always=bool(payee), payee_count=payees[payee], by_payee=t.id not in singles,
+            direction=t.direction, can_always=bool(payee and t.debit), payee_count=payees[payee],
+            by_payee=t.id not in singles,
         )
         for t in txns
         for payee in (loan_payee(t.narration),)
@@ -292,7 +312,7 @@ def get_loan_payments(
     loan_id: SqliteId, request: Request, conn: DbDep,
     find: Annotated[str, Query(max_length=100)] = "",
 ) -> LoanPaymentsResponse:
-    """The payments that repaid a loan, and others that may have."""
+    """The payments a loan came in by and was repaid with, and others that may be part of it."""
     require_full_session(request, conn, get_config(request))
     cache = get_ledger_cache(request)
     ledger = cache.get(today_ist())
@@ -301,15 +321,14 @@ def get_loan_payments(
     if snapshot is None:
         return LoanPaymentsResponse(has_bank=False, linked=[], found=[], found_count=0)
     by_id = snapshot.book.by_id()
-    taken = {p.txn_id for other in ledger.loans for p in other.payments}
     singles = {
         int(r[0])
         for r in conn.execute("SELECT txn_id FROM loan_payments WHERE loan_id = ? AND linked", (loan_id,))
     }
-    found = possible_payments(snapshot.book, loan.terms, taken, find)
+    found = possible_payments(snapshot.book, loan.terms, _in_a_loan(ledger), find)
     return LoanPaymentsResponse(
         has_bank=True,
-        linked=_payment_dtos([by_id[p.txn_id] for p in reversed(loan.payments) if p.txn_id in by_id], singles),
+        linked=_payment_dtos([by_id[p.txn_id] for p in reversed((*loan.received, *loan.payments)) if p.txn_id in by_id], singles),
         found=_payment_dtos(found)[:_MOST_FOUND],
         found_count=len(found),
     )
@@ -319,7 +338,7 @@ def get_loan_payments(
 def link_loan_payments(
     loan_id: SqliteId, body: LoanPaymentsRequest, request: Request, conn: DbDep
 ) -> LoanSavedResponse:
-    """Say which bank payments repaid the loan, or that they didn't."""
+    """Say which bank payments are part of the loan, or that they aren't."""
     require_full_session(request, conn, get_config(request))
     snapshot = bank_snapshot(get_ledger_cache(request), conn)
     by_id = snapshot.book.by_id() if snapshot is not None else {}
@@ -327,6 +346,8 @@ def link_loan_payments(
         raise HTTPException(status_code=404, detail="This payment isn't here any more.")
     with _explained():
         if body.always:
+            if any(by_id[i].credit for i in body.txn_ids):
+                raise store.LoanError("Only payments you made can be linked by payee.")
             payees = {loan_payee(by_id[i].narration) for i in body.txn_ids}
             if len(payees) != 1:
                 raise store.LoanError("These payments aren't all with one payee.")

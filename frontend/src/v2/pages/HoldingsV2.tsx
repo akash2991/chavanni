@@ -32,6 +32,7 @@ const MoneySent = React.lazy(() => import("../components/stockMoney/MoneySent").
 const Dividends = React.lazy(() => import("../components/stockMoney/Dividends").then((m) => ({ default: m.Dividends })));
 const Fees = React.lazy(() => import("../components/stockMoney/Fees").then((m) => ({ default: m.Fees })));
 const CashView = React.lazy(() => import("../components/CashView"));
+const CashJar = React.lazy(() => import("../components/cashJar/CashJar"));
 const ClosedInvestments = React.lazy(() => import("../components/ClosedInvestments").then((m) => ({ default: m.ClosedInvestments })));
 const TypePerformance = React.lazy(() => import("../components/TypePerformance"));
 const OverviewSectionEmpty = React.lazy(() =>
@@ -102,7 +103,7 @@ export const HoldingsV2: React.FC<Props> = ({
   const items: Array<{ value: HoldingsView; label: string }> = [
     // Bank accounts are in the cash too, but not in this count.
     { value: "positions", label: isCash ? "Accounts" : `${bucket === "all" ? "Positions" : "Holdings"} (${holdings.length})` },
-    ...(isCash ? [] : [{ value: "closed" as const, label: "Closed" }]),
+    ...(isCash ? [{ value: "jar" as const, label: "Cash in and out" }] : [{ value: "closed" as const, label: "Closed" }]),
     ...(isType ? [{ value: "performance" as const, label: "Performance" }] : []),
     ...money.map(([value, label]) => ({ value, label })),
     ...((isType || isCash) && lots.length === 0 ? [] : [{ value: "lots" as const, label: `Open lots (${lots.length})` }]),
@@ -330,21 +331,23 @@ export const HoldingsV2: React.FC<Props> = ({
     </>
   );
   if (isCash) {
+    const open: OverviewNavigate = (tab, options) =>
+      tab === "holdings" && options?.instrumentId ? onSelectInstrument(options.instrumentId) : onNavigate(tab, options);
     return (
       <Suspense fallback={<Placeholder />}>
         <CashView
           panId={selectedPan ?? ""}
           token={holdings}
           privacy={privacy}
-          onNavigate={(tab, options) =>
-            tab === "holdings" && options?.instrumentId
-              ? onSelectInstrument(options.instrumentId)
-              : onNavigate(tab, options)
-          }
+          onNavigate={open}
           onChanged={onDataChanged}
           tabs={<>{tabs}{notices}</>}
         >
-          {subTab !== "positions" && content}
+          {subTab === "jar" ? (
+            <CashJar panId={selectedPan ?? ""} token={holdings} privacy={privacy} onNavigate={open} />
+          ) : (
+            subTab !== "positions" && content
+          )}
         </CashView>
       </Suspense>
     );
@@ -353,7 +356,7 @@ export const HoldingsV2: React.FC<Props> = ({
     <DataAgeProvider panId={selectedPan ?? ""} bucket={bucket} token={holdings} privacy={privacy}>
       <div className="space-y-4">
         {isType ? (
-          <TypeHeader bucket={bucket} holdings={holdings} summary={summary} overview={overview} privacy={privacy} />
+          <TypeHeader bucket={bucket} holdings={holdings} summary={summary} overview={overview} privacy={privacy} onSelectBucket={onSelectBucket} />
         ) : (
           <h1 className="sr-only">Holdings</h1>
         )}

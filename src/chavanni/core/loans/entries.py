@@ -44,6 +44,13 @@ def number_of(entry: Entry, name: str) -> Decimal:
         raise LoanError(f"“{name}” isn't a number.") from exc
 
 
+def flag_of(entry: Entry, name: str, default: bool) -> bool:
+    value = entry.get(name, default)
+    if not isinstance(value, bool):
+        raise LoanError(f"“{name}” must be true or false.")
+    return value
+
+
 def list_of(entry: Entry, name: str) -> list[Any]:
     value = entry.get(name) or []
     if not isinstance(value, list):

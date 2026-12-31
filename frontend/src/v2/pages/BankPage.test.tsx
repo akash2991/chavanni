@@ -327,7 +327,7 @@ describe("BankPage", () => {
       const mock = serve();
       show();
       await open();
-      fireEvent.click(await screen.findByRole("button", { name: "Add the note on FUND HOUSE" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Add a note: FUND HOUSE" }));
       expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
       expect(screen.queryByLabelText("Lent to")).toBeNull();
       fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Goa trip" } });
@@ -345,7 +345,7 @@ describe("BankPage", () => {
       await open();
       expect((await screen.findByText(/^Note, 3 Jul 2026/)).closest("p")!.textContent).toBe("Note, 3 Jul 2026: Goa trip, booked by Ravi");
       expect(sent(mock, "/api/bank/decisions")).toEqual([]);
-      fireEvent.click(screen.getByRole("button", { name: "Use Travel for FUND HOUSE" }));
+      fireEvent.click(screen.getByRole("button", { name: "Use it: Travel for FUND HOUSE" }));
       await waitFor(() => expect(sent(mock, "/api/bank/decisions")).toEqual([{ txn_ids: [5], category: "travel", always: false }]));
     });
 
@@ -353,7 +353,7 @@ describe("BankPage", () => {
       const mock = serve(noted({ asks_friend: true, friend: "KIRAN RAO" }, { category: "lent" }));
       show();
       await open();
-      fireEvent.click(await screen.findByRole("button", { name: "Add the note on FUND HOUSE" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Add a note, or change who it was for: FUND HOUSE" }));
       const form = screen.getByRole("form", { name: "Note on FUND HOUSE" });
       expect(form.textContent).toContain("The bank says KIRAN RAO.");
       fireEvent.change(within(form).getByLabelText("Lent to"), { target: { value: "Meera Iyer" } });

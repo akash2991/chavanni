@@ -64,7 +64,7 @@ const NoteOffer: React.FC<Pick<Props, "payment" | "name" | "decisions"> & { onFi
     <p>
       Suggestion: <strong>{offer.label}</strong>. <span className="text-ink-muted">{offer.why}</span>{" "}
       <Button
-        size="sm" disabled={decisions.busy} aria-label={`Use ${offer.label} for ${name}`}
+        size="sm" disabled={decisions.busy} aria-label={`Use it: ${offer.label} for ${name}`}
         onClick={async () => {
           if (await decisions.file({ txn_ids: [payment.txnId], category: offer.category, always: false }, offer.label)) onFiled?.();
         }}
@@ -109,7 +109,7 @@ export const PaymentNote: React.FC<NoteProps> = ({ asking = false, hideFriend = 
           <span className="text-ink-muted">Note, {formatDayMonth(about.written_on!)}:</span> {about.note}
         </p>
       )}
-      <Button size="sm" variant="link" aria-label={`${about.note ? "Edit" : "Add"} the note on ${name}`} onClick={() => setEditing(true)}>
+      <Button size="sm" variant="link" aria-label={`${linkText(about, about.friend !== null)}: ${name}`} onClick={() => setEditing(true)}>
         {linkText(about, about.friend !== null)}
       </Button>
       {!hideOffer && <NoteOffer payment={props.payment} name={name} decisions={props.decisions} onFiled={onFiled} />}

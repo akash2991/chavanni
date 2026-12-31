@@ -1,7 +1,7 @@
 """Loans as entries of a file: written by `bank-choices export`, or by hand for `loans load`.
 
-Nothing is named by a database id, as those are new after a rebuild. A loan is known by its lender, kind
-and start date, a person by their label (and the PAN's last four characters), a property by its name, and
+Nothing is named by a database id, as those are new after a rebuild. A loan is known by its lender, kind,
+start date and what it was for (`store.same_loans`), a person by their label (and the PAN's last four characters), a property by its name, and
 a payment by what the bank printed: its date and amount, and as much of the rest as is given.
 """
 
@@ -14,10 +14,25 @@ from decimal import Decimal
 
 from chavanni.core.clock import today_ist
 from chavanni.core.db.connect import write_tx
-from chavanni.core.loans.entries import Entry, day_of, entries_of, list_of, number_of, text_of
+from chavanni.core.loans.entries import (
+    Entry,
+    day_of,
+    entries_of,
+    flag_of,
+    list_of,
+    number_of,
+    text_of,
+)
 from chavanni.core.loans.owed import LoanTerms, load_loans
 from chavanni.core.loans.schema import ensure_loan_schema, loan_schema_version
-from chavanni.core.loans.store import LoanError, save_loan, set_balance, set_payee, set_payments
+from chavanni.core.loans.store import (
+    LoanError,
+    same_loans,
+    save_loan,
+    set_balance,
+    set_payee,
+    set_payments,
+)
 
 # Every payment with what names it, as `choices_file` writes them.
 Payments = Sequence[tuple[int, Entry]]
@@ -40,10 +55,14 @@ def export_loans(
         said = _said(conn, loan.id)
         out.append(
             {
-                "lender": t.lender,
+                "for": t.purpose or None, "lender": t.lender or None,
                 "family_lender": people.get(t.lender_id, {"id": t.lender_id}) if t.lender_id else None,
                 "kind": t.kind, "amount": None if t.amount is None else f"{t.amount:.2f}",
-                "start_date": t.start.isoformat(),
+                "start_date": t.start.isoformat() if t.start else None,
+                "start_about": t.start_about or None, "closed": t.closed,
+                "store": t.store or None, "price": None if t.price is None else f"{t.price:.2f}",
+                "down_payment": None if t.down_payment is None else f"{t.down_payment:.2f}",
+                "down_payment_certain": t.down_payment_certain, "all_payments": t.all_payments,
                 "borrowers": [
                     {"person": people.get(owner, {"id": owner}), "share": f"{share:f}"}
                     for owner, share in t.borrowers
@@ -54,11 +73,18 @@ def export_loans(
                 "note": t.note, "closed_on": t.closed_on.isoformat() if t.closed_on else None,
                 "balances": [{"as_of": d.isoformat(), "balance": f"{b:.2f}"} for d, b in loan.balances],
                 "payees": _payees(conn, loan.id),
-                "payments": [payments[i] for i, linked in said if linked and i in payments],
-                "not_payments": [payments[i] for i, linked in said if not linked and i in payments],
+                "received": _printed(payments, said, "in", True), "payments": _printed(payments, said, "out", True),
+                "not_payments": _printed(payments, said, "out", False),
             }
         )
     return out
+
+
+def _printed(
+    payments: Mapping[int, Entry], said: Sequence[tuple[int, bool]], direction: str, linked: bool
+) -> list[Entry]:
+    return [payments[i] for i, is_linked in said if i in payments and is_linked is linked
+            and payments[i]["direction"] == direction]
 
 
 def _payees(conn: sqlite3.Connection, loan_id: int) -> list[str]:
@@ -87,14 +113,24 @@ def _terms(conn: sqlite3.Connection, e: Entry, find_person: FindPerson) -> LoanT
     months = e.get("term_months")
     if months is not None and (not isinstance(months, int) or isinstance(months, bool)):
         raise LoanError("“term_months” must be a whole number.")
+    def number(name: str) -> Decimal | None:
+        return None if e.get(name) is None else number_of(e, name)
+
+    def text(name: str) -> str:
+        return "" if e.get(name) is None else text_of(e, name)
+
     return LoanTerms(
-        lender=text_of(e, "lender"),
+        lender=text("lender"), purpose=text("for"), start_about=text("start_about"), store=text("store"),
+        closed=flag_of(e, "closed", False), all_payments=flag_of(e, "all_payments", False),
+        price=number("price"), down_payment=number("down_payment"),
+        down_payment_certain=flag_of(e, "down_payment_certain", True),
         lender_id=None if e.get("family_lender") is None else person(e["family_lender"]),
         kind=text_of(e, "kind"),
-        amount=None if e.get("amount") is None else number_of(e, "amount"), start=day_of(e, "start_date"),
+        amount=number("amount"),
+        start=None if e.get("start_date") is None else day_of(e, "start_date"),
         borrowers=tuple((person(b.get("person")), number_of(b, "share")) for b in entries_of(e, "borrowers")),
-        rate=None if e.get("rate") is None else number_of(e, "rate"), term_months=months,
-        emi=None if e.get("emi") is None else number_of(e, "emi"),
+        rate=number("rate"), term_months=months,
+        emi=number("emi"),
         property_id=None if e.get("property") is None else _property(conn, text_of(e, "property")),
         note=str(e.get("note") or ""), closed_on=None if e.get("closed_on") is None else day_of(e, "closed_on"),
     )
@@ -151,10 +187,12 @@ def load_loan(
             set_balance(conn, loan_id, day_of(b, "as_of"), number_of(b, "balance"))
         for payee in list_of(e, "payees"):
             set_payee(conn, loan_id, str(payee), True)
-        for name, linked in (("payments", True), ("not_payments", False)):
+        for name, direction, linked in (
+            ("received", "in", True), ("payments", "out", True), ("not_payments", "out", False),
+        ):
             for p in entries_of(e, name):
                 try:
-                    set_payments(conn, loan_id, [find_payment(payments, p)], linked)
+                    set_payments(conn, loan_id, [find_payment(payments, p, direction)], linked)
                 except LoanError as exc:
                     # The rest of the loan is still right without it.
                     missed.append(str(exc))
@@ -164,16 +202,16 @@ def load_loan(
 def _saved(conn: sqlite3.Connection, terms: LoanTerms) -> sqlite3.Row | None:
     """The saved loan an entry is about. One saved without its amount is replaced also when its
     statement says another start date."""
-    same = conn.execute(
-        "SELECT id, amount, start_date FROM loans WHERE lender = ? AND kind = ?", (terms.lender, terms.kind)
+    if same := same_loans(conn, terms):
+        return same[0]
+    unknown = conn.execute(
+        "SELECT * FROM loans WHERE lender = ? AND kind = ? AND purpose = ? AND amount IS NULL AND NOT closed",
+        (terms.lender, terms.kind, terms.purpose),
     ).fetchall()
-    if exact := [r for r in same if r["start_date"] == terms.start.isoformat()]:
-        return exact[0]
-    unknown = [r for r in same if r["amount"] is None]
     return unknown[0] if len(unknown) == 1 else None
 
 
 def _state(conn: sqlite3.Connection, loan_id: int) -> object:
     """Everything said about a loan, to tell whether an entry changes it."""
     loan = next(one for one in load_loans(conn, today_ist()) if one.id == loan_id)
-    return replace(loan, payments=(), known=()), _payees(conn, loan_id), _said(conn, loan_id)
+    return replace(loan, payments=(), received=(), known=()), _payees(conn, loan_id), _said(conn, loan_id)

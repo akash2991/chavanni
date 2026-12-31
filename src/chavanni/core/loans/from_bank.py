@@ -41,6 +41,10 @@ class BankLoan:
         return sum((t.debit for t in self.txns), ZERO)
 
     @property
+    def repaid_count(self) -> int:
+        return sum(1 for t in self.txns if t.debit)
+
+    @property
     def settled(self) -> bool:
         return self.borrowed is not None and self.repaid >= self.borrowed
 

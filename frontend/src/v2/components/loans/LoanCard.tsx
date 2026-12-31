@@ -6,7 +6,7 @@ import { formatDayMonth } from "../../../lib/istDate";
 import { Fact, FigureCard } from "../FigureCard";
 import { count, HIDDEN } from "../bank/bankText";
 import { PaidBar } from "./PaidBar";
-import { basis, loanTitle, type Loan } from "./loanText";
+import { basis, borrowersText, kindAndLender, loanTitle, type Loan } from "./loanText";
 
 export type LoanTask = "edit" | "balance" | "payments";
 
@@ -36,6 +36,7 @@ export const LoanCard: React.FC<{
     <FigureCard
       strong
       label={title}
+      title={loan.purpose ?? undefined}
       className="h-full"
       figure={
         <div className="text-2xl font-semibold tabular-nums">
@@ -51,6 +52,7 @@ export const LoanCard: React.FC<{
       }
     >
       <div className="space-y-2 text-sm">
+        {loan.purpose && <p className="font-semibold">{kindAndLender(loan, privacy)}</p>}
         <p className="flex flex-wrap items-center gap-x-2 text-ink-muted">
           {loan.owed === null ? "Not counted in net worth yet" : `${loan.lent_here ? "Lent" : "Owed"} · ${basis(loan)}`}
           {loan.owed !== null && loan.explanation && (
@@ -82,8 +84,14 @@ export const LoanCard: React.FC<{
           privacy={privacy}
         />
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
-          <Fact name={`Borrowed ${formatDayMonth(loan.start_date)}`}>
+          <Fact name={loan.start_date ? `Borrowed ${formatDayMonth(loan.start_date)}` : "Borrowed"}>
             <Money value={loan.amount} privacy={privacy} />
+            {loan.received && (
+              <span className="block text-ink-muted">
+                {loan.received === loan.amount ? "" : <><Money value={loan.received} privacy={privacy} /> </>}
+                in the bank, {count(loan.received_count, "payment")}
+              </span>
+            )}
           </Fact>
           <Fact name="Interest">{loan.rate === null ? "—" : `${Number(loan.rate)}% a year`}</Fact>
           <Fact name="EMI">
@@ -93,8 +101,13 @@ export const LoanCard: React.FC<{
         </dl>
         <p className="text-ink-muted">
           {home && `For ${home} · `}
-          {loan.borrowers.map((b) => (loan.borrowers.length > 1 ? `${b.label} ${b.share}%` : b.label)).join(", ")}
+          {borrowersText(loan)}
         </p>
+        {(loan.store || loan.price) && (
+          <p className="break-words text-ink-muted">
+            {loan.store && `${loan.store} · `}Price <Money value={loan.price} privacy={privacy} />
+          </p>
+        )}
         {loan.note && <p className="break-words">{privacy ? HIDDEN : loan.note}</p>}
       </div>
     </FigureCard>

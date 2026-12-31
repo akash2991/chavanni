@@ -1,5 +1,6 @@
 """Save the demo family's made-up bank statements, a flat with a bank loan and a family loan on it, a car loan whose terms
-aren't known, payments filed as borrowed and paid back, and a loan to a friend that partly came back in cash."""
+aren't known, finished loans without all of their dates, payments filed as borrowed and paid back, and a loan to a friend
+that partly came back in cash."""
 
 from __future__ import annotations
 
@@ -51,6 +52,16 @@ def main() -> None:
             {
                 "lender": "Sample Motors", "kind": "car", "amount": None, "start_date": day(4, 3),
                 "borrowers": [{"person": "Aarav", "share": "100"}], "payees": ["UBER INDIA"],
+            },
+            {
+                "for": "TV", "store": "Sample Mart", "kind": "other", "closed": True, "start_about": "2025-04", "price": "50000",
+                "down_payment": "8000", "down_payment_certain": False, "emi": "3500", "term_months": 12,
+                "borrowers": [{"person": "Aarav", "share": "100"}],
+            },
+            {"for": "Sofa", "kind": "other", "closed": True, "emi": "1500", "borrowers": [{"person": "Meera", "share": "100"}]},
+            {
+                "lender": "Sample Finance", "kind": "personal", "closed": True, "closed_on": day(4, 6), "amount": "45000",
+                "emi": "7000", "term_months": 7, "borrowers": owners,
             },
         ],
         "friends": [{"name": "Kiran Rao", "cash": [{"amount": "4000", "date": None, "note": "Handed over at home"}]}],

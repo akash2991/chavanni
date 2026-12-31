@@ -1492,12 +1492,35 @@ class HoldingDto(BaseModel):
     )
 
 
+class HoldingsSumDto(BaseModel):
+    value: str | None
+    invested: str | None = Field(description="Of the holdings with a known cost and a value.")
+    gain: str | None
+    gain_pct: str | None = Field(description="Of what the gain is on, unrounded.")
+
+
+class HoldingsTotalsDto(BaseModel):
+    """Several holdings added up. A screen that shows all `count` of them shows these figures."""
+
+    count: int
+    inr: HoldingsSumDto
+    native_currency: str | None = Field(description="The one foreign currency all of them are in.")
+    native: HoldingsSumDto | None
+    without_cost_count: int = Field(description="In the value, but not in invested or gain.")
+    unpriced_count: int = Field(description="In no figure.")
+
+
 class HoldingsSummaryResponse(BaseModel):
     """Aggregate data-quality state for the Holdings page ribbon (same model as Overview)."""
 
     invested_quality: QualityDto
     market_value_quality: QualityDto
     gain_quality: QualityDto
+    totals: HoldingsTotalsDto
+    under_metals: HoldingsTotalsDto | None = Field(
+        description="Gold and silver ETFs beside Indian stocks, or such funds beside mutual funds: in "
+        "`metals` only, so in none of these totals. None without one, and for any other filter."
+    )
     ledger_event_count: int = Field(
         description="All ledger events in this scope; `/api/events` gives the newest `limit`."
     )

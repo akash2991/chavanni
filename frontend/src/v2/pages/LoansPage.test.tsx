@@ -4,13 +4,14 @@ import { PropertyDetail } from "../components/loans/PropertyDetail";
 import { LoansPage } from "./LoansPage";
 
 const loan = {
-  id: 1, name: "Home loan from Sample Bank", lender: "Sample Bank", lender_id: null, kind: "home",
+  id: 1, name: "Home loan from Sample Bank", purpose: null, lender: "Sample Bank", lender_id: null, kind: "home",
   amount: "500000.00", start_date: "2026-06-10",
   borrowers: [{ pan_id: "p1", label: "Asha", share: "60" }, { pan_id: "p2", label: "Ravi", share: "40" }],
-  rate: null, term_months: null, emi: "4500.00", ends_on: null, property_id: 7, note: "", closed_on: null, balances: [],
+  rate: null, term_months: null, emi: "4500.00", ends_on: null, property_id: 7, note: "", closed: false, closed_on: null, paid_in_all: null, paid_in_all_from: null, paid_in_all_complete: false,
+  interest_paid: null, start_about: null, store: null, price: null, down_payment: null, down_payment_certain: true, all_payments: false, balances: [],
   owed: "500000.00", owed_here: "500000.00", lent_here: false, in_family: false, owed_as_of: "2026-06-10",
   how: "borrowed", estimated: true, explanation: "EMIs paid aren't taken off.",
-  paid_pct: "1.8", paid: "9000.00", paid_count: 2, last_paid_on: "2026-08-10",
+  paid_pct: "1.8", paid: "9000.00", paid_count: 2, received: null, received_count: 0, last_paid_on: "2026-08-10",
 };
 const details = {
   price: "1000000.00", owners: loan.borrowers, paid: "1000000.00", costs_total: "70000.00",
@@ -96,7 +97,7 @@ describe("LoansPage", () => {
   });
 
   it("shows loans only the bank knows, and friends", async () => {
-    const one = { name: "Sample Lender", owner_label: "Asha", borrowed: "50000.00", repaid: "50000.00", settled: true, paid_pct: "100.0", count: 2, first_day: "2026-06-01", last_day: "2026-06-05" };
+    const one = { name: "Sample Lender", owner_label: "Asha", borrowed: "50000.00", repaid: "50000.00", settled: true, paid_pct: "100.0", repaid_count: 1, first_day: "2026-06-01", last_day: "2026-06-05" };
     show(answer({
       loans: [], loans_total: null,
       from_bank: [one, { ...one, name: "Old Bank", borrowed: null, settled: false, paid_pct: null }],
@@ -128,6 +129,14 @@ describe("LoansPage", () => {
     fireEvent.change(within(dialog).getByLabelText(/Amount/), { target: { value: "₹1,000" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Add cash" }));
     await waitFor(() => expect(sent(get)).toMatchObject({ url: "/api/friends/f1/cash", body: { amount: "1000", paid_on: null, note: "" } }));
+  });
+
+  it("says which bank payments the borrowed money came in by", async () => {
+    const saved = { ...loan, received: loan.amount, received_count: 2 };
+    show(answer({ loans: [saved, { ...saved, id: 2, lender: "Other Bank", received: "1000.00", received_count: 1 }] }));
+    const [whole, part] = (await screen.findAllByText(/in the bank/)).map((e) => e.textContent);
+    expect(whole).toBe("in the bank, 2 payments");
+    expect(part).toBe("₹1,000 in the bank, 1 payment");
   });
 
   it("counts a loan as settled when the server does, and still shows the few rupees", async () => {
@@ -202,6 +211,56 @@ describe("LoansPage", () => {
     ]);
   });
 
+  it("shows a finished loan in a row, with what isn't known as such", async () => {
+    const tv = {
+      ...loan, id: 3, purpose: "TV", lender: null, store: "Sample Mart", kind: "other", how: "closed", closed: true, amount: null,
+      start_date: null, owed: "0.00", owed_here: "0.00", owed_as_of: null, emi: "3000.00", term_months: 6, paid_count: 0,
+      paid: "0.00", paid_in_all: "18000.00", paid_in_all_from: "emi", paid_in_all_complete: true,
+    };
+    show(answer({ loans: [
+      { ...tv, price: "20000.00", down_payment: "3000.00", down_payment_certain: false, start_about: "2025-04" },
+      { ...tv, id: 4, purpose: "Sofa", term_months: null, paid_in_all: null, paid_in_all_from: null, paid_in_all_complete: false },
+      { ...tv, id: 5, purpose: null, kind: "personal", lender: "Sample Finance", store: null, term_months: null, amount: "15000.00",
+        paid_count: 2, paid_in_all: "18500.00", paid_in_all_from: "bank", interest_paid: "3500.00", closed_on: "2025-09-10" },
+      { ...tv, id: 6, purpose: "Laptop", paid_count: 1, paid_in_all: "3000.00", paid_in_all_from: "bank", paid_in_all_complete: false },
+    ] }));
+    const row = async (name: string) => (await screen.findByRole("group", { name, hidden: true })).textContent;
+    expect(await row("TV: Loan, lender not known")).toMatch(
+      /^TVLoan, lender not known · Sample Mart · .*₹3,000 × 6Paid in all₹18,000EMI × months, not from the bankPrice₹20,000Down payment ₹3,000, not certainFrom and toabout Apr 2025 to —/
+    );
+    expect(await row("Sofa: Loan, lender not known")).toMatch(/₹3,000 × —Paid in all—Borrowed—From and to—Pay/);
+    expect(await row("Personal loan, Sample Finance")).toMatch(
+      /Paid in all₹18,5002 payments in the bank₹3,500 of it interestBorrowed₹15,000From and to— to 10 Sep 2025/
+    );
+    expect(await row("Laptop: Loan, lender not known")).toContain("1 payment in the bank, maybe not all");
+  });
+
+  it("saves a finished loan without its dates", async () => {
+    const get = show(answer());
+    fireEvent.click(await screen.findByRole("button", { name: "Add a loan" }));
+    const form = await screen.findByRole("dialog", { name: "Add a loan" });
+    const start = within(form).getByLabelText(/Start date/) as HTMLInputElement;
+    const type = (label: RegExp, value: string) =>
+      fireEvent.change(within(form).getByLabelText(label), { target: { value } });
+    expect(start.required).toBe(true);
+    fireEvent.click(within(form).getByRole("checkbox", { name: /Finished/ }));
+    expect(start.required).toBe(false);
+    type(/What it was for/, "TV");
+    type(/Began about/, "2025-04");
+    type(/Store/, "Sample Mart");
+    type(/Down payment/, "3,000");
+    fireEvent.click(within(form).getByRole("checkbox", { name: /not certain/ }));
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(sent(get)).toMatchObject({
+      url: "/api/loans",
+      body: {
+        purpose: "TV", lender: "", start_date: null, start_about: "2025-04", closed: true, closed_on: null, store: "Sample Mart",
+        price: null, down_payment: "3000", down_payment_certain: false, all_payments: false,
+      },
+    });
+  });
+
   it("asks before it deletes a loan", async () => {
     const get = show(answer());
     fireEvent.click(await screen.findByRole("button", { name: "Edit: Home loan, Sample Bank" }));
@@ -241,7 +300,7 @@ describe("LoansPage", () => {
   it("links a payment, or all to its payee", async () => {
     const payment = {
       txn_id: 5, day: "2026-07-10", account: "Sample Bank 1234", owner_label: "Asha", payee: "EMI 000000123",
-      amount: "4500.00", can_always: true, payee_count: 2, by_payee: false,
+      amount: "4500.00", direction: "out", can_always: true, payee_count: 2, by_payee: false,
     };
     const get = show({ ...answer(), has_bank: true, linked: [], found: [payment, { ...payment, txn_id: 4 }], found_count: 2 });
     fireEvent.click(await screen.findByRole("button", { name: "Payments: Home loan, Sample Bank" }));

@@ -8,6 +8,7 @@ import { DecisionNotice } from "../components/bank/DecisionNotice";
 import { Friends } from "../components/bank/People";
 import { useDecisions } from "../components/bank/useDecisions";
 import { BankLoanCard } from "../components/loans/BankLoanCard";
+import { ClosedLoans } from "../components/loans/ClosedLoans";
 import { LoanCard, type LoanTask } from "../components/loans/LoanCard";
 import { AmountForm, LoanForm } from "../components/loans/LoanForm";
 import { LoanPayments } from "../components/loans/LoanPayments";
@@ -52,8 +53,8 @@ export const LoansPage: React.FC<{
   const totals = data?.loans_total;
   const empty = data && ![data.loans, data.from_bank, data.friends, data.unnamed].some((list) => list.length > 0);
   const closed = data?.loans.filter((l) => l.how === "closed") ?? [];
-  const cards = (label: string, loans: Loan[]) => (
-    <ul aria-label={label} className={GRID}>
+  const cards = (loans: Loan[]) => (
+    <ul aria-label="Loans" className={GRID}>
       {loans.map((l) => (
         <li key={l.id} className="min-w-0">
           <LoanCard
@@ -96,7 +97,7 @@ export const LoansPage: React.FC<{
           <Total label="Net worth" value={data.net_worth} privacy={privacy} />
         </div>
       )}
-      {data && data.loans.length > closed.length && cards("Loans", data.loans.filter((l) => l.how !== "closed"))}
+      {data && data.loans.length > closed.length && cards(data.loans.filter((l) => l.how !== "closed"))}
       {data && data.from_bank.length > 0 && (
         <section className="space-y-2">
           <h2 className="text-lg font-semibold tracking-tight">Seen in the bank</h2>
@@ -112,7 +113,9 @@ export const LoansPage: React.FC<{
       {closed.length > 0 && (
         <details>
           <summary className="cursor-pointer text-lg font-semibold tracking-tight">Closed ({closed.length})</summary>
-          <div className="pt-2">{cards("Closed loans", closed)}</div>
+          <div className="pt-2">
+            <ClosedLoans loans={closed} privacy={privacy} onTask={(task, id) => setOpen({ task, id })} />
+          </div>
         </details>
       )}
       {data && open?.task === "add" && (
@@ -126,7 +129,7 @@ export const LoansPage: React.FC<{
           title="Balance on a loan statement"
           about={loanTitle(loan, privacy)}
           amountLabel="Still owed (₹)"
-          from={loan.start_date}
+          from={loan.start_date ?? undefined}
           url={`/api/loans/${loan.id}/balances`}
           body={(as_of, balance) => ({ as_of, balance })}
           saved={loan.balances}

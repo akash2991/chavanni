@@ -5,21 +5,25 @@ import { digitsHidden, payeeText } from "../bank/bankText";
 
 /** A bank payment in a list, with what can be done with it. */
 export const PaymentLine: React.FC<{
-  payment: { day: string; payee: string; owner_label: string; account: string; amount: string; direction?: "in" | "out" };
+  payment: { day: string; payee: string; owner_label: string; account: string; amount: string };
+  /** What the payment was, before whose account it is in. */
+  kind: string;
   privacy: boolean;
   children?: React.ReactNode;
-}> = ({ payment: p, privacy, children }) => (
+}> = ({ payment: p, kind, privacy, children }) => (
   <li className="space-y-1 border-t border-rule py-2 text-sm first:border-t-0">
     <RecordLine
       day={p.day}
       text={payeeText(p.payee, privacy)}
-      detail={`${p.direction ? `${p.direction === "out" ? "Lent" : "Came back"} · ` : ""}${p.owner_label}, ${digitsHidden(p.account, privacy)}`}
+      detail={`${kind} · ${p.owner_label}, ${digitsHidden(p.account, privacy)}`}
       amount={p.amount}
       privacy={privacy}
     />
     <div className="flex flex-wrap items-center gap-x-4">{children}</div>
   </li>
 );
+
+export const friendKind = (direction: "in" | "out") => (direction === "out" ? "Lent" : "Came back");
 
 export const FindPayments: React.FC<{ onFind: (text: string) => void }> = ({ onFind }) => {
   const [typed, setTyped] = useState("");

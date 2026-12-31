@@ -27,6 +27,7 @@ from chavanni.core.ledger.models import (
     Ledger,
     ReplayResult,
     classify_asset_label,
+    normalize_currency,
 )
 from chavanni.core.rounding import PAISE, to_paisa
 
@@ -89,6 +90,25 @@ def _group_of_label(label: str, bucket: str | None) -> str:
     group = _GROUP_OF_LABEL.get(label, "other")
     usual, shown = _GROUP_UNDER_FILTER.get(bucket or "all", (None, group))
     return shown if group == usual else group
+
+
+# The wider filter with a type's metal funds or ETFs in it too.
+_WITH_METALS = {"india_stocks": "equity", "funds": "mutual_funds"}
+
+
+def under_metals(
+    ledger: Ledger, metals: Sequence[HoldingSummary], bucket: str
+) -> list[HoldingSummary]:
+    """Of the holdings under Metals, the ETFs or funds that someone may look for under this type."""
+    wider = _WITH_METALS.get(bucket)
+    return [
+        h
+        for h in metals
+        if wider
+        and (inst := ledger.instruments[h.instrument_id]).matches_bucket(wider)
+        and not inst.matches_bucket(bucket)
+        and normalize_currency(inst.currency) == "INR"
+    ]
 
 
 def holding_group(ledger: Ledger, h: HoldingSummary, bucket: str | None = None) -> str:

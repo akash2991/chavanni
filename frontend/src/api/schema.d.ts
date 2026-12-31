@@ -839,6 +839,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash-jar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Cash Jar
+         * @description Cash in hand as one jar. Which cash paid for what isn't worked out: it is one pool.
+         */
+        get: operations["get_cash_jar_api_cash_jar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash-jar/bank-row": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Cash Bank Row
+         * @description Put cash withdrawn from a bank, or paid into one, in the jar, say it isn't tracked, or take either back.
+         */
+        post: operations["post_cash_bank_row_api_cash_jar_bank_row_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/attention": {
         parameters: {
             query?: never;
@@ -1915,13 +1955,13 @@ export interface paths {
         };
         /**
          * Get Loan Payments
-         * @description The payments that repaid a loan, and others that may have.
+         * @description The payments a loan came in by and was repaid with, and others that may be part of it.
          */
         get: operations["get_loan_payments_api_loans__loan_id__payments_get"];
         put?: never;
         /**
          * Link Loan Payments
-         * @description Say which bank payments repaid the loan, or that they didn't.
+         * @description Say which bank payments are part of the loan, or that they aren't.
          */
         post: operations["link_loan_payments_api_loans__loan_id__payments_post"];
         delete?: never;
@@ -5961,8 +6001,8 @@ export interface components {
             settled: boolean;
             /** Paid Pct */
             paid_pct: string | null;
-            /** Count */
-            count: number;
+            /** Repaid Count */
+            repaid_count: number;
             /** First Day */
             first_day: string;
             /** Last Day */
@@ -7022,6 +7062,166 @@ export interface components {
              */
             gaps: components["schemas"]["CardGapDto"][];
         };
+        /** CashBankRowDto */
+        CashBankRowDto: {
+            /** Txn Id */
+            txn_id: number;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "in" | "out";
+            /** Day */
+            day: string;
+            /** Amount */
+            amount: string;
+            /** Account */
+            account: string;
+            /** Owner Label */
+            owner_label: string;
+        };
+        /** CashBankRowRequest */
+        CashBankRowRequest: {
+            /** Txn Id */
+            txn_id: number;
+            /**
+             * Put
+             * @description Null takes back what was chosen.
+             */
+            put: ("jar" | "not_tracked") | null;
+            /**
+             * Note
+             * @description Why it isn't tracked in cash.
+             * @default
+             */
+            note: string;
+        };
+        /**
+         * CashBankRowsDto
+         * @description Cash withdrawn from a bank, or paid into one, that isn't in the jar and isn't daily spending.
+         */
+        CashBankRowsDto: {
+            /** Withdrawn */
+            withdrawn: string;
+            /** Paid In */
+            paid_in: string;
+            /**
+             * Rows
+             * @description Newest first.
+             */
+            rows: components["schemas"]["CashBankRowDto"][];
+        };
+        /**
+         * CashCountDto
+         * @description The last cash in hand people entered, together.
+         */
+        CashCountDto: {
+            /** Amount */
+            amount: string;
+            /** Day */
+            day: string;
+        };
+        /**
+         * CashDailyDto
+         * @description Small withdrawals no entry has, assumed to be spent on daily needs. They are in no other figure here.
+         */
+        CashDailyDto: {
+            /** Count */
+            count: number;
+            /** Amount */
+            amount: string;
+            /**
+             * Limit
+             * @description The most one of them can be.
+             */
+            limit: string;
+        };
+        /** CashEntryDto */
+        CashEntryDto: {
+            /** Id */
+            id: string;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "in" | "out" | "not_tracked";
+            /** What */
+            what: string;
+            /**
+             * Amount
+             * @description Null isn't known, and is in no sum.
+             */
+            amount: string | null;
+            /**
+             * Day
+             * @description Null isn't known: it counts in the total, but on no day.
+             */
+            day: string | null;
+            /** Owner Label */
+            owner_label: string;
+            /**
+             * Known
+             * @description How it is known: a bank statement, a record in the app, or only the person's word.
+             * @enum {string}
+             */
+            known: "bank" | "app" | "said";
+            /**
+             * Unsure
+             * @description What about it isn't confirmed.
+             */
+            unsure: components["schemas"]["CashUnsureDto"][];
+            /**
+             * Less
+             * @description Taken off the record before the cash changed hands.
+             */
+            less: components["schemas"]["CashLessDto"][];
+            /**
+             * Part Of Record
+             * @description Whether it is only a part of its record.
+             */
+            part_of_record: boolean;
+            /** Problems */
+            problems: string[];
+            /** Note */
+            note: string;
+            /**
+             * Instrument Id
+             * @description The investment its record is of.
+             */
+            instrument_id: number | null;
+            /**
+             * Txn Id
+             * @description The bank payment that is its record.
+             */
+            txn_id: number | null;
+            /**
+             * Balance
+             * @description The family's cash after it, among entries with a day.
+             */
+            balance: string | null;
+            /**
+             * Movable
+             * @description Whether `/api/cash-jar/bank-row` can take it out again.
+             */
+            movable: boolean;
+        };
+        /** CashFlowDto */
+        CashFlowDto: {
+            /** Name */
+            name: string;
+            /** Amount */
+            amount: string;
+            /**
+             * Things
+             * @description How many things it stands for: more than 1 for the small ones together.
+             */
+            things: number;
+            /**
+             * Entries
+             * @description Their ids.
+             */
+            entries: string[];
+        };
         /** CashInHandRequest */
         CashInHandRequest: {
             /** Pan Id */
@@ -7046,6 +7246,93 @@ export interface components {
         CashInHandSaved: {
             /** Instrument Id */
             instrument_id: number;
+        };
+        /**
+         * CashJarResponse
+         * @description Physical cash only. Bank balances and US wallets are never in it, and it changes no net worth.
+         */
+        CashJarResponse: {
+            /**
+             * Balance
+             * @description Cash that should be in hand now, for the family: the last count and what moved since, or without one, all in less all out.
+             */
+            balance: string;
+            /** @description Null when nobody entered how much cash there is. */
+            counted: components["schemas"]["CashCountDto"] | null;
+            /**
+             * Missing
+             * @description What the entries can't explain. Above 0 more went out than came in: with a count, an unknown source. Below 0 it is an unknown use, or without a count, what is in hand.
+             */
+            missing: string;
+            /**
+             * Unconfirmed
+             * @description Cash out that may not have been cash, or not as much.
+             */
+            unconfirmed: string;
+            /** Missing Without Unconfirmed */
+            missing_without_unconfirmed: string;
+            /**
+             * Closed
+             * @description Whether nothing is missing.
+             */
+            closed: boolean;
+            /**
+             * Unknown
+             * @description Entries without an amount, which no sum has in it.
+             */
+            unknown: number;
+            /**
+             * Below Zero From
+             * @description The first day more had gone out than the records show coming in by then.
+             */
+            below_zero_from: string | null;
+            /**
+             * Years
+             * @description Calendar years with entries, newest first.
+             */
+            years: string[];
+            /** Financial Years */
+            financial_years: string[];
+            /**
+             * Came
+             * @description Of the person and days asked for, as everything below.
+             */
+            came: string;
+            /** Went */
+            went: string;
+            /**
+             * Without Day
+             * @description Entries that aren't shown for these days because theirs isn't known.
+             */
+            without_day: number;
+            /** Flows In */
+            flows_in: components["schemas"]["CashFlowDto"][];
+            /** Flows Out */
+            flows_out: components["schemas"]["CashFlowDto"][];
+            /**
+             * Entries
+             * @description Without a day first, then newest first.
+             */
+            entries: components["schemas"]["CashEntryDto"][];
+            daily: components["schemas"]["CashDailyDto"];
+            bank_rows: components["schemas"]["CashBankRowsDto"];
+            /**
+             * Not Tracked
+             * @description Bank payments kept out of the jar, in no figure here.
+             */
+            not_tracked: components["schemas"]["CashEntryDto"][];
+        };
+        /** CashJarSaved */
+        CashJarSaved: {
+            /** Balance */
+            balance: string;
+        };
+        /** CashLessDto */
+        CashLessDto: {
+            /** What */
+            what: string;
+            /** Amount */
+            amount: string;
         };
         /** CashPersonDto */
         CashPersonDto: {
@@ -7074,6 +7361,16 @@ export interface components {
              * @description Who cash in hand can be entered for.
              */
             people: components["schemas"]["CashPersonDto"][];
+        };
+        /** CashUnsureDto */
+        CashUnsureDto: {
+            /**
+             * About
+             * @enum {string}
+             */
+            about: "day" | "amount" | "purpose" | "cash";
+            /** Why */
+            why: string;
         };
         /**
          * CashflowsResponse
@@ -10371,6 +10668,7 @@ export interface components {
             count: number;
             /** @description With what was sold of this type since. */
             xirr: components["schemas"]["ReturnDto"];
+            totals: components["schemas"]["HoldingsTotalsDto"];
         };
         /** FxRateEntryDto */
         FxRateEntryDto: {
@@ -11334,6 +11632,17 @@ export interface components {
              * @description Of the cash: the gain or loss in rupees on dollars already spent or sent back. `xirr` has it, and the gain of the rows, which is on the dollars still there, doesn't.
              */
             spent_dollars_gain: string | null;
+            totals: components["schemas"]["HoldingsTotalsDto"];
+            /**
+             * Principal
+             * @description Of the deposits whose principal is known.
+             */
+            principal: string | null;
+            /**
+             * Interest
+             * @description Recorded on the deposits. None when there is none.
+             */
+            interest: string | null;
             /** Rows */
             rows: components["schemas"]["HoldingRowDto"][];
         };
@@ -11424,6 +11733,23 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** HoldingsSumDto */
+        HoldingsSumDto: {
+            /** Value */
+            value: string | null;
+            /**
+             * Invested
+             * @description Of the holdings with a known cost and a value.
+             */
+            invested: string | null;
+            /** Gain */
+            gain: string | null;
+            /**
+             * Gain Pct
+             * @description Of what the gain is on, unrounded.
+             */
+            gain_pct: string | null;
+        };
         /**
          * HoldingsSummaryResponse
          * @description Aggregate data-quality state for the Holdings page ribbon (same model as Overview).
@@ -11432,11 +11758,39 @@ export interface components {
             invested_quality: components["schemas"]["QualityDto"];
             market_value_quality: components["schemas"]["QualityDto"];
             gain_quality: components["schemas"]["QualityDto"];
+            totals: components["schemas"]["HoldingsTotalsDto"];
+            /** @description Gold and silver ETFs beside Indian stocks, or such funds beside mutual funds: in `metals` only, so in none of these totals. None without one, and for any other filter. */
+            under_metals: components["schemas"]["HoldingsTotalsDto"] | null;
             /**
              * Ledger Event Count
              * @description All ledger events in this scope; `/api/events` gives the newest `limit`.
              */
             ledger_event_count: number;
+        };
+        /**
+         * HoldingsTotalsDto
+         * @description Several holdings added up. A screen that shows all `count` of them shows these figures.
+         */
+        HoldingsTotalsDto: {
+            /** Count */
+            count: number;
+            inr: components["schemas"]["HoldingsSumDto"];
+            /**
+             * Native Currency
+             * @description The one foreign currency all of them are in.
+             */
+            native_currency: string | null;
+            native: components["schemas"]["HoldingsSumDto"] | null;
+            /**
+             * Without Cost Count
+             * @description In the value, but not in invested or gain.
+             */
+            without_cost_count: number;
+            /**
+             * Unpriced Count
+             * @description In no figure.
+             */
+            unpriced_count: number;
         };
         /** HoldingsV2Response */
         HoldingsV2Response: {
@@ -11452,6 +11806,7 @@ export interface components {
             fund_types: components["schemas"]["FundTypeDto"][];
             /** @description XIRR of everything in view, as on Summary. */
             xirr: components["schemas"]["ReturnDto"];
+            totals: components["schemas"]["HoldingsTotalsDto"];
         };
         /** IgnoredInstrumentDto */
         IgnoredInstrumentDto: {
@@ -12590,22 +12945,33 @@ export interface components {
             id: number;
             /** Name */
             name: string;
-            /** Lender */
-            lender: string;
+            /**
+             * Purpose
+             * @description What the money was for. Null when nobody said.
+             */
+            purpose: string | null;
+            /**
+             * Lender
+             * @description Null isn't known.
+             */
+            lender: string | null;
             /** Lender Id */
             lender_id: string | null;
             /**
              * Kind
              * @enum {string}
              */
-            kind: "home" | "car" | "family" | "other";
+            kind: "home" | "car" | "personal" | "family" | "other";
             /**
              * Amount
              * @description Null when it isn't known yet.
              */
             amount: string | null;
-            /** Start Date */
-            start_date: string;
+            /**
+             * Start Date
+             * @description Null isn't known, for a finished loan.
+             */
+            start_date: string | null;
             /** Borrowers */
             borrowers: components["schemas"]["LoanBorrowerDto"][];
             /** Rate */
@@ -12623,7 +12989,12 @@ export interface components {
             property_id: number | null;
             /** Note */
             note: string;
-            /** Closed On */
+            /** Closed */
+            closed: boolean;
+            /**
+             * Closed On
+             * @description Null while it is open, and for a finished loan when it isn't known.
+             */
             closed_on: string | null;
             /** Balances */
             balances: components["schemas"]["LoanBalanceDto"][];
@@ -12673,6 +13044,51 @@ export interface components {
             paid: string;
             /** Paid Count */
             paid_count: number;
+            /**
+             * Start About
+             * @description An approximate month or day, when `start_date` is null.
+             */
+            start_about: string | null;
+            /** Store */
+            store: string | null;
+            /** Price */
+            price: string | null;
+            /** Down Payment */
+            down_payment: string | null;
+            /** Down Payment Certain */
+            down_payment_certain: boolean;
+            /**
+             * All Payments
+             * @description The person said that the linked payments are all there were.
+             */
+            all_payments: boolean;
+            /**
+             * Paid In All
+             * @description For a finished loan. Null isn't known.
+             */
+            paid_in_all: string | null;
+            /**
+             * Paid In All Complete
+             * @description False when some payments can be missing from `paid_in_all`.
+             */
+            paid_in_all_complete: boolean;
+            /**
+             * Interest Paid
+             * @description `paid_in_all` less `amount`. Null unless both are fully known.
+             */
+            interest_paid: string | null;
+            /**
+             * Paid In All From
+             * @description bank: the linked payments. emi: the EMI for every month of the term.
+             */
+            paid_in_all_from: ("bank" | "emi") | null;
+            /**
+             * Received
+             * @description Linked bank payments the borrowed money came in by. Null without one.
+             */
+            received: string | null;
+            /** Received Count */
+            received_count: number;
             /** Last Paid On */
             last_paid_on: string | null;
         };
@@ -12690,6 +13106,12 @@ export interface components {
             payee: string;
             /** Amount */
             amount: string;
+            /**
+             * Direction
+             * @description in: money that was borrowed. out: a payment that repaid it.
+             * @enum {string}
+             */
+            direction: "in" | "out";
             /**
              * Can Always
              * @description The bank says who was paid, so all to this payee can be linked.
@@ -12774,7 +13196,17 @@ export interface components {
         };
         /** LoanRequest */
         LoanRequest: {
-            /** Lender */
+            /**
+             * Purpose
+             * @description What it was for, such as "TV".
+             * @default
+             */
+            purpose: string;
+            /**
+             * Lender
+             * @description Empty isn't known.
+             * @default
+             */
             lender: string;
             /**
              * Lender Id
@@ -12785,7 +13217,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "home" | "car" | "family" | "other";
+            kind: "home" | "car" | "personal" | "family" | "other";
             /**
              * Amount
              * @description Null isn't known yet.
@@ -12793,9 +13225,9 @@ export interface components {
             amount?: number | string | null;
             /**
              * Start Date
-             * Format: date
+             * @description Only a finished loan can be without one.
              */
-            start_date: string;
+            start_date?: string | null;
             /**
              * Borrowers
              * @description Their shares add up to 100.
@@ -12820,6 +13252,39 @@ export interface components {
              * @default
              */
             note: string;
+            /**
+             * Closed
+             * @description Finished, even when the day isn't known.
+             * @default false
+             */
+            closed: boolean;
+            /**
+             * Start About
+             * @description A month such as 2025-04, or a day, when `start_date` is only known roughly.
+             * @default
+             */
+            start_about: string;
+            /**
+             * Store
+             * @description Where it was bought.
+             * @default
+             */
+            store: string;
+            /** Price */
+            price?: number | string | null;
+            /** Down Payment */
+            down_payment?: number | string | null;
+            /**
+             * Down Payment Certain
+             * @default true
+             */
+            down_payment_certain: boolean;
+            /**
+             * All Payments
+             * @description The linked bank payments are all that was ever paid.
+             * @default false
+             */
+            all_payments: boolean;
             /** Closed On */
             closed_on?: string | null;
         };
@@ -20915,6 +21380,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CashInHandSaved"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_cash_jar_api_cash_jar_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+                period?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashJarResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_cash_bank_row_api_cash_jar_bank_row_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashBankRowRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashJarSaved"];
                 };
             };
             /** @description Validation Error */
