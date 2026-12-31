@@ -132,7 +132,7 @@ def get_net_worth_notes(
 
 
 class YearWorthDto(BaseModel):
-    year: str = Field(description="`2026`, or `2026-27` for a financial year.")
+    year: str = Field(description="The calendar year, or the financial year written with both of its years.")
     as_of: str = Field(description="31 December or 31 March, or today in the current year.")
     net_worth: str | None = Field(description="Null when a holding can't be valued that day.")
     first_counted: str = Field(

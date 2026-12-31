@@ -18850,7 +18850,7 @@ export interface components {
         YearWorthDto: {
             /**
              * Year
-             * @description `2026`, or `2026-27` for a financial year.
+             * @description The calendar year, or the financial year written with both of its years.
              */
             year: string;
             /**
