@@ -88,7 +88,7 @@ export const ClosedLoans: React.FC<{
                 </Fact>
                 <Fact name="From and to">{daysText(loan)}</Fact>
               </dl>
-              <div className="flex gap-x-4 lg:flex-col lg:items-end">
+              <div className="flex gap-x-4 gap-y-2 lg:flex-col lg:items-end">
                 <Button size="sm" variant="link" aria-label={`Payments: ${title}`} onClick={() => onTask("payments", loan.id)}>
                   Payments
                 </Button>
