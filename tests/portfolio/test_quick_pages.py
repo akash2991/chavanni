@@ -32,7 +32,7 @@ SUMMARY = (
     "/api/holdings",
     "/api/contributions?bucket=all",
     "/api/realized-profit?bucket=all",
-    "/api/summary-v2?bucket=all&filters=all,mutual_funds,india_stocks",
+    "/api/summary-v2?bucket=all&filters=all,funds,india_stocks",
     "/api/reconcile",
 )
 

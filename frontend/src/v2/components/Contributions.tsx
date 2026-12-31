@@ -124,7 +124,7 @@ export const Contributions: React.FC<{
       )}
       {funds && (
         <SplitTable
-          title="Mutual funds"
+          title="Fund purchases"
           rows={funds.rows.map((r) => ({ key: rowKey(r), label: r.label, inr: r.split }))}
           total={{ inr: funds.total }}
           privacy={privacy}
@@ -142,6 +142,12 @@ export const Contributions: React.FC<{
                 ? "1 purchase has no known amount and is"
                 : `${funds.total.unknown_count} purchases have no known amount and are`}{" "}
               left out.
+            </p>
+          )}
+          {funds.metal_total !== null && (
+            <p>
+              <Money value={funds.metal_total} privacy={privacy} /> of this is in gold and silver funds, which
+              Holdings has under Gold &amp; silver.
             </p>
           )}
           <p>

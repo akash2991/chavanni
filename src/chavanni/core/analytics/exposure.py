@@ -1,8 +1,8 @@
 """Two ways to add up the same money: how it is held, and what it really is.
 
-Gold in a fund, in an ETF and in a locker is three investment types and one asset. A fund isn't
-looked through: it counts whole under what it mostly is, and one whose contents its category doesn't
-settle is never guessed. None of this decides tax.
+The investment types are the groups of Holdings, so gold and silver are one however they are held; the
+metal's own parts say if that is in a fund, an ETF or a locker. A fund isn't looked through: it counts whole under what it mostly is,
+and one whose contents its category doesn't settle is never guessed. None of this decides tax.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from chavanni.core.analytics.fund_types import fund_type
-from chavanni.core.analytics.holdings_split import fit_to_paisa
+from chavanni.core.analytics.holdings_split import GROUP_LABELS, fit_to_paisa
 from chavanni.core.analytics.summary import LIQUID_FUNDS_LABEL
 from chavanni.core.ledger.asset_types import ESOP, PMS, PROPERTY
 from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND
@@ -37,13 +37,12 @@ from chavanni.core.tax.fund_class import (
 )
 
 # How it is held.
-MUTUAL_FUNDS = "Mutual funds"
-INDIAN_SHARES = "Indian stocks & ETFs"
-US_SHARES = "US stocks & ETFs"
+MUTUAL_FUNDS = GROUP_LABELS["mutual_funds"]
+INDIAN_SHARES = GROUP_LABELS["india_stocks"]
+US_SHARES = GROUP_LABELS["us_stocks"]
+METALS = GROUP_LABELS["metals"]
 RSUS = "RSUs"
 DEPOSITS = "Fixed & recurring deposits"
-GOLD_BONDS = "Gold bonds (SGB)"
-PHYSICAL_METAL = "Physical gold & silver"
 BANK_ACCOUNTS = "Bank accounts"
 US_WALLET = "US wallet"
 CASH_IN_HAND = "Cash in hand"
@@ -63,6 +62,10 @@ NOT_KNOWN = "Mix not known"
 OTHER_ASSETS = "Other assets"
 # One holding of both metals has a group of its own, as its split isn't known.
 _METALS = {GOLD: "Gold", BOTH: "Gold & silver mixed"}
+# How a metal is held, inside its asset.
+_METAL_NAMES = {GOLD: "Gold", BOTH: "Gold & silver"}
+GOLD_BONDS = "Gold bonds (SGB)"
+PHYSICAL_METAL = "Physical gold & silver"
 
 _RETIREMENT_KINDS = {"epf": "EPF", "ppf": "PPF", "nps": "NPS"}
 _MIXED_TYPES = frozenset({"hybrid", "arbitrage", "goal"})
@@ -89,8 +92,9 @@ def investment_type(ledger: Ledger, instrument_id: int) -> str:
     if inst.has_rsu_vest:
         return RSUS
     for bucket, label in (
-        ("mutual_funds", MUTUAL_FUNDS),
         ("us_stocks", US_SHARES),
+        ("metals", METALS),
+        ("funds", MUTUAL_FUNDS),
         ("india_stocks", INDIAN_SHARES),
     ):
         if inst.matches_bucket(bucket):
@@ -106,11 +110,20 @@ def investment_type(ledger: Ledger, instrument_id: int) -> str:
         return CASH_IN_HAND
     if inst.asset_type is not None:
         return _OWN_TYPES[inst.asset_type]
-    if kind == "sgb" or (inst.metal == GOLD and SGB_NAME_RE.search(inst.name)):
-        return GOLD_BONDS
-    if inst.metal is not None:
-        return PHYSICAL_METAL
     return OTHER
+
+
+def held_as(ledger: Ledger, instrument_id: int) -> str:
+    """A part of an asset: the investment type, but for a metal the form it is held in."""
+    held = investment_type(ledger, instrument_id)
+    if held != METALS:
+        return held
+    inst = ledger.instruments[instrument_id]
+    if inst.effective_kind in ("mutual_fund", "etf"):
+        name = _METAL_NAMES.get(inst.metal or "", "Silver")
+        return f"{name} {'ETFs' if inst.effective_kind == 'etf' else 'funds'}"
+    is_bond = inst.effective_kind == "sgb" or (inst.metal == GOLD and SGB_NAME_RE.search(inst.name))
+    return GOLD_BONDS if is_bond else PHYSICAL_METAL
 
 
 def asset_held(ledger: Ledger, instrument_id: int) -> Asset:

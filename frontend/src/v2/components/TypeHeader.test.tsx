@@ -27,7 +27,7 @@ const report = (over: Partial<RangedReport<Overview>> = {}): RangedReport<Overvi
   data: DATA, failed: null, retry: vi.fn(), loading: false, period: "1Y", setPeriod: vi.fn(), ...over,
 });
 const header = (overview: RangedReport<Overview>, privacy = false, holdings = HELD) => {
-  render(<TypeHeader bucket="mutual_funds" holdings={holdings} summary={null} overview={overview} privacy={privacy} />);
+  render(<TypeHeader bucket="funds" holdings={holdings} summary={null} overview={overview} privacy={privacy} />);
   return screen.getByRole("group", { name: "Totals" });
 };
 

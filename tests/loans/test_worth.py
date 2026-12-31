@@ -307,11 +307,27 @@ def test_a_loan_with_unknown_terms_changes_no_figure_until_its_statement_comes(
         None, None, None, "unknown", None, None,
     )
     assert "doesn't count" in card["explanation"]
-    [told] = mcp_call(world.cfg, "get_overview", {})["loans"]
-    assert (told["owed"], told["how"]) == (None, "unknown")
+    told = mcp_call(world.cfg, "get_overview", {})
+    assert [(one["owed"], one["how"]) for one in told["loans"]] == [(None, "unknown")]
     capsys.readouterr()
     assert not main(["loans", "list"])
-    assert "Car loan from Sample Motors: not known, so not counted" in capsys.readouterr().out
+    listed = capsys.readouterr().out
+    assert "Car loan from Sample Motors: not known, so not counted" in listed
+    assert "without 1 not known" in listed
+
+    def not_counted(quality: dict[str, Any]) -> list[tuple[int, bool]]:
+        return [(r["count"], "Car loan from Sample Motors" in r["note"]) for r in quality["reasons"] if r["code"] == "loan_unknown"]
+
+    # So net worth isn't exact, for the family or for who owes it.
+    for quality in (
+        overview(client)["net_worth_quality"], overview(client, world.ids["Asha"])["net_worth_quality"],
+        told["net_worth_quality"],
+    ):
+        assert (quality["state"], not_counted(quality)) == ("incomplete", [(1, True)])
+    assert not_counted(overview(client, world.ids["Ravi"])["net_worth_quality"]) == []
+    # Nor on a day before it was taken.
+    earlier = (BOUGHT - timedelta(days=1)).isoformat()
+    assert not_counted(mcp_call(world.cfg, "get_overview", {"as_of": earlier})["net_worth_quality"]) == []
     saved = export_choices(world.conn)
     assert saved["loans"][0]["amount"] is None
 
@@ -319,6 +335,7 @@ def test_a_loan_with_unknown_terms_changes_no_figure_until_its_statement_comes(
     load({**entry, "amount": "300000", "start_date": (BOUGHT + timedelta(days=2)).isoformat()})
     [card] = client.get("/api/loans").json()["loans"]
     assert (card["amount"], card["owed"]) == ("300000.00", "300000.00")
+    assert not_counted(overview(client)["net_worth_quality"]) == []
     assert D(client.get("/api/overview").json()["net_worth"]) == D(before["net_worth"]) - 300000
 
 

@@ -9,7 +9,7 @@ from decimal import Decimal, localcontext
 from chavanni.core.analytics.returns import XirrResult, xirr
 from chavanni.core.ledger.engine import compute_holdings
 from chavanni.core.ledger.models import ZERO, Ledger, ReplayResult
-from chavanni.core.ledger.us_account import account_flows, rupee_wallets
+from chavanni.core.ledger.us_account import account_flows, gain_on_dollars_spent, rupee_wallets
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +82,6 @@ def us_account_returns(
             cash_cost=cash_cost,
             shares_gain=shares_value + spent,
             cash_gain=cash_value - cash_cost,
-            currency_gain=sum((s.currency_gain for s in last), ZERO),
+            currency_gain=gain_on_dollars_spent(wallets),
             xirr=xirr(cashflows),
         )

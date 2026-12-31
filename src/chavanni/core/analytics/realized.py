@@ -3,7 +3,7 @@
 The only place that works it out: Realized profit and loss and the closed investments both read it,
 so that realized + unrealized of an investment is its value + money back - money put in. It counts
 
-- sales, less their charges and what the units cost;
+- sales, less what the units cost and the charges on both, where the file with the trades gives them;
 - withdrawals from a deposit or provident fund, less the part of the money paid in that they took;
 - dividends and paid-out interest. Interest added to a deposit counts once it is withdrawn.
 
@@ -29,6 +29,7 @@ from chavanni.core.analytics.date_range import DateRange
 from chavanni.core.analytics.holdings_split import GROUP_LABELS, instrument_group
 from chavanni.core.analytics.income import INCOME_EVENT_TYPES
 from chavanni.core.analytics.returns import dividend_cash_received
+from chavanni.core.analytics.trading_fees import trades_without_fees
 from chavanni.core.clock import indian_fy
 from chavanni.core.ledger.cash import CASH_LEDGER_KINDS
 from chavanni.core.ledger.models import (
@@ -65,13 +66,18 @@ class SaleFigures:
     cost: Decimal = ZERO
     # A dividend or interest received; None for a sale.
     income: Decimal | None = None
+    # The sale, or the purchase of what was sold, has no charges on record: the money is before them.
+    before_charges: bool = False
     # Why the unknown units, or a whole payment, are left out.
     reasons: list[str] = field(default_factory=list)
 
-    def add(self, units: Decimal, sale_value: Decimal, cost: Decimal) -> None:
+    def add(
+        self, units: Decimal, sale_value: Decimal, cost: Decimal, *, before_charges: bool = False
+    ) -> None:
         self.known_units += units
         self.sale_value += sale_value
         self.cost += cost
+        self.before_charges |= before_charges
 
     def leave_out(self, units: Decimal, reason: str) -> None:
         self.unknown_units += units
@@ -110,6 +116,8 @@ class Totals:
     sale_count: int
     income_count: int
     unknown_count: int
+    # Of `sale_count`, those with a trade that has no charges on record.
+    before_charges_count: int = 0
 
     @property
     def gain(self) -> Decimal:
@@ -204,6 +212,7 @@ def _received(ev: LedgerEvent) -> Decimal:
 def _sales_in(ledger: Ledger, rep: ReplayResult, wanted: Callable[[int, int], bool]) -> dict[int, _Found]:
     """Every sale the replay closed or couldn't match, and every payment, by its event id."""
     found: dict[int, _Found] = {}
+    without_fees = trades_without_fees(ledger)
 
     def sale(event_id: int, event_type: str, instrument_id: int, account_id: int, day: date) -> _Found:
         if event_id not in found:
@@ -226,12 +235,19 @@ def _sales_in(ledger: Ledger, rep: ReplayResult, wanted: Callable[[int, int], bo
             continue
         # The bonus-stripping adjustment is a tax rule's loss, not money paid.
         paid = m.cost_amount - m.bonus_stripping_adjustment + m.allocated_acq_fees
-        s.figures.add(m.units, m.sale_amount - m.allocated_sell_fees, paid)
+        bought = m.lot_id if m.origin_event_id is None else m.origin_event_id
+        s.figures.add(
+            m.units, m.sale_amount - m.allocated_sell_fees, paid,
+            before_charges=not without_fees.isdisjoint((m.sell_event_id, bought)),
+        )
         s.stt += m.stt
     for sm in rep.speculative_matches:
         if wanted(sm.account_id, sm.instrument_id):
             s = sale(sm.sell_event_id, "SELL", sm.instrument_id, sm.account_id, sm.trade_date)
-            s.figures.add(sm.units, sm.sale_amount - sm.sale_fees, sm.buy_amount + sm.buy_fees)
+            s.figures.add(
+                sm.units, sm.sale_amount - sm.sale_fees, sm.buy_amount + sm.buy_fees,
+                before_charges=not without_fees.isdisjoint((sm.sell_event_id, sm.buy_event_id)),
+            )
             s.stt += sm.sale_stt
     for ud in rep.unmatched_disposals:
         if ud.taxable and wanted(ud.account_id, ud.instrument_id):
@@ -292,6 +308,7 @@ def _totals(figures: Iterable[SaleFigures]) -> Totals:
         sale_count=sum(1 for f in rows if f.known_units > ZERO),
         income_count=sum(1 for f in rows if f.income is not None),
         unknown_count=sum(1 for f in rows if f.reasons),
+        before_charges_count=sum(1 for f in rows if f.before_charges),
     )
 
 

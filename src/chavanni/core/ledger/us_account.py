@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from collections import defaultdict
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, localcontext
@@ -151,6 +151,12 @@ def rupee_wallets(
                 shared(ledger, None, key, lambda w=w: (_in_rupees(ledger, w),))[0]
             )
     return [w for group in found.values() if None not in group for w in group if w is not None]
+
+
+def gain_on_dollars_spent(wallets: Iterable[RupeeWallet]) -> Decimal:
+    """What dollars already spent or sent back had gained. XIRR has it, and the gain on the cash still
+    there doesn't: the two together are what the cash has made."""
+    return sum((w.steps[-1].currency_gain for w in wallets), ZERO)
 
 
 def account_flows(

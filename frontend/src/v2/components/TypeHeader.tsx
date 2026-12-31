@@ -4,7 +4,7 @@ import { Money, ReturnBadge } from "../../components/money/Money";
 import { Button, Card } from "../../components/ui";
 import { screenText } from "../../lib/privacy";
 import type { RangedReport } from "../hooks/useRangedReport";
-import { bucketLabel } from "../lib/buckets";
+import { bucketLabel, FUNDS_BUCKET } from "../lib/buckets";
 import { rupeeText, useCurrency } from "../lib/currency";
 import { rateText } from "../lib/rateText";
 import { rowTotals, type Holding } from "./holdingFigures";
@@ -81,7 +81,7 @@ export const TypeHeader: React.FC<{
   const updated = useOldestDay(holdings.map((h) => h.instrument_id));
   const rate = rateText(holdings, view);
   const name = bucketLabel(bucket);
-  const fullName = bucket === "mutual_funds" ? "Mutual funds" : name;
+  const fullName = bucket === FUNDS_BUCKET ? "Mutual funds" : name;
   const inRupees = rowTotals(holdings, { choice: "INR", usdRate: null }).invested;
   const partCost = data?.gain_cost != null && inRupees !== null && Math.abs(Number(data.gain_cost) - inRupees) >= 1;
   const nifty = data?.benchmark_equivalent;

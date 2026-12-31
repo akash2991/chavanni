@@ -1,4 +1,4 @@
-import { isBucket } from "./buckets";
+import { linkedBucket } from "./buckets";
 
 /**
  * What Holdings shows. Closed is on every page but cash; performance on every asset type's; money sent, dividends and fees
@@ -24,8 +24,7 @@ export function holdingsViewIn(hash: string): HoldingsView {
 
 /** The asset type an address of Holdings names, or "all". Summary has no types: one with a type means that type's page. */
 export function bucketIn(hash: string): string {
-  const bucket = /^#(holdings|overview)\b/.test(hash) ? queryOf(hash).get("bucket") : null;
-  return bucket && isBucket(bucket) ? bucket : "all";
+  return (/^#(holdings|overview)\b/.test(hash) && linkedBucket(queryOf(hash).get("bucket"))) || "all";
 }
 
 /** Whether the page of this type has the view. Open lots and ledger events are on every one. */

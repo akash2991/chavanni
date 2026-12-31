@@ -388,6 +388,25 @@ def test_route_scope_privacy_and_changed_deposits(world: World) -> None:
     assert broken["mutual_funds"]["total"]["total"] == "300.00"
 
 
+def test_gold_funds_are_named_apart(world: World) -> None:
+    with write_tx(world.conn):
+        gold = world.conn.execute(
+            "INSERT INTO instruments (kind, isin, name) VALUES ('mutual_fund', 'INF000A01099', 'Sample Gold Fund')"
+        ).lastrowid
+    world.buy("2026-01-05", "100")
+    client = client_for(world.cfg, world.conn)
+
+    def funds(bucket: str) -> tuple[str, str | None]:
+        got = client.get("/api/contributions", params={"bucket": bucket}).json()["mutual_funds"]
+        return got["total"]["total"], got["metal_total"]
+
+    assert funds("all") == ("100.00", None)
+    world.buy("2026-01-06", "40", fund=gold)
+    assert funds("all") == ("140.00", "40.00")
+    # Each type's page has only its own.
+    assert (funds("funds"), funds("metals")) == (("100.00", None), ("40.00", None))
+
+
 def test_combined_new_money(world: World) -> None:
     client = client_for(world.cfg, world.conn)
 

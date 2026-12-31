@@ -128,7 +128,8 @@ def test_an_asset_filter_has_one_group_with_one_return(world: World) -> None:
         return {g["id"]: {r["instrument_id"] for r in g["rows"]} for g in body["groups"]}
 
     assert groups("mutual_funds") == {"mutual_funds": {index, gold}}
-    assert groups("india_stocks") == {"india_stocks": {gold_etf, share}}
+    assert groups("funds") == {"mutual_funds": {index}}
+    assert groups("india_stocks") == {"india_stocks": {share}}
     assert groups("us_stocks") == {"us_stocks": {us_gold}}
     assert groups("metals") == groups("gold") == {"metals": {gold, gold_etf, us_gold}}
     assert groups("all") == {
