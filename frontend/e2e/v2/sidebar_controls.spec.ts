@@ -89,10 +89,15 @@ test("every screen in the menu shows without scrolling from a height of 800 px, 
     await page.reload();
     await expect(page.locator("html")).toHaveAttribute("data-look", look);
     await expect(menu).toBeVisible();
+    // A theme's own buttons load after the page, and in some themes they are taller.
+    await page.waitForLoadState("networkidle");
     for (const [width, height] of [[1280, 800], [1280, 900], [1500, 1000], [1500, 1001], [1000, 800], [1000, 1001]]) {
       await page.setViewportSize({ width, height });
-      const over = await menu.evaluate((el) => el.scrollHeight - el.clientHeight);
-      if (over > 0) hidden.push(`${look} at ${width} x ${height}: ${over}px`);
+      // Right after a resize the rows can have their new height before the menu has.
+      const over = () => menu.evaluate((el) => el.scrollHeight - el.clientHeight);
+      await expect.poll(over, { timeout: 2_000 }).toBe(0).catch(async () => {
+        hidden.push(`${look} at ${width} x ${height}: ${await over()}px`);
+      });
     }
   }
   expect(hidden).toEqual([]);
