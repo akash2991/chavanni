@@ -704,6 +704,47 @@ def test_expense_ratios_are_stale_ten_days_after_the_last_good_download(
     conn.close()
 
 
+def test_switched_off_feeds_are_not_enabled_but_a_paused_schedule_is(tmp_path: Path) -> None:
+    cfg, conn = _setup(tmp_path)
+    _pan(conn, PAN_A, "Person A", primary=True)
+    acc = _account(conn, PAN_A)
+    inst = _inst(conn, isin="INE000A01001", ticker="SMPL", name="Sample Share")
+    _event(conn, acc, inst, "BUY", "2025-01-10", "10", "100", "1000.00")
+    with write_tx(conn):
+        conn.execute(
+            "INSERT INTO job_runs (job_name, status, started_at, finished_at, summary) "
+            "VALUES ('sync-nav', 'ok', ?, ?, ?)",
+            (TODAY.isoformat(), TODAY.isoformat(), json.dumps({"data_date": TODAY.isoformat()})),
+        )
+    optional = {"sync-corporate-actions", "sync-fund-costs"}
+
+    def feeds(client: TestClient) -> dict[str, dict[str, Any]]:
+        d = client.get("/api/data-health").json()
+        assert _mcp(cfg, "get_data_health", {}) == _shared(d)
+        return {f["job_name"]: f for f in d["feeds"]}
+
+    with _client(cfg, conn) as client:
+        on = feeds(client)
+        assert all(f["enabled"] for f in on.values())
+        assert all(on[job]["stale"] for job in optional)
+
+        set_app_settings(
+            conn,
+            {
+                "sched_sync_corporate_actions_enabled": "false",
+                "sched_sync_fund_costs_enabled": "false",
+                "sched_sync_nav_enabled": "false",
+            },
+        )
+        off = feeds(client)
+        assert {job for job, f in off.items() if not f["enabled"]} == optional
+        for job in optional:
+            assert (off[job]["data_date"], off[job]["stale"]) == (None, False)
+        # Sync feeds still downloads NAVs while their own schedule is paused.
+        assert off["sync-nav"]["stale"] is False
+    conn.close()
+
+
 def test_feeds_show_data_date_last_run_and_error(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     _pan(conn, PAN_A, "Person A", primary=True)
@@ -1282,6 +1323,10 @@ def test_new_epf_and_sgb_reasons_appear_with_working_links(tmp_path: Path) -> No
     sgb = _inst(conn, kind="sgb", isin="IN0020999999", ticker="SGBUNK", name="Unknown SGB")
     _event(conn, acc, sgb, "BUY", "2024-02-01", "10", "1000", "10000.00")
     _price(conn, sgb, "2026-12-17", "1020", source="nse_bhavcopy")
+    demat = _account(conn, PAN_A, "DEMAT-SGB", kind="demat")
+    demat_sgb = _inst(conn, kind="sgb", isin="IN0020888888", ticker="SGBDMT", name="Demat SGB")
+    _event(conn, demat, demat_sgb, "BUY", "2024-02-01", "10", "1000", "10000.00")
+    _price(conn, demat_sgb, "2026-12-17", "1020", source="nse_bhavcopy")
 
     with _client(cfg, conn) as client:
         d = client.get(f"/api/data-health?pan_id={_pid(conn)}").json()
@@ -1306,11 +1351,16 @@ def test_new_epf_and_sgb_reasons_appear_with_working_links(tmp_path: Path) -> No
         assert split_item["link_path"].startswith("/holdings?")
         assert f"instrument={epf2}" in split_item["link_path"]
 
-        sgb_item = by_code["sgb_price_estimated"][0]
-        assert sgb_item["subject"] == "Unknown SGB"
+        sgb_item = next(i for i in by_code["sgb_price_estimated"] if i["subject"] == "Unknown SGB")
         assert sgb_item["value"] == "10200.00"
         assert sgb_item["link_path"].startswith("/holdings?")
         assert f"instrument={sgb}" in sgb_item["link_path"]
+
+        reading = next(
+            i for i in by_code["holding_period_unverified"] if i["subject"] == "Demat SGB"
+        )
+        assert "gold bond held in demat" in reading["detail"]
+        assert "docs/" not in json.dumps(items)
         assert _mcp(cfg, "get_data_health", {"pan": PAN_A}) == _shared(d)
     conn.close()
 
