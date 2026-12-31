@@ -1723,6 +1723,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bank/cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Cards
+         * @description Credit cards, as far as bank statements show them.
+         */
+        get: operations["get_cards_api_bank_cards_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bank/family-rent": {
         parameters: {
             query?: never;
@@ -6733,6 +6753,141 @@ export interface components {
             restored_edits: number;
             /** Message */
             message: string;
+        };
+        /** CardDto */
+        CardDto: {
+            /**
+             * Id
+             * @description Its place in this answer. It can change with the next one.
+             */
+            id: number;
+            /**
+             * Bank
+             * @description Empty when no payment names the card's bank.
+             */
+            bank: string;
+            /**
+             * Last4
+             * @description Empty when no payment has the card's digits.
+             */
+            last4: string;
+            /**
+             * Through
+             * @description The app that passed the payments on, when nothing says which card it was.
+             */
+            through: string;
+            /**
+             * Payers
+             * @description Who paid its bills, the latest first. Not always the card holder.
+             */
+            payers: components["schemas"]["CardPayerDto"][];
+            /** Last Paid */
+            last_paid: string;
+            /** Last Amount */
+            last_amount: string;
+            /**
+             * Paid
+             * @description Bills paid in the chosen days.
+             */
+            paid: string;
+            /**
+             * Count
+             * @description How many payments that is.
+             */
+            count: number;
+        };
+        /** CardGapDto */
+        CardGapDto: {
+            /** Account */
+            account: string;
+            /** Owner Label */
+            owner_label: string;
+            /** Start */
+            start: string;
+            /** End */
+            end: string;
+        };
+        /** CardMonthDto */
+        CardMonthDto: {
+            /** Month */
+            month: string;
+            /**
+             * Total
+             * @description Null when no statement covers any day of it.
+             */
+            total: string | null;
+            /**
+             * By Card
+             * @description By the card's id.
+             */
+            by_card: {
+                [key: string]: string;
+            };
+            /**
+             * By Payer
+             * @description By `owner_id`.
+             */
+            by_payer: {
+                [key: string]: string;
+            };
+        };
+        /** CardPayerDto */
+        CardPayerDto: {
+            /** Owner Id */
+            owner_id: string;
+            /** Owner Label */
+            owner_label: string;
+        };
+        /** CardPaymentDto */
+        CardPaymentDto: {
+            /** Txn Id */
+            txn_id: number;
+            /** Day */
+            day: string;
+            /** Amount */
+            amount: string;
+            /** Card Id */
+            card_id: number;
+            /** Account */
+            account: string;
+            /** Owner Label */
+            owner_label: string;
+        };
+        /**
+         * CardsResponse
+         * @description Bills only. What was bought, a balance, a limit and a due date are on card statements, which aren't read.
+         */
+        CardsResponse: {
+            /**
+             * Has Statements
+             * @description Whether this person, or anyone, has a bank statement here.
+             */
+            has_statements: boolean;
+            range: components["schemas"]["RangeDto"];
+            /**
+             * Total
+             * @description Bills paid in the chosen days; null when no statement covers them.
+             */
+            total: string | null;
+            /**
+             * Cards
+             * @description Every card ever paid for, the latest paid first.
+             */
+            cards: components["schemas"]["CardDto"][];
+            /** Payers */
+            payers: components["schemas"]["CardPayerDto"][];
+            /** Months */
+            months: components["schemas"]["CardMonthDto"][];
+            /**
+             * Payments
+             * @description Every payment of the chosen days, newest first.
+             */
+            payments: components["schemas"]["CardPaymentDto"][];
+            /**
+             * Gaps
+             * @description Days without a statement, in which a bill may have been paid.
+             */
+            gaps: components["schemas"]["CardGapDto"][];
         };
         /** CashInHandRequest */
         CashInHandRequest: {
@@ -22110,6 +22265,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BankDoneResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_cards_api_bank_cards_get: {
+        parameters: {
+            query?: {
+                owner?: string | null;
+                /** @description 1M, 6M, 1Y, 5Y, FY, CY or ALL, up to today. */
+                period?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardsResponse"];
                 };
             };
             /** @description Validation Error */

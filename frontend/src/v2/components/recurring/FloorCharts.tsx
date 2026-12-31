@@ -6,35 +6,12 @@ import { Badge, SegmentedControl } from "../../../components/ui";
 import { formatDayMonth } from "../../../lib/istDate";
 import { OWN_CURRENCIES, tableRupees } from "../../lib/currency";
 import { fmtCompactInr } from "../../lib/compact";
+import { amountAxis, barTooltip, nameAxis } from "../../lib/moneyBars";
 import { monthLabel, Rupees } from "../bank/bankShared";
 import { payeeText, shortMonth } from "../bank/bankText";
 import { costIn, GROUPS, groupLabel, type Recurring, type Unit, UNIT_TEXT } from "./recurringText";
 
 const colour = (tokens: ChartTokens, group: string) => tokens.palette[GROUPS.findIndex((g) => g.value === group)];
-
-const common = (tokens: ChartTokens, privacy: boolean) => ({
-  tooltip: {
-    trigger: "axis" as const,
-    axisPointer: { type: "shadow" as const },
-    backgroundColor: tokens.surfaceRaised,
-    borderColor: tokens.rule,
-    textStyle: { color: tokens.ink, fontSize: 12 },
-    valueFormatter: (v: unknown) => (typeof v === "number" ? fmtCompactInr(v, privacy) : "—"),
-  },
-});
-const amounts = (tokens: ChartTokens, privacy: boolean) => ({
-  type: "value" as const,
-  splitNumber: 3,
-  axisLabel: { color: tokens.inkMuted, fontSize: 10, formatter: (v: number) => fmtCompactInr(v, privacy) },
-  splitLine: { lineStyle: { color: tokens.rule, type: "dashed" as const } },
-});
-const names = (tokens: ChartTokens, data: string[]) => ({
-  type: "category" as const,
-  data,
-  axisLine: { lineStyle: { color: tokens.rule } },
-  axisTick: { show: false },
-  axisLabel: { color: tokens.inkMuted, fontSize: 11 },
-});
 
 /** What a year or a month costs at least, by what it is for or by who pays. */
 export const FloorSplit: React.FC<{ data: Recurring; unit: Unit; themeKey: string; privacy: boolean }> = ({
@@ -52,10 +29,10 @@ export const FloorSplit: React.FC<{ data: Recurring; unit: Unit; themeKey: strin
   );
   const option = useMemo(
     () => (tokens: ChartTokens): EChartsOption => ({
-      ...common(tokens, privacy),
+      ...barTooltip(tokens, privacy),
       grid: { left: 8, right: 64, top: 8, bottom: 8, containLabel: true },
-      xAxis: { ...amounts(tokens, privacy), axisLabel: { show: false }, splitLine: { show: false } },
-      yAxis: { ...names(tokens, rows.map((r) => r.label)), inverse: true },
+      xAxis: { ...amountAxis(tokens, privacy), axisLabel: { show: false }, splitLine: { show: false } },
+      yAxis: { ...nameAxis(tokens, rows.map((r) => r.label)), inverse: true },
       series: [
         {
           name: unit === "year" ? "A year" : "A month",
@@ -109,11 +86,11 @@ export const DueMonths: React.FC<{ data: Recurring; themeKey: string; privacy: b
   const { months, groups } = data;
   const option = useMemo(
     () => (tokens: ChartTokens): EChartsOption => ({
-      ...common(tokens, privacy),
+      ...barTooltip(tokens, privacy),
       legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: tokens.inkMuted, fontSize: 11 } },
       grid: { left: 8, right: 8, top: 12, bottom: 56, containLabel: true },
-      xAxis: names(tokens, months.map((m) => shortMonth(m.month))),
-      yAxis: amounts(tokens, privacy),
+      xAxis: nameAxis(tokens, months.map((m) => shortMonth(m.month))),
+      yAxis: amountAxis(tokens, privacy),
       series: groups.map(({ group }) => ({
         name: groupLabel(group),
         type: "bar" as const,
