@@ -15,7 +15,7 @@ from chavanni.cli.main import main
 from chavanni.core.bank.friend_store import FriendCash, set_friend_cash
 from chavanni.core.bank.schema import bank_tables_readable
 from chavanni.core.bank.store import set_choice
-from chavanni.core.cash_jar.jar import Jar, fill_jar
+from chavanni.core.cash_jar.jar import Jar, fill_jar, pooled
 from chavanni.core.cash_jar.records import Sources
 from chavanni.core.cash_jar.store import load_entries
 from chavanni.core.clock import today_ist
@@ -331,3 +331,139 @@ def test_the_jar_never_changes_net_worth(world: World, client: TestClient) -> No
     before = client.get("/api/overview").json()["net_worth"]
     assert load(world, [own("wages", "100000", "2025-06-01")], []) == 0
     assert client.get("/api/overview").json()["net_worth"] == before
+
+
+def direct(to: str, amount: str | None = None) -> dict[str, str]:
+    return {"to": to} | ({} if amount is None else {"amount": amount})
+
+
+def test_cash_that_went_directly_passes_the_pool_by(world: World, client: TestClient, capsys: Any) -> None:
+    went = [own("shop", "5000", "2025-06-02"), own("house", "9000", "2025-06-03"), own("food", "400", "2025-06-04")]
+    owed, loan, wages = own("owed", "5000", "2025-06-02"), own("loan", "7000"), own("wages", "1000", "2025-06-01")
+    count = {"in_hand": [{"person": "Ravi", "date": "2025-07-01", "amount": "100"}]}
+    assert load(world, [owed, loan, wages], went, **count) == 0
+    before = jar(world)
+    assert (before.missing, before.balance) == (D("1500"), D("100"))
+    came = [
+        {**owed, "direct": [direct("shop")]}, {**loan, "direct": [direct("house", "6000"), direct("food")]}, wages
+    ]
+    assert load(world, came, went, **count) == 1
+    assert "More cash is said to have gone directly to “Food” than that comes to." in capsys.readouterr().err
+    came[1] = {**loan, "direct": [direct("house", "6000"), direct("food", "400")]}
+    assert load(world, came, went, **count) == 0
+    found = jar(world)
+    assert (found.missing, found.balance, found.closed) == (before.missing, before.balance, before.closed)
+    assert (pooled(found.lines, is_in=True), pooled(found.lines, is_in=False)) == (D("1600"), D("3000"))
+    # Only the part of the house that came from the pool moves the balance.
+    assert [(x.what, x.balance) for x in found.lines] == [
+        ("Wages", D("1000")), ("Owed", D("1000")), ("Shop", D("1000")), ("House", D("-2000")), ("Food", D("-2000")),
+        ("Loan", None),
+    ]
+    seen = client.get("/api/cash-jar").json()
+    assert (seen["came"], seen["went"], seen["direct"]) == ("1600.00", "3000.00", "11400.00")
+    assert [(f["name"], f["amount"]) for f in seen["flows_out"]] == [("House", "3000.00")]
+    assert [(f["source"], f["use"], f["amount"], f["entries"]) for f in seen["flows_direct"]] == [
+        ("Loan", "House", "6000.00", ["loan", "house"]), ("Owed", "Shop", "5000.00", ["owed", "shop"]),
+        ("Loan", "Food", "400.00", ["loan", "food"]),
+    ]
+    house = next(e for e in seen["entries"] if e["id"] == "house")
+    assert house["direct"] == [{"entry": "loan", "name": "Loan", "what": "Loan", "amount": "6000.00", "whole": False}]
+
+    file = world.cfg.data_dir.parent / "out.json"
+    main(["cash", "export", str(file)])
+    capsys.readouterr()
+    main(["cash", "load", str(file)])
+    out = capsys.readouterr().out
+    assert "Already here: 6" in out
+    assert "would be" not in out
+
+
+def test_cash_held_for_something_later_was_in_the_count(world: World) -> None:
+    came = [own("loan", "7000", "2025-06-01", direct=[direct("house")]), own("wages", "50", "2025-07-05")]
+    count = {"in_hand": [{"person": "Ravi", "date": "2025-07-01", "amount": "7100"}]}
+    assert load(world, came, [own("house", "7000", "2025-07-02")], **count) == 0
+    found = jar(world)
+    assert (found.balance, found.missing) == (D("150"), D("100"))
+    assert [x.balance for x in found.lines] == [D("0"), D("100"), D("150")]
+
+
+@pytest.mark.parametrize(
+    ("links", "why"),
+    [
+        ([direct("nothing")], "which is no cash out here"),
+        ([direct("wages")], "which is no cash out here"),
+        ([direct("house", "7001")], "than there is"),
+        ([direct("house", "10"), direct("house", "20")], "says twice"),
+        ([direct("house"), direct("food")], "only one part"),
+        ([direct("food")], "than that comes to"),
+    ],
+)
+def test_a_direct_link_that_cannot_be_saves_nothing(
+    world: World, capsys: pytest.CaptureFixture[str], links: list[Any], why: str
+) -> None:
+    came = [own("loan", "7000", direct=links), own("wages", "10")]
+    assert load(world, came, [own("house", "9000"), own("food", "400")]) == 1
+    assert why in capsys.readouterr().err
+    assert load(world, [own("wages", "10")], [own("food", "400", direct=[direct("wages")])]) == 1
+    assert "only cash that came in" in capsys.readouterr().err
+
+
+def test_a_direct_link_is_not_used_once_a_record_no_longer_fits_it(world: World, client: TestClient) -> None:
+    event = coins(world)
+    came = [own("gift", "30000", "2025-08-01", direct=[direct("coins")])]
+    assert load(world, came, [{"id": "coins", "record": COINS}]) == 0
+    assert jar(world).lines[0].pooled == 0
+    delete_events(world.conn, [event])
+    gift = next(e for e in client.get("/api/cash-jar").json()["entries"] if e["id"] == "gift")
+    assert (gift["direct"], [x["entry"] for x in gift["not_direct"]], gift["balance"]) == ([], ["coins"], "30000.00")
+
+
+def test_direct_links_are_made_changed_and_taken_away_on_the_page(world: World, client: TestClient) -> None:
+    went = [own("house", "9000", "2025-06-03"), own("food", "400", "2025-06-04")]
+    assert load(world, [own("loan", "7000", "2025-06-01"), own("wages", "10000")], went) == 0
+
+    def put(link: tuple[str, str, str | None] | None, away: tuple[str, str] | None = None) -> tuple[int, str]:
+        body = {
+            "link": link and dict(zip(("source", "use", "amount"), link, strict=True)),
+            "take_away": away and dict(zip(("source", "use"), away, strict=True)),
+        }
+        answer = client.post("/api/cash-jar/direct", json=body, headers=ORIGIN)
+        return answer.status_code, str(answer.json().get("detail", ""))
+
+    def links() -> dict[str, list[tuple[str, Decimal]]]:
+        return {x.entry.id: [(o.entry.id, a) for o, a in x.direct] for x in jar(world).lines if x.is_in and x.direct}
+
+    assert put(("loan", "house", None))[0] == 200
+    assert links() == {"loan": [("house", D("7000"))]}
+    # As much as fits both: the house has only 2,000 left.
+    assert put(("wages", "house", None))[0] == 200
+    assert links()["wages"] == [("house", D("2000.00"))]
+    assert put(("loan", "food", None)) == (
+        400, "One of the two has nothing left in the pool. Change what it is linked to first."
+    )
+    assert put(("loan", "food", "400"), ("loan", "house"))[0] == 200
+    assert links()["loan"] == [("food", D("400.00"))]
+    # A change that can't be leaves everything as it was.
+    assert put(("loan", "food", "401"), ("loan", "food"))[0] == 400
+    assert put(("loan", "nothing", None), ("loan", "food"))[0] == 400
+    assert links()["loan"] == [("food", D("400.00"))]
+    assert put(None, ("loan", "food"))[0] == 200
+    assert set(links()) == {"wages"}
+    assert put(("loan", "house", "0"))[0] == 422
+
+
+def test_a_bank_row_something_went_to_directly_stays_in_the_jar(world: World, client: TestClient) -> None:
+    bank(world)
+    assert load(world, [own("gift", "15000")], []) == 0
+    row = next(r for r in client.get("/api/cash-jar").json()["bank_rows"]["rows"] if r["direction"] == "out")["txn_id"]
+
+    def put(where: str | None) -> int:
+        return client.post("/api/cash-jar/bank-row", json={"txn_id": row, "put": where}, headers=ORIGIN).status_code
+
+    assert put("jar") == 200
+    pair = {"source": "gift", "use": f"bank-2025-07-01-{row}"}
+    link = {"link": {**pair, "amount": None}}
+    assert client.post("/api/cash-jar/direct", json=link, headers=ORIGIN).status_code == 200
+    assert put(None) == 400
+    assert client.post("/api/cash-jar/direct", json={"take_away": pair}, headers=ORIGIN).status_code == 200
+    assert put(None) == 200

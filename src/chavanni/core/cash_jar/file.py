@@ -41,6 +41,7 @@ IN_HAND = "in_hand"
 _LISTS = (IN, OUT, ASIDE)
 _FIELDS = {
     "id", "what", "group", "record", "part", "less", "amount", "date", "person", "only_said", "unsure", "note",
+    "direct",
 }
 
 
@@ -136,6 +137,7 @@ def _named(of: Sources, e: Entry) -> dict[str, Any]:
         "part": f"{e.part:.2f}" if isinstance(e.part, Decimal) else e.part,
         "less": [{"what": what, "amount": f"{amount:.2f}"} for what, amount in e.less],
         "amount": None if e.amount is None else f"{e.amount:.2f}", "date": e.day and e.day.isoformat(),
+        "direct": [{"to": to} | ({} if amount is None else {"amount": f"{amount:.2f}"}) for to, amount in e.direct],
         "person": of.label(e.person) or e.person, "only_said": e.only_said, "unsure": dict(e.unsure), "note": e.note,
     }
     return {k: v for k, v in out.items() if v not in (None, "", [], {}, False)}
@@ -163,10 +165,11 @@ def load_file(of: Sources, data: dict[str, Any]) -> tuple[list[Entry], Loaded]:
     if not done.problems:
         done.problems = _together(entries)
     if not done.problems:
+        lines = fill_jar(of, entries).lines
         done.problems = [
             f"{line.entry.direction} ({line.entry.id}): {' '.join(line.problems)}"
-            for line in fill_jar(of, entries).lines if line.amount is None
-        ]
+            for line in lines if line.amount is None
+        ] or [f"{IN} ({line.entry.id}): {why}" for line in lines if line.is_in for _to, why in line.not_direct]
     before = {e.id: e for e in load_entries(of.conn)}
     for entry in entries:
         old = before.pop(entry.id, None)
@@ -202,10 +205,24 @@ def _checked(of: Sources, way: str, e: dict[str, Any]) -> Entry:
         less=tuple((text_of(x, "what"), money(x, "amount")) for x in entries_of(e, "less")),
         amount=money(e, "amount") if e.get("amount") is not None else None, day=day, person=person,
         only_said=e.get("only_said") is True, unsure=unsure, note=str(e.get("note") or "").strip(),
+        direct=tuple(
+            (text_of(x, "to"), money(x, "amount") if x.get("amount") is not None else None)
+            for x in entries_of(e, "direct")
+        ),
     )
+    if entry.direct and way != IN:
+        raise CashJarError("only cash that came in can say what it went to directly.")
+    _check_direct(entry)
     if way == ASIDE and (not is_payment(e.get("record")) or entry.part is not None or entry.less):
         raise CashJarError("only a whole bank payment can be left aside.")
     return _own(entry) if e.get("record") is None else _linked(of, entry, e["record"])
+
+
+def _check_direct(entry: Entry) -> None:
+    if len({to for to, _amount in entry.direct}) < len(entry.direct):
+        raise CashJarError("it says twice that it went directly to the same entry. Add the two up.")
+    if sum(amount is None for _to, amount in entry.direct) > 1:
+        raise CashJarError("only one part that went directly can be without an amount.")
 
 
 def _own(entry: Entry) -> Entry:
@@ -269,6 +286,8 @@ def set_bank_row(conn: sqlite3.Connection, of: Sources, txn_id: int, direction: 
         found = next((e for e in entries if e.record == record), None)
         if found is not None and not movable(found):
             raise CashJarError("More is said about this cash than its bank row. Change the file and load it again.")
+        if found is not None and any(found.id == to for e in entries for to, _amount in e.direct):
+            raise CashJarError("Other cash went directly to this. Take that away first.")
         entries = [e for e in entries if e is not found]
         if direction is not None:
             read = kind_of(record).read(of, direction, record)
@@ -279,3 +298,37 @@ def set_bank_row(conn: sqlite3.Connection, of: Sources, txn_id: int, direction: 
                 )
             )
         save_entries(conn, entries)
+
+
+def set_direct(
+    conn: sqlite3.Connection, of: Sources, take_away: tuple[str, str] | None, link: tuple[str, str, Decimal | None] | None
+) -> None:
+    """Take away that cash went directly from one entry to another, say so of two, or change it by both at once.
+
+    Without an amount it is as much as both of them still have in the pool.
+    """
+    with write_tx(conn):
+        entries = load_entries(conn)
+        if take_away:
+            entries = [_without(e, take_away[1]) if e.id == take_away[0] else e for e in entries]
+        if link:
+            source_id, use_id, amount = link
+            lines = {line.entry.id: line for line in fill_jar(of, entries).lines}
+            source, use = lines.get(source_id), lines.get(use_id)
+            if source is None or use is None or not source.is_in or use.is_in:
+                raise CashJarError("One of the two entries isn't here any more. Load the page again.")
+            if amount is None and min(source.pooled, use.pooled) <= 0:
+                raise CashJarError("One of the two has nothing left in the pool. Change what it is linked to first.")
+            if amount is None and use.pooled < source.pooled:
+                amount = use.pooled
+            changed = replace(source.entry, direct=(*_without(source.entry, use_id).direct, (use_id, amount)))
+            _check_direct(changed)
+            entries = [changed if e.id == source_id else e for e in entries]
+            again = {line.entry.id: line for line in fill_jar(of, entries).lines}
+            if wrong := again[source_id].not_direct:
+                raise CashJarError(wrong[0][1])
+        save_entries(conn, entries)
+
+
+def _without(entry: Entry, use_id: str) -> Entry:
+    return replace(entry, direct=tuple(d for d in entry.direct if d[0] != use_id))

@@ -26,7 +26,7 @@ def main() -> None:
         "in": [
             said("scooter", "Old scooter sold", "38000", day(14, 9)),
             said("lent", "Rohan, loan returned", "60000", None, unsure={"day": "The day isn't known."}),
-            said("gifts", "Wedding gifts", "45000", day(6, 20), "Meera"),
+            said("gifts", "Wedding gifts", "45000", day(6, 20), "Meera", direct=[{"to": "coins"}, {"to": "flat", "amount": "24000"}]),
         ],
         "out": [
             {"id": "flat", "record": flat, "part": "70000", "group": "Sample Flat", "only_said": True},

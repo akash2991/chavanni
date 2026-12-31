@@ -5,7 +5,7 @@ import CashJar from "./CashJar";
 const entry = (id: string, over: object = {}) => ({
   id, direction: "in", what: id, amount: "1000.00", day: "2026-05-01", owner_label: "Asha", known: "said", unsure: [],
   less: [], part_of_record: false, problems: [], note: "", instrument_id: null, txn_id: null, balance: "1000.00",
-  movable: false, ...over,
+  direct: [], not_direct: [], movable: false, ...over,
 });
 const JAR = {
   balance: "0.00", counted: { amount: "0.00", day: "2026-12-31" }, missing: "4300.00", unconfirmed: "0.00",
@@ -24,6 +24,7 @@ const JAR = {
     }),
     entry("Wages"),
   ],
+  direct: "0.00", flows_direct: [], linkable: [],
   daily: { count: 2, amount: "14000.00", limit: "10000.00" },
   bank_rows: {
     withdrawn: "25000.00", paid_in: "0.00",
@@ -136,4 +137,65 @@ it("says that small withdrawals are assumed to be spent, and hides amounts in pr
   cleanup();
   await show({ unconfirmed: "300.00", missing_without_unconfirmed: "4000.00" }, true);
   expect(document.body.textContent).not.toMatch(/₹[\d]|1111/);
+});
+
+const LINKED = {
+  direct: "700.00",
+  flows_direct: [{ source: "Loan", use: "Coins", amount: "700.00", entries: ["Loan", "Coins"] }],
+  entries: [
+    entry("Coins", { direction: "out", amount: "5000.00", direct: [{ entry: "Loan", name: "Loan", what: "Loan", amount: "700.00", whole: false }] }),
+    entry("Loan", { amount: "700.00", direct: [{ entry: "Coins", name: "Coins", what: "Coins", amount: "700.00", whole: true }] }),
+    entry("Wages"),
+  ],
+  linkable: [
+    { id: "Coins", direction: "out", what: "Coins", day: "2026-05-01", pooled: "4300.00" },
+    { id: "Loan", direction: "in", what: "Loan", day: null, pooled: "0.00" },
+    { id: "Wages", direction: "in", what: "Wages", day: "2026-05-01", pooled: "1000.00" },
+  ],
+};
+
+it("draws what went directly past the jar, and shows one thing's both parts together", async () => {
+  const { wide, list } = await show(LINKED);
+  const lanes = within(wide.getByRole("list", { name: "Direct, not through the jar" }));
+  expect(lanes.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Loan₹700 · directCoins₹700 · direct"]);
+  expect(within(wide.getByRole("list", { name: "Cash in" })).queryByText("Loan")).toBeNull();
+  const [coins, loan] = list.getAllByRole("listitem");
+  expect(coins.textContent).toContain("₹700 from Loan");
+  expect(loan.textContent).toContain("Went to Coins");
+  fireEvent.click(within(wide.getByRole("list", { name: "Cash out" })).getByRole("button", { name: /^Coins/ }));
+  expect(lanes.getByRole("button", { name: /^Coins/ }).getAttribute("aria-pressed")).toBe("true");
+  expect(list.getByText("Loan")).toBeTruthy();
+  expect(list.queryByText("Wages")).toBeNull();
+});
+
+it("links an entry directly to another, changes the link, and takes it away", async () => {
+  const { list } = await show(LINKED);
+  const [coins, , wages] = list.getAllByRole("listitem");
+  fireEvent.click(within(coins).getByRole("button", { name: /Coins/ }));
+  fireEvent.click(within(coins).getByRole("button", { name: "Change: Loan" }));
+  const form = within(coins).getByRole("form", { name: "Came directly from" });
+  fireEvent.change(within(form).getByLabelText("Amount (₹)"), { target: { value: "5,00" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+  const pair = { source: "Loan", use: "Coins" };
+  await waitFor(() => expect(sent).toEqual([{ take_away: pair, link: { ...pair, amount: "500" } }]));
+  fireEvent.click(await within(coins).findByRole("button", { name: "Take away: Loan" }));
+  await waitFor(() => expect(sent[1]).toEqual({ take_away: pair, link: null }));
+
+  // Nothing can be saved until the other entry is chosen.
+  fireEvent.click(within(wages).getByRole("button", { name: /Wages/ }));
+  fireEvent.click(within(wages).getByRole("button", { name: "Went directly to…" }));
+  expect(within(wages).getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
+  fireEvent.click(within(wages).getByRole("combobox", { name: "Went directly to" }));
+  fireEvent.click(await screen.findByRole("option", { name: /Coins, 1 May 2026/ }));
+  fireEvent.click(within(wages).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(sent[2]).toEqual({ take_away: null, link: { source: "Wages", use: "Coins", amount: null } }));
+});
+
+it("says why a link can't be used any more, and lets it be taken away", async () => {
+  const { list } = await show({ entries: [entry("Wages", { not_direct: [{ entry: "Coins", why: "More than that comes to." }] })] });
+  const [wages] = list.getAllByRole("listitem");
+  expect(wages.textContent).toContain("More than that comes to.");
+  fireEvent.click(within(wages).getByRole("button", { name: /Wages/ }));
+  fireEvent.click(within(wages).getByRole("button", { name: /^Take away/ }));
+  await waitFor(() => expect(sent).toEqual([{ take_away: { source: "Wages", use: "Coins" }, link: null }]));
 });

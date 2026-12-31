@@ -225,6 +225,7 @@ All cash that came in and went out, for [Cash in and out](user-guide.md#summary-
 - An entry with a `record` takes its amount, date and person from it each time, and says so when the record was changed or deleted. A record is a bank `payment`, a `transaction`, a `property`'s `part` or `cost`, a `loan` you took, or `friend_cash`: what a friend gave back in cash, as `{ "friend": "Kiran Rao", "amount": "50000", "date": null }`. Without one, give `what`, `amount` and `person`, and the `date` if you know it.
 - `part` counts only so much of a record, and `"rest"` what its other entries leave. `less` lists what was taken off before the cash changed hands, each with `what` and `amount`.
 - `only_said` marks that only your word says it was cash. `unsure` says why the `day`, `amount`, `purpose` or `cash` isn't confirmed.
+- `direct`, only in `in`, says where the cash went directly, past the pool: `[{ "to": "house", "amount": "5000" }, { "to": "coins" }]`, by the `id` of entries in `out`. One of them can be without an amount: it is all that the others leave. The parts can't come to more than either entry.
 - `group` puts entries in one stream. `not_tracked` keeps a bank payment out of the jar, with the reason in `note`.
 
 ### Notes file

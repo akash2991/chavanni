@@ -9,6 +9,7 @@ import { count } from "../bank/bankText";
 import { LoadError } from "../LoadError";
 import { useSaving } from "../loans/saving";
 import { ShortMoney } from "../money/ShortMoney";
+import { DirectLinks } from "./DirectLinks";
 import { EntryRow, hidden } from "./EntryList";
 import { JarPicture, type Jar } from "./JarPicture";
 
@@ -207,6 +208,7 @@ const JarOf: React.FC<{ panId: string; token: unknown; privacy: boolean; onNavig
           <ul>
             {entries.map((e) => (
               <EntryRow key={e.id} entry={e} privacy={privacy} onNavigate={onNavigate}>
+                <DirectLinks entry={e} linkable={data.linkable} privacy={privacy} onSaved={retry} />
                 {e.movable && takeBack(e.txn_id)}
               </EntryRow>
             ))}
