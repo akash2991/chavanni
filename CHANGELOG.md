@@ -26,6 +26,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 
 ### Fixed
 - **WSL:** When no Linux browser is available, local sign-in opens in the Windows browser, by [Ashish Agrawal](https://github.com/ashishagrwl) (#604).
+- **`chavanni mcp --read-only`** no longer offers AI apps the three tools that submit statements or propose changes. They were already refused when called (#564).
 - **Manual transactions:** blank totals now round to the nearest paisa from the exact quantity and price, including NPS contributions. You can enter fees or brokerage when recording a trade, by [zhishuo](https://github.com/papiloon) (#601).
 - **London (`LSEETF`) and Xetra (`IBIS`, `IBIS2`) USD ETF prices:** `sync-us-prices` now queries Yahoo Finance `.L` tickers for `LSEETF` holdings (never the bare US ticker, keeping USD and own-price checks), skips `IBIS` and `IBIS2` so you're prompted to enter prices by hand, and clears previously saved `yahoo_us` prices, mismatch flags and split notes for those venues while keeping hand-entered prices, by [Jatin Rungta](https://github.com/urdarinda) (#587).
 - **Clearer labels and a missing button:** importing a file with only closing balances now says **Commit 2 snapshots** instead of **Commit 0 transactions**, the **Source** column in **Holdings → Ledger events** shows names such as **Entered by hand** instead of codes, and a missing rate under **Tax → Foreign assets** has an **Enter exchange rate** button, by [crank4giri](https://github.com/crank4giri) (#584).

@@ -2924,9 +2924,14 @@ def create_mcp_server(
     mcp = MCPServer(
         "Chavanni",
         instructions=(
-            f"Access to the {source} Chavanni data set. Read tools are strictly read-only; "
-            "write tools (`submit_statement`, `propose_corporate_action`, "
-            "`propose_transaction_changes`) only queue items for owner approval in Inbox. "
+            f"Access to the {source} Chavanni data set. "
+            + (
+                "All tools are strictly read-only. "
+                if read_only
+                else "Read tools are strictly read-only; "
+                "write tools (`submit_statement`, `propose_corporate_action`, "
+                "`propose_transaction_changes`) only queue items for owner approval in Inbox. "
+            )
             + (
                 "The CLI and MCP use the real installation unless --sample is passed."
                 if not initial_cfg.sample_mode
@@ -2959,6 +2964,10 @@ def create_mcp_server(
                 raise ToolError(DATABASE_BUSY) from exc
 
         return mcp.tool()(wrapped)
+
+    def _write_tool(fn):
+        """Register a write tool, unless this server is read-only and would refuse every call."""
+        return fn if read_only else _tool(fn)
 
     # Over HTTP every request carries a token scope, set by the middleware. `create_http_mcp_asgi`
     # turns this on; a request that reaches a tool without one is refused rather than served in full.
@@ -3037,7 +3046,7 @@ def create_mcp_server(
         _require_any_permission("read", "submit")
         return statement_v1_json_schema()
 
-    @_tool
+    @_write_tool
     def submit_statement(
         statement: dict[str, Any],
         retry_key: str | None = None,
@@ -3066,7 +3075,7 @@ def create_mcp_server(
         finally:
             conn.close()
 
-    @_tool
+    @_write_tool
     def propose_corporate_action(
         operations: list[dict[str, Any]],
         evidence: dict[str, Any] | list[dict[str, Any]] | None = None,
@@ -3121,7 +3130,7 @@ def create_mcp_server(
         finally:
             conn.close()
 
-    @_tool
+    @_write_tool
     def propose_transaction_changes(
         changes: list[dict[str, Any]],
         evidence: dict[str, Any] | list[dict[str, Any]] | None = None,
@@ -3136,7 +3145,7 @@ def create_mcp_server(
 
         Each entry in `changes` (1..200 items, unique `event_id`) must specify:
         - `op`: `"transaction_edit"` or `"transaction_delete"`
-        - `event_id`: positive integer ID from `list_events`
+        - `event_id`: the row's `id` from `list_events` (a positive integer)
         - `expected`: snapshot of the current stored row with 6 mandatory fields (`event_type`,
           `trade_date`, and `quantity`, `price`, `amount`, `fees` as the exact plain decimal
           strings in `list_events` `exact_*` fields) plus optional detail fields (`cost_known`,
