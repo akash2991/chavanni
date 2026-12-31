@@ -584,6 +584,31 @@ def test_no_cost_is_suggested_when_the_pair_or_the_purchase_is_not_certain(
         w.conn.close()
 
 
+def test_the_givers_cost_after_a_bonds_principal_repayment(tmp_path: Path) -> None:
+    repaid = {"face_value_before": "1000", "face_value_after": "500"}
+    for n, (repaid_on, received, amount) in enumerate(
+        [
+            ("2026-01-05", "2026-03-10", "50000.00"),
+            # The face value fell between the two rows, so the giver's cost isn't the receiver's.
+            ("2026-03-11", "2026-03-12", None),
+        ]
+    ):
+        w = NamedGift(tmp_path / str(n))
+        try:
+            with write_tx(w.conn):
+                w.conn.execute(
+                    "UPDATE instruments SET isin = 'INE999A07012' WHERE id = ?", (w.inst,)
+                )
+            w.event(
+                w.acc_a, w.inst, "PRINCIPAL_REPAYMENT", repaid_on, "1", "50000", detail=repaid
+            )
+            w.give()
+            found = w.suggested(w.receive(day=received))
+            assert (found and found["amount"]) == amount
+        finally:
+            w.conn.close()
+
+
 def test_equal_gifts_on_one_day_suggest_no_cost(tmp_path: Path) -> None:
     w = NamedGift(tmp_path)
     try:

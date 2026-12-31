@@ -88,6 +88,17 @@ Upload them together, in any order. The files name no account, so each new uploa
 
 **Add transaction / asset** records buys, sells, opening balances, dividends, interest, splits, bonuses, EPF/PPF deposits and withdrawals, SGB issues, transfers, and stated balances. Forms show only event types valid for the chosen asset kind. Numbers use plain ASCII decimals; dates are `YYYY-MM-DD` and not in the future (IST).
 
+### Bonds and debentures
+
+Choose **Stock** and enter the bond's Indian ISIN. **Event type** then also offers:
+
+- **Interest:** enter what you received.
+- **Principal repayment:** for a bond that pays back part of its principal by cutting the face value of each unit, such as from ₹1,000 to ₹500. Enter the first day it traded at the lower face value, the principal you received, and the face value of one unit before and after. Your units and purchase dates stay the same, and the cost of each purchase falls in the same proportion. If two people or two demat accounts hold the bond, add what each one received.
+
+If the issuer took back some of your units instead, or repaid the bond in full, add a **Sell**. Chavanni lists repayments and sales of bonds under **Tax → Realized gains** with their cost and gain, but you need to work out the tax yourself.
+
+In a **Chavanni CSV**, use `event_type=PRINCIPAL_REPAYMENT` with `amount`, `face_value_before` and `face_value_after`.
+
 ### Shares in US dollars
 
 For a US share or ETF, choose **Currency: USD ($)** and give its ticker, so its price can be fetched.

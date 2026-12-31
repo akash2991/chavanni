@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import io
 import sqlite3
+import zipfile
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -20,6 +22,7 @@ from chavanni.core.ingest.models import IngestionError
 from chavanni.core.ingest.pipeline import reverse_import
 from chavanni.core.ledger.engine import (
     compute_holdings,
+    compute_reconcile,
     load_ledger,
     price_after,
     price_on,
@@ -30,7 +33,7 @@ from chavanni.core.ledger.quality import PRINCIPAL_REPAYMENT_UNMATCHED
 from chavanni.core.ledger_export import export_ledger_archive
 from chavanni.core.tax.gains import realized_gains
 from tests.support.app import client_for, fresh_db, mcp_call
-from tests.support.statement_import_helpers import CHAV_HEADER, import_file
+from tests.support.statement_import_helpers import CHAV_HEADER, demat_cas_model, import_file
 
 D = Decimal
 HDRS = {"Origin": "https://localhost"}
@@ -453,6 +456,18 @@ def test_undoing_an_import_keeps_a_corrected_repayment(book: Book) -> None:
     assert book.lots() == [("2023-05-10", D("10"), D("4000.00"), D("0.00"))]
 
 
+def test_a_statement_after_the_repayment_still_matches_the_units(book: Book) -> None:
+    book.buy("2023-05-10", "10", "950")
+    book.repay("2025-06-02", "5000", "1000", "500")
+    cas = demat_cas_model("2025-07-31", [{"bonds": [(BOND, "Test NCD 2028", 10, 500)]}])
+    import_file(book.conn, book.cfg, {"raw": b"%PDF-bond", "name": "cas.pdf", "cas": cas})
+    [row] = compute_reconcile(book.ledger)
+    assert (row.status, row.reported_units, row.computed_units) == ("match", D("10"), D("10"))
+    assert [(on, units, cost) for on, units, cost, _fees in book.lots()] == [
+        ("2023-05-10", D("10"), D("4750.00"))
+    ]
+
+
 def test_agents_and_the_tax_page_see_the_same_repayment(book: Book) -> None:
     book.buy("2023-05-10", "1", "950", fees="10")
     book.repay("2025-06-02", "500", "1000", "500")
@@ -466,3 +481,9 @@ def test_agents_and_the_tax_page_see_the_same_repayment(book: Book) -> None:
     assert (left["actual_cost"], left["sale_consideration"], left["gain"]) == (
         "480.00", "500.00", "20.00",
     )
+    assert left["principal_repayment"] is True
+    pack = book.client.get("/api/tax-pack.zip", params={"fy": "2025-26", "pan_id": pan_id})
+    with zipfile.ZipFile(io.BytesIO(pack.content)) as zf:
+        in_pack = zf.read("sales_left_out.csv").decode()
+    assert "480.00,20.00" in in_pack
+    assert "no units were sold" in in_pack
