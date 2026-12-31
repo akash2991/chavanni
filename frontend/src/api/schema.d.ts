@@ -11759,6 +11759,8 @@ export interface components {
             market_value_quality: components["schemas"]["QualityDto"];
             gain_quality: components["schemas"]["QualityDto"];
             totals: components["schemas"]["HoldingsTotalsDto"];
+            /** @description Gold and silver ETFs beside Indian stocks, or such funds beside mutual funds: in `metals` only, so in none of these totals. None without one, and for any other filter. */
+            under_metals: components["schemas"]["HoldingsTotalsDto"] | null;
             /**
              * Ledger Event Count
              * @description All ledger events in this scope; `/api/events` gives the newest `limit`.

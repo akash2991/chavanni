@@ -356,7 +356,7 @@ export const HoldingsV2: React.FC<Props> = ({
     <DataAgeProvider panId={selectedPan ?? ""} bucket={bucket} token={holdings} privacy={privacy}>
       <div className="space-y-4">
         {isType ? (
-          <TypeHeader bucket={bucket} holdings={holdings} summary={summary} overview={overview} privacy={privacy} />
+          <TypeHeader bucket={bucket} holdings={holdings} summary={summary} overview={overview} privacy={privacy} onSelectBucket={onSelectBucket} />
         ) : (
           <h1 className="sr-only">Holdings</h1>
         )}
