@@ -138,7 +138,7 @@ export const SidebarFoot: React.FC<GlobalControls & { narrow: boolean }> = ({ na
   );
   if (narrow) {
     return (
-      <div className="flex shrink-0 flex-col items-center gap-1 border-t border-rule py-2">
+      <div className="flex shrink-0 flex-col items-center gap-1 border-t border-rule py-2 [@media(max-height:1000px)]:gap-0.5 [@media(max-height:1000px)]:py-1">
         <span role="status" aria-live="polite" className="flex h-3 items-center text-accent">
           {c.loading && (
             <>
