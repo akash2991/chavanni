@@ -1,5 +1,5 @@
 {
-  "pulled": "9e9c953c097de015e6b866dcfa39a3cd6d62c037",
+  "pulled": "bfd1570b6245efcb247216e3a213a4c94cb5e48c",
   "reviewed": "9720c6057b894e17012f4ad0c60ab037cef554ba",
   "stands_for": {
     "v2/pages/HoldingsV2.tsx": [
@@ -125,6 +125,14 @@
     "93206d85d78a294788b77232b34c8949dddfd77e": {
       "decision": "carried",
       "reason": "The form for a cost and date offers what the giver paid."
+    },
+    "b556bf942bb93aca1de081809961c27453052152": {
+      "decision": "carried",
+      "reason": "Our Summary's XIRR card has the same line and figures."
+    },
+    "fc7f496199f1210ae3b0a6d71a7bc173cfe0b6e1": {
+      "decision": "carried",
+      "reason": "The help beside XIRR on our Summary explains it."
     }
   },
   "changed": {

@@ -171,6 +171,17 @@ class OverviewHoldingData:
 
 
 @dataclass(slots=True)
+class BenchmarkEquivalentData:
+    benchmark_xirr_pct: str | None = None
+    benchmark_annualised: bool = True
+    simulated_value: str | None = None
+    counted_value: str | None = None
+    diff_amount: str | None = None
+    reason_code: str | None = None
+    reason: str | None = None
+
+
+@dataclass(slots=True)
 class OverviewData:
     as_of: str
     scope_label: str
@@ -191,6 +202,7 @@ class OverviewData:
     xirr_pct: str | None
     xirr_annualised: bool
     xirr_multi_root_warning: bool
+    benchmark_equivalent: BenchmarkEquivalentData
     lead_sentence: str
     freshness_chips: list[FreshnessChipData]
     allocation_rows: list[AllocationRowData]
@@ -1136,6 +1148,15 @@ def compute_overview(
         xirr_pct=_s(xirr_res.rate_pct, 1),
         xirr_annualised=xirr_res.annualised,
         xirr_multi_root_warning=xirr_res.multi_root_warning,
+        benchmark_equivalent=BenchmarkEquivalentData(
+            benchmark_xirr_pct=_s(totals.benchmark_equivalent.benchmark_xirr_pct, 1),
+            benchmark_annualised=totals.benchmark_equivalent.benchmark_annualised,
+            simulated_value=_s(totals.benchmark_equivalent.simulated_value),
+            counted_value=_s(totals.benchmark_equivalent.counted_value),
+            diff_amount=_s(totals.benchmark_equivalent.diff_amount),
+            reason_code=totals.benchmark_equivalent.reason_code,
+            reason=totals.benchmark_equivalent.reason,
+        ),
         lead_sentence=lead,
         freshness_chips=chips,
         allocation_rows=alloc_rows,

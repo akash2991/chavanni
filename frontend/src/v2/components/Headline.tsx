@@ -13,12 +13,16 @@ import { CONTRIBUTIONS_CARD_ID, REALIZED_CARD_ID } from "./cards";
 import { Figure, FigureCard } from "./FigureCard";
 import { AfterLoans, besidesHoldings, sinceOldBalances } from "./NetWorthParts";
 import { ShortMoney } from "./money/ShortMoney";
+import { IfInNifty } from "./IfInNifty";
 import { OneMark } from "./OneMark";
 import { PanelRange } from "./PanelRange";
 
 type OverviewResponse = components["schemas"]["OverviewResponse"];
 type ContributionsResponse = components["schemas"]["ContributionsResponse"];
 type RealizedProfitResponse = components["schemas"]["RealizedProfitResponse"];
+
+const XIRR_TIP =
+  "Annualised return on your money, weighted by the dates and amounts of each cashflow.\n\nIf invested in Nifty 50 puts the same amounts on the same dates into Nifty 50 TRI (dividends reinvested) and compares the result with the value counted in XIRR.";
 
 const Tile: React.FC<{
   label: string;
@@ -208,7 +212,7 @@ export const Returns: React.FC<{
       >
         <Loaded report={realized}>{(sold) => <SoldTile data={sold} privacy={privacy} />}</Loaded>
       </Tile>
-      <Tile label="Return on your money (XIRR)" tip={<InfoTip term="XIRR" />}>
+      <Tile label="Return on your money (XIRR)" tip={<InfoTip term="XIRR" explanation={XIRR_TIP} />}>
         <Figure>
           <ReturnBadge kind="XIRR" ratePct={data.xirr_pct} annualised={data.xirr_annualised} compact />
         </Figure>
@@ -219,6 +223,7 @@ export const Returns: React.FC<{
               ? "Per year, counting when each amount went in"
               : "Since the first purchase, counting when each amount went in"}
         </p>
+        <IfInNifty compared={data.benchmark_equivalent} privacy={privacy} />
         <OneMark
           subject="XIRR"
           figures={[{ of: "XIRR", quality: data.xirr_quality }]}

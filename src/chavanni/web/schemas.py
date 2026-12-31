@@ -972,6 +972,16 @@ class PluginActionResponse(BaseModel):
     run: PluginRunOutcomeDto | None = None
 
 
+class BenchmarkEquivalentDto(BaseModel):
+    benchmark_xirr_pct: str | None = None
+    benchmark_annualised: bool = True
+    simulated_value: str | None = None
+    counted_value: str | None = None
+    diff_amount: str | None = None
+    reason_code: str | None = None
+    reason: str | None = None
+
+
 class OverviewResponse(BaseModel):
     as_of: str
     scope_label: str
@@ -1049,6 +1059,13 @@ class OverviewResponse(BaseModel):
     xirr_pct: str | None
     xirr_annualised: bool
     xirr_multi_root_warning: bool
+    benchmark_equivalent: BenchmarkEquivalentDto | None = Field(
+        default=None,
+        description=(
+            "All-history cashflow-matched Nifty 50 TRI comparison using the same flows and "
+            "counted value as XIRR. Fields are null with a reason when unavailable."
+        ),
+    )
     lead_sentence: str
     freshness_chips: list[FreshnessChipDto]
     allocation_rows: list[AllocationRowDto]
