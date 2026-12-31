@@ -9818,6 +9818,11 @@ export interface components {
             /** Rows */
             rows: components["schemas"]["FundContributionRowDto"][];
             total: components["schemas"]["ContributionSplitDto"];
+            /**
+             * Metal Total
+             * @description The part of `total` in gold and silver funds, which Holdings has under Gold & silver. Only for the bucket `all`.
+             */
+            metal_total: string | null;
         };
         /** FundLookThroughDto */
         FundLookThroughDto: {
@@ -26222,7 +26227,7 @@ export interface operations {
         parameters: {
             query?: {
                 pan_id?: string | null;
-                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
+                bucket?: "all" | "mutual_funds" | "funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
                 as_of?: string | null;
             };
             header?: never;
@@ -26284,7 +26289,7 @@ export interface operations {
         parameters: {
             query?: {
                 pan_id?: string | null;
-                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
+                bucket?: "all" | "mutual_funds" | "funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
                 as_of?: string | null;
             };
             header?: never;
@@ -26346,7 +26351,7 @@ export interface operations {
         parameters: {
             query?: {
                 pan_id?: string | null;
-                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
+                bucket?: "all" | "mutual_funds" | "funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
                 as_of?: string | null;
                 limit?: number;
                 offset?: number;
@@ -26410,7 +26415,7 @@ export interface operations {
         parameters: {
             query?: {
                 pan_id?: string | null;
-                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
+                bucket?: "all" | "mutual_funds" | "funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
                 as_of?: string | null;
             };
             header?: never;
@@ -26473,7 +26478,7 @@ export interface operations {
             query?: {
                 pan_id?: string | null;
                 instrument_id?: number | null;
-                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
+                bucket?: "all" | "mutual_funds" | "funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
                 as_of?: string | null;
                 limit?: number;
                 offset?: number;
@@ -26603,7 +26608,7 @@ export interface operations {
         parameters: {
             query?: {
                 pan_id?: string | null;
-                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
+                bucket?: "all" | "mutual_funds" | "funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
             };
             header?: never;
             path?: never;
@@ -26788,7 +26793,7 @@ export interface operations {
             query?: {
                 pan_id?: string | null;
                 fy?: string | null;
-                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
+                bucket?: "all" | "mutual_funds" | "funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
                 limit?: number;
             };
             header?: never;
@@ -26850,7 +26855,7 @@ export interface operations {
         parameters: {
             query?: {
                 pan_id?: string | null;
-                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
+                bucket?: "all" | "mutual_funds" | "funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
                 as_of?: string | null;
                 top_n?: number;
                 min_overlap_pct?: number;

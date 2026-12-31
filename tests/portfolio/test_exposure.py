@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from chavanni.core.analytics.exposure import Money, asset_held, investment_type, parts_of
+from chavanni.core.analytics.exposure import Money, asset_held, held_as, investment_type, parts_of
 from chavanni.core.analytics.holdings_split import fit_to_paisa
 from chavanni.core.broker_deposits import save_broker_deposits
 from chavanni.core.clock import today_ist
@@ -18,7 +18,7 @@ from tests.portfolio.test_summary_and_attention import _bank
 from tests.portfolio.test_us_wallet import UsWorld, transfer
 
 D = Decimal
-FILTERS = "all,mutual_funds,india_stocks,us_stocks,nps,epf,ppf,fixed,metals,gold,silver"
+FILTERS = "all,funds,india_stocks,us_stocks,nps,epf,ppf,fixed,metals,gold,silver"
 EQUITY = "Equity Scheme"
 FOF_DOMESTIC = "Fund of Funds Scheme (Domestic)"
 
@@ -93,23 +93,52 @@ def test_gold_held_three_ways_is_one_asset_with_three_parts(world: UsWorld) -> N
     got, held, assets = _rows(client)
     _adds_up(got, "1000.00")
     assert set(assets) == {"Gold"} and assets["Gold"]["pct"] == "100.0"
-    assert {k: r["market_value"] for k, r in held.items()} == {
-        "Indian stocks & ETFs": "500.00", "Mutual funds": "300.00", "Physical gold & silver": "200.00",
-    }
+    assert {k: r["market_value"] for k, r in held.items()} == {"Gold & silver": "1000.00"}
     detail = client.get("/api/summary-v2", params={"filters": FILTERS}).json()
     gold = detail["assets"]["Gold"]
     assert gold["filter"] == "gold"
     assert [(p["label"], p["market_value"], p["share_pct"]) for p in gold["parts"]] == [
-        ("Indian stocks & ETFs", "500.00", "50.0"),
-        ("Mutual funds", "300.00", "30.0"),
+        ("Gold ETFs", "500.00", "50.0"),
+        ("Gold funds", "300.00", "30.0"),
         ("Physical gold & silver", "200.00", "20.0"),
     ]
     assert [h["label"] for p in gold["parts"] for h in p["holdings"]] == [
         "Sample Gold ETF", "Sample Gold ETF Fund of Fund", "Gold coins 10 grams",
     ]
-    funds = detail["investment_types"]["Mutual funds"]
-    assert [(p["label"], p["share_pct"], p["holdings"]) for p in funds["parts"]] == [("Gold", "100.0", [])]
-    assert [(p["label"], p["market_value"]) for p in funds["split"]["parts"]] == [("A", "300.00")]
+    metals = detail["investment_types"]["Gold & silver"]
+    assert [(p["label"], p["share_pct"], p["holdings"]) for p in metals["parts"]] == [("Gold", "100.0", [])]
+    assert [(p["label"], p["market_value"]) for p in metals["split"]["parts"]] == [("A", "500.00"), ("B", "500.00")]
+
+
+def test_a_name_has_the_same_figures_on_every_screen(world: UsWorld) -> None:
+    """Summary's types, the groups under All in Holdings, each type's own page, and Realized."""
+    _gold(world)
+    _add(world, "mutual_fund", "Sample Flexi Cap Fund", heading=(EQUITY, "Flexi Cap Fund"), value="90")
+    _add(world, "equity", "Alpha Ltd", isin="INE000A01011", value="50")
+    for kind, name, price in (("etf", "Sample Silver ETF", "95"), ("mutual_fund", "Sample Silver Fund", "60"),
+                              ("etf", "Sample Bank ETF", "70"), ("mutual_fund", "Sample Mid Cap Fund", "99")):
+        sold = _add(world, kind, name)
+        world.sell(world.acc_a, sold, "2025-06-02", "1", price)
+    client = world.client()
+    _got, held, _assets = _rows(client)
+
+    def get(path: str, bucket: str) -> dict:
+        return client.get(path, params={"bucket": bucket}).json()
+
+    realized = {c["key"]: c["row"]["lifetime"] for c in get("/api/realized-profit", "all")["classes"]}
+    groups = {g["id"]: g for g in get("/api/holdings-v2", "all")["groups"]}
+    pages = {"mutual_funds": "funds", "india_stocks": "india_stocks", "metals": "metals"}
+    assert set(groups) == set(pages) == set(realized)
+    for key, page in pages.items():
+        own = get("/api/overview", page)
+        row = held[groups[key]["label"]]
+        assert row["market_value"] == own["net_worth"]
+        assert row["unrealized_gain"] == own["total_gain"]
+        assert groups[key]["xirr"]["pct"] == own["xirr_pct"] is not None
+        assert get("/api/realized-profit", page)["total"]["row"]["lifetime"] == realized[key]
+        assert {r["label"] for r in own["investment_rows"]} == {groups[key]["label"]}
+        holdings = {r["instrument_id"] for r in groups[key]["rows"]}
+        assert {h["instrument_id"] for h in get("/api/holdings", page)} == holdings
 
 
 def test_one_person_and_a_filter_add_up_too(world: UsWorld) -> None:
@@ -119,16 +148,17 @@ def test_one_person_and_a_filter_add_up_too(world: UsWorld) -> None:
     a = world.pan_id("QQQQQ1111Q")
     got, held, assets = _rows(client, pan_id=a)
     _adds_up(got, "550.00")
-    assert set(held) == {"Mutual funds", "Physical gold & silver", "Indian stocks & ETFs"}
+    assert set(held) == {"Gold & silver", "Indian stocks & ETFs"}
     assert assets["Gold"]["market_value"] == "500.00"
     own = client.get("/api/summary-v2", params={"pan_id": a}).json()
-    split = own["investment_types"]["Mutual funds"]["split"]
-    assert (split["by"], [p["label"] for p in split["parts"]]) == ("holding", ["Sample Gold ETF Fund of Fund"])
+    split = own["investment_types"]["Gold & silver"]["split"]
+    assert (split["by"], [p["label"] for p in split["parts"]]) == (
+        "holding", ["Sample Gold ETF Fund of Fund", "Gold coins 10 grams"],
+    )
 
-    got, held, assets = _rows(client, bucket="india_stocks")
-    _adds_up(got, "550.00")
-    assert set(held) == {"Indian stocks & ETFs"}
-    assert {k: r["market_value"] for k, r in assets.items()} == {"Gold": "500.00", "Indian equity": "50.00"}
+    got, held, assets = _rows(client, bucket="metals")
+    _adds_up(got, "1000.00")
+    assert (set(held), set(assets)) == ({"Gold & silver"}, {"Gold"})
 
 
 @pytest.mark.parametrize(
@@ -179,8 +209,9 @@ def test_what_a_holding_is(
         ("ppf", "Sample PPF", None, "PPF", "Retirement"),
         ("nps", "Sample NPS Scheme C Tier I", None, "NPS", "Retirement"),
         ("fixed_deposit", "Sample SCSS deposit", None, "Fixed & recurring deposits", "Debt"),
-        ("sgb", "Sovereign Gold Bond", None, "Gold bonds (SGB)", "Gold"),
-        ("custom", "Silver coins 1 kg", None, "Physical gold & silver", "Silver"),
+        ("sgb", "Sovereign Gold Bond", None, "Gold & silver", "Gold"),
+        ("custom", "Silver coins 1 kg", None, "Gold & silver", "Silver"),
+        ("etf", "Sample Silver ETF", None, "Gold & silver", "Silver"),
         ("custom", "Sample painting", None, "Other", "Other assets"),
         ("custom", "Cash at home", None, "Cash in hand", "Liquid"),
     ],
@@ -191,6 +222,21 @@ def test_how_a_holding_is_held(
     saved = _add(world, kind, name, metadata=metadata)
     ledger = world.ledger()
     assert (investment_type(ledger, saved), asset_held(ledger, saved).label) == (held, asset)
+
+
+@pytest.mark.parametrize(
+    ("kind", "name", "form"),
+    [
+        ("sgb", "Sovereign Gold Bond", "Gold bonds (SGB)"),
+        ("custom", "Silver coins 1 kg", "Physical gold & silver"),
+        ("etf", "Sample Silver ETF", "Silver ETFs"),
+        ("mutual_fund", "Sample Gold and Silver Passive FoF", "Gold & silver funds"),
+        ("mutual_fund", "Sample Flexi Cap Fund", "Mutual funds"),
+    ],
+)
+def test_the_form_a_metal_is_held_in(world: UsWorld, kind: str, name: str, form: str) -> None:
+    saved = _add(world, kind, name)
+    assert held_as(world.ledger(), saved) == form
 
 
 def test_us_shares_and_rsus(world: UsWorld) -> None:
@@ -260,7 +306,7 @@ def test_cash_adds_bank_wallet_and_liquid_funds(world: UsWorld) -> None:
     ages = client.get("/api/data-age").json()
     assert "Bank accounts" in ages["investment_types"] and "Liquid" in ages["assets"]
     # Bank money has no filter, so a filtered view leaves it out of both sections.
-    got, held, _assets = _rows(client, bucket="mutual_funds")
+    got, held, _assets = _rows(client, bucket="funds")
     _adds_up(got, "500.00")
     assert set(held) == {"Mutual funds"}
 

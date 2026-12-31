@@ -16,6 +16,7 @@ from chavanni.core.analytics.exposure import (
     US_WALLET,
     Money,
     asset_held,
+    held_as,
     investment_type,
     no_value_reason,
     parts_of,
@@ -224,9 +225,9 @@ def get_summary_v2(
     held_parts = _held_parts(ledger_cache, whole, pan, bucket)
     qualities = {row.label: row.quality for row in whole.investment_rows}
 
-    def held_as(row: AllocationRowDto) -> tuple[list[ExposurePartDto], ExposureGroupDto | None]:
+    def parts_of_asset(row: AllocationRowDto) -> tuple[list[ExposurePartDto], ExposureGroupDto | None]:
         """An asset by investment type."""
-        parts = _parts(row, [(h.investment, h) for h in held_parts if h.asset == row.label])
+        parts = _parts(row, [(h.form, h) for h in held_parts if h.asset == row.label])
         for part in parts:
             if all(h.asset == row.label for h in held_parts if h.investment == part.label):
                 part.quality = qualities.get(part.label)
@@ -276,7 +277,7 @@ def get_summary_v2(
                 group=group,
             )
             for row in whole.asset_rows
-            for parts, group in (held_as(row),)
+            for parts, group in (parts_of_asset(row),)
         },
     )
 
@@ -286,6 +287,8 @@ class _Held:
     """One holding or bank account, with the type and the asset it counts under."""
 
     investment: str
+    # The investment type, but for a metal how it is held.
+    form: str
     asset: str
     value: Decimal | None
     native_value: Decimal | None
@@ -336,7 +339,8 @@ def _held_parts(
         )
         out.append(
             _Held(
-                investment_type(ledger, h.instrument_id), asset.label, h.market_value,
+                investment_type(ledger, h.instrument_id), held_as(ledger, h.instrument_id), asset.label,
+                h.market_value,
                 own.native_market_value if own else None, dto,
             )
         )
@@ -347,7 +351,7 @@ def _held_parts(
                 name if pan else f"{redact_text(ledger.pans[w.owner_pan].label)}, {name}",
                 f"Not counted. {redact_text(' '.join(w.problems))}",
             )
-            out.append(_Held(US_WALLET, CASH, None, None, dto))
+            out.append(_Held(US_WALLET, US_WALLET, CASH, None, None, dto))
     accounts = whole.bank.accounts if whole.bank else []
     for b, a in zip(bank_in_scope(ledger, pan=pan, bucket=bucket), accounts, strict=True):
         # One person's accounts are all theirs.
@@ -355,7 +359,7 @@ def _held_parts(
         dto = _no_value(label, "No statement yet" if a.balance is None else None).model_copy(
             update={"bank_account_id": b.account.id, "as_of": a.as_of, "old": a.old}
         )
-        out.append(_Held(BANK_ACCOUNTS, CASH, _decimal(a.balance), None, dto))
+        out.append(_Held(BANK_ACCOUNTS, BANK_ACCOUNTS, CASH, _decimal(a.balance), None, dto))
     return out
 
 

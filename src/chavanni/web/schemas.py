@@ -5551,6 +5551,10 @@ class FundContributionRowDto(BaseModel):
 class FundContributionsDto(BaseModel):
     rows: list[FundContributionRowDto]
     total: ContributionSplitDto
+    metal_total: str | None = Field(
+        description="The part of `total` in gold and silver funds, which Holdings has under Gold & silver. "
+        "Only for the bucket `all`."
+    )
 
 
 class UsDepositRowDto(BaseModel):

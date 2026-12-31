@@ -586,26 +586,30 @@ class Instrument:
     def matches_bucket(self, bucket: str | None) -> bool:
         """Match one of the app's asset filters, or a broader bucket.
 
-        `india_stocks` and `us_stocks` are rupee and foreign shares, each with its ETFs. `etfs` is
-        the ETFs of both. Older links and API clients still send `stocks` (shares in any currency)
-        and `equity` (shares and ETFs in any currency).
+        `india_stocks` and `us_stocks` are rupee and foreign shares, each with its ETFs. `funds` is
+        Indian funds. Rupee gold and silver funds and ETFs are in neither, only under `metals`, so that
+        these are the groups of `holdings_split.GROUP_LABELS`. `mutual_funds` has every fund, as the
+        original screens need: they have no filter for metals. `etfs` is every ETF. Older links and API
+        clients still send `stocks` (shares in any currency) and `equity` (shares and ETFs in any currency).
 
         `metals` is every gold and silver holding. `epf`, `ppf`, `property`, `esops` and `pms` are those,
         `cash` is cash at US brokers and in hand (bank balances, which are no holding, count under it
         too), and `fixed` what is left of the older `fixed_gold`. `rsus` is every share with an RSU vest,
-        bought shares of the same company included. A metal fund or ETF, and a share under `rsus`, is
-        also under its own kind, so the filters can overlap.
+        bought shares of the same company included. A share under `rsus`, and a metal ETF in dollars, is
+        also under its own kind, so those filters can overlap.
         """
         if not bucket or bucket == "all":
             return True
         ek = self._bucket_kind
         if bucket == "mutual_funds":
             return ek == "mutual_fund"
+        if bucket == "funds":
+            return ek == "mutual_fund" and self.metal is None
         rupee = normalize_currency(self.currency) == "INR"
         if bucket == "us_stocks":
             return ek in ("equity", "etf") and not rupee
         if bucket == "india_stocks":
-            return ek in ("equity", "etf") and rupee
+            return ek in ("equity", "etf") and rupee and self.metal is None
         if bucket == "etfs":
             return self.is_etf
         if bucket == "stocks":

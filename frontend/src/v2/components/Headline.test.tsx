@@ -16,7 +16,7 @@ const split = {
 const MONEY: Contributions = {
   range: YEAR,
   total: { split, sip_pct: "75.0", lump_sum_pct: "25.0", us_purchases_without_deposits: ["Ravi"] },
-  mutual_funds: { rows: [], total: split },
+  mutual_funds: { rows: [], total: split, metal_total: null },
   us_deposits: null,
   us_deposits_errors: [],
 };

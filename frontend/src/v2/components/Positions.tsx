@@ -14,7 +14,7 @@ import { latestRate, rateText } from "../lib/rateText";
 import { formatDayMonth } from "../../lib/istDate";
 import { takesTyping } from "../../lib/keyboard";
 import { eventTypeLabel, instrumentKindLabel } from "../../lib/labels";
-import { bucketLabel } from "../lib/buckets";
+import { bucketLabel, FUNDS_BUCKET } from "../lib/buckets";
 import { accountNameWithOwner } from "../../lib/pan";
 import { unmatchedSectionTitle } from "../../lib/unmatched";
 import { COLUMN_NAMES, columnsOf, sortValue, type ColumnId } from "./holdingColumns";
@@ -207,7 +207,7 @@ export const Positions: React.FC<{
     return held.length > 1 ? held : [];
   }, [funds, split.data]);
   // The mutual funds tab filters by its columns, and has every fund, also one not grouped yet.
-  const onlyFunds = bucket === FUNDS_GROUP;
+  const onlyFunds = bucket === FUNDS_BUCKET;
   const [fundsBy, setFundsBy] = useRemembered<FundsBy>("funds_by", ["type", "house"], "type");
   const byColumn = useMemo(
     () => (onlyFunds ? fundChoice(allGroups.flatMap((g) => g.rows), fundsBy, fundType) : null),

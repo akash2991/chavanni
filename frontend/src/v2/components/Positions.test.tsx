@@ -351,7 +351,7 @@ describe("Positions", () => {
       row(11, [], { fund_type: "index" }), row(12, [], { fund_type: "index" }), row(13, [], { fund_type: "gold_silver" }),
     ];
     const funds = { ...GROUPS[1], rows: fundRows };
-    const options = { holdings: [INDEX, INDEX_TWO, GOLD], groups: [funds], types, bucket: "mutual_funds" };
+    const options = { holdings: [INDEX, INDEX_TWO, GOLD], groups: [funds], types, bucket: "funds" };
     const band = () => screen.getByRole("region", { name: "Mutual funds by type or fund house" });
     const columns = () => within(band()).getAllByRole("button").filter((b) => b.classList.contains("v2-column"));
     const column = (name: RegExp) => columns().find((b) => name.test(b.textContent!))!;

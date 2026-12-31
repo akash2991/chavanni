@@ -276,6 +276,7 @@ def _s(v: Decimal | None, places: int = 2) -> str | None:
 def bucket_label(bucket: str) -> str:
     return {
         "mutual_funds": "Mutual Funds",
+        "funds": "Mutual Funds",
         "us_stocks": "US Stocks",
         "india_stocks": "India Stocks",
         "stocks": "Stocks",
