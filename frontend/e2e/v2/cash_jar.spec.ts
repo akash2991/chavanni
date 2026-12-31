@@ -48,11 +48,11 @@ test("the jar fits in light and dark, on a phone and a wide screen", async ({ pa
       await page.setViewportSize({ width, height: 900 });
       const list = page.getByRole("region", { name: "Every entry" });
       await expect(list).toBeVisible();
-      await list.getByRole("button", { name: /Silver coins/ }).click();
+      await list.getByRole("button", { name: /^Cash out: Silver coins/ }).click();
       await expect(list).toContainText("Bought at the market.");
       await addOverflowFailures(page, `${look} ${mode} at ${width}`, failures);
       await addAxeFailures(page, `${look} ${mode} at ${width}`, failures);
-      await list.getByRole("button", { name: /Silver coins/ }).click();
+      await list.getByRole("button", { name: /^Cash out: Silver coins/ }).click();
     }
   }
   expect(failures).toEqual([]);

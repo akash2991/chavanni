@@ -3,7 +3,7 @@
 import type { Page } from "@playwright/test";
 import { expect, signInWithCreateSession, test } from "./fixtures";
 import { expectPrivacyHidesAmounts } from "./privacyChecks";
-import { addAxeFailures, addOverflowFailures, choiceIn, choices, choose, expectChosen } from "./uiChecks";
+import { addAxeFailures, addOverflowFailures, choiceIn, choices, choose, expectChosen, stylesSettled } from "./uiChecks";
 
 test.beforeEach(async ({ appServer, context, page }) => {
   await signInWithCreateSession(appServer, context);
@@ -19,6 +19,7 @@ const nav = (page: Page, name: string) =>
 const loaded = async (page: Page) => {
   await expect(totals(page).getByText("Loading")).toHaveCount(0);
   await expect(page.locator("[aria-busy=true]")).toHaveCount(0);
+  await stylesSettled(page);
 };
 
 test("a type chosen on Summary opens its page, and Summary is always about everything", async ({ appServer, page }) => {
@@ -67,13 +68,17 @@ test("the header has the same place, height and figures on every tab", async ({ 
   const failures: string[] = [];
   for (const width of [390, 1500]) {
     await page.setViewportSize({ width, height: 900 });
-    let place: unknown = null;
+    let figuresPlace: unknown = null;
     for (const type of ["funds", "india_stocks"]) {
       await page.goto(`${appServer.url}/#holdings?bucket=${type}`);
       await expect(title(page, type === "funds" ? "Mutual funds" : "India stocks")).toBeVisible();
       await loaded(page);
       const figures = await totals(page).innerText();
-      place ??= await totals(page).boundingBox();
+      // A type with gold and silver has one more line under its figures, which are in the same place for every type.
+      const place = await totals(page).boundingBox();
+      const figuresBox = () => totals(page).locator("dl").boundingBox();
+      figuresPlace ??= await figuresBox();
+      expect(await figuresBox(), `${type} at ${width}`).toEqual(figuresPlace);
       for (const name of [/^Performance/, /^Open lots/, /^Ledger events/, /^Holdings/]) {
         await tab(page, name).click();
         await expect(tab(page, name)).toHaveAttribute("aria-selected", "true");

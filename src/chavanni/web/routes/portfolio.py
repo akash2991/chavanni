@@ -718,7 +718,9 @@ def get_holdings_summary(
             ledger, native_ledger, rows, pan=pan, bucket=bucket,
             native_replay=ledger_cache.replay(native_ledger) if native_ledger is not None else None,
         )
-        elsewhere = under_metals(ledger, _scope_holdings(ledger_cache, ledger, pan, "metals"), bucket)
+        elsewhere = under_metals(
+            ledger, lambda: _scope_holdings(ledger_cache, ledger, pan, "metals"), bucket
+        )
         return HoldingsSummaryResponse(
             totals=holdings_totals_dto(rows, native),
             under_metals=holdings_totals_dto(elsewhere, {}) if elsewhere else None,

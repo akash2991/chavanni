@@ -3,8 +3,11 @@ import { addAxeFailures as upstreamAxeFailures } from "../uiChecks";
 
 export * from "../uiChecks";
 
-/** Waits until colours stop changing, for example after a switch to dark: axe would measure one mid-fade. */
-async function coloursSettled(page: Page): Promise<void> {
+/**
+ * Waits until styles stop changing: axe would measure a colour mid-fade, and a size read at once is
+ * still the old one, as reduced motion gives every change a transition of a hundredth of a millisecond.
+ */
+export async function stylesSettled(page: Page): Promise<void> {
   await page.evaluate(async () => {
     const frame = () => new Promise((done) => requestAnimationFrame(done));
     // A fade starts in the frame after the change.
@@ -18,7 +21,7 @@ async function coloursSettled(page: Page): Promise<void> {
 }
 
 export async function addAxeFailures(...args: Parameters<typeof upstreamAxeFailures>): Promise<void> {
-  await coloursSettled(args[0]);
+  await stylesSettled(args[0]);
   await upstreamAxeFailures(...args);
 }
 
