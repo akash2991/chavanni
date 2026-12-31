@@ -6953,6 +6953,28 @@ export interface components {
         };
         /** ClosedInvestmentDto */
         ClosedInvestmentDto: {
+            /**
+             * Profit Pct
+             * @description Of what was put in.
+             */
+            profit_pct: string | null;
+            /**
+             * Held Days
+             * @description Days it was held, or any of them was. None when a date or amount isn't known.
+             */
+            held_days: number | null;
+            /**
+             * Xirr Pct
+             * @description One XIRR over every payment in and out of them together.
+             */
+            xirr_pct: string | null;
+            /** Xirr Annualised */
+            xirr_annualised: boolean;
+            /**
+             * No Growth
+             * @description Held for a year or more, and made less than 1% a year or lost.
+             */
+            no_growth: boolean;
             /** Instrument Id */
             instrument_id: number;
             /** Name */
@@ -6977,19 +6999,15 @@ export interface components {
             /** Profit */
             profit: string | null;
             /**
-             * Profit Pct
-             * @description Of what was put in.
-             */
-            profit_pct: string | null;
-            /** Xirr Pct */
-            xirr_pct: string | null;
-            /** Xirr Annualised */
-            xirr_annualised: boolean;
-            /**
              * Reason
              * @description Why the amounts aren't known.
              */
             reason: string | null;
+            /**
+             * Undated Reason
+             * @description Why the time and the rate aren't known.
+             */
+            undated_reason: string | null;
             /**
              * Before Charges
              * @description A trade of it has no charges on record, so the profit is before them.
@@ -7000,6 +7018,16 @@ export interface components {
         ClosedInvestmentsResponse: {
             /** Groups */
             groups: components["schemas"]["ClosedTotalDto"][];
+            /**
+             * Profit Groups
+             * @description Only those that made or kept their money.
+             */
+            profit_groups: components["schemas"]["ClosedTotalDto"][];
+            /**
+             * Loss Groups
+             * @description Only those that lost some.
+             */
+            loss_groups: components["schemas"]["ClosedTotalDto"][];
             total: components["schemas"]["ClosedTotalDto"];
             /**
              * Rows
@@ -7009,9 +7037,31 @@ export interface components {
         };
         /**
          * ClosedTotalDto
-         * @description The investments with a known profit; `unknown_count` are left out.
+         * @description The investments with a known profit; `unknown_count` are left out. The time and rate need them all.
          */
         ClosedTotalDto: {
+            /**
+             * Profit Pct
+             * @description Of what was put in.
+             */
+            profit_pct: string | null;
+            /**
+             * Held Days
+             * @description Days it was held, or any of them was. None when a date or amount isn't known.
+             */
+            held_days: number | null;
+            /**
+             * Xirr Pct
+             * @description One XIRR over every payment in and out of them together.
+             */
+            xirr_pct: string | null;
+            /** Xirr Annualised */
+            xirr_annualised: boolean;
+            /**
+             * No Growth
+             * @description Held for a year or more, and made less than 1% a year or lost.
+             */
+            no_growth: boolean;
             /** Id */
             id: string;
             /** Label */
@@ -7031,6 +7081,11 @@ export interface components {
              * @description Of those with a known profit.
              */
             before_charges_count: number;
+            /**
+             * Undated
+             * @description The names of those for which no time and rate can be given.
+             */
+            undated: string[];
         };
         /** ColumnMappingAmountBasisQuestionDto */
         ColumnMappingAmountBasisQuestionDto: {

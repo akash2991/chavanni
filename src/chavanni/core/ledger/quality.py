@@ -366,10 +366,15 @@ TWR_LEFT_OUT_REASONS = frozenset(
     }
 )
 
+def left_out_labels(reasons: Collection[str]) -> str | None:
+    """Why an instrument's return is left out, in words, or None when it is not."""
+    return "; ".join(RETURN_LEFT_OUT_LABELS[code] for code in RETURN_LEFT_OUT_LABELS if code in reasons) or None
+
+
 def left_out_note(reasons: Collection[str]) -> str | None:
     """The sentence shown when an instrument's return is left out, or None when it is not."""
-    labels = [RETURN_LEFT_OUT_LABELS[code] for code in RETURN_LEFT_OUT_LABELS if code in reasons]
-    return f"Left out of returns: {'; '.join(labels)}." if labels else None
+    labels = left_out_labels(reasons)
+    return f"Left out of returns: {labels}." if labels else None
 
 
 _OPENING_MARKERS = ("demat_opening_balance", "opening_balance_only", "summary_cas")

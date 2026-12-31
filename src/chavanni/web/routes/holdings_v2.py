@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
-from chavanni.core.analytics.closed import closed_investments
+from chavanni.core.analytics.closed import (
+    ClosedInvestment,
+    ClosedTotal,
+    closed_investments,
+    closed_total,
+)
 from chavanni.core.analytics.fund_types import FUND_TYPES, fund_type
 from chavanni.core.analytics.holdings_split import (
     GROUP_LABELS,
@@ -261,7 +268,19 @@ def get_holdings_v2(
     return ledger_cache.derived(ledger, ("holdings-v2", pan, bucket), build)
 
 
-class ClosedInvestmentDto(BaseModel):
+class ClosedReturnDto(BaseModel):
+    """What the money did in the time it was in, of one closed investment or of several together."""
+
+    profit_pct: str | None = Field(description="Of what was put in.")
+    held_days: int | None = Field(
+        description="Days it was held, or any of them was. None when a date or amount isn't known."
+    )
+    xirr_pct: str | None = Field(description="One XIRR over every payment in and out of them together.")
+    xirr_annualised: bool
+    no_growth: bool = Field(description="Held for a year or more, and made less than 1% a year or lost.")
+
+
+class ClosedInvestmentDto(ClosedReturnDto):
     instrument_id: int
     name: str
     group: str
@@ -272,17 +291,15 @@ class ClosedInvestmentDto(BaseModel):
     put_in: str | None
     came_back: str | None = Field(description="Sales, withdrawals, dividends and interest.")
     profit: str | None
-    profit_pct: str | None = Field(description="Of what was put in.")
-    xirr_pct: str | None
-    xirr_annualised: bool
     reason: str | None = Field(description="Why the amounts aren't known.")
+    undated_reason: str | None = Field(description="Why the time and the rate aren't known.")
     before_charges: bool = Field(
         description="A trade of it has no charges on record, so the profit is before them."
     )
 
 
-class ClosedTotalDto(BaseModel):
-    """The investments with a known profit; `unknown_count` are left out."""
+class ClosedTotalDto(ClosedReturnDto):
+    """The investments with a known profit; `unknown_count` are left out. The time and rate need them all."""
 
     id: str
     label: str
@@ -292,12 +309,50 @@ class ClosedTotalDto(BaseModel):
     count: int
     unknown_count: int
     before_charges_count: int = Field(description="Of those with a known profit.")
+    undated: list[str] = Field(description="The names of those for which no time and rate can be given.")
 
 
 class ClosedInvestmentsResponse(BaseModel):
     groups: list[ClosedTotalDto]
+    profit_groups: list[ClosedTotalDto] = Field(description="Only those that made or kept their money.")
+    loss_groups: list[ClosedTotalDto] = Field(description="Only those that lost some.")
     total: ClosedTotalDto
     rows: list[ClosedInvestmentDto] = Field(description="The last closed first.")
+
+
+def _closed_return(of: ClosedTotal) -> dict[str, Any]:
+    known = of.count > of.unknown_count
+    return {
+        "profit_pct": _s(of.profit / of.put_in * 100, 1) if known and of.put_in else None,
+        "held_days": of.held_days,
+        "xirr_pct": _s(of.xirr.rate_pct, 1) if of.xirr else None,
+        "xirr_annualised": of.xirr is not None and of.xirr.annualised,
+        "no_growth": of.no_growth,
+    }
+
+
+def _closed_total_dto(key: str, label: str, closed: list[ClosedInvestment]) -> ClosedTotalDto:
+    of = closed_total(closed)
+    return ClosedTotalDto(
+        id=key,
+        label=label,
+        put_in=f"{to_paisa(of.put_in):.2f}",
+        came_back=f"{to_paisa(of.came_back):.2f}",
+        profit=f"{to_paisa(of.profit):.2f}",
+        count=of.count,
+        unknown_count=of.unknown_count,
+        before_charges_count=of.before_charges_count,
+        undated=[redact_text(c.instrument.name) for c in of.undated],
+        **_closed_return(of),
+    )
+
+
+def _closed_groups(closed: list[ClosedInvestment]) -> list[ClosedTotalDto]:
+    return [
+        _closed_total_dto(group, label, own)
+        for group, label in GROUP_LABELS.items()
+        if (own := [c for c in closed if c.group == group])
+    ]
 
 
 @router.get("/api/closed-investments", response_model=ClosedInvestmentsResponse)
@@ -315,28 +370,11 @@ def get_closed_investments(
 
     def build() -> ClosedInvestmentsResponse:
         found = closed_investments(ledger, ledger_cache.replay(ledger), pan=pan, bucket=bucket)
-
-        def total(key: str, label: str) -> ClosedTotalDto:
-            own = [c for c in found if key in ("total", c.group)]
-            known = [c for c in own if c.profit is not None]
-            return ClosedTotalDto(
-                id=key,
-                label=label,
-                put_in=f"{to_paisa(sum((c.put_in or ZERO for c in known), ZERO)):.2f}",
-                came_back=f"{to_paisa(sum((c.came_back or ZERO for c in known), ZERO)):.2f}",
-                profit=f"{to_paisa(sum((c.profit or ZERO for c in known), ZERO)):.2f}",
-                count=len(own),
-                unknown_count=len(own) - len(known),
-                before_charges_count=sum(1 for c in known if c.before_charges),
-            )
-
         return ClosedInvestmentsResponse(
-            groups=[
-                total(group, label)
-                for group, label in GROUP_LABELS.items()
-                if any(c.group == group for c in found)
-            ],
-            total=total("total", "Total"),
+            groups=_closed_groups(found),
+            profit_groups=_closed_groups([c for c in found if c.profit is not None and c.profit >= ZERO]),
+            loss_groups=_closed_groups([c for c in found if c.profit is not None and c.profit < ZERO]),
+            total=_closed_total_dto("total", "Total", found),
             rows=[
                 ClosedInvestmentDto(
                     instrument_id=c.instrument.id,
@@ -349,11 +387,10 @@ def get_closed_investments(
                     put_in=_s(c.put_in),
                     came_back=_s(c.came_back),
                     profit=_s(c.profit),
-                    profit_pct=_s(c.profit / c.put_in * 100, 1) if c.profit is not None and c.put_in else None,
-                    xirr_pct=_s(c.xirr.rate_pct, 1) if c.xirr else None,
-                    xirr_annualised=c.xirr is not None and c.xirr.annualised,
                     reason=c.reason,
+                    undated_reason=c.undated_reason,
                     before_charges=c.before_charges,
+                    **_closed_return(closed_total([c])),
                 )
                 for c in found
             ],
