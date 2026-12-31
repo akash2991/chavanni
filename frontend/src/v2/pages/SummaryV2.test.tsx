@@ -36,7 +36,7 @@ const DATA = {
     { label: "Made-up Metals", market_value: "300000.00", pct: "75.0", unrealized_gain: null, quality: EXACT },
     { label: "Cash", market_value: "100000.00", pct: "25.0", unrealized_gain: null, quality: EXACT },
   ],
-  freshness_chips: [], risk_notes: [], recent_events: [], top_holdings: [], top_gainers: [], top_losers: [],
+  freshness_chips: [], risk_notes: [], recent_events: [], top_holdings: [], top_gainers: [], top_losers: [], market_cap_eligible_count: 1, market_cap_unpriced_count: 0,
 } as unknown as Overview;
 
 const person = (label: string, net_worth: string | null, share_pct: string | null) => ({
@@ -386,14 +386,27 @@ describe("SummaryV2", () => {
     await screen.findByRole("button", { name: "Made-up Metals: show what it is made of" });
     expect(more().getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(more());
-    await screen.findByText("Up the most");
+    await screen.findByText("Company size");
     unmount();
     render(<SummaryV2 {...props()} />);
     expect(more().getAttribute("aria-expanded")).toBe("true");
-    await screen.findByText("Up the most");
+    await screen.findByText("Company size");
     // Holdings has the wallet's breakup, and Attention the notes.
     expect(fetched.some((url) => url.startsWith("/api/us-wallet"))).toBe(false);
     expect(screen.queryByText("Worth knowing")).toBeNull();
+  });
+
+  it("leaves out what can't apply to the type", async () => {
+    const up = { instrument_id: 5, name: "Sample FD", market_value: "110.00", weight_pct: "100.0", unrealized_gain: "10.00", unrealized_gain_pct: "10.0" };
+    const data = { ...DATA, market_cap_eligible_count: 0, top_gainers: [up], top_losers: [] } as unknown as SummaryV2Props["data"];
+    const { unmount } = render(<SummaryV2 {...props({ data, bucket: "metals" })} />);
+    fireEvent.click(more());
+    await screen.findByText("Up the most");
+    expect(screen.queryByText("Down the most")).toBeNull();
+    unmount();
+    render(<SummaryV2 {...props({ data, bucket: "fixed" })} />);
+    await screen.findByRole("heading", { name: /Realized/ });
+    for (const title of ["Up the most", "Down the most", "Company size", "Top sectors"]) expect(screen.queryByText(title)).toBeNull();
   });
 
   it("offers the first steps when there is nothing yet, and asks for no figures", async () => {
