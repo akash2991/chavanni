@@ -453,7 +453,9 @@ def write_signin_handoff_file(path: Path, url: str, code: str) -> Path:
     return path
 
 
-def _launch_browser_cmd(cmd: list[str], *, wait_timeout: float = 0.5) -> bool:
+def _launch_browser_cmd(
+    cmd: list[str], *, wait_timeout: float = 0.5, ok_codes: tuple[int, ...] = (0,)
+) -> bool:
     proc = subprocess.Popen(
         cmd,
         stdout=subprocess.DEVNULL,
@@ -463,7 +465,7 @@ def _launch_browser_cmd(cmd: list[str], *, wait_timeout: float = 0.5) -> bool:
         rc = proc.wait(timeout=wait_timeout)
     except subprocess.TimeoutExpired:
         return True
-    return rc == 0
+    return rc in ok_codes
 
 
 # A desktop file name such as `google-chrome.desktop`. No slash, and it can't start with `-`,
@@ -629,7 +631,8 @@ def _open_in_wsl_windows_browser(path_or_url: Path | str) -> bool:
         if not target:
             return False
     try:
-        return _launch_browser_cmd(["explorer.exe", target])
+        # From WSL, explorer.exe exits with 1 even when it opens the target (microsoft/WSL#6565).
+        return _launch_browser_cmd(["explorer.exe", target], ok_codes=(0, 1))
     except OSError as exc:
         log.debug("Could not launch the Windows browser: %s", exc)
         return False

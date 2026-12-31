@@ -17,6 +17,7 @@ from chavanni.cli import start as start_cli
 
 FILE_URI = "file:///tmp/Chavanni-sign-in-0123456789abcdef01234567.html"
 HTTP_URI = "http://chavanni.localhost:8765/"
+REAL_LAUNCH = start_cli._launch_browser_cmd
 
 
 class FakeDesktop:
@@ -336,6 +337,27 @@ def test_wsl_uses_wslpath_and_explorer_when_wslview_is_missing(
     assert start_cli.open_in_browser(handoff) is True
 
     assert desktop.launched == [["explorer.exe", windows_path]]
+
+
+@pytest.mark.parametrize(("exit_code", "opened"), [(0, True), (1, True), (2, False)])
+def test_wsl_explorer_exit_code_1_counts_as_opened(
+    desktop: FakeDesktop, monkeypatch: pytest.MonkeyPatch, exit_code: int, opened: bool
+) -> None:
+    monkeypatch.setattr(start_cli, "_is_wsl", lambda: True)
+    monkeypatch.setattr(start_cli, "_launch_browser_cmd", REAL_LAUNCH)
+    desktop.missing.add("wslview")
+    exit_codes = {"explorer.exe": exit_code, "xdg-open": 1}
+    launched: list[str] = []
+
+    def popen(cmd: list[str], **_kwargs: Any) -> Any:
+        launched.append(cmd[0])
+        return SimpleNamespace(wait=lambda timeout: exit_codes[cmd[0]])
+
+    monkeypatch.setattr(start_cli.subprocess, "Popen", popen)
+
+    assert start_cli.open_in_browser(HTTP_URI) is opened
+
+    assert launched == (["explorer.exe"] if opened else ["explorer.exe", "xdg-open"])
 
 
 def test_wsl_falls_back_to_xdg_open_when_windows_tools_are_missing(
