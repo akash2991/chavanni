@@ -834,9 +834,11 @@ test("switching asset filter keeps page state and handles a failed load", async 
   await mfResponse;
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(staleStatus).toHaveCount(0);
-  await expect(lotsTab).toBeVisible();
+  // Without any funds there is nothing for a tab to show; the next type is on Open lots still.
+  await expect(page.getByRole("heading", { name: "No mutual funds in this view yet" })).toBeVisible();
+  await expect(lotsTab).toHaveCount(0);
+  await page.getByRole("button", { name: "India stocks", exact: true }).click();
   await expect(lotsTab).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByText("No open lots yet")).toBeVisible();
 });
 
 test("switching asset filter clears selected ledger events", async ({ page, appServer }) => {
@@ -945,7 +947,7 @@ test("prefetches a bucket on hover and keyboard focus", async ({ page, appServer
   await expect.poll(() => requestsFor("nps"), { timeout: 5000 }).toBeGreaterThan(0);
   const beforeNpsClick = requestsFor("nps");
   await bucketGroup.getByRole("button", { name: "NPS", exact: true }).click();
-  await expect(page.getByText("No NPS yet")).toBeVisible();
+  await expect(page.getByText("No NPS holdings in this view yet")).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "Showing" })).toHaveCount(0);
   await page.waitForTimeout(200);
   expect(requestsFor("nps")).toBe(beforeNpsClick);
@@ -955,7 +957,7 @@ test("prefetches a bucket on hover and keyboard focus", async ({ page, appServer
   await expect.poll(() => requestsFor("fixed"), { timeout: 5000 }).toBeGreaterThan(0);
   const beforeFixedClick = requestsFor("fixed");
   await fixed.click();
-  await expect(page.getByText("No Fixed yet")).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^No .* in this view yet$/ })).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "Showing" })).toHaveCount(0);
   await page.waitForTimeout(200);
   expect(requestsFor("fixed")).toBe(beforeFixedClick);

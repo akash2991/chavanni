@@ -346,21 +346,20 @@ describe("Positions", () => {
     ];
     const funds = { ...GROUPS[1], rows: fundRows };
     const options = { holdings: [INDEX, INDEX_TWO, GOLD], groups: [funds], types, bucket: "mutual_funds" };
-    const band = () => screen.getByRole("region", { name: "Totals" });
+    const band = () => screen.getByRole("region", { name: "Mutual funds by type or fund house" });
     const columns = () => within(band()).getAllByRole("button").filter((b) => b.classList.contains("v2-column"));
     const column = (name: RegExp) => columns().find((b) => name.test(b.textContent!))!;
     const pressed = () => columns().filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
     const by = (name: string) => fireEvent.click(within(band()).getByRole("button", { name }));
     const listed = () => within(table("Mutual funds")).getAllByRole("row").slice(1, -1).map((r) => cells(r)[0]);
 
-    it("has one band for all funds, and a column that shows only its type and clears again", async () => {
+    it("leaves the totals to the page's header, and has a column that shows only its type and clears again", async () => {
       await show(options);
       expect(screen.queryByRole("heading", { name: "By investment type" })).toBeNull();
       expect(screen.queryByRole("group", { name: "Value" })).toBeNull();
       expect(screen.queryByRole("group", { name: "Fund type" })).toBeNull();
-      for (const text of ["All mutual funds", "Invested₹9,000", "Value₹10,000", "+₹1,000▲ +11.1%", "XIRR▲ +9.9% p.a."]) {
-        expect(band().textContent).toContain(text);
-      }
+      expect(screen.queryByRole("region", { name: "Totals" })).toBeNull();
+      for (const text of ["Invested", "Gain", "XIRR", "₹10,000"]) expect(band().textContent).not.toContain(text);
       expect(columns().map((c) => c.textContent)).toEqual(["Index 75.0% ₹7,500", "Gold & silver 25.0% ₹2,500"]);
       expect(pressed()).toEqual([]);
       fireEvent.click(column(/^Index/));
@@ -406,7 +405,7 @@ describe("Positions", () => {
       expect(band().textContent).not.toContain("XIRR");
       expect(screen.getByRole("heading", { name: "Mutual funds: Example (2)" })).toBeTruthy();
       fireEvent.click(column(/^Other/));
-      expect(band().textContent).toMatch(/Invested—Value—Gain, not sold yet—/);
+      expect(band().textContent).toMatch(/Invested—Value—Gain—/);
       fireEvent.click(column(/^Not known/));
       expect(listed()).toEqual([expect.stringContaining("Sample Unnamed Fund")]);
       cleanup();
@@ -438,7 +437,7 @@ describe("Positions", () => {
       fireEvent.click(column(/^Index/));
       expect(within(band()).getByRole("button", { name: "Explain Index: Cost missing" })).toBeTruthy();
       fireEvent.click(column(/^Gold/));
-      expect(within(band()).getByRole("button", { name: "Explain Gold & silver" })).toBeTruthy();
+      expect(within(band()).queryByRole("button", { name: /^Explain/ })).toBeNull();
     });
 
     it("hides the amounts of its columns in privacy mode, not the shares", async () => {
@@ -500,10 +499,10 @@ describe("Positions", () => {
       expect(screen.queryByRole("group", { name: "Index" })).toBeNull();
     });
 
-    it("has no columns when only one type and house are held", async () => {
+    it("has no picture when only one type and house are held", async () => {
       await show({ ...options, holdings: [INDEX], groups: [{ ...funds, rows: [fundRows[0]] }], types: [types[0]] });
-      expect(columns()).toEqual([]);
-      expect(band().textContent).toContain("Value₹6,000");
+      expect(screen.queryByRole("region", { name: "Mutual funds by type or fund house" })).toBeNull();
+      expect(listed()).toHaveLength(1);
     });
   });
 });

@@ -81,7 +81,9 @@ const DEFAULT_COPY: SectionEmptyCopy = {
 export const OverviewSectionEmpty: React.FC<{
   data: OverviewResponse;
   bucket: string;
-}> = ({ data, bucket }) => {
+  /** "h2" on a page that has its own title. */
+  heading?: "h1" | "h2";
+}> = ({ data, bucket, heading: Heading = "h1" }) => {
   const copy = SECTION_COPY[bucket] ?? DEFAULT_COPY;
 
   return (
@@ -90,9 +92,9 @@ export const OverviewSectionEmpty: React.FC<{
         <Badge tone="accent" caps>
           {data.scope_label}
         </Badge>
-        <h1 className="font-serif-display text-2xl sm:text-3xl leading-tight text-ink">
+        <Heading className="font-serif-display text-2xl sm:text-3xl leading-tight text-ink">
           {copy.title}
-        </h1>
+        </Heading>
         <p className="text-base text-ink-muted leading-relaxed">{copy.body}</p>
         {copy.note && (
           <p className="text-sm text-ink-muted leading-relaxed">{copy.note}</p>

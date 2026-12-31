@@ -14,6 +14,7 @@ import { LoadError } from "./LoadError";
 import { typedNumber, useSaving } from "./loans/saving";
 import { ShortMoney } from "./money/ShortMoney";
 import { TypeGain, TypeValue } from "./TypeAmounts";
+import { TypeFrame, Waiting } from "./TypeHeader";
 import { DataAgeProvider, UpdatedOn } from "./UpdatedOn";
 
 type Cash = components["schemas"]["CashResponse"];
@@ -250,32 +251,46 @@ interface CashViewProps {
   onNavigate: OverviewNavigate;
   /** Reloads every figure. */
   onChanged: () => Promise<void>;
+  /** Between the total and the rest. */
+  tabs?: React.ReactNode;
+  /** Another tab's content, in place of the accounts. */
+  children?: React.ReactNode;
 }
 
-const CashOf: React.FC<CashViewProps> = ({ panId, token, privacy, onNavigate, onChanged }) => {
+const CashOf: React.FC<CashViewProps> = ({ panId, token, privacy, onNavigate, onChanged, tabs, children }) => {
   const { data, failed, retry } = useLoaded<Cash>(
     `/api/cash${panId ? `?pan_id=${encodeURIComponent(panId)}` : ""}`,
     token
   );
   const [entry, setEntry] = useState<Entry | null>(null);
-  if (failed) return <LoadError title="Cash couldn't be loaded" message={failed} onRetry={retry} />;
-  if (!data)
-    return (
-      <p role="status" className="text-sm text-ink-muted">
-        Adding up cash…
-      </p>
-    );
-  const partOf = (label: string) => data.parts.find((p) => p.label === label);
+  const partOf = (label: string) => data?.parts.find((p) => p.label === label);
   return (
     <DataAgeProvider panId={panId} bucket="cash" token={token} privacy={privacy}>
-      <div className="space-y-3">
-        <Card role="group" aria-label="Total cash" className="space-y-1 p-4">
-          <p className="text-sm">Cash · {formatDayMonth(data.as_of)}</p>
-          <p className="text-2xl font-semibold tabular-nums">
-            <ShortMoney reach value={data.market_value} privacy={privacy} />
+      <div className="space-y-4">
+        <TypeFrame
+          name="Cash"
+          label="Total cash"
+          figures={[
+            {
+              name: "Value",
+              value: data ? <ShortMoney reach value={data.market_value} privacy={privacy} /> : failed ? "—" : <Waiting />,
+              note: data && (
+                <>
+                  On {formatDayMonth(data.as_of)} <QualityBadge quality={data.quality} subject="total cash" />
+                </>
+              ),
+            },
+          ]}
+        />
+        {tabs}
+        {children}
+        {!children && failed && <LoadError title="Cash couldn't be loaded" message={failed} onRetry={retry} />}
+        {!children && !data && !failed && (
+          <p role="status" className="min-h-dvh text-sm text-ink-muted">
+            Adding up cash…
           </p>
-          <QualityBadge quality={data.quality} subject="total cash" />
-        </Card>
+        )}
+        {!children && data && (
         <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-3">
           {PARTS.map(({ label, none }) => (
             <PartCard
@@ -309,12 +324,13 @@ const CashOf: React.FC<CashViewProps> = ({ panId, token, privacy, onNavigate, on
             </PartCard>
           ))}
         </div>
+        )}
       </div>
     </DataAgeProvider>
   );
 };
 
-/** Under the Cash filter, on Summary and Holdings: what is in banks, at US brokers and in hand. */
+/** The page of Cash: what is in banks, at US brokers and in hand. */
 // Another person starts afresh, so that an amount being entered isn't saved for the last one.
 const CashView: React.FC<CashViewProps> = (props) => <CashOf key={props.panId} {...props} />;
 

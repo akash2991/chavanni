@@ -365,14 +365,6 @@ describe("SummaryV2", () => {
     expect(text).not.toContain(other);
   });
 
-  it("shows only cash under the Cash filter, even before there is any", async () => {
-    answers["/api/cash"] = { as_of: "2026-12-28", market_value: null, quality: EXACT, parts: [], people: [{ pan_id: "id-Asha", label: "Asha" }] };
-    render(<SummaryV2 {...props({ bucket: "cash", data: { ...DATA, holdings_count: 0 } as Overview })} />);
-    expect(await screen.findByRole("group", { name: "Total cash" })).toBeTruthy();
-    expect(screen.queryByText(/XIRR/)).toBeNull();
-    expect(fetched.every((url) => /cash|data-age/.test(url))).toBe(true);
-  });
-
   it("says when a section couldn't be loaded", async () => {
     delete answers["/api/summary-v2"];
     render(<SummaryV2 {...props()} />);
@@ -406,7 +398,6 @@ describe("an empty view", () => {
   const empty = { ...DATA, holdings_count: 0 };
 
   it.each([
-    [{ bucket: "nps" }, "No NPS holdings in this view yet"],
     [{ panId: "id-Asha", hasAccounts: true }, "No holdings in this view yet"],
   ])("says so instead of showing the first steps: %o", async (over, title) => {
     render(<SummaryV2 {...props({ data: empty, ...over })} />);

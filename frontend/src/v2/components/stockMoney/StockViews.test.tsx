@@ -230,10 +230,9 @@ const stock = (id: number, pct: string, over: Partial<Holding> = {}): Row => ({
 });
 const onSelect = vi.fn();
 const allocation = async (rows: Row[], { choice = "original" as CurrencyView["choice"], privacy = false } = {}) => {
-  const totals = { netWorth: "1000000", gain: "0", gainPct: null, invested: "0" } as unknown as React.ComponentProps<typeof Allocation>["totals"];
   render(
     <CurrencyContext.Provider value={{ choice, usdRate: { rate: 90, date: "2026-12-24", source: "SBI" } }}>
-      <Allocation of="India stocks" count={rows.length} rows={rows} colours={[]} totals={totals} xirr={null} summary={null} rate={null} privacy={privacy} onSelect={onSelect} />
+      <Allocation of="India stocks" rows={rows} colours={[]} privacy={privacy} onSelect={onSelect} />
     </CurrencyContext.Provider>
   );
   await act(async () => {});

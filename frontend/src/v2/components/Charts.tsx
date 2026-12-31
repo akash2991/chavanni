@@ -38,30 +38,33 @@ export const NetWorthChart: React.FC<{
   themeKey: string;
   privacy: boolean;
   onNavigate: OverviewNavigate;
-}> = ({ data, range, themeKey, privacy, onNavigate }) => {
+  /** On an asset type's page, where there is no bank money or loan. */
+  ofType?: boolean;
+}> = ({ data, range, themeKey, privacy, onNavigate, ofType = false }) => {
   const [mode, setMode] = useState<"wealth" | "twr">("wealth");
   const view = useCurrency();
   const symbol = rupeeSymbol(view);
   const benchmark = data.benchmark_label ?? "Nifty 50";
   const series = data.twr_series;
+  const name = ofType ? "Value over time" : "Net worth over time";
   const splitDateShares = data.twr_split_date_shares ?? [];
   const build = useNetWorthOption();
   const option = useMemo(
-    () => build?.(data, mode, privacy, benchmark, view) ?? (() => ({})),
-    [build, data, mode, privacy, benchmark, view]
+    () => build?.(data, mode, privacy, benchmark, view, ofType) ?? (() => ({})),
+    [build, data, mode, privacy, benchmark, view, ofType]
   );
   return (
     <div className="min-w-0">
       <LedgerChart
-        title={mode === "wealth" ? "Net worth over time" : `Growth compared with ${benchmark}`}
+        title={mode === "wealth" ? name : `Growth compared with ${benchmark}`}
         subtitle={
           mode === "wealth"
-            ? `${rangeText(data.range)} · Holdings, bank money, and cash at US brokers and in hand${data.loans ? ", less loans" : ""}, and what the investments cost${pastAmountsNote(view)}`
-            : `${rangeText(data.range)} · Growth of what you invested, leaving out bank money and when money came and went`
+            ? `${rangeText(data.range)} · ${ofType ? "What it was worth" : `Holdings, bank money, and cash at US brokers and in hand${data.loans ? ", less loans" : ""}`}, and what ${ofType ? "it" : "the investments"} cost${pastAmountsNote(view)}`
+            : `${rangeText(data.range)} · Growth of what you invested, leaving out ${ofType ? "" : "bank money and "}when money came and went`
         }
         ariaSummary={
           mode === "wealth"
-            ? "Line chart of your net worth and the cost of what you invested."
+            ? `Line chart of ${ofType ? "the value" : "your net worth"} and the cost of what you invested.`
             : `Line chart of your growth and ${benchmark}.`
         }
         height={236}
@@ -70,7 +73,7 @@ export const NetWorthChart: React.FC<{
         buildOption={option}
         headerExtra={
           <div className="flex flex-wrap items-center gap-1.5">
-            <PanelRange of="Net worth over time" range={range} />
+            <PanelRange of={name} range={range} />
             <SegmentedControl
               label="Show"
               size="sm"

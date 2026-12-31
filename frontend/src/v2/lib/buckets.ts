@@ -41,3 +41,6 @@ export function bucketLabel(id: string): string {
 export function isBucket(id: string): boolean {
   return [...ASSET_BUCKETS, ...METAL_BUCKETS].some((b) => b.id === id);
 }
+
+/** Every filter there is, for `/api/summary-v2` to say which of them a type is under. */
+export const EVERY_BUCKET = [...new Set([...ASSET_BUCKETS, ...METAL_BUCKETS].map((b) => b.id))].join(",");

@@ -34,7 +34,7 @@ async function addCash(page: Page, rupees: string) {
   await expect(hand(page)).toContainText(`₹${rupees}`);
 }
 
-test("a form opened for the family isn't saved for someone else, and Summary, Holdings and Cash agree", async ({ page }) => {
+test("a form opened for the family isn't saved for someone else, and Summary and Cash agree", async ({ page }) => {
   test.setTimeout(240_000);
   await page.goto(`${server.url}/#overview`);
   await filter(page, "Cash");
@@ -54,22 +54,17 @@ test("a form opened for the family isn't saved for someone else, and Summary, Ho
     for (const person of ["Family", "Aarav", "Meera"]) {
       const of = `${person}, ${currency}`;
       await choose(page.getByLabel("PAN scope"), person);
-      await page.goto(`${server.url}/#overview`);
+      await page.goto(`${server.url}/#holdings?bucket=cash`);
       const total = page.getByRole("group", { name: "Total cash" });
       const cash = await amount(page, total);
       expect(cash[0], of).toBe(currency === "US dollars" ? "$" : "₹");
       await expect(page.getByRole("region", { name: "US wallet" }), of).toContainText(/[₹$][\d,]/);
-      await page.goto(`${server.url}/#holdings`);
-      expect(await amount(page, total), of).toBe(cash);
-
-      await filter(page, "All");
       await page.goto(`${server.url}/#overview`);
       await choiceIn(page.getByLabel("Group by"), "Asset type").click();
       await page.getByRole("button", { name: "Liquid: show what it is made of" }).click();
       const liquid = page.getByRole("table", { name: "Liquid, by investment type" });
       // Someone without liquid funds has only cash in it, so the total is the cash.
       expect(await amount(page, liquid.getByRole("row", { name: /^(Cash|Total) [₹$]/ }).first()), of).toBe(cash);
-      await filter(page, "Cash");
       seen.add(cash);
     }
   }
@@ -96,7 +91,7 @@ test("Cash and what Liquid is made of fit in every theme, and privacy mode hides
       await amount(page, page.getByRole("group", { name: "Total cash" }));
       await addOverflowFailures(page, `Cash ${place}`, failures);
       await addAxeFailures(page, `Cash ${place}`, failures);
-      await filter(page, "All");
+      await page.goto(`${server.url}/#overview`);
       await page.getByRole("button", { name: "Liquid: show what it is made of" }).click();
       await amount(page, page.getByRole("table", { name: "Liquid, by investment type" }));
       await addOverflowFailures(page, `Liquid ${place}`, failures);

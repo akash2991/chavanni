@@ -1,7 +1,14 @@
-/** What Holdings shows. Money sent, dividends and fees are only on the two stock tabs. */
-export type HoldingsView = "positions" | "sent" | "dividends" | "fees" | "lots" | "events";
+import { isBucket } from "./buckets";
 
-const VIEWS: readonly string[] = ["positions", "sent", "dividends", "fees", "lots", "events"] satisfies HoldingsView[];
+/**
+ * What Holdings shows. Performance is on every asset type's page; money sent, dividends and fees
+ * only on the two stock types.
+ */
+export type HoldingsView = "positions" | "performance" | "sent" | "dividends" | "fees" | "lots" | "events";
+
+const VIEWS: readonly string[] = [
+  "positions", "performance", "sent", "dividends", "fees", "lots", "events",
+] satisfies HoldingsView[];
 
 export type StockBucket = "us_stocks" | "india_stocks";
 export const isStockBucket = (bucket: string): bucket is StockBucket =>
@@ -15,14 +22,25 @@ export function holdingsViewIn(hash: string): HoldingsView {
   return hash.startsWith("#holdings") && name && VIEWS.includes(name) ? (name as HoldingsView) : "positions";
 }
 
-/** The stock tab an address names, or null. */
-export function stockBucketIn(hash: string): StockBucket | null {
-  const bucket = hash.startsWith("#holdings") ? queryOf(hash).get("bucket") : null;
-  return bucket && isStockBucket(bucket) ? bucket : null;
+/** The asset type an address of Holdings names, or "all". Summary has no types: one with a type means that type's page. */
+export function bucketIn(hash: string): string {
+  const bucket = /^#(holdings|overview)\b/.test(hash) ? queryOf(hash).get("bucket") : null;
+  return bucket && isBucket(bucket) ? bucket : "all";
 }
 
-/** What the address of Holdings says of the tab and view, so a reload and Back return to them. */
+/** Whether the page of this type has the view. Open lots and ledger events are on every one. */
+const hasView = (bucket: string, view: HoldingsView): boolean =>
+  view === "performance"
+    ? bucket !== "all" && bucket !== "cash"
+    : view === "sent" || view === "dividends" || view === "fees"
+      ? isStockBucket(bucket)
+      : true;
+
+/** The view shown for the one chosen: a type without it opens on its holdings. */
+export const viewFor = (bucket: string, view: HoldingsView): HoldingsView => (hasView(bucket, view) ? view : "positions");
+
+/** What the address of Holdings says of the type and view, so a reload and Back return to them. */
 export const holdingsParams = (bucket: string, view: HoldingsView): string[] => [
-  ...(isStockBucket(bucket) ? [`bucket=${bucket}`] : []),
-  ...(view === "positions" ? [] : [`view=${view}`]),
+  ...(bucket === "all" ? [] : [`bucket=${bucket}`]),
+  ...(viewFor(bucket, view) === "positions" ? [] : [`view=${view}`]),
 ];

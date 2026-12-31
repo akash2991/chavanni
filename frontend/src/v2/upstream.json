@@ -35,6 +35,9 @@
     ],
     "v2/components/files/ImportedFiles.tsx": [
       "components/inbox/InboxHistoryTab.tsx"
+    ],
+    "v2/adapted/pages/OverlapRiskPage.tsx": [
+      "components/overlap/PlanAuditTable.tsx"
     ]
   },
   "decisions": {
@@ -133,6 +136,22 @@
     "fc7f496199f1210ae3b0a6d71a7bc173cfe0b6e1": {
       "decision": "carried",
       "reason": "The help beside XIRR on our Summary explains it."
+    },
+    "d11364cc1dc3f7995212abfed0b98658d470caf8": {
+      "decision": "carried",
+      "reason": "Our Look-through opens each company to its sources too."
+    },
+    "acd06f2e889a975eca2e4b371d5e9719e0df7335": {
+      "decision": "carried",
+      "reason": "Our Look-through has the same buttons and phone names."
+    },
+    "5d450010f9d23b6af5e7bdb8d542c15111965c06": {
+      "decision": "carried",
+      "reason": "Our Look-through closes the same rows on a refresh."
+    },
+    "a5717db472d630832de6a76f1b5dbe8e1de22758": {
+      "decision": "carried",
+      "reason": "Our Look-through opens each fund and ETF too."
     }
   },
   "changed": {
