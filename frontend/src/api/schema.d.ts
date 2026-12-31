@@ -5077,6 +5077,11 @@ export interface components {
             /** Label */
             label: string;
             /**
+             * Enabled
+             * @description False when this feed is switched off, so Sync feeds skips it too.
+             */
+            enabled: boolean;
+            /**
              * Data Date
              * @description Date of the data fetched (trading/NAV date), not the run time.
              */

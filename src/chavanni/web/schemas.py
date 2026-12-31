@@ -1749,6 +1749,7 @@ class DataHealthSourceDto(BaseModel):
 class DataHealthFeedDto(BaseModel):
     job_name: str
     label: str
+    enabled: bool = Field(description="False when this feed is switched off, so Sync feeds skips it too.")
     data_date: str | None = Field(description="Date of the data fetched (trading/NAV date), not the run time.")
     age_days: int | None
     limit_days: int

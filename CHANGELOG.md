@@ -26,6 +26,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **Summary, Quality and Look-through:** headline KPIs, movers, legends and coverage cards now use compact Indian formatting (`L` / `Cr`, whole rupees below ₹1 L) with exact rupee hover tooltips, and Look-through margin notes use the same compact format, while Net worth, 1D change, tables, detail panels and Tax remain exact, by [Ishpreet S](https://github.com/raro123) (#521).
 
 ### Fixed
+- **Quality:** a feed you switched off now shows **Off** instead of a green **Fresh** badge, even if it has never run, and tax notes no longer show an internal documentation path (#565).
 - **Shares of a company that merged:** the "Price is old" warning on an Indian share now also says to check whether the company merged or stopped trading, and where to record a merger, instead of only telling you to run the price sync (#603).
 - **`chavanni mcp --read-only`** no longer offers AI apps the three tools that submit statements or propose changes. They were already refused when called (#564).
 - **Manual transactions:** blank totals now round to the nearest paisa from the exact quantity and price, including NPS contributions. You can enter fees or brokerage when recording a trade, by [zhishuo](https://github.com/papiloon) (#601).
