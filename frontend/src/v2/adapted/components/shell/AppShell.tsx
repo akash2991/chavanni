@@ -105,29 +105,39 @@ const NAV_GROUPS: Array<{
     items: [
       { id: "overview", label: "Summary", shortLabel: "Summary", icon: LayoutDashboard },
       { id: "holdings", label: "Holdings", shortLabel: "Holdings", icon: Layers },
+    ],
+  },
+  {
+    title: "Review",
+    items: [
       { id: "overlap", label: "Look-through", shortLabel: "Look", icon: PieChart },
       { id: "health", label: "Quality", shortLabel: "Quality", icon: Activity },
       { id: "attention", label: "Attention", shortLabel: "Attention", icon: CircleAlert },
+      { id: "inbox", label: "Inbox", shortLabel: "Inbox", icon: Inbox },
+    ],
+  },
+  {
+    title: "Bank & Tax",
+    items: [
+      { id: "bank", label: "Bank", shortLabel: "Bank", icon: Landmark },
+      { id: "reconcile", label: "Reconcile", shortLabel: "Reconcile", icon: ArrowLeftRight },
+      { id: "tax", label: "Tax", shortLabel: "Tax", icon: FileSpreadsheet },
+    ],
+  },
+  {
+    title: "Commitments",
+    items: [
+      { id: "recurring", label: "Recurring", shortLabel: "Recurring", icon: Repeat },
+      { id: "insurance", label: "Insurance", shortLabel: "Insurance", icon: ShieldCheck },
       { id: "loans", label: "Loans", shortLabel: "Loans", icon: HandCoins },
     ],
   },
   {
-    title: "Operations",
+    title: "Files & Settings",
     items: [
-      { id: "inbox", label: "Inbox", shortLabel: "Inbox", icon: Inbox },
-      { id: "reconcile", label: "Reconcile", shortLabel: "Reconcile", icon: ArrowLeftRight },
-      { id: "bank", label: "Bank", shortLabel: "Bank", icon: Landmark },
-      { id: "recurring", label: "Recurring", shortLabel: "Recurring", icon: Repeat },
-      { id: "insurance", label: "Insurance", shortLabel: "Insurance", icon: ShieldCheck },
-      { id: "files", label: "Import & export", shortLabel: "Files", icon: Upload },
       // Temporary, with v2/pages/MissingPage.tsx.
       { id: "missing", label: "Missing files", shortLabel: "Missing", icon: ListTodo },
-    ],
-  },
-  {
-    title: "Tax & System",
-    items: [
-      { id: "tax", label: "Tax", shortLabel: "Tax", icon: FileSpreadsheet },
+      { id: "files", label: "Import & export", shortLabel: "Files", icon: Upload },
       { id: "settings", label: "Settings", shortLabel: "Settings", icon: Settings },
     ],
   },
@@ -366,7 +376,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   );
 
   const mobilePrimaryTabs: NavTab[] = ["overview", "holdings", "health", "tax", "inbox"];
-  const mobileMoreTabs: NavTab[] = ["attention", "files", "reconcile", "bank", "recurring", "insurance", "loans", "missing", "overlap", "settings"];
+  const mobileMoreTabs: NavTab[] = ["overlap", "attention", "bank", "reconcile", "recurring", "insurance", "loans", "missing", "files", "settings"];
 
   return (
     <div
