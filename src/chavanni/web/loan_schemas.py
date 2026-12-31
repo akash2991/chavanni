@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from chavanni.web.bank_schemas import BankFriendDto
+from chavanni.web.bank_schemas import BankFriendDto, Direction
 from chavanni.web.schemas import LoansInNetWorthDto, SqliteId
 
 Amount = Annotated[Decimal, Field(ge=0, le=Decimal("1e13"), decimal_places=2)]
@@ -179,6 +179,41 @@ class LoanPropertyDto(BaseModel):
     details: PropertyDetailsDto | None = Field(description="Null when it wasn't loaded from a file.")
 
 
+class FriendPaymentDto(BaseModel):
+    txn_id: int
+    day: str
+    direction: Direction
+    account: str
+    owner_label: str
+    payee: str
+    amount: str
+    said: bool = Field(description="The person said who it was for; the bank names somebody else, or nobody.")
+
+
+class FriendPaymentsResponse(BaseModel):
+    linked: list[FriendPaymentDto] = Field(description="Newest first.")
+    found: list[FriendPaymentDto]
+    found_count: int
+
+
+class FriendPaymentsRequest(BaseModel):
+    """Whose loan these payments are part of: `friend_id`, a `name`, or neither to take them off."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    txn_ids: Annotated[list[SqliteId], Field(min_length=1, max_length=1000)]
+    friend_id: Annotated[str, Field(max_length=40)] | None = None
+    name: Annotated[str, Field(max_length=120)] | None = None
+
+
+class FriendCashRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    amount: Annotated[Decimal, Field(gt=0, lt=Decimal("1e13"), decimal_places=2)]
+    paid_on: date | None = Field(default=None, description="Null when the day isn't known.")
+    note: Annotated[str, Field(max_length=1000)] = ""
+
+
 class LoansResponse(BaseModel):
     """`net_worth` is `total_assets` less `loans`, as `/api/overview` gives them."""
 
@@ -189,6 +224,7 @@ class LoansResponse(BaseModel):
     loans: list[LoanDto]
     from_bank: list[BankLoanDto]
     friends: list[BankFriendDto] = Field(description="Money lent to people outside the family.")
+    unnamed: list[FriendPaymentDto] = Field(description="Lent or returned, but the bank doesn't say who it was.")
     properties: list[LoanPropertyDto]
     people: list[LoanPersonDto]
 

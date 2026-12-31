@@ -1910,6 +1910,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/friends/{friend}/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Friend Payments
+         * @description The payments of a loan to a friend, and others that may be part of it.
+         */
+        get: operations["get_friend_payments_api_friends__friend__payments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/friends/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Friend Payments
+         * @description Say who payments were really for. They get the category of a loan; taken off, the automatic one.
+         */
+        post: operations["set_friend_payments_api_friends_payments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/friends/{friend}/cash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Friend Cash
+         * @description A part of the loan that came back in cash. No balance and no net worth counts it.
+         */
+        post: operations["add_friend_cash_api_friends__friend__cash_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/friends/{friend}/cash/{cash_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove Friend Cash */
+        post: operations["remove_friend_cash_api_friends__friend__cash__cash_id__remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/confidence": {
         parameters: {
             query?: never;
@@ -5561,12 +5638,29 @@ export interface components {
         };
         /** BankFriendDto */
         BankFriendDto: {
+            /**
+             * Id
+             * @description Names the friend in a request, as long as the spelling of the name stays.
+             */
+            id: string;
             /** Name */
             name: string;
             /** Lent */
             lent: string;
-            /** Returned */
+            /**
+             * Returned
+             * @description By bank and in cash.
+             */
             returned: string;
+            /** Returned Bank */
+            returned_bank: string;
+            /**
+             * Returned Cash
+             * @description Only the person's word proves it. No balance or net worth has it.
+             */
+            returned_cash: string;
+            /** Cash */
+            cash: components["schemas"]["FriendCashDto"][];
             /** Open Balance */
             open_balance: string;
             /**
@@ -5574,14 +5668,19 @@ export interface components {
              * @description `returned` as a part of `lent`, 100 at most.
              */
             returned_pct: string | null;
+            /**
+             * Cash Pct
+             * @description The part of `returned_pct` that came back in cash.
+             */
+            cash_pct: string | null;
             /** Last Day */
-            last_day: string;
+            last_day: string | null;
             /** Confirmed */
             confirmed: boolean;
             /** Why */
             why: string;
             /** Txn Id */
-            txn_id: number;
+            txn_id: number | null;
         };
         /**
          * BankHolderDto
@@ -9805,6 +9904,84 @@ export interface components {
             /** Last Checked At */
             last_checked_at?: string | null;
         };
+        /** FriendCashDto */
+        FriendCashDto: {
+            /** Id */
+            id: number;
+            /** Amount */
+            amount: string;
+            /**
+             * Paid On
+             * @description Null when the day isn't known.
+             */
+            paid_on: string | null;
+            /** Note */
+            note: string;
+        };
+        /** FriendCashRequest */
+        FriendCashRequest: {
+            /** Amount */
+            amount: number | string;
+            /**
+             * Paid On
+             * @description Null when the day isn't known.
+             */
+            paid_on?: string | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** FriendPaymentDto */
+        FriendPaymentDto: {
+            /** Txn Id */
+            txn_id: number;
+            /** Day */
+            day: string;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "in" | "out";
+            /** Account */
+            account: string;
+            /** Owner Label */
+            owner_label: string;
+            /** Payee */
+            payee: string;
+            /** Amount */
+            amount: string;
+            /**
+             * Said
+             * @description The person said who it was for; the bank names somebody else, or nobody.
+             */
+            said: boolean;
+        };
+        /**
+         * FriendPaymentsRequest
+         * @description Whose loan these payments are part of: `friend_id`, a `name`, or neither to take them off.
+         */
+        FriendPaymentsRequest: {
+            /** Txn Ids */
+            txn_ids: number[];
+            /** Friend Id */
+            friend_id?: string | null;
+            /** Name */
+            name?: string | null;
+        };
+        /** FriendPaymentsResponse */
+        FriendPaymentsResponse: {
+            /**
+             * Linked
+             * @description Newest first.
+             */
+            linked: components["schemas"]["FriendPaymentDto"][];
+            /** Found */
+            found: components["schemas"]["FriendPaymentDto"][];
+            /** Found Count */
+            found_count: number;
+        };
         /** FundContributionRowDto */
         FundContributionRowDto: {
             /** Pan Id */
@@ -12415,6 +12592,11 @@ export interface components {
              * @description Money lent to people outside the family.
              */
             friends: components["schemas"]["BankFriendDto"][];
+            /**
+             * Unnamed
+             * @description Lent or returned, but the bank doesn't say who it was.
+             */
+            unnamed: components["schemas"]["FriendPaymentDto"][];
             /** Properties */
             properties: components["schemas"]["LoanPropertyDto"][];
             /** People */
@@ -22553,6 +22735,139 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LoanSavedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_friend_payments_api_friends__friend__payments_get: {
+        parameters: {
+            query?: {
+                find?: string;
+            };
+            header?: never;
+            path: {
+                friend: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FriendPaymentsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_friend_payments_api_friends_payments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FriendPaymentsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankDoneResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_friend_cash_api_friends__friend__cash_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                friend: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FriendCashRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankDoneResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_friend_cash_api_friends__friend__cash__cash_id__remove_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                friend: string;
+                cash_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankDoneResponse"];
                 };
             };
             /** @description Validation Error */

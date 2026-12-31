@@ -1,37 +1,48 @@
-import React from "react";
+import React, { useState } from "react";
 import { monthLabel, Rupees } from "./bankShared";
 import { Badge, Button, Card } from "../../../components/ui";
 import { formatDayMonth } from "../../../lib/istDate";
 import type { components } from "../../../api/schema";
 import { count, payeeText, type BankOverview } from "./bankText";
+import { FriendCash, FriendPayments, WhoFor } from "../loans/FriendLoan";
 import { PaidBar } from "../loans/PaidBar";
+import { PaymentLine } from "../loans/paymentList";
 import type { Decisions } from "./useDecisions";
 
 type Friend = components["schemas"]["BankFriendDto"];
+type Unnamed = components["schemas"]["FriendPaymentDto"];
+type Task = "payments" | "cash";
 type FamilyFlow = BankOverview["family"][number];
 type Missing = FamilyFlow["missing"][number];
 
-const FriendRow: React.FC<{ friend: Friend; privacy: boolean; decisions: Decisions }> = ({
-  friend: f, privacy, decisions,
-}) => {
+const FriendRow: React.FC<{
+  friend: Friend;
+  privacy: boolean;
+  decisions: Decisions;
+  onTask: (task: Task) => void;
+}> = ({ friend: f, privacy, decisions, onTask }) => {
   const open = Number(f.open_balance);
+  const txnId = f.txn_id;
   const name = payeeText(f.name, privacy);
+  const cash = f.cash.length > 0;
   return (
     <li className="space-y-1 border-t border-rule px-4 py-2.5 first:border-t-0">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="font-semibold break-words">{name}</div>
           <div className="text-sm text-ink-muted">
-            Lent <Rupees value={f.lent} privacy={privacy} whole /> · Last on {formatDayMonth(f.last_day)}
+            Lent <Rupees value={f.lent} privacy={privacy} whole />
+            {f.last_day && ` · Last on ${formatDayMonth(f.last_day)}`}
           </div>
         </div>
       </div>
       <PaidBar
-        paidName="Got back"
-        paid={f.returned}
+        paidName={cash ? "Back by bank" : "Got back"}
+        paid={f.returned_bank}
+        cash={cash ? { amount: f.returned_cash, pct: f.cash_pct } : undefined}
         leftName={open > 0 ? "They owe you" : open < 0 ? "You owe them" : "Settled"}
         left={f.open_balance.replace("-", "")}
-        pct={f.returned_pct}
+        pct={f.returned_pct && (Number(f.returned_pct) - Number(f.cash_pct)).toFixed(1)}
         privacy={privacy}
       />
       <div className="flex flex-wrap items-center gap-2">
@@ -39,28 +50,43 @@ const FriendRow: React.FC<{ friend: Friend; privacy: boolean; decisions: Decisio
           <>
             <Badge tone="warning">Suggestion</Badge>
             <span className="text-sm text-ink-muted">{f.why}</span>
-            <Button size="sm" disabled={decisions.busy} aria-label={`Yes, a loan: ${name}`} onClick={() => void decisions.answerLoan(f.txn_id, true)}>
+            <Button size="sm" disabled={decisions.busy} aria-label={`Yes, a loan: ${name}`} onClick={() => txnId !== null && void decisions.answerLoan(txnId, true)}>
               Yes, a loan
             </Button>
           </>
         )}
-        <Button size="sm" variant="ghost" disabled={decisions.busy} aria-label={`Not a loan: ${name}`} onClick={() => void decisions.answerLoan(f.txn_id, false)}>
-          Not a loan
-        </Button>
+        {f.confirmed && (
+          <>
+            <Button size="sm" aria-label={`Payments: ${name}`} onClick={() => onTask("payments")}>Payments</Button>
+            <Button size="sm" aria-label={`Cash: ${name}`} onClick={() => onTask("cash")}>Cash</Button>
+          </>
+        )}
+        {txnId !== null && !cash && (
+          <Button size="sm" variant="ghost" disabled={decisions.busy} aria-label={`Not a loan: ${name}`} onClick={() => void decisions.answerLoan(txnId, false)}>
+            Not a loan
+          </Button>
+        )}
       </div>
+      {f.confirmed && Number(f.lent) === 0 && (
+        <p className="text-sm text-ink-muted">No payment to them is linked. If you lent it first, find that payment in Payments.</p>
+      )}
     </li>
   );
 };
 
-export const Friends: React.FC<{ friends: Friend[]; privacy: boolean; decisions: Decisions }> = ({
-  friends, privacy, decisions,
+export const Friends: React.FC<{ friends: Friend[]; unnamed: Unnamed[]; privacy: boolean; decisions: Decisions }> = ({
+  friends, unnamed, privacy, decisions,
 }) => {
+  const [task, setTask] = useState<{ task: Task; id: string } | null>(null);
+  const chosen = friends.find((f) => f.id === task?.id && f.confirmed);
+  const names = friends.filter((f) => f.confirmed).map((f) => f.name);
+  const dialog = { privacy, decisions, onClose: () => setTask(null) };
   const settled = friends.filter((f) => f.confirmed && Number(f.open_balance) === 0);
   const open = friends.filter((f) => !settled.includes(f));
   const rows = (list: Friend[]) => (
     <ul>
       {list.map((f) => (
-        <FriendRow key={f.txn_id} friend={f} privacy={privacy} decisions={decisions} />
+        <FriendRow key={f.id} friend={f} privacy={privacy} decisions={decisions} onTask={(t) => setTask({ task: t, id: f.id })} />
       ))}
     </ul>
   );
@@ -68,6 +94,19 @@ export const Friends: React.FC<{ friends: Friend[]; privacy: boolean; decisions:
     <section className="min-w-0 space-y-2">
       <h2 className="text-lg font-semibold tracking-tight">Lent to friends</h2>
       <p className="text-sm text-ink-muted">A suggestion counts only after you say yes.</p>
+      {unnamed.length > 0 && (
+        <Card className="space-y-1 px-4 py-3">
+          <h3 className="text-base font-semibold">Who were these for?</h3>
+          <p className="text-sm text-ink-muted">The bank doesn't name anyone, so they are in no balance yet.</p>
+          <ul>
+            {unnamed.map((p) => (
+              <PaymentLine key={p.txn_id} payment={p} privacy={privacy}>
+                <WhoFor payment={p} names={names} privacy={privacy} decisions={decisions} />
+              </PaymentLine>
+            ))}
+          </ul>
+        </Card>
+      )}
       <Card>
         {open.length > 0 ? rows(open) : (
           <p className="px-4 py-3 text-sm text-ink-muted">
@@ -81,6 +120,8 @@ export const Friends: React.FC<{ friends: Friend[]; privacy: boolean; decisions:
           </details>
         )}
       </Card>
+      {chosen && task?.task === "payments" && <FriendPayments friend={chosen} names={names} {...dialog} />}
+      {chosen && task?.task === "cash" && <FriendCash friend={chosen} {...dialog} />}
     </section>
   );
 };

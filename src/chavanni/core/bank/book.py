@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import sqlite3
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 
 from chavanni.core.bank import categories as cat
+from chavanni.core.bank.friend_store import FriendCash, load_friend_cash, load_friend_rows
 from chavanni.core.bank.narration import Party, payee_key, read_party, references
 from chavanni.core.bank.pairing import pair_best
 from chavanni.core.bank.people import FamilyNames, load_family
@@ -105,12 +106,24 @@ class FriendBalance:
     payee: str
     name: str
     lent: Decimal
-    returned: Decimal
-    last_day: date
+    # What the bank's rows show coming back; `cash` is on top of it.
+    returned_bank: Decimal
+    # None when only cash of an unknown day is known.
+    last_day: date | None
     txn_ids: list[int]
     confirmed: bool
     # Why it is suggested, until it is confirmed.
     why: str = ""
+    # Nothing but the person's word proves these.
+    cash: tuple[FriendCash, ...] = ()
+
+    @property
+    def returned_cash(self) -> Decimal:
+        return sum((c.amount for c in self.cash), ZERO)
+
+    @property
+    def returned(self) -> Decimal:
+        return self.returned_bank + self.returned_cash
 
     @property
     def open_balance(self) -> Decimal:
@@ -130,6 +143,9 @@ class BankBook:
     rules: dict[tuple[str, str], str] = field(default_factory=dict)
     rent_choices: dict[int, bool] = field(default_factory=dict)
     rent_rules: list[RentRule] = field(default_factory=list)
+    # Who the person said a payment was for, and what came back in cash.
+    friend_rows: dict[int, str] = field(default_factory=dict)
+    friend_cash: list[FriendCash] = field(default_factory=list)
 
     def by_id(self) -> dict[int, Txn]:
         return {t.id: t for t in self.txns}
@@ -157,6 +173,8 @@ def load_book(conn: sqlite3.Connection) -> BankBook:
         },
         rent_choices=load_rent_choices(conn),
         rent_rules=load_rent_rules(conn),
+        friend_rows=load_friend_rows(conn),
+        friend_cash=load_friend_cash(conn),
     )
     for r in conn.execute(
         "SELECT id, account_id, txn_date, value_date, narration, reference, debit, credit, balance "
@@ -410,20 +428,35 @@ LOAN_RETURN_MAX_SHARE = Decimal("1.1")
 _LOAN_WORDS = ("LOAN", "BORROW", "LEND", "LENT")
 
 
+def loan_friend(book: BankBook, t: Txn) -> str:
+    """Whose loan a payment is part of: who the person said, or else who the bank names. "" for nobody."""
+    said = book.friend_rows.get(t.id)
+    return payee_key(said) if said else rule_payee(t)
+
+
 def friend_balances(book: BankBook) -> list[FriendBalance]:
     """Open balances of confirmed friends, and people who look like one, for the person to confirm."""
-    by_payee: dict[str, list[Txn]] = defaultdict(list)
+    by_friend: dict[str, list[Txn]] = defaultdict(list)
+    cash: dict[str, list[FriendCash]] = defaultdict(list)
     for t in book.txns:
-        if rule_payee(t):
-            by_payee[rule_payee(t)].append(t)
+        if friend := loan_friend(book, t):
+            by_friend[friend].append(t)
+    for c in book.friend_cash:
+        cash[payee_key(c.friend)].append(c)
     found: list[FriendBalance] = []
-    for payee, txns in by_payee.items():
-        confirmed = [t for t in txns if t.category in (cat.LENT, cat.LOAN_RETURNED)]
-        if confirmed:
-            found.append(_balance(payee, confirmed, confirmed=True))
-        elif payee not in book.dismissed and (why := _looks_like_a_loan(book, txns)):
-            found.append(_balance(payee, txns, confirmed=False, why=why))
+    for friend in dict.fromkeys((*by_friend, *cash)):
+        txns = by_friend.get(friend, [])
+        confirmed = [t for t in txns if t.category in cat.FRIEND_LOANS]
+        if confirmed or friend in cash:
+            found.append(_balance(book, friend, confirmed, cash.get(friend, ())))
+        elif friend not in book.dismissed and (why := _looks_like_a_loan(book, txns)):
+            found.append(_balance(book, friend, txns, why=why))
     return sorted(found, key=lambda f: (not f.confirmed, -abs(f.open_balance), f.payee))
+
+
+def unnamed_loans(book: BankBook) -> list[Txn]:
+    """Money lent or returned that counts for no friend yet, as the bank names nobody. Newest first."""
+    return [t for t in reversed(book.txns) if t.category in cat.FRIEND_LOANS and not loan_friend(book, t)]
 
 
 def _looks_like_a_loan(book: BankBook, txns: list[Txn]) -> str:
@@ -444,14 +477,21 @@ def _looks_like_a_loan(book: BankBook, txns: list[Txn]) -> str:
     return ""
 
 
-def _balance(payee: str, txns: list[Txn], *, confirmed: bool, why: str = "") -> FriendBalance:
+def _balance(
+    book: BankBook, friend: str, txns: Sequence[Txn], cash: Sequence[FriendCash] = (), *, why: str = ""
+) -> FriendBalance:
+    # The bank's spelling of the name, or else the person's.
+    own = [t.party.name or friend for t in txns if t.id not in book.friend_rows]
+    given = [book.friend_rows[t.id] for t in txns if t.id in book.friend_rows] + [c.friend for c in cash]
+    days = [t.posted for t in txns] + [c.paid_on for c in cash if c.paid_on]
     return FriendBalance(
-        payee=payee,
-        name=txns[-1].party.name or payee,
+        payee=friend,
+        name=(own or given)[-1],
         lent=sum((t.debit for t in txns), ZERO),
-        returned=sum((t.credit for t in txns), ZERO),
-        last_day=txns[-1].posted,
+        returned_bank=sum((t.credit for t in txns), ZERO),
+        last_day=max(days, default=None),
         txn_ids=[t.id for t in txns],
-        confirmed=confirmed,
+        confirmed=not why,
         why=why,
+        cash=tuple(cash),
     )

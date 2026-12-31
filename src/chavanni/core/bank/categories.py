@@ -28,6 +28,7 @@ LENT = "lent"
 # Towards buying a home or land. Only a person can say so, as it is paid to people and builders alike.
 PROPERTY = "property"
 LOAN_RETURNED = "loan_returned"
+FRIEND_LOANS = (LENT, LOAN_RETURNED)
 # Money a friend or a lender lent the family, and paying it back. An EMI has interest in it that the bank doesn't tell apart.
 BORROWED = "borrowed"
 LOAN_REPAYMENT = "loan_repayment"
