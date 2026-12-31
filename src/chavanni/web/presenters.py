@@ -85,6 +85,7 @@ from chavanni.web.schemas import (
     GiftCostSuggestionDto,
     HoldingDto,
     LoansInNetWorthDto,
+    LongStepDto,
     MonthlyCashflowDto,
     NpsDetailsDto,
     OverviewHoldingDto,
@@ -1095,6 +1096,15 @@ def overview_response(data, ledger: Ledger, *, replay=None) -> OverviewResponse:
         xirr_excluded_count=data.xirr_excluded_count,
         pending_bonus_note=data.pending_bonus_note,
         twr_excluded_count=data.twr_excluded_count,
+        twr_long_steps=[
+            LongStepDto(
+                instrument_id=step.instrument_id,
+                name=name,
+                known_on=step.known_on.isoformat(),
+                next_on=step.next_on.isoformat() if step.next_on else None,
+            )
+            for name, step in data.twr_long_steps
+        ],
         twr_split_date_shares=[
             SplitDateShareDto(instrument_id=instrument_id, name=name)
             for instrument_id, name in data.twr_split_date_shares

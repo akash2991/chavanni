@@ -1589,6 +1589,36 @@ def test_returns_say_when_a_value_entered_by_hand_is_not_near_the_dates(
     conn.close()
 
 
+def test_growth_over_a_longer_time_than_the_period_names_the_days_it_is_between(tmp_path: Path) -> None:
+    cfg, conn = _setup(tmp_path)
+    _pan(conn, PAN_A, primary=True)
+    acc = _account(conn, PAN_A)
+    fund, coins, sold = (
+        _inst(conn, kind="custom", isin=None, name=f"Sample {n}", ticker=None) for n in ("PMS", "Coins", "Plot")
+    )
+    for inst in (fund, coins, sold):
+        _event(conn, acc, inst, "BUY", "2025-11-01", "1", "1000", "1000")
+    _event(conn, acc, sold, "SELL", "2026-02-01", "1", "1000", "1000")
+    _event(conn, acc, fund, "VALUATION", "2026-12-10", "1", "0", "1100")
+
+    def steps(client: TestClient, period: str) -> tuple[str, list[tuple[str, str, str | None]]]:
+        got = client.get(f"/api/overview?period={period}").json()
+        return got["twr_pct"], [(s["name"], s["known_on"], s["next_on"]) for s in got["twr_long_steps"]]
+
+    with _client(cfg, conn) as client:
+        # The 10% on one of the two is of a year, not of the month. The other has no newer value at all.
+        assert steps(client, "1M") == (
+            "5.0", [("Sample PMS", "2025-11-01", "2026-12-10"), ("Sample Coins", "2025-11-01", None)],
+        )
+        # Over the whole time there is nothing to add: each began at what it cost.
+        assert steps(client, "ALL")[1] == []
+        # A value entered near the first day stands for it.
+        for inst in (fund, coins):
+            _event(conn, acc, inst, "VALUATION", "2026-11-10", "1", "0", "1090")
+        assert steps(client, "1M")[1] == [("Sample Coins", "2026-11-10", None)]
+    conn.close()
+
+
 def test_nifty_figures_say_which_index_they_are_and_never_mix_two(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     _pan(conn, PAN_A, primary=True)

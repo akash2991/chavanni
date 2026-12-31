@@ -813,6 +813,13 @@ class ReturnsLeftOutDto(BaseModel):
     twr: bool = Field(description="Whether TWR leaves those instruments out too.")
 
 
+class LongStepDto(BaseModel):
+    instrument_id: int
+    name: str
+    known_on: str = Field(description="The last day before the period with a value for it.")
+    next_on: str | None = Field(description="The newest such day in the period. None when it has none.")
+
+
 class SplitDateShareDto(BaseModel):
     instrument_id: int
     name: str
@@ -1200,6 +1207,13 @@ class OverviewResponse(BaseModel):
     twr_excluded_count: int = Field(
         default=0,
         description="Instruments TWR leaves out: those with a sale or transfer out that has no known price or value, a holding with no price, a sale with no matching earlier purchase, or no usable value in the period because a split isn't recorded or its recorded date needs checking.",
+    )
+    twr_long_steps: list[LongStepDto] = Field(
+        default_factory=list,
+        description=(
+            "Holdings valued only by what was entered, whose growth in TWR is over a longer time than "
+            "this period, as nothing was entered near its start."
+        ),
     )
     twr_split_date_shares: list[SplitDateShareDto] = Field(
         default_factory=list,

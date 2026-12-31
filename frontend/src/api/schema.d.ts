@@ -12439,6 +12439,23 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** LongStepDto */
+        LongStepDto: {
+            /** Instrument Id */
+            instrument_id: number;
+            /** Name */
+            name: string;
+            /**
+             * Known On
+             * @description The last day before the period with a value for it.
+             */
+            known_on: string;
+            /**
+             * Next On
+             * @description The newest such day in the period. None when it has none.
+             */
+            next_on: string | null;
+        };
         /** LookThroughResponse */
         LookThroughResponse: {
             /**
@@ -13906,6 +13923,11 @@ export interface components {
              * @default 0
              */
             twr_excluded_count: number;
+            /**
+             * Twr Long Steps
+             * @description Holdings valued only by what was entered, whose growth in TWR is over a longer time than this period, as nothing was entered near its start.
+             */
+            twr_long_steps?: components["schemas"]["LongStepDto"][];
             /**
              * Twr Split Date Shares
              * @description Shares this period's TWR leaves out because a split is recorded on a different day from the one the price source lists, so no price is usable when money moved.

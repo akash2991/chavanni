@@ -34,6 +34,7 @@ from chavanni.core.analytics.lookthrough import (
     equity_market_cap_eligibility,
 )
 from chavanni.core.analytics.returns import (
+    LongStep,
     day_change_summary,
     merge_twr_period_exclusions,
     portfolio_totals,
@@ -241,6 +242,7 @@ class OverviewData:
     returns_left_out: list[tuple[str, str, int, bool]]
     # (instrument id, name) of shares this period's TWR leaves out until a split date is checked.
     twr_split_date_shares: list[tuple[int, str]]
+    twr_long_steps: list[tuple[str, LongStep]]
     net_worth_quality: Any
     day_change_quality: Any
     invested_quality: Any
@@ -1223,6 +1225,9 @@ def compute_overview(
             " ".join(h.pending_bonus_note for h in holdings_list if h.pending_bonus_note) or None
         ),
         twr_excluded_count=combined_twr_excluded_count,
+        twr_long_steps=[
+            (redact_text(ledger.instruments[s.instrument_id].name), s) for s in twr_res.long_steps
+        ],
         twr_split_date_shares=sorted(
             ((i, redact_text(ledger.instruments[i].name)) for i in twr_res.split_date_ids),
             key=lambda share: share[1],
