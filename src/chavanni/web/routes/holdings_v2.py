@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
+from chavanni.core.analytics.closed import closed_investments
 from chavanni.core.analytics.fund_types import FUND_TYPES, fund_type
 from chavanni.core.analytics.holdings_split import (
     GROUP_LABELS,
@@ -24,6 +25,7 @@ from chavanni.core.ledger.asset_types import manager_of
 from chavanni.core.ledger.engine import foreign_holding_breakdowns
 from chavanni.core.ledger.models import ZERO, HoldingSummary
 from chavanni.core.log_redaction import redact_text
+from chavanni.core.rounding import to_paisa
 from chavanni.web.auth import require_full_session
 from chavanni.web.presenters import _s, _scope_pan
 from chavanni.web.routes.common import DbDep, get_config, get_ledger_cache
@@ -250,3 +252,98 @@ def get_holdings_v2(
         )
 
     return ledger_cache.derived(ledger, ("holdings-v2", pan, bucket), build)
+
+
+class ClosedInvestmentDto(BaseModel):
+    instrument_id: int
+    name: str
+    group: str
+    pan_id: str
+    label: str
+    opened_on: str
+    closed_on: str
+    put_in: str | None
+    came_back: str | None = Field(description="Sales, withdrawals, dividends and interest.")
+    profit: str | None
+    profit_pct: str | None = Field(description="Of what was put in.")
+    xirr_pct: str | None
+    xirr_annualised: bool
+    reason: str | None = Field(description="Why the amounts aren't known.")
+
+
+class ClosedTotalDto(BaseModel):
+    """The investments with a known profit; `unknown_count` are left out."""
+
+    id: str
+    label: str
+    put_in: str
+    came_back: str
+    profit: str
+    count: int
+    unknown_count: int
+
+
+class ClosedInvestmentsResponse(BaseModel):
+    groups: list[ClosedTotalDto]
+    total: ClosedTotalDto
+    rows: list[ClosedInvestmentDto] = Field(description="The last closed first.")
+
+
+@router.get("/api/closed-investments", response_model=ClosedInvestmentsResponse)
+def get_closed_investments(
+    request: Request,
+    conn: DbDep,
+    pan_id: str | None = Query(default=None),
+    bucket: str = Query(default="all"),
+) -> ClosedInvestmentsResponse:
+    """What each person has fully sold, redeemed or let mature, with its profit or loss before tax."""
+    ledger_cache = get_ledger_cache(request)
+    require_full_session(request, conn, get_config(request))
+    pan = _scope_pan(conn, pan_id)
+    ledger = ledger_cache.get()
+
+    def build() -> ClosedInvestmentsResponse:
+        found = closed_investments(ledger, ledger_cache.replay(ledger), pan=pan, bucket=bucket)
+
+        def total(key: str, label: str) -> ClosedTotalDto:
+            own = [c for c in found if key in ("total", c.group)]
+            known = [c for c in own if c.profit is not None]
+            return ClosedTotalDto(
+                id=key,
+                label=label,
+                put_in=f"{to_paisa(sum((c.put_in or ZERO for c in known), ZERO)):.2f}",
+                came_back=f"{to_paisa(sum((c.came_back or ZERO for c in known), ZERO)):.2f}",
+                profit=f"{to_paisa(sum((c.profit or ZERO for c in known), ZERO)):.2f}",
+                count=len(own),
+                unknown_count=len(own) - len(known),
+            )
+
+        return ClosedInvestmentsResponse(
+            groups=[
+                total(group, label)
+                for group, label in GROUP_LABELS.items()
+                if any(c.group == group for c in found)
+            ],
+            total=total("total", "Total"),
+            rows=[
+                ClosedInvestmentDto(
+                    instrument_id=c.instrument.id,
+                    name=redact_text(c.instrument.name),
+                    group=c.group,
+                    pan_id=ledger.pans[c.owner_pan].pan_id,
+                    label=redact_text(ledger.pans[c.owner_pan].label),
+                    opened_on=c.opened_on.isoformat(),
+                    closed_on=c.closed_on.isoformat(),
+                    put_in=_s(c.put_in),
+                    came_back=_s(c.came_back),
+                    profit=_s(c.profit),
+                    profit_pct=_s(c.profit / c.put_in * 100, 1) if c.profit is not None and c.put_in else None,
+                    xirr_pct=_s(c.xirr.rate_pct, 1) if c.xirr else None,
+                    xirr_annualised=c.xirr is not None and c.xirr.annualised,
+                    reason=c.reason,
+                )
+                for c in found
+            ],
+        )
+
+    return ledger_cache.derived(ledger, ("closed-investments", pan, bucket), build)

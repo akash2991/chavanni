@@ -32,6 +32,7 @@ const MoneySent = React.lazy(() => import("../components/stockMoney/MoneySent").
 const Dividends = React.lazy(() => import("../components/stockMoney/Dividends").then((m) => ({ default: m.Dividends })));
 const Fees = React.lazy(() => import("../components/stockMoney/Fees").then((m) => ({ default: m.Fees })));
 const CashView = React.lazy(() => import("../components/CashView"));
+const ClosedInvestments = React.lazy(() => import("../components/ClosedInvestments").then((m) => ({ default: m.ClosedInvestments })));
 const TypePerformance = React.lazy(() => import("../components/TypePerformance"));
 const OverviewSectionEmpty = React.lazy(() =>
   import("../adapted/components/overview/OverviewSectionEmpty").then((m) => ({ default: m.OverviewSectionEmpty }))
@@ -101,6 +102,7 @@ export const HoldingsV2: React.FC<Props> = ({
   const items: Array<{ value: HoldingsView; label: string }> = [
     // Bank accounts are in the cash too, but not in this count.
     { value: "positions", label: isCash ? "Accounts" : `${bucket === "all" ? "Positions" : "Holdings"} (${holdings.length})` },
+    ...(isCash ? [] : [{ value: "closed" as const, label: "Closed" }]),
     ...(isType ? [{ value: "performance" as const, label: "Performance" }] : []),
     ...money.map(([value, label]) => ({ value, label })),
     ...(isCash && lots.length === 0 ? [] : [{ value: "lots" as const, label: `Open lots (${lots.length})` }]),
@@ -281,6 +283,11 @@ export const HoldingsV2: React.FC<Props> = ({
       )}
       {!npsFirst && subTab === "positions" && npsPanel}
 
+      {subTab === "closed" && (
+        <Suspense fallback={<Placeholder />}>
+          <ClosedInvestments key={bucket} bucket={bucket} panId={selectedPan ?? ""} refreshToken={holdings} privacy={privacy} />
+        </Suspense>
+      )}
       {subTab === "performance" && (
         <Suspense fallback={<Placeholder />}>
           <TypePerformance

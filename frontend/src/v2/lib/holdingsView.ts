@@ -1,13 +1,13 @@
 import { isBucket } from "./buckets";
 
 /**
- * What Holdings shows. Performance is on every asset type's page; money sent, dividends and fees
+ * What Holdings shows. Closed is on every page but cash; performance on every asset type's; money sent, dividends and fees
  * only on the two stock types.
  */
-export type HoldingsView = "positions" | "performance" | "sent" | "dividends" | "fees" | "lots" | "events";
+export type HoldingsView = "positions" | "closed" | "performance" | "sent" | "dividends" | "fees" | "lots" | "events";
 
 const VIEWS: readonly string[] = [
-  "positions", "performance", "sent", "dividends", "fees", "lots", "events",
+  "positions", "closed", "performance", "sent", "dividends", "fees", "lots", "events",
 ] satisfies HoldingsView[];
 
 export type StockBucket = "us_stocks" | "india_stocks";
@@ -34,7 +34,7 @@ const hasView = (bucket: string, view: HoldingsView): boolean =>
     ? bucket !== "all" && bucket !== "cash"
     : view === "sent" || view === "dividends" || view === "fees"
       ? isStockBucket(bucket)
-      : true;
+      : view !== "closed" || bucket !== "cash";
 
 /** The view shown for the one chosen: a type without it opens on its holdings. */
 export const viewFor = (bucket: string, view: HoldingsView): HoldingsView => (hasView(bucket, view) ? view : "positions");

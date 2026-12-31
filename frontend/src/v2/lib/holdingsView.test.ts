@@ -22,6 +22,8 @@ describe("the address of Holdings", () => {
     expect(viewFor("cash", "performance")).toBe("positions");
     expect(viewFor("all", "performance")).toBe("positions");
     expect(viewFor("nps", "lots")).toBe("lots");
+    expect(viewFor("all", "closed")).toBe("closed");
+    expect(viewFor("cash", "closed")).toBe("positions");
     expect(holdingsParams("mutual_funds", "fees")).toEqual(["bucket=mutual_funds"]);
   });
 });

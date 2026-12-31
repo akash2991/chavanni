@@ -585,6 +585,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/closed-investments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Closed Investments
+         * @description What each person has fully sold, redeemed or let mature, with its profit or loss before tax.
+         */
+        get: operations["get_closed_investments_api_closed_investments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/realized-profit": {
         parameters: {
             query?: never;
@@ -6908,6 +6928,77 @@ export interface components {
              * @default 0
              */
             other_changed_sales: number;
+        };
+        /** ClosedInvestmentDto */
+        ClosedInvestmentDto: {
+            /** Instrument Id */
+            instrument_id: number;
+            /** Name */
+            name: string;
+            /** Group */
+            group: string;
+            /** Pan Id */
+            pan_id: string;
+            /** Label */
+            label: string;
+            /** Opened On */
+            opened_on: string;
+            /** Closed On */
+            closed_on: string;
+            /** Put In */
+            put_in: string | null;
+            /**
+             * Came Back
+             * @description Sales, withdrawals, dividends and interest.
+             */
+            came_back: string | null;
+            /** Profit */
+            profit: string | null;
+            /**
+             * Profit Pct
+             * @description Of what was put in.
+             */
+            profit_pct: string | null;
+            /** Xirr Pct */
+            xirr_pct: string | null;
+            /** Xirr Annualised */
+            xirr_annualised: boolean;
+            /**
+             * Reason
+             * @description Why the amounts aren't known.
+             */
+            reason: string | null;
+        };
+        /** ClosedInvestmentsResponse */
+        ClosedInvestmentsResponse: {
+            /** Groups */
+            groups: components["schemas"]["ClosedTotalDto"][];
+            total: components["schemas"]["ClosedTotalDto"];
+            /**
+             * Rows
+             * @description The last closed first.
+             */
+            rows: components["schemas"]["ClosedInvestmentDto"][];
+        };
+        /**
+         * ClosedTotalDto
+         * @description The investments with a known profit; `unknown_count` are left out.
+         */
+        ClosedTotalDto: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Put In */
+            put_in: string;
+            /** Came Back */
+            came_back: string;
+            /** Profit */
+            profit: string;
+            /** Count */
+            count: number;
+            /** Unknown Count */
+            unknown_count: number;
         };
         /** ColumnMappingAmountBasisQuestionDto */
         ColumnMappingAmountBasisQuestionDto: {
@@ -19806,6 +19897,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HoldingsV2Response"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_closed_investments_api_closed_investments_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+                bucket?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClosedInvestmentsResponse"];
                 };
             };
             /** @description Validation Error */

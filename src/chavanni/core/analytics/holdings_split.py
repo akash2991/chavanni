@@ -97,7 +97,7 @@ def holding_group(ledger: Ledger, h: HoldingSummary, bucket: str | None = None) 
     return _group_of_label(asset_label(ledger, h), bucket)
 
 
-def _instrument_group(inst: Instrument, bucket: str | None) -> str:
+def instrument_group(inst: Instrument, bucket: str | None) -> str:
     """The group of an instrument that may no longer be held. A fund's tax class doesn't change it."""
     label = classify_asset_label(
         inst.effective_kind,
@@ -129,7 +129,7 @@ def group_returns(
 ) -> dict[str, GroupReturn]:
     """XIRR of each group by the rules of `portfolio_totals`, with what was sold from it since."""
     group_of: dict[int, str | None] = {
-        i: _instrument_group(inst, bucket) for i, inst in ledger.instruments.items()
+        i: instrument_group(inst, bucket) for i, inst in ledger.instruments.items()
     }
     return _returns(ledger, replay, held, group_of, pan=pan, bucket=bucket)
 

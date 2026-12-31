@@ -113,10 +113,10 @@ export const ViewCard: React.FC<{
   </Card>
 );
 
-/** One view of a stock tab, once its report is there. */
+/** One view of a Holdings tab, once its report is there. */
 export function StockView<T>({ name, report, children }: {
   name: string;
-  report: RangedReport<T>;
+  report: Pick<RangedReport<T>, "data" | "failed" | "retry"> & { loading?: boolean };
   children: (data: T) => React.ReactNode;
 }) {
   const { data, failed, retry } = report;
