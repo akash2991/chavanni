@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 
 from chavanni.core.analytics.loan_worth import loan_name, property_equity
 from chavanni.core.analytics.returns import portfolio_totals
-from chavanni.core.bank.book import Txn
+from chavanni.core.bank.book import Txn, unnamed_loans
 from chavanni.core.bank.display import masked
 from chavanni.core.clock import add_months, today_ist
 from chavanni.core.ledger.engine import compute_holdings
@@ -57,6 +57,7 @@ from chavanni.web.loan_schemas import (
 from chavanni.web.presenters import _s, _scope_pan
 from chavanni.web.routes.bank import bank_snapshot, friend_dtos
 from chavanni.web.routes.common import DbDep, get_config, get_ledger_cache
+from chavanni.web.routes.friends import friend_payment_dto
 from chavanni.web.schemas import LoansInNetWorthDto, SqliteId
 
 router = APIRouter(tags=["loans"])
@@ -173,6 +174,10 @@ def get_loans(
             if not pan_id or one.txns[0].account.owner_id == pan_id
         ],
         friends=friend_dtos(snapshot.book, pan_id) if snapshot else [],
+        unnamed=[
+            friend_payment_dto(snapshot.book, t) for t in unnamed_loans(snapshot.book)
+            if not pan_id or t.account.owner_id == pan_id
+        ] if snapshot else [],
         properties=[
             LoanPropertyDto(
                 instrument_id=p.instrument_id, name=masked(p.name), value=_s(p.value),

@@ -1,4 +1,4 @@
-"""Profit and loss on what was sold, before tax."""
+"""Profit and loss on what was sold, withdrawn or paid out, before tax."""
 
 from __future__ import annotations
 
@@ -37,12 +37,14 @@ router = APIRouter()
 
 
 def _figures_dto(t: Totals) -> RealizedFiguresDto:
-    known = t.sale_count > 0
+    known = t.sale_count + t.income_count > 0
     return RealizedFiguresDto(
         gain=_s(t.gain) if known else None,
         sale_value=_s(t.sale_value) if known else None,
         cost=_s(t.cost) if known else None,
+        income=_s(t.income) if known else None,
         sale_count=t.sale_count,
+        income_count=t.income_count,
         unknown_count=t.unknown_count,
     )
 
@@ -75,7 +77,14 @@ def _group_dto(ledger: Ledger, group: RealizedGroup) -> RealizedGroupDto:
 
 def _sale_figures_dto(f: SaleFigures) -> RealizedFiguresDto:
     return _figures_dto(
-        Totals(f.sale_value, f.cost, int(f.known_units > ZERO), int(f.unknown_units > ZERO))
+        Totals(
+            sale_value=f.sale_value,
+            cost=f.cost,
+            income=f.income or ZERO,
+            sale_count=int(f.known_units > ZERO),
+            income_count=int(f.income is not None),
+            unknown_count=int(bool(f.reasons)),
+        )
     )
 
 
@@ -113,7 +122,7 @@ def get_realized_profit(
     bucket: str = Query(default="all"),
     period: PeriodQuery = "ALL",
 ) -> RealizedProfitResponse:
-    """What sales made or lost, by asset class, person, holding and Indian financial year."""
+    """What sales, withdrawals, dividends and interest made or lost, by asset class, person, holding and Indian financial year."""
     cfg = get_config(request)
     ledger_cache = get_ledger_cache(request)
     require_full_session(request, conn, cfg)

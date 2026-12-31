@@ -8,8 +8,10 @@ from pathlib import Path
 
 import pytest
 
+from chavanni.core.analytics.date_range import DateRange
 from chavanni.core.analytics.realized import realized_profit
 from chavanni.core.clock import current_fy_label
+from chavanni.core.db.connect import write_tx
 from chavanni.core.ledger.engine import compute_holdings, load_ledger, replay_lots
 from chavanni.core.tax.gains import realized_gains
 from tests.support.corporate_action_world import PAN_A, PAN_B
@@ -96,7 +98,7 @@ def test_us_sales_in_dollars_and_rupees_though_the_tax_engine_leaves_them_out(wo
 
     report = world.report()
     us_row, indian = (c.row for c in report.classes)
-    assert [c.key for c in report.classes] == ["us_stocks_etfs", "indian_stocks_etfs"]
+    assert [c.key for c in report.classes] == ["us_stocks", "india_stocks"]
     dollars = us_row.lifetime.native
     assert (us_row.native_currency, dollars.sale_value, dollars.cost, dollars.gain) == (
         "USD", D("129.50"), D("100.50"), D("29.00"),
@@ -156,7 +158,7 @@ def test_same_day_trades_count(world: World) -> None:
     assert report.stt == D("1.04")
 
 
-def test_switch_is_a_sale_but_moves_and_dividends_are_not(world: World) -> None:
+def test_switch_is_a_sale_but_moves_are_not(world: World) -> None:
     old = world.instrument("mutual_fund", "Sample Flexi Cap Fund", "INF000A01012")
     new = world.instrument("mutual_fund", "Sample Index Fund", "INF000A01020")
     a = world.acc_a
@@ -178,7 +180,53 @@ def test_switch_is_a_sale_but_moves_and_dividends_are_not(world: World) -> None:
         (h.owner_pan, s.event_type, s.inr.sale_value - s.inr.cost)
         for h in report.holdings
         for s in h.sales
+        if s.inr.income is None
     ] == [(PAN_B, "SELL", D("500.00")), (PAN_A, "SWITCH_OUT", D("200.00"))]
+
+
+def test_dividends_and_interest_count_once_they_are_paid_out(world: World) -> None:
+    """A property that paid interest and gave back less than it took made nothing, not a loss."""
+    plot = world.instrument("custom", "Sample Plot", "")
+    with write_tx(world.conn):
+        world.conn.execute(
+            "UPDATE instruments SET metadata = ? WHERE id = ?", ('{"asset_type": "property"}', plot)
+        )
+    world.buy(world.acc_a, plot, "2024-01-02", "1", "2000")
+    world.event(world.acc_a, plot, "INTEREST", "2025-01-02", "0", "900")
+    world.sell(world.acc_a, plot, "2026-01-02", "1", "1100")
+    assert (world.lifetime().gain, world.lifetime().income) == (D("0.00"), D("900.00"))
+    # Nor in any one year, though it was paid in another year than the sale.
+    report = world.report()
+    assert report.fys == ["2025-26"]
+    last_year = world.report(days=DateRange("1Y", date(2025, 6, 1), AS_OF))
+    assert last_year.total.row.lifetime.inr.gain == D("0.00")
+    assert [s.sold_on for h in report.holdings for s in h.sales] == [date(2026, 1, 2), date(2025, 1, 2)]
+
+    fund = world.instrument("mutual_fund", "Sample Flexi Cap Fund", "INF000A01012")
+    world.buy(world.acc_b, fund, "2024-01-02", "10", "1000")
+    world.event(world.acc_b, fund, "DIVIDEND", "2024-06-02", "0", "50", "5")
+    world.event(world.acc_b, fund, "DIVIDEND_REINVEST", "2024-07-02", "1", "100")
+    world.sell(world.acc_b, fund, "2025-01-02", "11", "1300")
+    # 1300 + 45 came back in money, for 1000.
+    assert world.lifetime(pan=PAN_B).gain == D("345.00")
+    assert [s.event_type for h in world.report(pan=PAN_B).holdings for s in h.sales] == [
+        "SELL", "DIVIDEND_REINVEST", "DIVIDEND",
+    ]
+
+
+def test_a_deposit_makes_its_interest_as_it_is_withdrawn(world: World) -> None:
+    deposit = world.instrument("fixed_deposit", "Sample Bank FD", "")
+    world.event(world.acc_a, deposit, "CONTRIBUTION", "2024-01-01", "1", "10000")
+    world.event(world.acc_a, deposit, "INTEREST", "2025-01-01", "1", "1000")
+    assert world.report().total is None
+    world.event(world.acc_a, deposit, "WITHDRAWAL", "2025-01-01", "1", "5500")
+    assert (world.lifetime().gain, world.lifetime().cost) == (D("500.00"), D("5000.00"))
+    world.event(world.acc_a, deposit, "WITHDRAWAL", "2025-02-01", "1", "5500")
+    assert world.lifetime().gain == D("1000.00")
+    # More than was in it: what it cost isn't known, so it isn't guessed.
+    world.event(world.acc_a, deposit, "WITHDRAWAL", "2025-03-01", "1", "10")
+    totals = world.lifetime()
+    assert (totals.gain, totals.unknown_count) == (D("1000.00"), 1)
 
 
 def test_unknown_costs_are_counted_with_a_reason_and_never_zero(world: World) -> None:
@@ -197,7 +245,8 @@ def test_unknown_costs_are_counted_with_a_reason_and_never_zero(world: World) ->
     got = world.client().get("/api/realized-profit").json()
     beta, alpha = got["holdings"]
     assert alpha["row"]["lifetime"]["inr"] == {
-        "gain": None, "sale_value": None, "cost": None, "sale_count": 0, "unknown_count": 1,
+        "gain": None, "sale_value": None, "cost": None, "income": None,
+        "sale_count": 0, "income_count": 0, "unknown_count": 1,
     }
     (sale,) = alpha["sales"]
     assert (sale["unknown_units"], sale["inr"]["gain"]) == ("4", None)
@@ -229,7 +278,7 @@ def test_route_by_person_asset_type_and_year(world: World) -> None:
     got = reply.json()
     assert PAN_A not in reply.text and PAN_B not in reply.text
     assert got["fys"] == ["2024-25", "2023-24"]
-    funds, shares = got["classes"]
+    shares, funds = got["classes"]
     assert (funds["label"], shares["label"]) == ("Mutual funds", "Indian stocks & ETFs")
     assert {fy: p["inr"]["gain"] for fy, p in funds["row"]["by_fy"].items()} == {
         "2024-25": "75.00", "2023-24": "55.00",
@@ -243,7 +292,7 @@ def test_route_by_person_asset_type_and_year(world: World) -> None:
     only_b = client.get("/api/realized-profit", params={"pan_id": world.pan_id(PAN_B)}).json()
     assert only_b["total"]["row"]["lifetime"]["inr"]["gain"] == "40.00"
     stocks = client.get("/api/realized-profit", params={"bucket": "stocks"}).json()
-    assert [c["key"] for c in stocks["classes"]] == ["indian_stocks_etfs"]
+    assert [c["key"] for c in stocks["classes"]] == ["india_stocks"]
     us = client.get("/api/realized-profit", params={"bucket": "us_stocks"}).json()
     assert us["total"] is None and us["current_fy"] == current_fy_label()
     nothing = client.get("/api/realized-profit", params={"bucket": "nps"}).json()

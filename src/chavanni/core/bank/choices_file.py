@@ -76,6 +76,7 @@ from chavanni.core.clock import today_ist
 from chavanni.core.db.connect import write_tx
 from chavanni.core.ledger.engine import load_ledger
 from chavanni.core.loans.file import export_loans, load_loan
+from chavanni.core.loans.friends import export_friends, load_friend
 from chavanni.core.loans.properties import export_properties, load_property, parts_come_to_less
 from chavanni.core.loans.store import LoanError
 from chavanni.core.pans import find_person
@@ -94,6 +95,7 @@ LIMIT = "small_amount_limit"
 RECURRING = "recurring"
 LOANS = "loans"
 PROPERTIES = "properties"
+FRIENDS = "friends"
 FAMILY_RENT = "family_rent"
 RENT_RULES = "family_rent_rules"
 INSURANCE = "insurance"
@@ -115,7 +117,7 @@ LABELS = {
     INSURANCE: "What insurance payments are for", INSURERS: "What an insurer covers",
     PREMIUMS: "Premiums entered by hand", PARTS: "Premiums of separate policies",
     CLAIMS: "Claims on insurance", POLICIES: "What policy papers say",
-    PROPERTIES: "Properties", LOANS: "Loans you owe",
+    PROPERTIES: "Properties", LOANS: "Loans you owe", FRIENDS: "Loans to friends",
 }
 
 Entry = dict[str, Any]
@@ -357,6 +359,7 @@ def _choices(conn: sqlite3.Connection) -> Entry:
             for p in load_papers(conn)
         ],
         LOANS: export_loans(conn, payments, people),
+        FRIENDS: export_friends(conn, payments),
     }
 
 
@@ -375,7 +378,7 @@ def read_choices(raw: bytes) -> Entry:
         raise ChoicesFileError("Another version of Chavanni wrote this file, in a form this one can't read.")
     later = (
         RECURRING, LOANS, PROPERTIES, FAMILY_RENT, RENT_RULES, INSURANCE, INSURERS, PREMIUMS, PARTS, CLAIMS,
-        POLICIES, SAID_PAYMENTS, SAID_PAYEES,
+        POLICIES, SAID_PAYMENTS, SAID_PAYEES, FRIENDS,
     )
     for name in later:
         data.setdefault(name, [])
@@ -448,22 +451,22 @@ def restore_choices(conn: sqlite3.Connection, data: Entry, *, apply: bool) -> Re
         _papers(conn, data, done, payments)
         if data[LINKS]:
             _links(conn, data, done, payments)
-        _loans(conn, data[PROPERTIES], data[LOANS], done)
+        _loans(conn, data[PROPERTIES], data[LOANS], data[FRIENDS], done)
     return done
 
 
 def restore_loans(
-    conn: sqlite3.Connection, properties: list[Entry], loans: list[Entry], *, apply: bool
+    conn: sqlite3.Connection, properties: list[Entry], loans: list[Entry], friends: list[Entry], *, apply: bool
 ) -> Restored:
     """Only properties and loans, such as those of a file written by hand."""
     done = Restored()
     with dry_run_unless(apply, conn):
-        _loans(conn, properties, loans, done)
+        _loans(conn, properties, loans, friends, done)
     return done
 
 
 def _loans(
-    conn: sqlite3.Connection, properties: list[Entry], entries: list[Entry], done: Restored
+    conn: sqlite3.Connection, properties: list[Entry], entries: list[Entry], friends: list[Entry], done: Restored
 ) -> None:
     def person(named: object) -> str | None:
         if not isinstance(named, str):
@@ -484,7 +487,7 @@ def _loans(
         if parts_come_to_less(now):
             done.notes.append(f"{LABELS[PROPERTIES]}, entry {n}: its parts come to less than the price, so only "
                               "the part paid counts.")
-    payments = payment_entries(conn) if entries else []
+    payments = payment_entries(conn) if entries or friends else []
     for n, e in enumerate(entries, 1):
         try:
             before, now, missed = load_loan(conn, e, payments, person)
@@ -494,6 +497,16 @@ def _loans(
             done.note(LOANS, before, now)
         for why in missed:
             done.miss(LOANS, n, why.removesuffix("."))
+    taken: set[int] = set()
+    for n, e in enumerate(friends, 1):
+        try:
+            before, now, missed = load_friend(conn, e, payments, taken)
+        except LoanError as exc:
+            missed = [str(exc)]
+        if not missed:
+            done.note(FRIENDS, before, now)
+        for why in missed:
+            done.miss(FRIENDS, n, why.removesuffix("."))
 
 
 def _names(conn: sqlite3.Connection, data: Entry, done: Restored, *, before_huf_link: bool) -> None:

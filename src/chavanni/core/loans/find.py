@@ -6,8 +6,8 @@ import re
 from collections.abc import Collection
 from decimal import Decimal, InvalidOperation
 
-from chavanni.core.bank.book import BankBook, Txn
-from chavanni.core.bank.categories import REVERSED
+from chavanni.core.bank.book import BankBook, Txn, loan_friend, unnamed_loans
+from chavanni.core.bank.categories import FAMILY, FRIEND_LOANS, REVERSED
 from chavanni.core.loans.owed import LoanTerms
 
 _LOAN_WORDS = re.compile(r"\b(?:EMI|LOAN)\b", re.IGNORECASE)
@@ -29,7 +29,7 @@ def possible_payments(
     def fits(t: Txn) -> bool:
         said = t.narration.upper()
         if wanted:
-            return wanted in said or wanted in t.party.name.upper() or t.amount == _typed(wanted)
+            return _says(t, wanted)
         if terms.lender_id is not None:
             return t.other_owner == terms.lender_id
         return bool(
@@ -43,6 +43,25 @@ def possible_payments(
         for t in reversed(book.txns)
         if t.debit and t.posted >= terms.start and t.id not in taken and t.category != REVERSED and fits(t)
     ]
+
+
+def possible_friend_payments(book: BankBook, friend: str, text: str = "") -> list[Txn]:
+    """Payments either way that may be part of a loan to this friend, newest first.
+
+    Without `text`, only those of a loan that name nobody.
+    """
+    wanted = text.strip().upper()
+    if not wanted:
+        return unnamed_loans(book)
+    return [
+        t for t in reversed(book.txns)
+        if t.category not in (FAMILY, REVERSED) and _says(t, wanted)
+        and not (t.category in FRIEND_LOANS and loan_friend(book, t) == friend)
+    ]
+
+
+def _says(t: Txn, wanted: str) -> bool:
+    return wanted in t.narration.upper() or wanted in t.party.name.upper() or t.amount == _typed(wanted)
 
 
 def _typed(text: str) -> Decimal | None:

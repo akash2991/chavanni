@@ -40,12 +40,15 @@ from chavanni.core.bank.providers import (
 from chavanni.core.bank.store import covers
 from chavanni.core.broker_deposits import BrokerDeposit, BrokerDepositsError, load_broker_deposits
 from chavanni.core.clock import indian_fy
-from chavanni.core.ledger.asset_types import PMS
+from chavanni.core.ledger.asset_types import PMS, PROPERTY
 from chavanni.core.ledger.cash import DEPOSIT_TDS_KEY, FIXED_DEPOSIT_KIND
 from chavanni.core.ledger.engine import event_facts
 from chavanni.core.ledger.fixed_deposits import deposit_terms
 from chavanni.core.ledger.models import ZERO, Ledger, LedgerEvent
 from chavanni.core.rounding import to_paisa
+
+# In the detail of a property's record that a bank payment is behind.
+PAID_BY_BANK = "paid_by_bank"
 
 # (days the bank may be before the record, days it may be after). A purchase is recorded on its
 # NAV date, after the money left; a redemption is recorded before the money arrives. Weekends and
@@ -300,6 +303,11 @@ def _event_movement(ledger: Ledger, ev: LedgerEvent) -> Movement | None:
             return None
         channel, direction = cat.OTHER_INVESTMENT, cat.OUT if buying else cat.IN
         amount = ev.amount + ev.fees if buying else ev.amount - ev.fees
+    elif ev.event_type in ("BUY", "SELL", "INTEREST") and inst.asset_type == PROPERTY and ev.detail.get(PAID_BY_BANK):
+        # Money placed with a builder. Cash or a loan can pay for a property too, so its record says which this is.
+        buying = ev.event_type == "BUY"
+        channel, direction = cat.DEPOSITS, cat.OUT if buying else cat.IN
+        amount = ev.amount + ev.fees if buying else ev.amount - ev.fees
     elif ev.event_type == "DIVIDEND":
         channel, direction, amount = cat.DIVIDENDS, cat.IN, ev.amount
     else:
@@ -322,6 +330,7 @@ def _event_movement(ledger: Ledger, ev: LedgerEvent) -> Movement | None:
         name=inst.name,
         refs=refs,
         other_amounts=(to_paisa(amount - Decimal(str(tds))),) if tds else (),
+        interest=ev.event_type == "INTEREST",
     )
 
 
