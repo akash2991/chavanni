@@ -1517,6 +1517,10 @@ class HoldingsSummaryResponse(BaseModel):
     market_value_quality: QualityDto
     gain_quality: QualityDto
     totals: HoldingsTotalsDto
+    under_metals: HoldingsTotalsDto | None = Field(
+        description="Gold and silver ETFs beside Indian stocks, or such funds beside mutual funds: in "
+        "`metals` only, so in none of these totals. None without one, and for any other filter."
+    )
     ledger_event_count: int = Field(
         description="All ledger events in this scope; `/api/events` gives the newest `limit`."
     )

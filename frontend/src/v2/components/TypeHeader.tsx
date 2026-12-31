@@ -73,7 +73,8 @@ export const TypeHeader: React.FC<{
   /** For the change in a day and XIRR, which come a moment after the holdings. */
   overview: RangedReport<Overview>;
   privacy: boolean;
-}> = ({ bucket, holdings, summary, overview, privacy }) => {
+  onSelectBucket: (bucket: string) => void;
+}> = ({ bucket, holdings, summary, overview, privacy, onSelectBucket }) => {
   const view = useCurrency();
   const { data } = overview;
   const totals = totalsFor(holdings, view, summary?.totals);
@@ -85,6 +86,7 @@ export const TypeHeader: React.FC<{
   const inRupees = totalsFor(holdings, RUPEES, summary?.totals).invested;
   const partCost = data?.gain_cost != null && inRupees !== null && Math.abs(Number(data.gain_cost) - inRupees) >= 1;
   const nifty = data?.benchmark_equivalent;
+  const metals = summary?.under_metals;
   const later = (shown: (data: Overview) => React.ReactNode) =>
     data ? shown(data) : overview.failed ? "—" : <Waiting />;
   return (
@@ -171,9 +173,18 @@ export const TypeHeader: React.FC<{
         },
       ]}
       warning={
-        data?.pending_bonus_note && (
-          <p className="text-sm text-warning">{screenText(data.pending_bonus_note, privacy)}</p>
-        )
+        <>
+          {metals && (
+            <p className="text-sm text-ink-muted">
+              Gold and silver {bucket === FUNDS_BUCKET ? "funds" : "ETFs"}, <Money value={metals.inr.value} privacy={privacy} />,
+              are under{" "}
+              <Button variant="link" size="sm" onClick={() => onSelectBucket("metals")}>{bucketLabel("metals")}</Button>
+            </p>
+          )}
+          {data?.pending_bonus_note && (
+            <p className="text-sm text-warning">{screenText(data.pending_bonus_note, privacy)}</p>
+          )}
+        </>
       }
     />
   );

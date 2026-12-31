@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from chavanni.web.presenters import holdings_totals_dto
-from tests.support.corporate_action_world import World
+from tests.support.corporate_action_world import PAN_B, World
 
 CASES = json.loads((Path(__file__).parents[1] / "fixtures" / "holdings_totals.json").read_text())
 
@@ -68,4 +68,26 @@ def test_every_total_is_that_of_the_rows_under_it(tmp_path: Path, monkeypatch: p
     assert {g["id"]: g["principal"] for g in got["groups"]} == {
         "india_stocks": None, "mutual_funds": None, "fixed_deposits": "10000.00",
     }
+    world.conn.close()
+
+
+def test_a_type_says_what_of_it_is_under_metals(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("chavanni.core.clock.now_utc", lambda: datetime(2026, 12, 10, 6, tzinfo=UTC))
+    world = World(tmp_path)
+    share = world.instrument()
+    gold_etf = world.instrument("etf", "Sample Gold ETF", "INF000A01029")
+    gold_fund = world.instrument("mutual_fund", "Sample Gold Fund", "INF000A01037")
+    for inst, price in ((share, "150"), (gold_etf, "60"), (gold_fund, "70")):
+        world.buy(world.acc_a, inst, "2024-01-01", "10", "500")
+        world.price(inst, price)
+    client = world.client()
+
+    def under(bucket: str, **more: str) -> tuple[int, str] | None:
+        got = client.get("/api/holdings/summary", params={"bucket": bucket, **more}).json()["under_metals"]
+        return got and (got["count"], got["inr"]["value"])
+
+    assert (under("india_stocks"), under("funds")) == ((1, "600.00"), (1, "700.00"))
+    assert [under(b) for b in ("all", "metals", "us_stocks")] == [None] * 3
+    # Only of the person chosen.
+    assert under("india_stocks", pan_id=world.pan_id(PAN_B)) is None
     world.conn.close()
