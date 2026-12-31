@@ -1915,13 +1915,13 @@ export interface paths {
         };
         /**
          * Get Loan Payments
-         * @description The payments that repaid a loan, and others that may have.
+         * @description The payments a loan came in by and was repaid with, and others that may be part of it.
          */
         get: operations["get_loan_payments_api_loans__loan_id__payments_get"];
         put?: never;
         /**
          * Link Loan Payments
-         * @description Say which bank payments repaid the loan, or that they didn't.
+         * @description Say which bank payments are part of the loan, or that they aren't.
          */
         post: operations["link_loan_payments_api_loans__loan_id__payments_post"];
         delete?: never;
@@ -5961,8 +5961,8 @@ export interface components {
             settled: boolean;
             /** Paid Pct */
             paid_pct: string | null;
-            /** Count */
-            count: number;
+            /** Repaid Count */
+            repaid_count: number;
             /** First Day */
             first_day: string;
             /** Last Day */
@@ -12729,6 +12729,13 @@ export interface components {
             paid: string;
             /** Paid Count */
             paid_count: number;
+            /**
+             * Received
+             * @description Linked bank payments the borrowed money came in by. Null without one.
+             */
+            received: string | null;
+            /** Received Count */
+            received_count: number;
             /** Last Paid On */
             last_paid_on: string | null;
         };
@@ -12746,6 +12753,12 @@ export interface components {
             payee: string;
             /** Amount */
             amount: string;
+            /**
+             * Direction
+             * @description in: money that was borrowed. out: a payment that repaid it.
+             * @enum {string}
+             */
+            direction: "in" | "out";
             /**
              * Can Always
              * @description The bank says who was paid, so all to this payee can be linked.

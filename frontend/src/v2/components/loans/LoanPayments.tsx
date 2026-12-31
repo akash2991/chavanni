@@ -11,7 +11,7 @@ import type { Loan } from "./loanText";
 type Payments = components["schemas"]["LoanPaymentsResponse"];
 type Payment = Payments["linked"][number];
 
-/** The bank payments that repaid a loan, and others that may have. */
+/** The bank payments a loan came in by and was repaid with, and others that may be part of it. */
 export const LoanPayments: React.FC<{
   loan: Loan;
   title: string;
@@ -40,7 +40,7 @@ export const LoanPayments: React.FC<{
     }
   };
   const line = (p: Payment, actions: React.ReactNode) => (
-    <PaymentLine key={p.txn_id} payment={p} privacy={privacy}>{actions}</PaymentLine>
+    <PaymentLine key={p.txn_id} payment={p} kind={p.direction === "in" ? "Borrowed" : "Paid back"} privacy={privacy}>{actions}</PaymentLine>
   );
   // Only the newest payment to a payee offers all of them, so the choice isn't on every line.
   const offered = new Set<string>();

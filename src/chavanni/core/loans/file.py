@@ -54,11 +54,18 @@ def export_loans(
                 "note": t.note, "closed_on": t.closed_on.isoformat() if t.closed_on else None,
                 "balances": [{"as_of": d.isoformat(), "balance": f"{b:.2f}"} for d, b in loan.balances],
                 "payees": _payees(conn, loan.id),
-                "payments": [payments[i] for i, linked in said if linked and i in payments],
-                "not_payments": [payments[i] for i, linked in said if not linked and i in payments],
+                "received": _printed(payments, said, "in", True), "payments": _printed(payments, said, "out", True),
+                "not_payments": _printed(payments, said, "out", False),
             }
         )
     return out
+
+
+def _printed(
+    payments: Mapping[int, Entry], said: Sequence[tuple[int, bool]], direction: str, linked: bool
+) -> list[Entry]:
+    return [payments[i] for i, is_linked in said if i in payments and is_linked is linked
+            and payments[i]["direction"] == direction]
 
 
 def _payees(conn: sqlite3.Connection, loan_id: int) -> list[str]:
@@ -151,10 +158,12 @@ def load_loan(
             set_balance(conn, loan_id, day_of(b, "as_of"), number_of(b, "balance"))
         for payee in list_of(e, "payees"):
             set_payee(conn, loan_id, str(payee), True)
-        for name, linked in (("payments", True), ("not_payments", False)):
+        for name, direction, linked in (
+            ("received", "in", True), ("payments", "out", True), ("not_payments", "out", False),
+        ):
             for p in entries_of(e, name):
                 try:
-                    set_payments(conn, loan_id, [find_payment(payments, p)], linked)
+                    set_payments(conn, loan_id, [find_payment(payments, p, direction)], linked)
                 except LoanError as exc:
                     # The rest of the loan is still right without it.
                     missed.append(str(exc))
@@ -176,4 +185,4 @@ def _saved(conn: sqlite3.Connection, terms: LoanTerms) -> sqlite3.Row | None:
 def _state(conn: sqlite3.Connection, loan_id: int) -> object:
     """Everything said about a loan, to tell whether an entry changes it."""
     loan = next(one for one in load_loans(conn, today_ist()) if one.id == loan_id)
-    return replace(loan, payments=(), known=()), _payees(conn, loan_id), _said(conn, loan_id)
+    return replace(loan, payments=(), received=(), known=()), _payees(conn, loan_id), _said(conn, loan_id)

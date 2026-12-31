@@ -122,7 +122,7 @@ def test_payments_are_found_by_payee_or_one_by_one(world: World) -> None:
     for wrong in (
         lambda: set_payee(world.conn, other, "EMI 000000123", True),
         lambda: set_payments(world.conn, other, [ids[3]], True),
-        lambda: set_payments(world.conn, other, [ids[4]], True),
+        lambda: set_payments(world.conn, other, [9999], True),
     ):
         with pytest.raises(LoanError):
             wrong()

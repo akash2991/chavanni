@@ -9,7 +9,7 @@ import { HIDDEN, payeeText } from "../bank/bankText";
 import { DecisionNotice } from "../bank/DecisionNotice";
 import { PaymentNote } from "../bank/PaymentNote";
 import type { Decisions } from "../bank/useDecisions";
-import { FindPayments, MoreFound, PaymentLine } from "./paymentList";
+import { FindPayments, friendKind, MoreFound, PaymentLine } from "./paymentList";
 import { typedNumber } from "./saving";
 
 type Friend = components["schemas"]["BankFriendDto"];
@@ -40,7 +40,7 @@ export const FriendPayments: React.FC<DialogProps & { names: string[] }> = ({ fr
               <h3 className="text-base font-semibold">In this loan ({data.linked.length})</h3>
               <ul>
                 {data.linked.map((p) => (
-                  <PaymentLine key={p.txn_id} payment={p} privacy={privacy}>
+                  <PaymentLine key={p.txn_id} payment={p} kind={friendKind(p.direction)} privacy={privacy}>
                     {p.said && (
                       <>
                         <span className="text-ink-muted">You said so</span>
@@ -67,7 +67,7 @@ export const FriendPayments: React.FC<DialogProps & { names: string[] }> = ({ fr
               {data.found.length === 0 && <p className="text-sm text-ink-muted">{find ? "No payments found." : "None."}</p>}
               <ul>
                 {data.found.map((p) => (
-                  <PaymentLine key={p.txn_id} payment={p} privacy={privacy}>
+                  <PaymentLine key={p.txn_id} payment={p} kind={friendKind(p.direction)} privacy={privacy}>
                     <Button size="sm" variant="link" disabled={decisions.busy} onClick={() => void decisions.linkFriend(p.txn_id, { friend_id: friend.id }, "Added to this loan.")}>
                       Part of this loan
                     </Button>

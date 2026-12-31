@@ -169,23 +169,31 @@ def set_payee(conn: sqlite3.Connection, loan_id: int, payee: str, linked: bool) 
 def set_payments(
     conn: sqlite3.Connection, loan_id: int, txn_ids: Collection[int], linked: bool
 ) -> None:
-    """Say that single bank payments repaid the loan, or that they didn't, whatever the payee."""
+    """Say that single bank payments are part of the loan, or that they aren't, whatever the payee.
+
+    Money that left an account repaid it; money that came in is what was borrowed.
+    """
     with write_tx(conn):
         start = _need(conn, loan_id)["start_date"]
         for txn_id in txn_ids:
             row = conn.execute(
                 "SELECT txn_date, debit FROM bank_transactions WHERE id = ?", (txn_id,)
             ).fetchone()
-            if row is None or not Decimal(row["debit"]):
-                raise LoanError("Only money that left a bank account can repay a loan.")
-            if linked and row["txn_date"] < start:
+            if row is None:
+                raise LoanError("This payment isn't here any more.")
+            repaid = bool(Decimal(row["debit"]))
+            if linked and repaid and row["txn_date"] < start:
                 raise LoanError("This payment is from before the loan began.")
             other = conn.execute(
                 "SELECT 1 FROM loan_payments WHERE txn_id = ? AND linked = 1 AND loan_id != ?",
                 (txn_id, loan_id),
             ).fetchone()
             if other:
-                raise LoanError("This payment already repays another loan.")
+                raise LoanError("This payment is already part of another loan.")
+            if not (linked or repaid):
+                # Nothing links money that came in by itself, so there is no answer to keep.
+                conn.execute("DELETE FROM loan_payments WHERE txn_id = ? AND loan_id = ?", (txn_id, loan_id))
+                continue
             conn.execute(
                 "INSERT INTO loan_payments (txn_id, loan_id, linked) VALUES (?, ?, ?) "
                 "ON CONFLICT(txn_id) DO UPDATE SET loan_id = excluded.loan_id, linked = excluded.linked",

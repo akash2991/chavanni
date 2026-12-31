@@ -10,7 +10,7 @@ const loan = {
   rate: null, term_months: null, emi: "4500.00", ends_on: null, property_id: 7, note: "", closed_on: null, balances: [],
   owed: "500000.00", owed_here: "500000.00", lent_here: false, in_family: false, owed_as_of: "2026-06-10",
   how: "borrowed", estimated: true, explanation: "EMIs paid aren't taken off.",
-  paid_pct: "1.8", paid: "9000.00", paid_count: 2, last_paid_on: "2026-08-10",
+  paid_pct: "1.8", paid: "9000.00", paid_count: 2, received: null, received_count: 0, last_paid_on: "2026-08-10",
 };
 const details = {
   price: "1000000.00", owners: loan.borrowers, paid: "1000000.00", costs_total: "70000.00",
@@ -96,7 +96,7 @@ describe("LoansPage", () => {
   });
 
   it("shows loans only the bank knows, and friends", async () => {
-    const one = { name: "Sample Lender", owner_label: "Asha", borrowed: "50000.00", repaid: "50000.00", settled: true, paid_pct: "100.0", count: 2, first_day: "2026-06-01", last_day: "2026-06-05" };
+    const one = { name: "Sample Lender", owner_label: "Asha", borrowed: "50000.00", repaid: "50000.00", settled: true, paid_pct: "100.0", repaid_count: 1, first_day: "2026-06-01", last_day: "2026-06-05" };
     show(answer({
       loans: [], loans_total: null,
       from_bank: [one, { ...one, name: "Old Bank", borrowed: null, settled: false, paid_pct: null }],
@@ -128,6 +128,14 @@ describe("LoansPage", () => {
     fireEvent.change(within(dialog).getByLabelText(/Amount/), { target: { value: "₹1,000" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Add cash" }));
     await waitFor(() => expect(sent(get)).toMatchObject({ url: "/api/friends/f1/cash", body: { amount: "1000", paid_on: null, note: "" } }));
+  });
+
+  it("says which bank payments the borrowed money came in by", async () => {
+    const saved = { ...loan, received: loan.amount, received_count: 2 };
+    show(answer({ loans: [saved, { ...saved, id: 2, lender: "Other Bank", received: "1000.00", received_count: 1 }] }));
+    const [whole, part] = (await screen.findAllByText(/in the bank/)).map((e) => e.textContent);
+    expect(whole).toBe("in the bank, 2 payments");
+    expect(part).toBe("₹1,000 in the bank, 1 payment");
   });
 
   it("counts a loan as settled when the server does, and still shows the few rupees", async () => {
@@ -241,7 +249,7 @@ describe("LoansPage", () => {
   it("links a payment, or all to its payee", async () => {
     const payment = {
       txn_id: 5, day: "2026-07-10", account: "Sample Bank 1234", owner_label: "Asha", payee: "EMI 000000123",
-      amount: "4500.00", can_always: true, payee_count: 2, by_payee: false,
+      amount: "4500.00", direction: "out", can_always: true, payee_count: 2, by_payee: false,
     };
     const get = show({ ...answer(), has_bank: true, linked: [], found: [payment, { ...payment, txn_id: 4 }], found_count: 2 });
     fireEvent.click(await screen.findByRole("button", { name: "Payments: Home loan, Sample Bank" }));
