@@ -10,6 +10,7 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from mcp.server.mcpserver.exceptions import ToolError
 
 from chavanni.core.config import Config
 from chavanni.core.db.atomic_restore import restore_bundle_atomically
@@ -174,7 +175,14 @@ def test_mcp_permission_gates_opaque_receipts_and_out_of_scope_pan(tmp_path: Pat
         assert _mcp_rpc(client, ai_tok, "list_pans", {}).status_code == 200
 
 
-def test_read_tools_never_touch_connect_rw_and_stdio_read_only_flag(
+_WRITE_TOOL_CALLS: dict[str, dict] = {
+    "submit_statement": {"statement": {"format": "statement-v1", "events": []}},
+    "propose_corporate_action": {"operations": []},
+    "propose_transaction_changes": {"changes": []},
+}
+
+
+def test_read_only_stdio_reads_without_connect_rw_and_refuses_every_write_tool(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     cfg = _setup_world(tmp_path)
@@ -188,14 +196,24 @@ def test_read_tools_never_touch_connect_rw_and_stdio_read_only_flag(
     res = asyncio.run(mcp.call_tool("list_pans", {}))
     assert res is not None
 
-    # --read-only stdio server refuses submit_statement and propose_corporate_action
-    with pytest.raises(Exception, match="submit"):
-        asyncio.run(
-            mcp.call_tool(
-                "submit_statement",
-                {"statement": {"format": "statement-v1", "events": []}},
-            )
-        )
+    for name, arguments in _WRITE_TOOL_CALLS.items():
+        with pytest.raises(ToolError, match=f"Unknown tool: {name}"):
+            asyncio.run(mcp.call_tool(name, arguments))
+
+
+def test_read_only_stdio_advertises_no_write_tools(tmp_path: Path) -> None:
+    cfg = _setup_world(tmp_path)
+    full = create_mcp_server(cfg)
+    read_only = create_mcp_server(cfg, read_only=True)
+    write_tools = set(_WRITE_TOOL_CALLS)
+
+    full_names = {t.name for t in asyncio.run(full.list_tools())}
+    assert write_tools <= full_names
+    assert {t.name for t in asyncio.run(read_only.list_tools())} == full_names - write_tools
+
+    assert all(name in (full.instructions or "") for name in write_tools)
+    assert read_only.instructions
+    assert not any(name in read_only.instructions for name in write_tools)
 
 
 def test_5mib_statement_over_mounted_and_standalone_http_including_chunked(tmp_path: Path) -> None:
