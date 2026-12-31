@@ -23,7 +23,7 @@ test("the jar opens from Cash, narrows to a stream, a year and a person, and hid
   // 2,500 left and 1,63,000 out, against 1,43,000 in.
   await expect(jar).toContainText("Unknown source");
   await expect(jar).toContainText("₹22,500");
-  await jar.getByRole("button", { name: "Cash out, Sample Flat: show in the list" }).click();
+  await jar.getByRole("button", { name: /^Sample Flat/ }).click();
   await expect(list.getByRole("listitem")).toHaveCount(3);
   await list.getByRole("button", { name: "Show all" }).click();
   await expect(list.getByRole("listitem")).toHaveCount(8);

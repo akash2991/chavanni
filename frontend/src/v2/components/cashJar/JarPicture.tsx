@@ -66,13 +66,12 @@ const Hatch: React.FC<{ id: string }> = ({ id }) => (
 
 const Label: React.FC<{
   stream: Stream;
-  way: Way;
   height: number;
   align: string;
   chosen: boolean;
   privacy: boolean;
   onChoose: (flow: Flow | null) => void;
-}> = ({ stream, way, height, align, chosen, privacy, onChoose }) => {
+}> = ({ stream, height, align, chosen, privacy, onChoose }) => {
   const text = (
     <>
       <span className="block max-w-full truncate font-semibold">{screenText(stream.name, privacy)}</span>
@@ -88,7 +87,6 @@ const Label: React.FC<{
         <button
           type="button"
           aria-pressed={chosen}
-          aria-label={`${way === "in" ? "Cash in" : "Cash out"}, ${screenText(stream.name, privacy)}: show in the list`}
           className={cx(
             "max-w-full cursor-pointer rounded-field px-2 py-1 hover:bg-surface-hover",
             align, chosen && "bg-surface-hover"
@@ -160,7 +158,7 @@ export const JarPicture: React.FC<{
   const faded = (way: Way, s: Stream) => chosen !== null && !(chosen.way === way && chosen.name === s.name && s.flow);
   const label = (way: Way, align: string, heightOf: (i: number) => number) => (s: Stream, i: number) => (
     <Label
-      key={s.key} stream={s} way={way} height={heightOf(i)} align={align} privacy={privacy}
+      key={s.key} stream={s} height={heightOf(i)} align={align} privacy={privacy}
       chosen={chosen?.way === way && chosen.name === s.name && s.flow !== null}
       onChoose={(flow) => onChoose(flow && { way, name: flow.name, entries: flow.entries })}
     />
@@ -168,12 +166,12 @@ export const JarPicture: React.FC<{
   // The unknown part of what came in isn't cash that was seen, so the jar's level is of all of it.
   const glass = <Glass part={all > 0 ? Number(jar.balance) / all : 0}>{children}</Glass>;
   const heading = (way: Way) => (
-    <h3 className="flex flex-wrap items-baseline gap-x-2 px-2 text-sm font-semibold">
+    <h2 className="flex flex-wrap items-baseline gap-x-2 px-2 text-sm font-semibold">
       {way === "in" ? "Cash in" : "Cash out"}
       <span className="text-md tabular-nums">
         <ShortMoney reach value={way === "in" ? jar.came : jar.went} privacy={privacy} />
       </span>
-    </h3>
+    </h2>
   );
   const list = "min-w-0 list-none";
   return (

@@ -96,7 +96,7 @@ it("lists an entry without a date first and shows how each is known when pressed
 
 it("narrows the list to a pressed stream, and back", async () => {
   const { wide, list } = await show();
-  const coins = wide.getByRole("button", { name: "Cash out, Coins: show in the list" });
+  const coins = wide.getByRole("button", { name: /^Coins/ });
   fireEvent.click(coins);
   expect(coins.getAttribute("aria-pressed")).toBe("true");
   expect(list.queryByText("Wages")).toBeNull();
