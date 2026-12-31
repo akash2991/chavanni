@@ -1225,6 +1225,57 @@ def test_price_and_fmv_reason_links_go_to_auto_sync_and_backups(tmp_path: Path) 
     conn.close()
 
 
+def test_old_price_suggests_a_merger_only_for_indian_shares(tmp_path: Path) -> None:
+    cfg, conn = _setup(tmp_path)
+    _pan(conn, PAN_A, primary=True)
+    acc = _account(conn, PAN_A)
+    share = _inst(conn, isin="INE000A01001", ticker="IN", name="Old Indian Share")
+    fund = _inst(conn, kind="mutual_fund", isin="INF000A01001", ticker="MF", name="Old Fund")
+    foreign = _inst(conn, isin="US0000000001", ticker="US", name="Old US Share")
+    with write_tx(conn):
+        conn.execute(
+            "INSERT INTO fx_rates (base, quote, as_of, source, rate) VALUES "
+            "('USD', 'INR', '2025-01-10', 'manual', '85'), ('USD', 'INR', '2026-11-02', 'manual', '85'), "
+            "('USD', 'INR', '2026-12-18', 'manual', '85')"
+        )
+    for inst in (share, fund):
+        _event(conn, acc, inst, "BUY", "2025-01-10", "10", "100", "1000.00")
+        _price(conn, inst, "2026-11-02", "120")
+    with write_tx(conn):
+        conn.execute("UPDATE instruments SET currency = 'USD' WHERE id = ?", (foreign,))
+        conn.execute(
+            "INSERT INTO ledger_events (event_type, account_id, instrument_id, trade_date, quantity, "
+            "price, amount, fees, currency, source_kind, dedup_key, detail, created_at) VALUES "
+            "('BUY', ?, ?, '2025-01-10', '10', '100', '1000.00', '0', 'USD', 'manual', 'us-buy', '{}', "
+            "'2026-12-18')",
+            (acc, foreign),
+        )
+        conn.execute(
+            "INSERT INTO prices (instrument_id, as_of, source, price, currency) "
+            "VALUES (?, '2026-11-02', 'yahoo_us', '120', 'USD')",
+            (foreign,),
+        )
+    with _client(cfg, conn) as client:
+        for lookups, instruction in (
+            ("true", "Run the price sync."),
+            ("false", "Enter a newer price by hand"),
+        ):
+            set_app_settings(conn, {"per_holding_lookups_enabled": lookups})
+            hs = client.get(f"/api/holdings?pan_id={_pid(conn)}").json()
+            details = {
+                h["ticker"]: r["note"]
+                for h in hs
+                for r in h["quality"]["reasons"]
+                if r["code"] == "price_stale"
+            }
+            assert set(details) == {"IN", "MF", "US"}
+            assert all(instruction in detail for detail in details.values())
+            suggests = {t for t, detail in details.items() if "whether the company merged" in detail}
+            assert suggests == {"IN"}
+            assert "Corporate actions" in details["IN"]
+    conn.close()
+
+
 def test_item_keys_include_person_and_feed_errors_are_pan_masked(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     _pan(conn, PAN_A, "Person A", primary=True)

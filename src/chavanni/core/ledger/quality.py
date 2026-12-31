@@ -3261,6 +3261,10 @@ def holding_quality(
             and price_source != "ledger"
             and price_is_stale(kind, price_date, ledger.as_of, staleness_days=staleness_days)
         ):
+            # No sync brings a newer price for a share that no longer trades. Only Indian shares: a
+            # merger into a foreign company can't be recorded as one paid only in shares.
+            indian_share = kind == "equity" and getattr(inst_obj, "currency", None) == "INR"
+            stopped_trading = f" {_IF_PRICE_STAYS_OLD}" if indian_share else ""
             if can_enter_price and not lookups_on:
                 reasons.append(
                     make_reason(
@@ -3269,13 +3273,20 @@ def holding_quality(
                         detail=(
                             f"Latest price is from {price_date.isoformat()}. "
                             "Enter a newer price by hand, or turn on Per-holding price lookups."
+                            f"{stopped_trading}"
                         ),
                         link_path=f"/holdings?instrument={h.instrument_id}&fix=price",
                         link_label="Enter price",
                     )
                 )
             else:
-                reasons.append(make_reason(PRICE_STALE, value=market_value))
+                reasons.append(
+                    make_reason(
+                        PRICE_STALE,
+                        value=market_value,
+                        detail=f"{_REASON_SPECS[PRICE_STALE].explanation}{stopped_trading}",
+                    )
+                )
         if price is not None and sgb_price_estimated_for(ledger, h.instrument_id, price_source):
             reasons.append(make_reason(SGB_PRICE_ESTIMATED, value=market_value))
 
@@ -3347,6 +3358,10 @@ def holding_quality(
 
 
 _PRICE_BY_HAND_KINDS = ("equity", "etf", "mutual_fund", "sgb")
+_IF_PRICE_STAYS_OLD = (
+    "If the price stays old, check whether the company merged or stopped trading. "
+    "Record a merger paid only in shares under Corporate actions in the holding."
+)
 
 
 def _price_missing_reason(

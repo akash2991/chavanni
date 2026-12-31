@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import os
 import re
 import sqlite3
@@ -92,6 +93,7 @@ def _folder_state(data: Path, cfg: Path) -> tuple[tuple[object, ...], tuple[obje
         (["seed-demo"], "seed-demo"),
         (["secret", "list"], "secret list"),
         (["secret", "set", "cas_password_test"], "secret set"),
+        (["secret", "delete", "cas_password_test"], "secret delete"),
         (["auth", "bootstrap"], "auth bootstrap"),
         (["auth", "create-session"], "auth create-session"),
         (["mcp-token", "list"], "mcp-token list"),
@@ -1780,7 +1782,7 @@ def test_nonservice_commands_inspect_the_database_once(
     capsys.readouterr()
     assert calls == 1
 
-    monkeypatch.setattr("getpass.getpass", lambda _prompt="": "made-up-secret")
+    monkeypatch.setattr("sys.stdin", io.StringIO("made-up-secret\n"))
     calls = 0
     cli_main.main(["secret", "set", "cas_password_test"])
     capsys.readouterr()

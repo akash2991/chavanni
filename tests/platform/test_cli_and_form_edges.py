@@ -11,6 +11,7 @@ import zipfile
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
+from urllib.parse import quote
 
 import httpx
 import pytest
@@ -28,9 +29,16 @@ from chavanni.core.ingest.pipeline import commit_import, preview_import
 from chavanni.core.jobs import run_job
 from chavanni.core.ledger.engine import load_ledger
 from chavanni.core.ledger.mutations import remove_instrument_events
+from chavanni.core.secrets import (
+    encrypt_secret,
+    ensure_master_key,
+    get_secret,
+    list_secret_names,
+)
 from chavanni.core.tax.gains import realized_gains
 from chavanni.core.tax.rules import rules_for
 from chavanni.web.runtime_state import WebProcessLock
+from tests.support.app import client_with_own_connection
 from tests.support.corporate_action_world import PAN_B, World
 
 PAN = ig.PAN
@@ -499,6 +507,7 @@ def test_secret_set_no_input_and_empty_name_are_clean_errors(
     def eof(_prompt=""):
         raise EOFError
 
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     monkeypatch.setattr("getpass.getpass", eof)
     with pytest.raises(SystemExit) as excinfo:
         cli_main(["secret", "set", "cas_password"])
@@ -515,6 +524,100 @@ def test_secret_set_no_input_and_empty_name_are_clean_errors(
         assert conn.execute("SELECT COUNT(*) FROM secrets").fetchone()[0] == 0
     finally:
         conn.close()
+
+
+def _store_secret_with_any_name(cfg: Config, name: str) -> None:
+    """Store a secret as older versions did, without checking its name."""
+    nonce, ciphertext = encrypt_secret(ensure_master_key(cfg), name, "made-up")
+    conn = connect_rw(cfg.db_path)
+    try:
+        with write_tx(conn):
+            conn.execute(
+                "INSERT INTO secrets (name, nonce, ciphertext, updated_at) VALUES (?, ?, ?, '2026-12-20')",
+                (name, nonce, ciphertext),
+            )
+    finally:
+        conn.close()
+
+
+def _secret_names(cfg: Config) -> list[str]:
+    conn = connect_rw(cfg.db_path)
+    try:
+        return list_secret_names(conn, include_reserved=True)
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("ending", ["\n", "\r\n", ""])
+def test_secret_set_reads_one_piped_line_without_opening_the_terminal(
+    tmp_path, monkeypatch, capsys, ending: str
+) -> None:
+    cfg = _env(tmp_path, monkeypatch)
+
+    def opened_terminal(_prompt=""):
+        raise AssertionError("getpass opens the terminal even when stdin is a pipe")
+
+    monkeypatch.setattr("getpass.getpass", opened_terminal)
+    rest = "second line\n" if ending else ""
+    monkeypatch.setattr("sys.stdin", io.StringIO(f" made up {ending}{rest}"))
+    cli_main(["secret", "set", "cas_password"])
+    assert "made up" not in "".join(capsys.readouterr())
+    conn = connect_rw(cfg.db_path)
+    try:
+        assert get_secret(conn, cfg, "cas_password") == " made up "
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("name", ["cli space secret", "bad/name!", "a" * 129], ids=["space", "slash", "too long"])
+def test_a_secret_name_the_web_app_refuses_is_refused_by_secret_set(
+    tmp_path, monkeypatch, capsys, name: str
+) -> None:
+    cfg = _env(tmp_path, monkeypatch)
+    monkeypatch.setattr("sys.stdin", io.StringIO("made-up\n"))
+    with pytest.raises(SystemExit) as excinfo:
+        cli_main(["secret", "set", name])
+    assert excinfo.value.code == 1
+    cli_error = capsys.readouterr().err.strip()
+    res = client_with_own_connection(cfg).post(
+        "/api/settings/secrets", json={"name": name, "value": "x"}, headers=ORIGIN
+    )
+    assert res.status_code == 400
+    assert cli_error == f"Error: {res.json()['detail']}"
+    assert _secret_names(cfg) == []
+
+
+@pytest.mark.parametrize("name", ["cas_password", "cli space secret", "bad/name!"])
+def test_any_stored_secret_can_be_deleted_from_the_command_line_and_the_web_app(
+    tmp_path, monkeypatch, capsys, name: str
+) -> None:
+    cfg = _env(tmp_path, monkeypatch)
+    _store_secret_with_any_name(cfg, name)
+    _store_secret_with_any_name(cfg, "other")
+    cli_main(["secret", "delete", name])
+    assert _secret_names(cfg) == ["other"]
+    with pytest.raises(SystemExit) as excinfo:
+        cli_main(["secret", "delete", name])
+    assert excinfo.value.code == 1
+    assert name in capsys.readouterr().err
+
+    _store_secret_with_any_name(cfg, name)
+    client = client_with_own_connection(cfg)
+    url = f"/api/settings/secrets/{quote(name, safe='')}"
+    assert client.delete(url, headers=ORIGIN).status_code == 200
+    assert _secret_names(cfg) == ["other"]
+    assert client.delete(url, headers=ORIGIN).status_code == 404
+
+
+def test_secret_delete_refuses_a_reserved_name(tmp_path, monkeypatch, capsys) -> None:
+    cfg = _env(tmp_path, monkeypatch)
+    reserved = "backup_encryption.passphrase"
+    _store_secret_with_any_name(cfg, reserved)
+    with pytest.raises(SystemExit) as excinfo:
+        cli_main(["secret", "delete", reserved])
+    assert excinfo.value.code == 1
+    assert "reserved" in capsys.readouterr().err
+    assert _secret_names(cfg) == [reserved]
 
 
 def test_export_openapi_directory_and_bad_folder_are_clean_errors(

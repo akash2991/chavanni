@@ -1,4 +1,4 @@
-"""NSE index constituent sector & market-cap metadata sync and ETF classification."""
+"""Sectors and market caps from NSE's index lists and AMFI's market-cap list, and ETF classification."""
 
 from __future__ import annotations
 
@@ -7,11 +7,13 @@ import io
 import json
 import re
 import sqlite3
+from datetime import date, datetime
 
 import httpx
 
 from chavanni.core.clock import today_ist
 from chavanni.core.db.connect import write_tx
+from chavanni.core.ingest.xlsx_workbook import open_xlsx_checked
 from chavanni.core.ledger.models import effective_instrument_kind
 from chavanni.core.tax.fund_class import (
     EQUITY_ORIENTED,
@@ -39,6 +41,17 @@ INDEX_CAP_SOURCES: tuple[tuple[str, str | None], ...] = (
     ("ind_niftymicrocap250_list.csv", "Small Cap"),
     ("ind_nifty500list.csv", None),  # Sector fallback only
 )
+
+# AMFI ranks every listed company twice a year. The newest link is read from its page because the
+# file has moved between hosts and folders from one half-year to the next.
+AMFI_MARKET_CAP_PAGE = "https://www.amfiindia.com/otherdata/categorisation-of-stocks"
+_AMFI_MARKET_CAP_LINK_RE = re.compile(
+    r"https://(?:www|portal)\.amfiindia\.com/[\w./-]*AverageMarketCapitali[sz]ation[a-z]*"
+    r"(\d{1,2})(Jun|Dec)[a-z]*(\d{4})\.xlsx",
+    re.I,
+)
+_MARKET_CAP_LABELS = frozenset({"Large Cap", "Mid Cap", "Small Cap"})
+
 
 def parse_nse_index_csv(text: str) -> list[dict[str, str]]:
     """Parse NSE / NiftyIndices constituent CSV into normalized rows."""
@@ -76,6 +89,52 @@ def parse_nse_index_csv(text: str) -> list[dict[str, str]]:
             }
         )
     return out
+
+
+def latest_amfi_market_cap_url(page: str) -> str | None:
+    """The newest market-cap workbook linked from AMFI's page, by the half-year end in its name."""
+    links: list[tuple[date, str]] = []
+    for match in _AMFI_MARKET_CAP_LINK_RE.finditer(page):
+        day, month, year = match.groups()
+        links.append((datetime.strptime(f"{day} {month} {year}", "%d %b %Y").date(), match.group(0)))
+    return max(links)[1] if links else None
+
+
+def parse_amfi_market_caps(raw: bytes) -> dict[str, str]:
+    """Market cap by ISIN from AMFI's half-yearly "Average Market Capitalization" workbook."""
+    workbook = open_xlsx_checked(raw, all_sheets=True).workbook
+    assert workbook is not None
+    caps: dict[str, str] = {}
+    for sheet in workbook.worksheets:
+        isin_col: int | None = None
+        cap_col: int | None = None
+        for row in sheet.iter_rows(values_only=True):
+            cells = [str(value or "").strip() for value in row]
+            if isin_col is None or cap_col is None:
+                headings = [cell.lower() for cell in cells]
+                isin_col = next((i for i, h in enumerate(headings) if h == "isin"), None)
+                cap_col = next(
+                    (i for i, h in enumerate(headings) if h.startswith(("categorization", "categorisation"))),
+                    None,
+                )
+            elif len(cells) > max(isin_col, cap_col) and cells[isin_col] and cells[cap_col] in _MARKET_CAP_LABELS:
+                caps[cells[isin_col].upper()] = cells[cap_col]
+    return caps
+
+
+def _download_amfi_market_caps(client: httpx.Client) -> dict[str, str]:
+    headers = {"Accept": "*/*", "Referer": AMFI_MARKET_CAP_PAGE}
+    page = client.get(AMFI_MARKET_CAP_PAGE, headers=headers)
+    page.raise_for_status()
+    url = latest_amfi_market_cap_url(page.text)
+    if url is None:
+        raise RuntimeError("its page links no list")
+    workbook = client.get(url, headers=headers)
+    workbook.raise_for_status()
+    caps = parse_amfi_market_caps(workbook.content)
+    if not caps:
+        raise RuntimeError("no usable rows")
+    return caps
 
 
 def classify_etf_metadata(
@@ -153,16 +212,23 @@ def sync_equity_metadata(
     *,
     csv_overrides: dict[str, str] | None = None,
 ) -> dict[str, int]:
-    """Fetch NSE index constituent CSVs to enrich equity/MF sectors & market caps, plus ETF classification."""
+    """Fill missing sectors and market caps of shares, fund holdings and ETFs.
+
+    NSE's index lists come first. AMFI's list only fills a market cap that they leave empty.
+    """
     meta_by_isin: dict[str, tuple[str | None, str | None]] = {}
     meta_by_symbol: dict[str, tuple[str | None, str | None]] = {}
     indices_fetched = 0
     last_failure = "no usable rows"
+    unread_cap_lists: list[str] = []
+    amfi_caps: dict[str, str] = {}
+    amfi_problem: str | None = None
 
     own_client = http is None and csv_overrides is None
     client = http or (httpx.Client(timeout=20.0, follow_redirects=True, headers=BROWSER_HEADERS) if csv_overrides is None else None)
     try:
         for fname, cap_label in INDEX_CAP_SOURCES:
+            last_failure = "no usable rows"
             csv_text: str | None = None
             if csv_overrides is not None:
                 csv_text = csv_overrides.get(fname)
@@ -176,11 +242,10 @@ def sync_equity_metadata(
                         last_failure = f"HTTP {resp.status_code}"
                     except Exception as exc:
                         last_failure = type(exc).__name__
-            if not csv_text:
-                continue
-
-            rows = parse_nse_index_csv(csv_text)
+            rows = parse_nse_index_csv(csv_text or "")
             if not rows:
+                if cap_label:
+                    unread_cap_lists.append(f"{fname} ({last_failure})")
                 continue
             indices_fetched += 1
             for r in rows:
@@ -193,6 +258,18 @@ def sync_equity_metadata(
                 if sym:
                     prev_sec, prev_cap = meta_by_symbol.get(sym, (None, None))
                     meta_by_symbol[sym] = (prev_sec or ind, prev_cap or cap_label)
+
+        # A stored market cap is kept by later syncs, so AMFI's must not stand in for one that NSE
+        # gives but that couldn't be read this time.
+        if client is not None and unread_cap_lists:
+            amfi_problem = f"NSE's {', '.join(unread_cap_lists)} could not be read"
+        elif client is not None:
+            try:
+                amfi_caps = _download_amfi_market_caps(client)
+            except httpx.HTTPStatusError as exc:
+                amfi_problem = f"AMFI's market-cap list could not be read (HTTP {exc.response.status_code})"
+            except Exception as exc:
+                amfi_problem = f"AMFI's market-cap list could not be read ({str(exc) or type(exc).__name__})"
     finally:
         if own_client and client is not None:
             client.close()
@@ -240,6 +317,7 @@ def sync_equity_metadata(
             isin = str(r["isin"] or "").strip().upper()
             sym = str(r["ticker"] or "").strip().upper()
             sec, cap = meta_by_isin.get(isin) or meta_by_symbol.get(sym) or (None, None)
+            cap = cap or amfi_caps.get(isin)
             if not sec and not cap:
                 continue
             cur_sec = r["sector"] if r["sector"] and str(r["sector"]).strip() else None
@@ -262,6 +340,7 @@ def sync_equity_metadata(
         ]
         for h_isin in mf_isins:
             sec, cap = meta_by_isin.get(h_isin, (None, None))
+            cap = cap or amfi_caps.get(h_isin)
             if not sec and not cap:
                 continue
             cur = conn.execute(
@@ -318,9 +397,15 @@ def sync_equity_metadata(
             f"None of NSE's index lists could be read ({last_failure}), so sectors and market caps "
             "were not updated."
         )
+    if amfi_problem is not None:
+        raise RuntimeError(
+            f"{amfi_problem}, so shares outside NSE's index lists may have no market cap. "
+            "Everything else was updated."
+        )
 
     return {
         "indices_fetched": indices_fetched,
+        "amfi_market_caps_read": len(amfi_caps),
         "instruments_updated": instruments_updated,
         "mf_holdings_updated": mf_holdings_updated,
         "etfs_classified": etfs_classified,

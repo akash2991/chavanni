@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import io
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -123,7 +124,7 @@ def test_a_busy_database_gives_one_line(
     cfg: Config, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     migrate(cfg.db_path)
-    monkeypatch.setattr("getpass.getpass", lambda _prompt="": "made-up-secret")
+    monkeypatch.setattr("sys.stdin", io.StringIO("made-up-secret\n"))
     with _another_process_writing(cfg, monkeypatch):
         for command in (["mcp-token", "create"], ["secret", "set", "cas_password"]):
             assert "busy" in _error(capsys, *command)
@@ -155,8 +156,9 @@ def test_an_empty_secret_is_refused(
     cfg: Config, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     migrate(cfg.db_path)
-    monkeypatch.setattr("getpass.getpass", lambda _prompt="": "")
-    assert "empty" in _error(capsys, "secret", "set", "cas_password")
+    for piped in ("", "\n"):
+        monkeypatch.setattr("sys.stdin", io.StringIO(piped))
+        assert "empty" in _error(capsys, "secret", "set", "cas_password")
     cli_main(["secret", "list"])
     assert "cas_password" not in capsys.readouterr().out
 
