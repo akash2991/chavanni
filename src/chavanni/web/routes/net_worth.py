@@ -6,9 +6,10 @@ from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
 from chavanni.core.analytics.us_account_returns import UsAccountReturns, us_account_returns
+from chavanni.core.analytics.yearly_worth import yearly_worth
 from chavanni.core.bank.display import masked
 from chavanni.core.bank.money import UnsureBalance, bank_in_scope, unsure_balances, untold_transfers
-from chavanni.core.clock import today_ist
+from chavanni.core.clock import indian_fy, today_ist
 from chavanni.web.auth import require_full_session
 from chavanni.web.presenters import _s, _scope_pan
 from chavanni.web.routes.bank import bank_snapshot
@@ -125,4 +126,46 @@ def get_net_worth_notes(
     return NetWorthNotesResponse(
         unsure_balances=[_unsure_dto(u) for u in unsure_balances(found)],
         us_account=_account_dto(account) if account is not None else None,
+    )
+
+
+class YearWorthDto(BaseModel):
+    fy: str
+    as_of: str = Field(description="31 March, or today in the current year.")
+    net_worth: str | None = Field(description="Null when a holding can't be valued that day.")
+    first_counted: str = Field(
+        description="Money that was there before: opening balances of bank accounts whose statements "
+        "begin in the year, and cash first counted in it. Not in `added`."
+    )
+    added: str | None = Field(
+        description="Change since the year before, less `first_counted`. Null for the first year."
+    )
+
+
+class YearlyWorthResponse(BaseModel):
+    current_fy: str
+    years: list[YearWorthDto] = Field(description="Oldest first.")
+
+
+@router.get("/api/net-worth-by-year", response_model=YearlyWorthResponse, tags=["portfolio"])
+def get_net_worth_by_year(
+    request: Request, conn: DbDep, pan_id: str | None = Query(default=None)
+) -> YearlyWorthResponse:
+    cache = get_ledger_cache(request)
+    require_full_session(request, conn, get_config(request))
+    pan = _scope_pan(conn, pan_id)
+    ledger = cache.get(today_ist())
+    years = cache.derived(ledger, ("net-worth-by-year", pan), lambda: yearly_worth(ledger, pan=pan))
+    return YearlyWorthResponse(
+        current_fy=indian_fy(today_ist()),
+        years=[
+            YearWorthDto(
+                fy=y.fy,
+                as_of=y.as_of.isoformat(),
+                net_worth=_s(y.net_worth),
+                first_counted=_s(y.first_counted) or "0.00",
+                added=_s(y.added),
+            )
+            for y in years
+        ],
     )

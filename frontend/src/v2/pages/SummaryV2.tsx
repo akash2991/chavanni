@@ -31,6 +31,7 @@ const UpdateNotice: React.FC = () => (
     <UpdateLine />
   </Suspense>
 );
+const NetWorthByYear = React.lazy(() => import("../components/NetWorthByYear").then((m) => ({ default: m.NetWorthByYear })));
 type ContributionsResponse = components["schemas"]["ContributionsResponse"];
 type RealizedProfitResponse = components["schemas"]["RealizedProfitResponse"];
 type SummaryV2Response = components["schemas"]["SummaryV2Response"];
@@ -128,6 +129,9 @@ const Filled: React.FC<SummaryV2Props> = ({
         privacy={privacy}
         onDetails={more.openAt}
       />
+      <Suspense fallback={<div className="h-72" />}>
+        <NetWorthByYear panId={panId} refreshToken={data} themeKey={themeKey} privacy={privacy} />
+      </Suspense>
       {!panId && breakdown.failed && (
         <LoadError
           title="What each type and asset is made of couldn't be loaded"

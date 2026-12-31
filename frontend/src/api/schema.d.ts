@@ -762,6 +762,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/net-worth-by-year": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Net Worth By Year */
+        get: operations["get_net_worth_by_year_api_net_worth_by_year_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/summary-v2": {
         parameters: {
             query?: never;
@@ -18820,6 +18837,41 @@ export interface components {
             fy: string;
             moved: components["schemas"]["TallyPayload"];
         };
+        /** YearWorthDto */
+        YearWorthDto: {
+            /** Fy */
+            fy: string;
+            /**
+             * As Of
+             * @description 31 March, or today in the current year.
+             */
+            as_of: string;
+            /**
+             * Net Worth
+             * @description Null when a holding can't be valued that day.
+             */
+            net_worth: string | null;
+            /**
+             * First Counted
+             * @description Money that was there before: opening balances of bank accounts whose statements begin in the year, and cash first counted in it. Not in `added`.
+             */
+            first_counted: string;
+            /**
+             * Added
+             * @description Change since the year before, less `first_counted`. Null for the first year.
+             */
+            added: string | null;
+        };
+        /** YearlyWorthResponse */
+        YearlyWorthResponse: {
+            /** Current Fy */
+            current_fy: string;
+            /**
+             * Years
+             * @description Oldest first.
+             */
+            years: components["schemas"]["YearWorthDto"][];
+        };
         /** BankGapDto */
         chavanni__web__bank_schemas__BankGapDto: {
             /** Start */
@@ -20195,6 +20247,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NetWorthNotesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_net_worth_by_year_api_net_worth_by_year_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YearlyWorthResponse"];
                 };
             };
             /** @description Validation Error */

@@ -1,6 +1,6 @@
 import React from "react";
 import type { components } from "../../api/schema";
-import { formatDayMonth } from "../../lib/istDate";
+import { formatIstDate } from "../../lib/istDate";
 import { useLoaded, type ScopedReport } from "../hooks/useLoaded";
 import { useRemembered } from "../hooks/useRemembered";
 import { ShortMoney } from "./money/ShortMoney";
@@ -41,7 +41,7 @@ const Closed: React.FC<{ data: Answer; family: boolean; privacy: boolean }> = ({
       rows={rows.map((r) => ({
         key: `${r.instrument_id}-${r.pan_id}`,
         label: r.name,
-        note: [family && r.label, `${formatDayMonth(r.opened_on)} to ${formatDayMonth(r.closed_on)}`, r.xirr_pct && `${r.xirr_pct}%${r.xirr_annualised ? " a year" : ""}`]
+        note: [family && r.label, `${formatIstDate(r.opened_on)} to ${formatIstDate(r.closed_on)}`, r.xirr_pct && `${r.xirr_pct.replace("-", "−")}%${r.xirr_annualised ? " a year" : ""}`]
           .filter(Boolean)
           .join(" · "),
         cells: [amount(r.put_in), amount(r.came_back), <Profit key="profit" value={r.profit} pct={r.profit_pct} privacy={privacy} />],

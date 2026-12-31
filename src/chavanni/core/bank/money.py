@@ -40,6 +40,8 @@ class BankMoney:
     as_of: date | None
     # Days between two statements that none covers.
     gaps: tuple[tuple[date, date], ...] = ()
+    # Before the first payment of the first statement. An account opened with it has 0.
+    opening: Decimal | None = None
 
     @property
     def balance(self) -> Decimal | None:
@@ -63,6 +65,7 @@ def load_bank_money(conn: sqlite3.Connection, as_of: date) -> tuple[BankMoney, .
     for c in load_coverage(conn):
         if c.start <= as_of:
             spans[c.account_id].append((c.start, min(c.end, as_of)))
+    openings: dict[int, Decimal] = {}
     starts = {(account_id, start) for account_id, runs in spans.items() for start, _end in runs}
     for account_id, start, opening in conn.execute(
         "SELECT account_id, period_from, opening FROM bank_statements ORDER BY id"
@@ -70,6 +73,8 @@ def load_bank_money(conn: sqlite3.Connection, as_of: date) -> tuple[BankMoney, .
         key = (int(account_id), date.fromisoformat(start))
         if key in starts:
             points[key[0]].setdefault(key[1], Decimal(opening))
+            if key[1] == spans[key[0]][0][0]:
+                openings.setdefault(key[0], Decimal(opening))
     for account_id, day, balance in conn.execute(
         "SELECT account_id, txn_date, balance FROM bank_transactions WHERE txn_date <= ? "
         "ORDER BY txn_date, day_position, id",
@@ -94,6 +99,7 @@ def load_bank_money(conn: sqlite3.Connection, as_of: date) -> tuple[BankMoney, .
                     (before[1] + timedelta(days=1), after[0] - timedelta(days=1))
                     for before, after in zip(runs, runs[1:], strict=False)
                 ),
+                openings.get(account.id),
             )
         )
     return tuple(out)
