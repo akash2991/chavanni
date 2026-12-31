@@ -189,6 +189,44 @@ def test_a_payment_that_came_back_cancels_out(world: World) -> None:
     assert summarize(txns).total.net == 0
 
 
+@pytest.mark.parametrize(
+    "back",
+    [
+        "UPI/100000000001/payURefund/sampleshop.payu@axis/Axis Bank Ltd.",
+        "UPI/100000000001/express/paytm-sampleshop/Paytm Payments",
+        "UPI-SAMPLE HOME SERVICE-SAMPLESHOP.PAYU@HDFCBANK-HDFC0000001-100000000001-RRRHDF000000000",
+        "UPI/100000000001/Refund for 1/sampleshop@axis/Axis Bank Ltd.",
+        "UPI/Google Ind/gpayrefund-onl/UPI/AXIS BANK/100000000001",
+        "UPI-URBAN COMPANY-SAMPLESHOP@SAMPLE-SAMP0000001-100000000001-EXPRESS",
+    ],
+)
+def test_money_back_from_a_service_is_a_refund_and_no_loan(world: World, back: str) -> None:
+    world.bank([
+        ("2025-04-03", back.replace("Refund", "").replace("refund", ""), "", "5000", ""),
+        ("2025-04-09", back.replace("100000000001", "100000000002"), "", "", "3000"),
+        ("2025-04-10", back.replace("100000000001", "100000000003"), "", "", "2000"),
+    ])
+    book = world.book()
+    assert [t.category for t in book.txns if t.credit] == ["refund", "refund"]
+    assert friend_balances(book) == []
+
+
+def test_small_money_that_nothing_explains_is_miscellaneous_both_ways(world: World) -> None:
+    world.bank([
+        ("2025-04-03", upi("SOMEBODY", "500000000001"), "", "400", ""),
+        ("2025-04-04", upi("SOMEONE ELSE", "500000000002"), "", "", "999.99"),
+        ("2025-04-05", upi("SOMEONE ELSE", "500000000003"), "", "", "1000"),
+    ])
+    txns = world.book().txns
+    assert [t.category for t in txns] == ["miscellaneous", "miscellaneous", "needs_review"]
+    assert (summarize(txns[:2]).total.spending, summarize(txns[:2]).total.income) == (400, Decimal("999.99"))
+
+
+def test_a_person_who_pays_back_is_not_a_shop(world: World) -> None:
+    world.bank([("2025-04-09", "UPI-KIRAN RAO-9000000001@PAYTM-SAMP0000001-100000000002-NA", "", "", "3000")])
+    assert world.book().txns[0].category == "needs_review"
+
+
 def test_a_loan_is_only_suggested_until_confirmed(world: World) -> None:
     world.bank([
         ("2025-04-03", upi("KIRAN RAO", "500000000001"), "", "5000", ""),

@@ -127,7 +127,7 @@ def test_a_dividend_weeks_later_needs_the_companys_name(world: World) -> None:
         received("2025-07-20", "21.50", "CEMTEX DEP C00000000002 OTHER COMPANY"),
     ])
     assert world.statuses("dividends") == ["matched", "no_payment"]
-    assert [t.category for t in world.book().txns] == ["dividend", "other_in"]
+    assert [t.category for t in world.book().txns] == ["dividend", "miscellaneous"]
 
 
 def test_a_number_only_the_record_has_does_not_split_equal_purchases(world: World) -> None:

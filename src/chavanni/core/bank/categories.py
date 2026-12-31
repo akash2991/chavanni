@@ -81,7 +81,7 @@ CATEGORIES = (
     Category("card_payment", "Card payment", OUT),
     Category(LOAN_REPAYMENT, "Loan repayment", OUT),
     Category(LENT, "Lent to a friend", OUT),
-    Category(MISC, "Miscellaneous", OUT),
+    Category(MISC, "Miscellaneous", BOTH),
     Category(FAMILY, "Family transfer", BOTH),
     Category(REVERSED, "Reversed & test payments", BOTH),
     Category(NEEDS_REVIEW, "Needs a category", BOTH),
@@ -162,8 +162,12 @@ _MERCHANT_RULES = (
     _rule("education", OUT, r"SCHOOL|COLLEGE|UNIVERSITY|UDEMY|COURSERA|BYJU|UNACADEMY|ALUMNI", "School or course"),
     _rule("tax", OUT, r"\bCBDT\b|INCOME ?TAX|\bGSTN?\b", "Tax payment"),
     _rule("gifts", OUT, r"DONATION|TEMPLE|\bTRUST\b|FOUNDATION|\bNGO\b", "Donation"),
-    _rule("refund", IN, r"AMAZON|\bEMVANTAGE\b|FLIPKART|SWIGGY|ZOMATO|DISTRICT|GOOGLE INDIA|MYNTRA|UBER", "Paid back by a shop or service"),
+    _rule("refund", IN, r"AMAZON|\bEMVANTAGE\b|FLIPKART|SWIGGY|ZOMATO|DISTRICT|GOOGLE INDIA|MYNTRA|UBER|URBAN ?(?:CLAP|COMPANY)|DUNZO", "Paid back by a shop or service"),
 )
+# A refund that says so in one word or inside another, as in "payURefund" and "gpayrefund".
+_REFUND_RE = re.compile(r"REFUND", re.IGNORECASE)
+# Where a payment gateway collects for a shop. Money only comes back from it, and people don't have one.
+_SHOP_ADDRESS_RE = re.compile(r"\.(?:payu|rz|cf)$|^paytm-|^pg\.razorpay$", re.IGNORECASE)
 _RENT_RE = re.compile(r"\bRENT", re.IGNORECASE)
 _RENT_NOTE_RE = re.compile(r"(?:HOUSE |FLAT |ROOM )?RENT", re.IGNORECASE)
 _RENT_WORD_RE = re.compile(r"\bRENT\b", re.IGNORECASE)
@@ -190,6 +194,15 @@ def merchant_rule(name: str, upi_id: str, note: str, direction: str) -> tuple[st
         return SALARY, "The payment says salary"
     if direction == IN and _RENT_NOTE_RE.fullmatch(note.strip()):
         return "rent_received", "The payment says rent"
+    return None
+
+
+def refund_rule(narration: str, upi_id: str) -> tuple[str, str] | None:
+    """Money back from a shop or service, in full or in part."""
+    if _REFUND_RE.search(narration):
+        return "refund", "The payment says refund"
+    if _SHOP_ADDRESS_RE.search(upi_id):
+        return "refund", "Paid back from the address a shop collects at"
     return None
 
 
