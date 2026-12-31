@@ -10004,6 +10004,7 @@ export interface components {
             count: number;
             /** @description With what was sold of this type since. */
             xirr: components["schemas"]["ReturnDto"];
+            totals: components["schemas"]["HoldingsTotalsDto"];
         };
         /** FxRateEntryDto */
         FxRateEntryDto: {
@@ -10967,6 +10968,17 @@ export interface components {
              * @description Of the cash: the gain or loss in rupees on dollars already spent or sent back. `xirr` has it, and the gain of the rows, which is on the dollars still there, doesn't.
              */
             spent_dollars_gain: string | null;
+            totals: components["schemas"]["HoldingsTotalsDto"];
+            /**
+             * Principal
+             * @description Of the deposits whose principal is known.
+             */
+            principal: string | null;
+            /**
+             * Interest
+             * @description Recorded on the deposits. None when there is none.
+             */
+            interest: string | null;
             /** Rows */
             rows: components["schemas"]["HoldingRowDto"][];
         };
@@ -11057,6 +11069,23 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** HoldingsSumDto */
+        HoldingsSumDto: {
+            /** Value */
+            value: string | null;
+            /**
+             * Invested
+             * @description Of the holdings with a known cost and a value.
+             */
+            invested: string | null;
+            /** Gain */
+            gain: string | null;
+            /**
+             * Gain Pct
+             * @description Of what the gain is on, unrounded.
+             */
+            gain_pct: string | null;
+        };
         /**
          * HoldingsSummaryResponse
          * @description Aggregate data-quality state for the Holdings page ribbon (same model as Overview).
@@ -11065,11 +11094,37 @@ export interface components {
             invested_quality: components["schemas"]["QualityDto"];
             market_value_quality: components["schemas"]["QualityDto"];
             gain_quality: components["schemas"]["QualityDto"];
+            totals: components["schemas"]["HoldingsTotalsDto"];
             /**
              * Ledger Event Count
              * @description All ledger events in this scope; `/api/events` gives the newest `limit`.
              */
             ledger_event_count: number;
+        };
+        /**
+         * HoldingsTotalsDto
+         * @description Several holdings added up. A screen that shows all `count` of them shows these figures.
+         */
+        HoldingsTotalsDto: {
+            /** Count */
+            count: number;
+            inr: components["schemas"]["HoldingsSumDto"];
+            /**
+             * Native Currency
+             * @description The one foreign currency all of them are in.
+             */
+            native_currency: string | null;
+            native: components["schemas"]["HoldingsSumDto"] | null;
+            /**
+             * Without Cost Count
+             * @description In the value, but not in invested or gain.
+             */
+            without_cost_count: number;
+            /**
+             * Unpriced Count
+             * @description In no figure.
+             */
+            unpriced_count: number;
         };
         /** HoldingsV2Response */
         HoldingsV2Response: {
@@ -11085,6 +11140,7 @@ export interface components {
             fund_types: components["schemas"]["FundTypeDto"][];
             /** @description XIRR of everything in view, as on Summary. */
             xirr: components["schemas"]["ReturnDto"];
+            totals: components["schemas"]["HoldingsTotalsDto"];
         };
         /** IgnoredInstrumentDto */
         IgnoredInstrumentDto: {

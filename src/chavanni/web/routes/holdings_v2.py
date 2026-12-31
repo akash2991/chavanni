@@ -30,15 +30,16 @@ from chavanni.core.analytics.returns import XirrResult, portfolio_totals
 from chavanni.core.analytics.summary import share_pct
 from chavanni.core.ledger.asset_types import manager_of
 from chavanni.core.ledger.engine import foreign_holding_breakdowns
-from chavanni.core.ledger.models import ZERO, HoldingSummary
+from chavanni.core.ledger.models import ZERO, ForeignHoldingBreakdown, HoldingSummary
 from chavanni.core.ledger.us_account import gain_on_dollars_spent, rupee_wallets
 from chavanni.core.log_redaction import redact_text
 from chavanni.core.rounding import to_paisa
 from chavanni.web.auth import require_full_session
-from chavanni.web.presenters import _s, _scope_pan
+from chavanni.web.presenters import _s, _scope_pan, holdings_totals_dto
 from chavanni.web.routes.common import DbDep, get_config, get_ledger_cache
 from chavanni.web.routes.contributions import _in_family_order
 from chavanni.web.routes.portfolio import _scope_holdings
+from chavanni.web.schemas import HoldingsTotalsDto
 
 router = APIRouter()
 
@@ -103,6 +104,7 @@ class FundTypeDto(BaseModel):
     label: str
     count: int = Field(description="Funds of this type in view, those listed under a metal included.")
     xirr: ReturnDto = Field(description="With what was sold of this type since.")
+    totals: HoldingsTotalsDto
 
 
 class HoldingGroupDto(BaseModel):
@@ -114,6 +116,9 @@ class HoldingGroupDto(BaseModel):
         description="Of the cash: the gain or loss in rupees on dollars already spent or sent back. `xirr` "
         "has it, and the gain of the rows, which is on the dollars still there, doesn't."
     )
+    totals: HoldingsTotalsDto
+    principal: str | None = Field(description="Of the deposits whose principal is known.")
+    interest: str | None = Field(description="Recorded on the deposits. None when there is none.")
     rows: list[HoldingRowDto]
 
 
@@ -123,6 +128,7 @@ class HoldingsV2Response(BaseModel):
         description="The types of mutual fund held, in the order to show."
     )
     xirr: ReturnDto = Field(description="XIRR of everything in view, as on Summary.")
+    totals: HoldingsTotalsDto
 
 
 def _return_dto(rate: XirrResult, left_out: int) -> ReturnDto:
@@ -186,7 +192,9 @@ def get_holdings_v2(
         replay = ledger_cache.replay(ledger)
         native_replay = ledger_cache.replay(native_ledger) if native_ledger is not None else None
 
-        def held_by(owner: str | None) -> dict[int, tuple[HoldingSummary, object]]:
+        def held_by(
+            owner: str | None,
+        ) -> dict[int, tuple[HoldingSummary, ForeignHoldingBreakdown | None]]:
             rows = _scope_holdings(ledger_cache, ledger, owner, bucket)
             native = foreign_holding_breakdowns(
                 ledger, native_ledger, rows, native_replay=native_replay, pan=owner, bucket=bucket
@@ -204,6 +212,21 @@ def get_holdings_v2(
         for i, (h, _native) in whole.items():
             if kind := type_of[i]:
                 funds.setdefault(kind, []).append(h)
+
+        def added(holdings: list[HoldingSummary]) -> HoldingsTotalsDto:
+            return holdings_totals_dto(
+                holdings, {i: native for i, (_h, native) in whole.items() if native is not None}
+            )
+
+        def deposit_sums(holdings: list[HoldingSummary]) -> dict[str, str | None]:
+            found = [
+                d for h in holdings if (d := deposit_figures(ledger, replay, h.instrument_id, pan=pan))
+            ]
+            sums = {
+                "principal": [d.principal for d in found if d.principal is not None],
+                "interest": [d.interest for d in found if d.interest is not None],
+            }
+            return {name: _s(sum(known, ZERO)) if known else None for name, known in sums.items()}
 
         def row(instrument_id: int) -> HoldingRowDto:
             h, native = whole[instrument_id]
@@ -247,6 +270,8 @@ def get_holdings_v2(
                     prices_as_of=day.isoformat() if (day := latest_price_day(held)) else None,
                     xirr=_return_dto(returns[group].xirr, returns[group].left_out),
                     spent_dollars_gain=_s(gain_on_dollars_spent(wallets)) if group == "cash" and wallets else None,
+                    totals=added(held),
+                    **deposit_sums(held),
                     rows=[row(h.instrument_id) for h in held],
                 )
                 for group, label in GROUP_LABELS.items()
@@ -258,11 +283,13 @@ def get_holdings_v2(
                     label=label,
                     count=len(funds[kind]),
                     xirr=_return_dto(type_returns[kind].xirr, type_returns[kind].left_out),
+                    totals=added(funds[kind]),
                 )
                 for kind, label in FUND_TYPES.items()
                 if kind in funds
             ],
             xirr=_return_dto(total.xirr, total.xirr_excluded_count),
+            totals=added([h for h, _native in whole.values()]),
         )
 
     return ledger_cache.derived(ledger, ("holdings-v2", pan, bucket), build)

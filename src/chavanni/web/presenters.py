@@ -16,6 +16,7 @@ from fastapi import (
 
 from chavanni.core.account_labels import account_label as format_account_label
 from chavanni.core.analytics.family_gifts import gift_cost_suggestions
+from chavanni.core.analytics.holdings_total import HoldingsSum, native_sum, rupee_sum
 from chavanni.core.analytics.overview import _s
 from chavanni.core.config import Config
 from chavanni.core.labels import join_notes as _join_notes
@@ -35,6 +36,7 @@ from chavanni.core.ledger.models import (
     HUNDRED,
     ZERO,
     BonusEffect,
+    ForeignHoldingBreakdown,
     HoldingSummary,
     Ledger,
     LedgerEvent,
@@ -84,6 +86,8 @@ from chavanni.web.schemas import (
     FreshnessChipDto,
     GiftCostSuggestionDto,
     HoldingDto,
+    HoldingsSumDto,
+    HoldingsTotalsDto,
     LoansInNetWorthDto,
     LongStepDto,
     MonthlyCashflowDto,
@@ -392,6 +396,26 @@ def _event_quality(ledger: Ledger, ev: LedgerEvent, *, replay=None) -> dict[str,
         ),
         "quality": quality_payload(event_quality(ledger, ev, replay=replay)),
     }
+
+
+def holdings_totals_dto(
+    holdings: Sequence[HoldingSummary], native: dict[int, ForeignHoldingBreakdown]
+) -> HoldingsTotalsDto:
+    def dto(s: HoldingsSum) -> HoldingsSumDto:
+        return HoldingsSumDto(
+            value=_s(s.value), invested=_s(s.invested), gain=_s(s.gain),
+            gain_pct=None if s.gain_pct is None else f"{s.gain_pct:.6f}",
+        )
+
+    inr, own = rupee_sum(holdings), native_sum(holdings, native)
+    return HoldingsTotalsDto(
+        count=len(holdings),
+        inr=dto(inr),
+        native_currency=own[0] if own else None,
+        native=dto(own[1]) if own else None,
+        without_cost_count=inr.without_cost_count,
+        unpriced_count=inr.unpriced_count,
+    )
 
 
 def _statement_fields(ev: LedgerEvent) -> dict[str, object]:
