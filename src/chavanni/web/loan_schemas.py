@@ -13,7 +13,7 @@ from chavanni.web.schemas import LoansInNetWorthDto, SqliteId
 
 Amount = Annotated[Decimal, Field(ge=0, le=Decimal("1e13"), decimal_places=2)]
 Percent = Annotated[Decimal, Field(ge=0, le=100, decimal_places=4)]
-LoanKind = Literal["home", "car", "family", "other"]
+LoanKind = Literal["home", "car", "personal", "family", "other"]
 
 
 class LoanBorrowerRequest(BaseModel):
@@ -26,13 +26,14 @@ class LoanBorrowerRequest(BaseModel):
 class LoanRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    lender: Annotated[str, Field(min_length=1, max_length=120)]
+    purpose: Annotated[str, Field(max_length=120)] = Field(default="", description='What it was for, such as "TV".')
+    lender: Annotated[str, Field(max_length=120)] = Field(default="", description="Empty isn't known.")
     lender_id: Annotated[str, Field(max_length=200)] | None = Field(
         default=None, description="The lender's `pan_id`, when a family member lent it."
     )
     kind: LoanKind
     amount: Amount | None = Field(default=None, description="Null isn't known yet.")
-    start_date: date
+    start_date: date | None = Field(default=None, description="Only a finished loan can be without one.")
     borrowers: Annotated[list[LoanBorrowerRequest], Field(min_length=1, max_length=20)] = Field(
         description="Their shares add up to 100."
     )
@@ -43,6 +44,15 @@ class LoanRequest(BaseModel):
     emi: Amount | None = None
     property_id: SqliteId | None = Field(default=None, description="The property's `instrument_id`.")
     note: Annotated[str, Field(max_length=1000)] = ""
+    closed: bool = Field(default=False, description="Finished, even when the day isn't known.")
+    start_about: Annotated[str, Field(max_length=10)] = Field(
+        default="", description="A month such as 2025-04, or a day, when `start_date` is only known roughly."
+    )
+    store: Annotated[str, Field(max_length=120)] = Field(default="", description="Where it was bought.")
+    price: Amount | None = None
+    down_payment: Amount | None = None
+    down_payment_certain: bool = True
+    all_payments: bool = Field(default=False, description="The linked bank payments are all that was ever paid.")
     closed_on: date | None = None
 
 
@@ -85,11 +95,12 @@ class LoanBalanceDto(BaseModel):
 class LoanDto(BaseModel):
     id: int
     name: str
-    lender: str
+    purpose: str | None = Field(description="What the money was for. Null when nobody said.")
+    lender: str | None = Field(description="Null isn't known.")
     lender_id: str | None
     kind: LoanKind
     amount: str | None = Field(description="Null when it isn't known yet.")
-    start_date: str
+    start_date: str | None = Field(description="Null isn't known, for a finished loan.")
     borrowers: list[LoanBorrowerDto]
     rate: str | None
     term_months: int | None
@@ -97,7 +108,8 @@ class LoanDto(BaseModel):
     ends_on: str | None = Field(description="The day it closed, or by its term. Null isn't known.")
     property_id: int | None
     note: str
-    closed_on: str | None
+    closed: bool
+    closed_on: str | None = Field(description="Null while it is open, and for a finished loan when it isn't known.")
     balances: list[LoanBalanceDto]
     owed: str | None = Field(
         description="By all borrowers together. Null when no statement says it: net worth leaves the loan out."
@@ -112,6 +124,18 @@ class LoanDto(BaseModel):
     paid_pct: str | None = Field(description="`paid` as a part of `paid` and `owed` together.")
     paid: str = Field(description="All linked bank payments, interest included.")
     paid_count: int
+    start_about: str | None = Field(description="An approximate month or day, when `start_date` is null.")
+    store: str | None
+    price: str | None
+    down_payment: str | None
+    down_payment_certain: bool
+    all_payments: bool = Field(description="The person said that the linked payments are all there were.")
+    paid_in_all: str | None = Field(description="For a finished loan. Null isn't known.")
+    paid_in_all_complete: bool = Field(description="False when some payments can be missing from `paid_in_all`.")
+    interest_paid: str | None = Field(description="`paid_in_all` less `amount`. Null unless both are fully known.")
+    paid_in_all_from: Literal["bank", "emi"] | None = Field(
+        description="bank: the linked payments. emi: the EMI for every month of the term."
+    )
     received: str | None = Field(description="Linked bank payments the borrowed money came in by. Null without one.")
     received_count: int
     last_paid_on: str | None

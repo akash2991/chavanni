@@ -65,6 +65,24 @@ _STEPS = (
     ALTER TABLE loans DROP COLUMN amount;
     ALTER TABLE loans RENAME COLUMN borrowed TO amount;
     """,
+    # A finished loan can have no known days, so `closed` says that it is finished. `purpose` is what the
+    # money was for, and an empty `lender` isn't known. `start_about` is a month or day that is only
+    # approximate, so nothing is worked out from it. The table itself stays, with all that points to it.
+    """
+    ALTER TABLE loans ADD COLUMN began TEXT;
+    UPDATE loans SET began = start_date;
+    ALTER TABLE loans DROP COLUMN start_date;
+    ALTER TABLE loans RENAME COLUMN began TO start_date;
+    ALTER TABLE loans ADD COLUMN purpose TEXT NOT NULL DEFAULT '';
+    ALTER TABLE loans ADD COLUMN closed INTEGER NOT NULL DEFAULT 0 CHECK (closed IN (0, 1));
+    UPDATE loans SET closed = closed_on IS NOT NULL;
+    ALTER TABLE loans ADD COLUMN start_about TEXT NOT NULL DEFAULT '';
+    ALTER TABLE loans ADD COLUMN store TEXT NOT NULL DEFAULT '';
+    ALTER TABLE loans ADD COLUMN price TEXT;
+    ALTER TABLE loans ADD COLUMN down_payment TEXT;
+    ALTER TABLE loans ADD COLUMN down_payment_certain INTEGER NOT NULL DEFAULT 1 CHECK (down_payment_certain IN (0, 1));
+    ALTER TABLE loans ADD COLUMN all_payments INTEGER NOT NULL DEFAULT 0 CHECK (all_payments IN (0, 1));
+    """,
 )
 LOAN_SCHEMA_VERSION = len(_STEPS)
 # Every table that can change what is owed; `loan_meta` only has the version.
