@@ -7058,7 +7058,7 @@ export interface components {
             payments: components["schemas"]["CardPaymentDto"][];
             /**
              * Gaps
-             * @description Days without a statement, in which a bill may have been paid.
+             * @description A month or more without a statement, in which a bill may have been paid.
              */
             gaps: components["schemas"]["CardGapDto"][];
         };

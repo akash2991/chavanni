@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from chavanni.core.analytics.date_range import DateRange
@@ -123,7 +123,7 @@ class CardBills:
     total: Decimal | None = None
     # The first day of the statements that show card bills.
     data_from: date | None = None
-    # Days without a statement, in which a bill may have been paid.
+    # A month or more without a statement: long enough to miss a bill, which comes once a month.
     gaps: list[tuple[BankAccount, Gap]] = field(default_factory=list)
 
 
@@ -161,7 +161,7 @@ def card_bills(book: BankBook, owner: str | None, days: DateRange) -> CardBills:
         gaps=[
             (a, gap) for a in book.accounts if a.id in paying
             for gap in gaps([c for c in spans if c.account_id == a.id], days.end)
-            if gap.end >= first
+            if gap.end >= first and gap.end >= add_months(gap.start, 1) - timedelta(days=1)
         ],
     )
 

@@ -69,7 +69,7 @@ class CardsResponse(BaseModel):
     payers: list[CardPayerDto]
     months: list[CardMonthDto]
     payments: list[CardPaymentDto] = Field(description="Every payment of the chosen days, newest first.")
-    gaps: list[CardGapDto] = Field(description="Days without a statement, in which a bill may have been paid.")
+    gaps: list[CardGapDto] = Field(description="A month or more without a statement, in which a bill may have been paid.")
 
 
 @router.get("/api/bank/cards", response_model=CardsResponse)

@@ -2,7 +2,7 @@ import React, { useCallback, useState } from "react";
 import { EmptyState } from "../../components/common/EmptyState";
 import { Card, Select } from "../../components/ui";
 import { formatDayMonth } from "../../lib/istDate";
-import { Fact, Figure, FigureCard } from "../components/FigureCard";
+import { Figure, FigureCard } from "../components/FigureCard";
 import { FilesLink } from "../components/FilesLink";
 import { LoadError } from "../components/LoadError";
 import { PanelRange, rangeText } from "../components/PanelRange";
@@ -37,35 +37,76 @@ const Total: React.FC<{ data: Cards; privacy: boolean }> = ({ data, privacy }) =
       What was bought, what is still owed, the limit and the due date aren&apos;t known until card statements are added.
     </p>
     {data.gaps.length > 0 && (
-      <p className="text-sm text-warning">
-        No statement, so a bill may be missing:{" "}
-        {data.gaps.map((g) => `${g.owner_label}, ${digitsHidden(g.account, privacy)} (${dayRange(g.start, g.end)})`).join("; ")}.
-      </p>
+      <details className="text-sm">
+        <summary className="cursor-pointer text-warning">
+          A bill may be missing: {count(new Set(data.gaps.map((g) => g.account)).size, "account")} without some statements
+        </summary>
+        <ul className="pt-1 text-ink-muted">
+          {data.gaps.map((g) => (
+            <li key={`${g.account} ${g.start}`}>
+              {g.owner_label}, {digitsHidden(g.account, privacy)}: {dayRange(g.start, g.end)}
+            </li>
+          ))}
+        </ul>
+      </details>
     )}
   </FigureCard>
 );
 
-const OneCard: React.FC<{ card: CreditCard; paidKnown: boolean; privacy: boolean }> = ({ card, paidKnown, privacy }) => {
+const payersOf = (card: CreditCard) => card.payers.map((p) => p.owner_label).join(" and ");
+
+const LastPaid: React.FC<{ card: CreditCard; privacy: boolean }> = ({ card, privacy }) => (
+  <>
+    Paid by {payersOf(card)} · last <Rupees value={card.last_amount} privacy={privacy} whole /> on {formatDayMonth(card.last_paid)}
+  </>
+);
+
+const OneCard: React.FC<{ card: CreditCard; privacy: boolean }> = ({ card, privacy }) => {
   const name = cardName(card, privacy);
-  const payers = card.payers.map((p) => p.owner_label).join(" and ");
   const unknown = cardUnknown(card);
   return (
     <FigureCard
-      label={`${name}, ${payers}`}
+      label={`${name}, ${payersOf(card)}`}
       title={<span className="text-ink">{name}</span>}
       className="h-full"
-      figure={<Figure><Rupees value={paidKnown ? card.paid : null} privacy={privacy} whole /></Figure>}
+      figure={<Figure><Rupees value={card.paid} privacy={privacy} whole /></Figure>}
     >
-      <p className="text-sm text-ink-muted">
-        Paid by {payers} · last <Rupees value={card.last_amount} privacy={privacy} whole /> on {formatDayMonth(card.last_paid)}
-      </p>
+      <p className="text-sm text-ink-muted"><LastPaid card={card} privacy={privacy} /></p>
       {unknown && <p className="text-sm text-ink-muted">{unknown}</p>}
-      <dl className="grid grid-cols-3 gap-2 border-t border-rule pt-2 text-sm">
-        <Fact name="Owed now">—</Fact>
-        <Fact name="Limit">—</Fact>
-        <Fact name="Due date">—</Fact>
-      </dl>
     </FigureCard>
+  );
+};
+
+/** A card for each one paid in the chosen days; the others wait in one closed line. */
+const CardList: React.FC<{ data: Cards; privacy: boolean }> = ({ data, privacy }) => {
+  const paid = data.cards.filter((c) => c.count > 0);
+  const others = data.cards.filter((c) => c.count === 0);
+  return (
+    <section className="space-y-2">
+      <h2 className="text-lg font-semibold tracking-tight">Cards</h2>
+      {paid.length > 0 && (
+        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {paid.map((c) => (
+            <li key={c.id} className="min-w-0"><OneCard card={c} privacy={privacy} /></li>
+          ))}
+        </ul>
+      )}
+      {others.length > 0 && (
+        <details className="text-sm">
+          <summary className="cursor-pointer text-ink-muted">
+            {data.total === null ? "Paid at other times" : "Not paid in this period"} ({others.length})
+          </summary>
+          <ul className="space-y-1 pt-2">
+            {others.map((c) => (
+              <li key={c.id}>
+                <span className="font-semibold">{cardName(c, privacy)}</span>{" "}
+                <span className="text-ink-muted"><LastPaid card={c} privacy={privacy} /></span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
   );
 };
 
@@ -161,14 +202,7 @@ export const CardsPage: React.FC<{
             <Total data={data} privacy={privacy} />
             <CardMonths data={data} themeKey={themeKey} privacy={privacy} />
           </div>
-          <section className="space-y-2">
-            <h2 className="text-lg font-semibold tracking-tight">Cards</h2>
-            <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {data.cards.map((c) => (
-                <li key={c.id} className="min-w-0"><OneCard card={c} paidKnown={data.total !== null} privacy={privacy} /></li>
-              ))}
-            </ul>
-          </section>
+          <CardList data={data} privacy={privacy} />
           <Payments
             data={data} token={token} privacy={privacy} decisions={decisions}
             onOpenReconcile={onOpenReconcile} onOpenHolding={onOpenHolding}
