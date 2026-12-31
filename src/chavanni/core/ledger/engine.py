@@ -6429,6 +6429,7 @@ def _replay_core(
                 state.total_withdrawals += effective_withdrawal
                 if state.invested_known and balance_before > ZERO and ev.amount > ZERO:
                     taken = state.invested * ev.amount / balance_before
+                    state.withdrawal_cost[ev.id] = min(state.invested, taken)
                     state.invested = max(ZERO, state.invested - taken)
                 if inst.kind == FIXED_DEPOSIT_KIND and state.balance <= ZERO:
                     has_base = False

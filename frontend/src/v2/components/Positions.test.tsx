@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
 import { CurrencyContext, type CurrencyView } from "../lib/currency";
 import type { FundType, Group, Holding, Person } from "./holdingFigures";
@@ -129,8 +129,14 @@ const cells = (el: HTMLElement) => within(el).getAllByRole("cell").map((c) => c.
 const openLines = () =>
   fireEvent.click(within(table("US stocks & ETFs")).getByRole("button", { name: /each person's part/ }));
 
+// The prices below are of December 2026, and a date of another year shows its year.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-28T06:00:00Z") });
+});
+
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   localStorage.clear();
   onSelect.mockReset();

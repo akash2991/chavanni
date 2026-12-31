@@ -20,6 +20,7 @@ type Holding = components["schemas"]["RealizedHoldingDto"];
 const FIGURES = [
   { value: "gain", label: "Profit" },
   { value: "sale_value", label: "Sale value" },
+  { value: "income", label: "Dividends & interest" },
   { value: "cost", label: "Cost" },
 ] as const;
 type Figure = (typeof FIGURES)[number]["value"];
@@ -31,7 +32,12 @@ const SALE_TYPES: Record<string, string> = {
   REDEMPTION: "Redemption",
   SWITCH_OUT: "Switch out",
   MERGER: "Merger fraction",
+  WITHDRAWAL: "Withdrawal",
+  DIVIDEND: "Dividend",
+  DIVIDEND_REINVEST: "Dividend, reinvested",
+  INTEREST: "Interest",
 };
+const WITHOUT_UNITS = new Set(["WITHDRAWAL", "DIVIDEND", "DIVIDEND_REINVEST", "INTEREST"]);
 
 const periodOf = (row: Row, period: string): Period | undefined =>
   period === WHOLE ? row.lifetime : row.by_fy[period];
@@ -60,7 +66,7 @@ const PeriodCell: React.FC<{ row: Row; period: string; figure: Figure; privacy: 
           )}
         </>
       ) : (
-        <span className="text-xs text-ink-muted whitespace-nowrap">No sales</span>
+        <span className="text-xs text-ink-muted whitespace-nowrap">None</span>
       )}
     </td>
   );
@@ -85,11 +91,11 @@ const HoldingRows: React.FC<{
             variant="ghost"
             size="sm"
             aria-expanded={open}
-            aria-label={`${open ? "Hide" : "Show"} sales of ${holding.name}, ${holding.owner_label}`}
+            aria-label={`${open ? "Hide" : "Show"} entries of ${holding.name}, ${holding.owner_label}`}
             onClick={() => setOpen((v) => !v)}
             icon={open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
           >
-            {sales.length === 1 ? "1 sale" : `${sales.length} sales`}
+            {sales.length === 1 ? "1 entry" : `${sales.length} entries`}
           </Button>
           <div className="font-semibold">{holding.name}</div>
           {showOwner && <div className="text-xs text-ink-muted">{holding.owner_label}</div>}
@@ -103,12 +109,15 @@ const HoldingRows: React.FC<{
           <tr key={sale.event_id}>
             <td className="text-sm text-ink-muted">
               <div>
-                {formatDayMonth(sale.sold_on)} · {SALE_TYPES[sale.event_type] ?? "Sale"} ·{" "}
-                {unitsText(sale.units)}
+                {formatDayMonth(sale.sold_on)} · {SALE_TYPES[sale.event_type] ?? "Sale"}
+                {!WITHOUT_UNITS.has(sale.event_type) && ` · ${unitsText(sale.units)}`}
               </div>
-              {sale.unknown_units && (
+              {sale.unknown_reason && (
                 <div className="text-warning">
-                  {unitsText(sale.unknown_units)} left out. {sale.unknown_reason}
+                  {sale.unknown_units && !WITHOUT_UNITS.has(sale.event_type)
+                    ? `${unitsText(sale.unknown_units)} left out. `
+                    : "Left out. "}
+                  {sale.unknown_reason}
                 </div>
               )}
             </td>
@@ -166,7 +175,7 @@ const Headline: React.FC<{ data: RealizedProfitResponse; total: Row; privacy: bo
             {period ? (
               <RealizedMoney period={period} currency={row.native_currency} privacy={privacy} short />
             ) : (
-              <span className="text-sm font-normal text-ink-muted">No sales</span>
+              <span className="text-sm font-normal text-ink-muted">None</span>
             )}
           </dd>
         </div>
@@ -175,7 +184,7 @@ const Headline: React.FC<{ data: RealizedProfitResponse; total: Row; privacy: bo
   );
 };
 
-/** What sales made or lost before tax, by asset class and year, down to each sale. */
+/** What sales, withdrawals, dividends and interest made or lost before tax, by asset class and year, down to each sale. */
 export const Realized: React.FC<{
   report: RangedReport<RealizedProfitResponse>;
   privacy: boolean;
@@ -219,7 +228,7 @@ export const Realized: React.FC<{
           Loading…
         </p>
       )}
-      {data && !total && <p className="text-sm text-ink-muted">Nothing was sold in this period.</p>}
+      {data && !total && <p className="text-sm text-ink-muted">Nothing was sold or paid out in this period.</p>}
       {failed && (
         <Callout
           tone="error"
@@ -259,7 +268,7 @@ export const Realized: React.FC<{
             <table className="cv-ledger-table" aria-label="Realized profit and loss">
               <thead>
                 <tr>
-                  <th className="cv-sticky-col">Sold</th>
+                  <th className="cv-sticky-col">Asset type</th>
                   {periods.map((p) => (
                     <th key={p} className="num">
                       {periodLabel(p)}
@@ -290,20 +299,20 @@ export const Realized: React.FC<{
           <div className="space-y-1 px-3 py-2 text-sm text-ink-muted">
             {unknown > 0 && (
               <p className="text-warning">
-                {unknown === 1 ? "1 sale is" : `${unknown} sales are`} left out, in full or in part,
-                because the cost, price or exchange rate isn&apos;t known. Sales by holding says why.
+                {unknown === 1 ? "1 entry is" : `${unknown} entries are`} left out, in full or in part,
+                because the cost, price or exchange rate isn&apos;t known. By holding says why.
               </p>
             )}
             <p>
-              Before tax: what sales brought in after charges, less what those units cost, oldest units
-              first. The taxable gain can differ:{" "}
+              Before tax: what sales and withdrawals brought in after charges, plus dividends and interest
+              paid out, less what it cost, oldest units first. The taxable gain can differ:{" "}
               <Button variant="link" size="sm" onClick={() => onNavigate("tax")}>
                 see Tax
               </Button>
             </p>
             <p>
               Switching to another fund counts as selling the old one. Transfers, gifts and fund mergers
-              don&apos;t count. Dividends and interest aren&apos;t included.
+              don&apos;t count. Interest added to a deposit counts once it is withdrawn.
             </p>
             {data.stt_inr && (
               <p>
@@ -319,7 +328,7 @@ export const Realized: React.FC<{
               onClick={() => setShowSales((v) => !v)}
               icon={showSales ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
             >
-              Sales by holding
+              By holding
             </Button>
             {showSales && (
               <Select
@@ -337,9 +346,9 @@ export const Realized: React.FC<{
               className="overflow-x-auto"
               tabIndex={0}
               role="region"
-              aria-label="Sales by holding table"
+              aria-label="By holding table"
             >
-              <table className="cv-ledger-table" aria-label="Sales by holding">
+              <table className="cv-ledger-table" aria-label="By holding">
                 <thead>
                   <tr>
                     <th>Holding</th>

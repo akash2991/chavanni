@@ -1128,6 +1128,8 @@ class CashBalanceState:
     # Contributions and withdrawals above keep their tax meaning; this never goes below zero.
     invested: Decimal = ZERO
     invested_known: bool = True
+    # Withdrawal event id -> how much of `invested` it took out. One that can't be known isn't in it.
+    withdrawal_cost: dict[int, Decimal] = field(default_factory=dict)
     exempt_interest: Decimal = ZERO
     taxable_interest: Decimal = ZERO
     # EPF interest whose taxable/exempt split cannot be known from the balance/composition on

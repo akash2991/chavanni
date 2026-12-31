@@ -614,7 +614,7 @@ export interface paths {
         };
         /**
          * Get Realized Profit
-         * @description What sales made or lost, by asset class, person, holding and Indian financial year.
+         * @description What sales, withdrawals, dividends and interest made or lost, by asset class, person, holding and Indian financial year.
          */
         get: operations["get_realized_profit_api_realized_profit_get"];
         put?: never;
@@ -14802,26 +14802,36 @@ export interface components {
         };
         /**
          * RealizedFiguresDto
-         * @description `sale_value` less `cost` is `gain`. All three are null when only unknown sales are left.
+         * @description `sale_value` + `income` - `cost` is `gain`. All four are null when only unknown sales are left.
          */
         RealizedFiguresDto: {
             /** Gain */
             gain: string | null;
             /**
              * Sale Value
-             * @description What the sales brought in, after their charges.
+             * @description What sales and withdrawals brought in, after charges.
              */
             sale_value: string | null;
             /**
              * Cost
-             * @description What the sold units cost, purchase charges included.
+             * @description What the sold units cost, purchase charges included, or the money paid in that a withdrawal took.
              */
             cost: string | null;
             /**
+             * Income
+             * @description Dividends and paid-out interest, after charges and foreign tax withheld.
+             */
+            income: string | null;
+            /**
              * Sale Count
-             * @description Sales counted, wholly or in part.
+             * @description Sales and withdrawals counted, wholly or in part.
              */
             sale_count: number;
+            /**
+             * Income Count
+             * @description Dividend and interest payments counted.
+             */
+            income_count: number;
             /**
              * Unknown Count
              * @description Sales left out, wholly or in part, because their cost or price isn't known.
@@ -15022,7 +15032,7 @@ export interface components {
         };
         /**
          * RealizedProfitResponse
-         * @description Profit made on sales, before tax. Not the taxable gain: see `/api/gains` for that.
+         * @description Profit made on sales, withdrawals, dividends and interest, before tax. Not the taxable gain: see `/api/gains` for that.
          */
         RealizedProfitResponse: {
             range: components["schemas"]["RangeDto"];
@@ -15033,7 +15043,7 @@ export interface components {
             partial_fy: string | null;
             /**
              * Fys
-             * @description Indian financial years with a sale, newest first.
+             * @description Indian financial years with a sale or payment, newest first.
              */
             fys: string[];
             /**
@@ -15056,13 +15066,13 @@ export interface components {
         RealizedRowDto: {
             /**
              * Native Currency
-             * @description Set when every sale in the row is in this one foreign currency.
+             * @description Set when everything in the row is in this one foreign currency.
              */
             native_currency: string | null;
             lifetime: components["schemas"]["RealizedPeriodDto"];
             /**
              * By Fy
-             * @description Only the years with a sale.
+             * @description Only the years with a sale or payment.
              */
             by_fy: {
                 [key: string]: components["schemas"]["RealizedPeriodDto"];

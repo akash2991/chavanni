@@ -162,7 +162,7 @@ interface TileProps<T> {
 
 export const Sold: React.FC<TileProps<RealizedProfitResponse>> = ({ report, privacy, onDetails }) => (
   <Tile
-    label="Profit on what you sold"
+    label="Realized profit and loss"
     range={report}
     onDetails={report.data?.range.data_from ? () => onDetails(REALIZED_CARD_ID) : undefined}
   >
