@@ -35,8 +35,7 @@ function plain(value: string): string {
 
 /**
  * The form for a new entry like this one, a month later. It copies only what can be the same on
- * another day: never a price, and for a mutual fund not the units either. Fees are left out
- * because the form doesn't show them.
+ * another day: never the price or brokerage, and for a mutual fund not the units either.
  */
 export function duplicateForm(
   ev: RecentEventDto,

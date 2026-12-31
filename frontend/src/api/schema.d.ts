@@ -8348,7 +8348,7 @@ export interface components {
             price: string;
             /**
              * Amount
-             * @description Cash amount or cost. A zero or missing amount is cost unknown for costly acquisitions (unless cost_known is true); bonus rows stay nil.
+             * @description Cash amount or cost. For manual trades, a blank total is calculated from the entered quantity and price, rounded half up to two decimals. Custom assets need an explicit amount. A zero or missing cost stays unknown for costly acquisitions unless cost_known is true; bonus rows stay nil.
              */
             amount?: string | null;
             /**

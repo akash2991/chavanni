@@ -47,10 +47,10 @@ async function expectHoldingRow(page: Page, units: number): Promise<void> {
   await expect(await cell(page, row, /Unrealized P&L/)).toContainText(inr(gain));
 }
 
-/** Plain numbers drawn in a chart, such as the prices on its axis. */
+/** Plain numbers drawn in a chart, such as the prices on its axis. The date axis marks a new year as "2027". */
 async function chartNumbers(scope: Locator): Promise<string[]> {
   const labels = await scope.locator("svg text").allTextContents();
-  return labels.filter((text) => /^[\d,.]+$/.test(text.trim()));
+  return labels.filter((text) => /^[\d,.]+$/.test(text.trim()) && !/^20\d\d$/.test(text.trim()));
 }
 
 function metricCard(page: Page, label: string) {
