@@ -108,6 +108,7 @@ export function titleSaysOperation(title: string, description: string): boolean 
 export function requestKind(item: { kind: string; change_set_kind?: string | null }): string {
   if (item.kind === "statement") return "Statement";
   if (item.change_set_kind === "transaction") return "Transaction changes";
+  if (item.change_set_kind === "same_security") return "Same security";
   return item.change_set_kind === "corporate_action" ? "Corporate action" : "Change set";
 }
 

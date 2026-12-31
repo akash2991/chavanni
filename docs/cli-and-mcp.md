@@ -68,7 +68,7 @@ AI agents can never mutate your ledger directly. Write tools only queue items in
 | --- | --- | --- |
 | `get_statement_schema` | `read` or `submit` | Returns the machine-readable `statement-v1` JSON Schema and 4 runnable examples (equity/MF, EPF, PPF, NPS). |
 | `submit_statement` | `submit` | Validates and queues a `statement-v1` JSON payload (up to 5 MiB; decimal strings only; supports optional `currency` (`INR` default, `USD`), foreign dividend fields `foreign_tax_withheld`/`dividend_tax_date`/`dividend_tax_country`, `face_value_before`/`face_value_after` for a `PRINCIPAL_REPAYMENT`, and explicit closing `snapshots`). Returns an opaque `{submission_id, state: "queued", deduplicated}` receipt. |
-| `propose_corporate_action` | `propose` | Validates and queues one or more corporate actions (`SPLIT`, `BONUS`, `DEMERGER`, `MERGER`, `ISIN_CHANGE`, including multi-op sets like `SPLIT` + `ISIN_CHANGE` and optional `evidence` / `choices`). Returns an opaque `{submission_id, state: "queued", deduplicated}` receipt. |
+| `propose_corporate_action` | `propose` | Validates and queues one or more corporate actions (`SPLIT`, `BONUS`, `DEMERGER`, `MERGER`, `ISIN_CHANGE`, including multi-op sets like `SPLIT` + `ISIN_CHANGE` and optional `evidence` / `choices`), or one [same-security link](#same-security-links). Returns an opaque `{submission_id, state: "queued", deduplicated}` receipt. |
 | `propose_transaction_changes` | `propose` | Validates and queues up to **200** bulk transaction edits (`"transaction_edit"`) or deletions (`"transaction_delete"`). Each entry names a row by `event_id`, says what it holds now in `expected` and, for an edit, what to change in `changes` ([fields](#transaction-change-fields)). Returns an opaque `{submission_id, state: "queued", deduplicated}` receipt. |
 
 #### Corporate-action fields
@@ -99,6 +99,16 @@ A split that also changes the ISIN is two entries, `SPLIT` and `ISIN_CHANGE`. `e
   "evidence": {"source": "NSE circular", "quote": "Face value split from Rs 10 to Re 1"}
 }
 ```
+
+#### Same-security links
+
+A broker file without ISINs can save a second holding for a bond or share you already have. To propose that they are one security, send this as the only entry in `operations`:
+
+```json
+{"operations": [{"op": "same_security", "instrument_id": 12, "same_as_isin": "IN0020150101"}]}
+```
+
+`instrument_id` is the holding without an ISIN and `same_as_isin` belongs to a holding you already have. Both must have the same currency and a compatible kind. The link has no date and changes no transaction. For a holding whose ISIN changed, use `ISIN_CHANGE`.
 
 #### Transaction-change fields
 

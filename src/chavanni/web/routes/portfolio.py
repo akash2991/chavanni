@@ -125,6 +125,11 @@ from chavanni.core.ledger.quality import (
     reasons_except,
     statement_display_amount,
 )
+from chavanni.core.ledger.same_security import (
+    same_security_links,
+    same_security_options,
+    undo_same_security_link,
+)
 from chavanni.core.ledger.save_keys import (
     SAVE_GONE_MESSAGE,
     SaveKeyConflict,
@@ -138,6 +143,7 @@ from chavanni.core.ledger.save_keys import (
 )
 from chavanni.core.log_redaction import redact_text
 from chavanni.core.pans import pan_id_for as _pan_id_for
+from chavanni.core.review_queue import ReviewQueueError, propose_same_security
 from chavanni.core.secrets import mask_pran
 from chavanni.core.settings import effective_staleness_days
 from chavanni.core.sgb import (
@@ -218,6 +224,10 @@ from chavanni.web.schemas import (
     RecentEventDto,
     RemoveInstrumentRequest,
     RemoveInstrumentResponse,
+    SameSecurityLinkDto,
+    SameSecurityOptionDto,
+    SameSecurityProposalRequest,
+    SameSecurityProposalResponse,
     SgbDetailsDto,
     SgbDetailsUpdateRequest,
     SqliteId,
@@ -1016,6 +1026,14 @@ def get_holding_detail(
             fmv_2018_applicable=instrument_fmv_2018_applicable(ledger, rep, instrument_id),
             fmv_2018_split=fmv_2018_split_label(ledger, instrument_id),
             reconcile_corporate_action_hint=reconcile_ca_hint,
+            same_security_options=[
+                SameSecurityOptionDto(**dataclasses.asdict(option))
+                for option in same_security_options(conn, instrument_id)
+            ],
+            same_security_links=[
+                SameSecurityLinkDto(**dataclasses.asdict(link))
+                for link in same_security_links(conn, instrument_id)
+            ],
         )
 
     return ledger_cache.derived(ledger, key, build, key_check=key_check)
@@ -2803,6 +2821,37 @@ def _require_new_company_isin(row: sqlite3.Row, payload: dict) -> None:
             detail="An ISIN change needs the new ISIN. An edit can't clear it; delete this "
             "action and add it again.",
         )
+
+
+@actions_router.post(
+    "/api/holdings/{instrument_id}/same-security",
+    response_model=SameSecurityProposalResponse,
+    tags=["portfolio"],
+)
+def propose_same_security_link(
+    instrument_id: SqliteId, body: SameSecurityProposalRequest, request: Request, conn: DbDep
+) -> SameSecurityProposalResponse:
+    """Queue a link from a holding without an ISIN to the same security with one, for review."""
+    require_full_session(request, conn, get_config(request))
+    try:
+        item_id = propose_same_security(conn, instrument_id, body.same_as_isin)
+    except (ReviewQueueError, ChangeSetValidationError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return SameSecurityProposalResponse(review_item_id=item_id)
+
+
+@actions_router.delete(
+    "/api/same-security-links/{link_id}",
+    response_model=CorporateActionSavedResponse,
+    tags=["portfolio"],
+)
+def remove_same_security_link(
+    link_id: SqliteId, request: Request, conn: DbDep
+) -> CorporateActionSavedResponse:
+    require_full_session(request, conn, get_config(request))
+    with _corporate_action_errors():
+        undo_same_security_link(conn, link_id)
+    return CorporateActionSavedResponse(id=link_id, status="deleted")
 
 
 @actions_router.post("/api/corporate-actions", response_model=CorporateActionSavedResponse, tags=["portfolio"])

@@ -32,6 +32,9 @@
 /* One height for one big line or two small ones, so a long title doesn't move the buttons. */
 .rv-title-slot, .rv-head-icon-slot { min-height: calc(var(--spacing) * 11); display: flex; align-items: center; }
 .rv-title-slot > .rv-title { flex: 1; min-width: 0; }
+/* It is measured right after its size is set, and with reduced motion every size change is a very
+   short transition: measured during one, a long title would switch between two sizes forever. */
+.rv-title { transition-property: none; }
 .rv-title[data-size="lg"] { font-size: var(--text-lg); line-height: 1.25; }
 .rv-title[data-size="md"] { font-size: var(--text-md); line-height: 1.4; }
 .rv-head > .rv-head-icon-slot { grid-column: lead; align-self: start; }

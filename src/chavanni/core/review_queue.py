@@ -14,10 +14,10 @@ from typing import Any
 
 from chavanni.core.alerts import close_review_item_alert
 from chavanni.core.change_sets import (
-    CORPORATE_ACTION_OP_KINDS,
-    INTERNAL_CORPORATE_ACTION_OP_KINDS,
+    INTERNAL_OP_KINDS,
     MAX_BULK_CHANGE_ROWS,
     MAX_OPS_PER_OPTION,
+    PROPOSABLE_OP_KINDS,
     TRANSACTION_OP_KINDS,
     ChangeSetUndoBlockedError,
     all_ops_already_recorded,
@@ -26,6 +26,7 @@ from chavanni.core.change_sets import (
     change_set_dedup_key,
     describe_operation,
     is_notice_change_set,
+    is_same_security_change_set,
     is_transaction_change_set,
     preview_change_set,
     undo_change_set,
@@ -1119,9 +1120,7 @@ def enqueue_change_set(
     raw_envelope = {"operations": operations, "evidence": evidence, "choices": choices}
     _enforce_size_limit(raw_envelope)
 
-    allowed_ops = (
-        INTERNAL_CORPORATE_ACTION_OP_KINDS if allow_internal_ops else CORPORATE_ACTION_OP_KINDS
-    )
+    allowed_ops = INTERNAL_OP_KINDS if allow_internal_ops else PROPOSABLE_OP_KINDS
     validated = validate_change_set_payload(
         operations=operations,
         evidence=evidence,
@@ -1138,7 +1137,7 @@ def enqueue_change_set(
 
     content_sha256 = _sha256_text(_canonical_json(validated))
 
-    default_title = " + ".join(describe_operation(op) for op in norm_ops)
+    default_title = " + ".join(describe_operation(op, conn=conn) for op in norm_ops)
     clean_title = _clean_title(title, default_title)
     summary = (
         "Needs details"
@@ -1480,6 +1479,37 @@ def enqueue_change_set(
         )
 
 
+def propose_same_security(conn: sqlite3.Connection, instrument_id: int, isin: str) -> int:
+    """Queue the owner's own same-security link and return its review item, ready to approve.
+
+    Unlike an agent, the owner is told at once why the two can't be linked.
+    """
+    operation = {"op": "same_security", "instrument_id": instrument_id, "same_as_isin": isin}
+    [op] = validate_change_set_payload(operations=[operation])["operations"]
+    with write_tx(conn):
+        if errors := preview_change_set(conn, [op])["blocking_errors"]:
+            raise ReviewQueueError(" ".join(errors))
+        receipt = enqueue_change_set(
+            conn, operations=[op], producer="owner", producer_label="You"
+        )
+        item_id = int(
+            conn.execute(
+                "SELECT review_item_id FROM review_submissions WHERE id = ?",
+                (receipt.submission_id,),
+            ).fetchone()[0]
+        )
+        if _get_item_row(conn, item_id)["state"] == "rejected":
+            reopen_review_item(conn, item_id)
+        # An agent may have proposed another ISIN for this holding: the owner's pick is selected.
+        options = json.loads(_get_item_row(conn, item_id)["payload_json"])["options"]
+        picked = next(o["id"] for o in options if o["operations"] == [op])
+        conn.execute(
+            "UPDATE review_items SET owner_choices_json = ?, preview_revision = NULL WHERE id = ?",
+            (_canonical_json({"selected_option_id": picked}), item_id),
+        )
+    return item_id
+
+
 def enqueue_transaction_change_set(
     conn: sqlite3.Connection,
     *,
@@ -1723,6 +1753,8 @@ def _row_to_summary(row: sqlite3.Row) -> dict[str, Any]:
             or (
                 "transaction"
                 if is_transaction_change_set(payload.get("operations") or [])
+                else "same_security"
+                if is_same_security_change_set(payload.get("operations") or [])
                 else "corporate_action"
             )
         )
@@ -2415,7 +2447,7 @@ def approve_review_item(
             if chosen["operations"] != payload.get("operations"):
                 # The title came from the first proposal; name the one that was recorded.
                 approved_title = _clean_title(
-                    None, " + ".join(describe_operation(op) for op in chosen["operations"])
+                    None, " + ".join(describe_operation(op, conn=conn) for op in chosen["operations"])
                 )
 
         conn.execute(

@@ -1450,6 +1450,18 @@ def reverse_import_in_transaction(
         for iid_int, pop_isin in populated_to_check.items():
             sup = supporting_commit.get((iid_int, pop_isin))
             if sup is None:
+                linked = conn.execute(
+                    "SELECT name FROM instruments WHERE id = ? AND EXISTS (SELECT 1 FROM "
+                    "instrument_links WHERE new_instrument_id = ? AND changed_on IS NULL "
+                    "AND undone_at IS NULL)",
+                    (iid_int, iid_int),
+                ).fetchone()
+                if linked is not None:
+                    raise IngestionError(
+                        f"{linked['name']} got its ISIN {pop_isin} from this import, and another "
+                        "holding is linked to it as the same security. Undo that link in the "
+                        "holding's details first, then undo the import. Nothing was changed."
+                    )
                 conn.execute(
                     "UPDATE instruments SET isin = NULL WHERE id = ? "
                     "AND upper(trim(coalesce(isin, ''))) = ?",

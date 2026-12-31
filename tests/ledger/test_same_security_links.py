@@ -1,0 +1,702 @@
+"""Linking a holding saved without an ISIN to the same security saved with one.
+
+The files and prices here are made up. SGBFEB24 and SGBNOV23 are real gold bond symbols, because the
+link checks them against the built-in tranche table.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import zipfile
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from casparser.enums import FileType
+
+from chavanni.core import clock
+from chavanni.core.change_sets import ChangeSetValidationError, validate_change_set_payload
+from chavanni.core.db.connect import write_tx
+from chavanni.core.ingest.models import IngestionError
+from chavanni.core.ingest.pipeline import commit_import, preview_import, reverse_import
+from chavanni.core.ledger.corporate_actions import (
+    CorporateActionConflict,
+    CorporateActionError,
+    CorporateActionNotFound,
+    create_action,
+    parse_draft,
+)
+from chavanni.core.ledger.engine import (
+    compute_holdings,
+    compute_reconcile,
+    load_ledger,
+    replay_lots,
+)
+from chavanni.core.ledger.same_security import (
+    create_same_security_link,
+    same_security_links,
+    same_security_options,
+    same_security_warnings,
+    undo_same_security_link,
+)
+from chavanni.core.ledger_export import export_ledger_archive
+from chavanni.core.review_queue import (
+    ReviewQueueError,
+    approve_review_item,
+    enqueue_change_set,
+    get_review_item,
+    list_review_items,
+    preview_review_item,
+    propose_same_security,
+    reject_review_item,
+    undo_review_item,
+)
+from chavanni.core.tax.gains import realized_gains
+from tests.support.app import client_for, fresh_db, mcp_call
+from tests.support.statement_import_helpers import (
+    PAN,
+    demat_cas_model,
+    import_file,
+    udiff_credit_file,
+    zerodha_file,
+)
+
+D = Decimal
+TODAY = date(2026, 12, 10)
+HDRS = {"Origin": "https://localhost"}
+SGB_ISIN = "IN0020150101"
+OTHER_SGB_ISIN = "IN0020150085"
+GSEC_ISIN = "IN0020220011"
+SHARE_ISIN = "INE000A01011"
+BO = "1208160012345678"
+SGB_BUY = ("SGBFEB24-GB", "", "2020-01-02", "buy", "5", "3800", "T1")
+GSEC_BUY = ("710GS2029-GS", "", "2022-05-02", "buy", "100", "101", "T2")
+
+
+@pytest.fixture(autouse=True)
+def _pinned_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    fixed = datetime(2026, 12, 10, 6, 0, tzinfo=UTC)
+    monkeypatch.setattr(clock, "now_utc", lambda: fixed)
+
+
+@pytest.fixture
+def db(tmp_path: Path):
+    cfg, conn = fresh_db(tmp_path / "app")
+    with write_tx(conn):
+        conn.execute(
+            "INSERT INTO pans (pan, label, is_primary, created_at) VALUES (?, 'A', 1, '2026-01-01')",
+            (PAN,),
+        )
+    yield cfg, conn
+    conn.close()
+
+
+def _trades(*rows, name: str = "tradebook.csv") -> dict:
+    return {"raw": zerodha_file(list(rows)), "name": name}
+
+
+def _cas(day: str = "2023-10-31", *, sgb: int = 5, gsec: int = 100) -> dict:
+    model = demat_cas_model(
+        day,
+        [
+            {
+                "client_id": BO,
+                "type": "CDSL Demat Account",
+                "bonds": [
+                    (SGB_ISIN, "SGB 2.75% FEB 2024 TR-V", sgb, 6000),
+                    (GSEC_ISIN, "7.10% GS 2029", gsec, 100),
+                ],
+            }
+        ],
+        file_type=FileType.CDSL,
+    )
+    return {"raw": f"%PDF-1.4 {day} {sgb} {gsec}".encode(), "name": f"cas-{day}.pdf", "cas": model}
+
+
+def _instrument(conn, *, kind="equity", name="Alpha", isin=None, ticker=None, currency="INR") -> int:
+    with write_tx(conn):
+        return int(
+            conn.execute(
+                "INSERT INTO instruments (kind, name, isin, ticker, currency) VALUES (?, ?, ?, ?, ?)",
+                (kind, name, isin, ticker, currency),
+            ).lastrowid
+        )
+
+
+def _account(conn, ext: str = "A1", institution: str = "Example Broking") -> int:
+    with write_tx(conn):
+        return int(
+            conn.execute(
+                "INSERT INTO accounts (kind, institution, external_id, owner_pan, created_at) "
+                "VALUES ('demat', ?, ?, ?, '2026-01-01')",
+                (institution, ext, PAN),
+            ).lastrowid
+        )
+
+
+def _event(conn, acc: int, inst: int, kind: str, on: str, qty: str, amount: str, **detail) -> int:
+    with write_tx(conn):
+        n = conn.execute("SELECT count(*) FROM ledger_events").fetchone()[0]
+        return int(
+            conn.execute(
+                "INSERT INTO ledger_events (event_type, account_id, instrument_id, trade_date, "
+                "quantity, price, amount, fees, source_kind, dedup_key, detail, created_at, "
+                "currency) SELECT ?, ?, id, ?, ?, '0', ?, '0', 'manual', ?, ?, '2026-01-01', "
+                "currency FROM instruments WHERE id = ?",
+                (kind, acc, on, qty, amount, f"e{n}", json.dumps(detail), inst),
+            ).lastrowid
+        )
+
+
+def _action(conn, inst: int, kind: str, ex: str, num: str, den: str, **extra) -> int:
+    return create_action(
+        conn,
+        parse_draft(
+            instrument_id=inst, action_kind=kind, ex_date=ex, ratio_num=num, ratio_den=den, **extra
+        ),
+    )
+
+
+def _held(conn) -> dict[str, tuple[str | None, Decimal, Decimal | None]]:
+    return {
+        h.name: (h.isin, h.units, h.cost_basis)
+        for h in compute_holdings(load_ledger(conn, as_of=TODAY))
+    }
+
+
+def _events(conn) -> list[tuple]:
+    return [
+        tuple(r)
+        for r in conn.execute(
+            "SELECT id, event_type, instrument_id, account_id, quantity, amount, detail "
+            "FROM ledger_events ORDER BY id"
+        )
+    ]
+
+
+def _id_of(conn, name: str) -> int:
+    return int(conn.execute("SELECT id FROM instruments WHERE name = ?", (name,)).fetchone()[0])
+
+
+def _approve(cfg, conn, item_id: int) -> dict:
+    preview = preview_review_item(conn, cfg, item_id)
+    assert preview["change_set_preview"]["blocking_errors"] == []
+    approve_review_item(conn, cfg, item_id, preview_revision=preview["preview_revision"])
+    return preview["change_set_preview"]
+
+
+def _link_bonds(cfg, conn) -> list[int]:
+    items = [
+        propose_same_security(conn, _id_of(conn, "SGBFEB24-GB"), SGB_ISIN),
+        propose_same_security(conn, _id_of(conn, "710GS2029-GS"), GSEC_ISIN),
+    ]
+    for item in items:
+        _approve(cfg, conn, item)
+    return items
+
+
+LINKED = {
+    "SGB 2.75% FEB 2024 TR-V": (SGB_ISIN, D("5"), D("19000")),
+    "7.10% GS 2029": (GSEC_ISIN, D("100"), D("10100")),
+}
+
+
+# ---------------------------------------------------------------------------------------
+# Broker file without ISINs, and a CAS with them
+# ---------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("broker_first", [True, False])
+def test_linked_bonds_show_once_with_their_cost_and_undo_brings_both_back(db, broker_first) -> None:
+    cfg, conn = db
+    files = [_trades(SGB_BUY, GSEC_BUY), _cas()]
+    for spec in files if broker_first else reversed(files):
+        import_file(conn, cfg, spec)
+    before, events = _held(conn), _events(conn)
+    assert before["SGBFEB24-GB"] == (None, D("5"), D("19000"))
+    assert before["SGB 2.75% FEB 2024 TR-V"] == (SGB_ISIN, D("5"), None)
+    assert len(before) == 4
+
+    items = _link_bonds(cfg, conn)
+
+    assert _held(conn) == LINKED
+    assert {(r.isin, r.status) for r in compute_reconcile(load_ledger(conn, as_of=TODAY))} == {
+        (SGB_ISIN, "match"),
+        (GSEC_ISIN, "match"),
+    }
+    assert _events(conn) == events
+
+    for item in reversed(items):
+        undo_review_item(conn, item)
+    assert _held(conn) == before
+    assert _events(conn) == events
+
+
+def test_later_imports_of_either_file_keep_the_link(db) -> None:
+    cfg, conn = db
+    import_file(conn, cfg, _trades(SGB_BUY, GSEC_BUY))
+    import_file(conn, cfg, _cas())
+    _link_bonds(cfg, conn)
+
+    more = ("SGBFEB24-GB", "", "2023-11-06", "buy", "2", "6100", "T9")
+    import_file(conn, cfg, _trades(SGB_BUY, GSEC_BUY, more, name="again.csv"))
+    import_file(conn, cfg, _cas("2023-11-30", sgb=7))
+
+    assert _held(conn) == {**LINKED, "SGB 2.75% FEB 2024 TR-V": (SGB_ISIN, D("7"), D("31200"))}
+    assert all(r.status == "match" for r in compute_reconcile(load_ledger(conn, as_of=TODAY)))
+
+
+def test_the_brokers_file_downloaded_again_with_isins_adds_nothing(db) -> None:
+    cfg, conn = db
+    import_file(conn, cfg, _trades(SGB_BUY, GSEC_BUY))
+    import_file(conn, cfg, _cas())
+    _link_bonds(cfg, conn)
+    rows = [(SGB_BUY[0], SGB_ISIN, *SGB_BUY[2:]), (GSEC_BUY[0], GSEC_ISIN, *GSEC_BUY[2:])]
+    preview = preview_import(conn, zerodha_file(rows), "with-isins.csv")
+    assert (preview.new_count, preview.duplicate_count) == (0, 2)
+
+
+def test_a_depository_delivery_settles_the_brokers_purchase_after_linking(db) -> None:
+    cfg, conn = db
+    import_file(conn, cfg, _trades(GSEC_BUY))
+    credit = udiff_credit_file(
+        BO, "04-05-2022", 100, "Market Purchase", isin=GSEC_ISIN, name="7.10% GS 2029", closing=100
+    )
+    import_file(conn, cfg, {"raw": credit, "name": "cdsl.csv"})
+    target = conn.execute("SELECT id FROM instruments WHERE isin = ?", (GSEC_ISIN,)).fetchone()[0]
+    create_same_security_link(conn, _id_of(conn, "710GS2029-GS"), GSEC_ISIN)
+
+    (holding,) = compute_holdings(load_ledger(conn, as_of=TODAY))
+    assert (holding.instrument_id, holding.units, holding.cost_basis) == (target, D("100"), D("10100"))
+
+
+# ---------------------------------------------------------------------------------------
+# What can be linked
+# ---------------------------------------------------------------------------------------
+
+
+def _pair(conn, source: dict, target: dict) -> tuple[int, str]:
+    acc = _account(conn)
+    src, dst = _instrument(conn, **source), _instrument(conn, **target)
+    _event(conn, acc, src, "BUY", "2022-01-10", "10", "1000")
+    _event(conn, acc, dst, "BUY", "2023-01-10", "3", "330")
+    return src, target["isin"]
+
+
+@pytest.mark.parametrize(
+    ("source", "target", "words"),
+    [
+        ({"currency": "USD"}, {"isin": SHARE_ISIN}, "is in USD and"),
+        ({"kind": "mutual_fund"}, {"isin": SHARE_ISIN}, "different kinds"),
+        ({"kind": "epf"}, {"isin": SHARE_ISIN}, "different kinds"),
+        ({}, {"kind": "custom", "isin": SHARE_ISIN}, "different kinds"),
+        ({"ticker": "GOLDBOND"}, {"kind": "sgb", "isin": SGB_ISIN}, "different kinds"),
+        (
+            {"kind": "sgb", "ticker": "SGBNOV23-GB"},
+            {"kind": "sgb", "isin": SGB_ISIN},
+            f"SGBNOV23-GB is the gold bond .* with ISIN {OTHER_SGB_ISIN}, not {SGB_ISIN}",
+        ),
+        ({"ticker": "SGBFEB24"}, {"isin": SHARE_ISIN}, f"with ISIN {SGB_ISIN}, not {SHARE_ISIN}"),
+    ],
+)
+def test_two_different_securities_cannot_be_linked_or_offered(db, source, target, words) -> None:
+    _cfg, conn = db
+    src, isin = _pair(conn, source, target)
+    with pytest.raises(CorporateActionError, match=words):
+        create_same_security_link(conn, src, isin)
+    assert same_security_options(conn, src) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "target"),
+    [
+        ({"ticker": "ALPHA"}, {"isin": SHARE_ISIN, "ticker": "ALPHA"}),
+        ({"ticker": "SGBFEB24"}, {"kind": "sgb", "isin": SGB_ISIN}),
+        ({"kind": "sgb", "ticker": "SGBFEB24-GB"}, {"kind": "sgb", "isin": SGB_ISIN}),
+    ],
+)
+def test_a_matching_symbol_is_offered_first_and_needs_no_warning(db, source, target) -> None:
+    _cfg, conn = db
+    src, isin = _pair(conn, source, {**target, "name": "Zeta"})
+    decoy = _instrument(conn, name="Aardvark", isin="INE000A01029")
+    _event(conn, 1, decoy, "BUY", "2022-01-10", "1", "1")
+    assert [o.isin for o in same_security_options(conn, src) if o.symbol_matches] == [isin]
+    assert same_security_options(conn, src)[0].isin == isin
+    assert same_security_warnings(conn, src, isin) == []
+    create_same_security_link(conn, src, isin)
+    assert _held(conn) == {
+        "Zeta": (isin, D("13"), D("1330")),
+        "Aardvark": ("INE000A01029", D("1"), D("1")),
+    }
+
+
+def test_a_match_the_files_cannot_confirm_is_flagged(db) -> None:
+    _cfg, conn = db
+    src, isin = _pair(
+        conn,
+        {"ticker": "710GS2029-GS", "name": "710GS2029-GS"},
+        {"kind": "custom", "name": "7.10% GS 2029", "isin": GSEC_ISIN},
+    )
+    (warning,) = same_security_warnings(conn, src, isin)
+    assert "can't confirm the match" in warning and "maturity" in warning
+    gold = _instrument(conn, kind="sgb", name="My gold bond")
+    _instrument(conn, kind="sgb", name="SGB 2016-I", isin=SGB_ISIN)
+    (warning,) = same_security_warnings(conn, gold, SGB_ISIN)
+    assert "SGBFEB24" in warning and "2024-02-08" in warning
+
+
+def test_only_a_holding_without_an_isin_can_be_linked_and_only_once(db) -> None:
+    _cfg, conn = db
+    src, isin = _pair(conn, {"ticker": "ALPHA"}, {"isin": SHARE_ISIN, "ticker": "ALPHA"})
+    other = _instrument(conn, name="Beta", isin="INE000A01029")
+    with pytest.raises(CorporateActionError, match="record an ISIN change instead"):
+        create_same_security_link(conn, other, isin)
+    with pytest.raises(CorporateActionNotFound, match="No holding with ISIN INE000A01037"):
+        create_same_security_link(conn, src, "INE000A01037")
+    link = create_same_security_link(conn, src, isin)
+    with pytest.raises(CorporateActionError, match="already linked"):
+        create_same_security_link(conn, src, "INE000A01029")
+    undo_same_security_link(conn, link)
+    with pytest.raises(CorporateActionError, match="already undone"):
+        undo_same_security_link(conn, link)
+    assert same_security_links(conn, src) == []
+
+
+def test_companies_joined_by_a_merger_are_not_one_security(db) -> None:
+    _cfg, conn = db
+    src, isin = _pair(conn, {}, {"isin": SHARE_ISIN, "name": "Merged Ltd"})
+    target = _id_of(conn, "Merged Ltd")
+    _action(conn, src, "MERGER", "2024-01-10", "1", "2", new_instrument_id=target)
+    with pytest.raises(CorporateActionError, match="already joined by a link, merger"):
+        create_same_security_link(conn, src, isin)
+
+
+# ---------------------------------------------------------------------------------------
+# The same trade or action on both sides
+# ---------------------------------------------------------------------------------------
+
+
+def test_the_same_trade_on_both_sides_is_refused_and_a_lookalike_is_flagged(db) -> None:
+    _cfg, conn = db
+    acc, second = _account(conn), _account(conn, "B1", "Other Broking")
+    src = _instrument(conn, ticker="ALPHA")
+    dst = _instrument(conn, isin=SHARE_ISIN, ticker="ALPHA")
+    _event(conn, acc, src, "BUY", "2022-01-10", "10", "1000")
+    copy = _event(conn, acc, dst, "BUY", "2022-01-10", "10", "1000")
+    with pytest.raises(CorporateActionError, match="same trade in the same account: buy of 10 on"):
+        create_same_security_link(conn, src, SHARE_ISIN)
+
+    with write_tx(conn):
+        conn.execute(
+            "INSERT INTO ledger_events (event_type, account_id, instrument_id, trade_date, quantity, "
+            "price, amount, fees, related_event_id, source_kind, dedup_key, created_at) "
+            "VALUES ('REVERSAL', ?, ?, '2022-01-10', '10', '0', '1000', '0', ?, 'manual', 'rev', "
+            "'2026-01-02')",
+            (acc, dst, copy),
+        )
+    assert same_security_warnings(conn, src, SHARE_ISIN) == []
+
+    _event(conn, second, dst, "BUY", "2022-01-11", "10", "1000.50")
+    (warning,) = same_security_warnings(conn, src, SHARE_ISIN)
+    assert "looks alike: buy of 10 on 2022-01-10" in warning
+    create_same_security_link(conn, src, SHARE_ISIN)
+
+
+def test_different_trade_ids_are_different_trades(db) -> None:
+    _cfg, conn = db
+    acc = _account(conn)
+    src = _instrument(conn, ticker="ALPHA")
+    dst = _instrument(conn, isin=SHARE_ISIN, ticker="ALPHA")
+    _event(conn, acc, src, "BUY", "2022-01-10", "10", "1000", trade_id="T1")
+    _event(conn, acc, dst, "BUY", "2022-01-10", "10", "1000", trade_id="T2")
+    assert same_security_warnings(conn, src, SHARE_ISIN) == []
+    create_same_security_link(conn, src, SHARE_ISIN)
+    assert _held(conn)["Alpha"][1] == D("20")
+
+
+def test_a_split_recorded_on_both_is_refused_and_a_later_one_blocks_undo(db) -> None:
+    _cfg, conn = db
+    src, isin = _pair(conn, {"ticker": "ALPHA"}, {"isin": SHARE_ISIN, "ticker": "ALPHA", "name": "Z"})
+    for inst in (src, _id_of(conn, "Z")):
+        _action(conn, inst, "SPLIT", "2024-01-10", "2", "1")
+    with pytest.raises(CorporateActionConflict, match="Both shares have a split on 2024-01-10"):
+        create_same_security_link(conn, src, isin)
+    with write_tx(conn):
+        conn.execute(
+            "UPDATE corporate_actions SET retired_at = '2026-01-02', retired_reason = 'deleted' "
+            "WHERE instrument_id = ?",
+            (src,),
+        )
+        conn.execute("UPDATE corporate_actions SET created_at = '2026-01-01'")
+    link = create_same_security_link(conn, src, isin)
+    assert _held(conn) == {"Z": (isin, D("26"), D("1330"))}, "one split covers both sides' units"
+    with write_tx(conn):
+        conn.execute("UPDATE corporate_actions SET created_at = '2026-12-31' WHERE retired_at IS NULL")
+    with pytest.raises(CorporateActionError, match="undo this same-security link"):
+        undo_same_security_link(conn, link)
+
+
+# ---------------------------------------------------------------------------------------
+# Together with dated ISIN changes, 31-Jan-2018 values and tax
+# ---------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("value_on", ["source", "old"])
+def test_a_2018_value_and_a_sale_follow_the_isin_of_their_day(db, value_on) -> None:
+    _cfg, conn = db
+    acc = _account(conn)
+    old = _instrument(conn, name="Alpha old", isin="INE000A01029")
+    new = _instrument(conn, name="Alpha", isin=SHARE_ISIN, ticker="ALPHA")
+    src = _instrument(conn, name="ALPHA", ticker="ALPHA")
+    _event(conn, acc, src, "BUY", "2016-01-10", "10", "1000")
+    _event(conn, acc, src, "SELL", "2023-06-10", "2", "1000")
+    _event(conn, acc, src, "SELL", "2024-06-10", "2", "1000")
+    _action(conn, old, "ISIN_CHANGE", "2024-01-10", "1", "1", new_instrument_id=new)
+    with write_tx(conn):
+        conn.execute(
+            "INSERT INTO nav_2018_01_31 (instrument_id, fmv, source) VALUES (?, '300', 'user')",
+            (src if value_on == "source" else old,),
+        )
+    create_same_security_link(conn, src, SHARE_ISIN)
+    ledger = load_ledger(conn, as_of=TODAY)
+    (lot,) = replay_lots(ledger).open_lots
+    assert (lot.instrument_id, lot.remaining_units) == (new, D("6"))
+    for fy, isin in (("2023-24", "INE000A01029"), ("2024-25", SHARE_ISIN)):
+        (row,) = realized_gains(ledger, fy, PAN).rows
+        assert (row.isin, row.fmv_2018_total) == (isin, D("600.00"))
+
+
+def test_two_different_2018_values_are_flagged(db) -> None:
+    _cfg, conn = db
+    src, isin = _pair(conn, {"ticker": "ALPHA"}, {"isin": SHARE_ISIN, "ticker": "ALPHA", "name": "Z"})
+    with write_tx(conn):
+        conn.executemany(
+            "INSERT INTO nav_2018_01_31 (instrument_id, fmv, source) VALUES (?, ?, 'user')",
+            [(src, "300"), (_id_of(conn, "Z"), "310")],
+        )
+    (warning,) = same_security_warnings(conn, src, isin)
+    assert "310 will be used, not 300" in warning
+
+
+# ---------------------------------------------------------------------------------------
+# Imports that would change what a link was approved for
+# ---------------------------------------------------------------------------------------
+
+
+def _import_as_same_share(conn, cfg, spec: dict) -> int:
+    """Import a file and answer that its ISIN belongs to the holding saved without one."""
+    raw, name = spec["raw"], spec["name"]
+    given = {"pan_confirmations": {}, "instrument_answers": {}}
+    asked = preview_import(conn, raw, name)
+    given["pan_confirmations"] = {u.account_key: PAN for u in asked.unconfirmed_accounts}
+    given["instrument_answers"] = {
+        q.instrument_key: f"use_existing:{q.candidate_instrument_id}"
+        for q in asked.instrument_questions
+    }
+    assert given["instrument_answers"]
+    return commit_import(conn, cfg, preview_import(conn, raw, name, **given), raw, **given).import_file_id
+
+
+def test_a_file_cannot_give_a_linked_holding_another_isin(db) -> None:
+    cfg, conn = db
+    import_file(conn, cfg, _trades(("ALPHA", "", "2022-01-10", "buy", "10", "100", "T1")))
+    src = _id_of(conn, "ALPHA")
+    dst = _instrument(conn, name="Alpha Ltd", isin=SHARE_ISIN)
+    _event(conn, _account(conn), dst, "BUY", "2023-01-10", "3", "330")
+    link = create_same_security_link(conn, src, SHARE_ISIN)
+    other = _trades(("ALPHA", "INE000A01029", "2024-01-10", "buy", "1", "100", "T2"), name="b.csv")
+    before = _held(conn)
+    with pytest.raises(IngestionError, match="linked to another holding as the same security"):
+        _import_as_same_share(conn, cfg, other)
+    assert _held(conn) == before
+
+    undo_same_security_link(conn, link)
+    _import_as_same_share(conn, cfg, other)
+    assert _held(conn)["ALPHA"] == ("INE000A01029", D("11"), D("1100"))
+
+
+def test_an_import_that_gave_the_isin_is_undone_only_after_the_link(db) -> None:
+    cfg, conn = db
+    import_file(conn, cfg, _trades(("ALPHA", "", "2022-01-10", "buy", "10", "100", "T1")))
+    file_id = _import_as_same_share(
+        conn, cfg, _trades(("ALPHA", SHARE_ISIN, "2023-01-10", "buy", "1", "100", "T2"), name="b.csv")
+    )
+    import_file(
+        conn, cfg, _trades(("ALPHA-T", "", "2021-01-10", "buy", "4", "100", "T3"), name="c.csv")
+    )
+    link = create_same_security_link(conn, _id_of(conn, "ALPHA-T"), SHARE_ISIN)
+    before = _held(conn)
+    with pytest.raises(IngestionError, match="Undo that link"):
+        reverse_import(conn, file_id)
+    assert _held(conn) == before == {"ALPHA": (SHARE_ISIN, D("15"), D("1500"))}
+    undo_same_security_link(conn, link)
+    reverse_import(conn, file_id)
+    assert _held(conn)["ALPHA"] == (None, D("10"), D("1000"))
+
+
+# ---------------------------------------------------------------------------------------
+# Ledger export and restore
+# ---------------------------------------------------------------------------------------
+
+
+def _restore(tmp_path: Path, archive: bytes, name: str):
+    cfg, conn = fresh_db(tmp_path / name)
+    commit_import(conn, cfg, preview_import(conn, archive, "ledger.zip"), archive)
+    return conn
+
+
+def _edit_links(archive: bytes, **values: str) -> bytes:
+    src, out = zipfile.ZipFile(io.BytesIO(archive)), io.BytesIO()
+    with zipfile.ZipFile(out, "w") as zf:
+        for info in src.infolist():
+            data = src.read(info.filename)
+            if info.filename == "instrument_links.csv":
+                rows = list(csv.DictReader(io.StringIO(data.decode("utf-8-sig"))))
+                buf = io.StringIO()
+                writer = csv.DictWriter(buf, fieldnames=list(rows[0]))
+                writer.writeheader()
+                writer.writerows({**row, **values} for row in rows)
+                data = buf.getvalue().encode()
+            zf.writestr(info, data)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("undone", [False, True])
+def test_a_link_and_its_undo_survive_export_and_restore(db, tmp_path, undone) -> None:
+    cfg, conn = db
+    import_file(conn, cfg, _trades(SGB_BUY, GSEC_BUY))
+    import_file(conn, cfg, _cas())
+    items = _link_bonds(cfg, conn)
+    if undone:
+        for item in items:
+            undo_review_item(conn, item)
+    copy = _restore(tmp_path, export_ledger_archive(conn), "copy")
+    assert _held(copy) == _held(conn)
+    assert (_held(copy) == LINKED) is not undone
+    if not undone:
+        gold = copy.execute("SELECT id FROM instruments WHERE isin = ?", (SGB_ISIN,)).fetchone()[0]
+        (link,) = same_security_links(copy, gold)
+        undo_same_security_link(copy, link.link_id)
+        assert _held(copy)["SGBFEB24-GB"] == (None, D("5"), D("19000"))
+    copy.close()
+
+
+@pytest.mark.parametrize("values", [{"changed_on": "2024-01-10"}, {"old_isin": "INE000A01029"}])
+def test_an_archive_link_with_half_of_an_isin_change_is_refused(db, tmp_path, values) -> None:
+    _cfg, conn = db
+    src, isin = _pair(conn, {"ticker": "ALPHA"}, {"isin": SHARE_ISIN, "ticker": "ALPHA"})
+    create_same_security_link(conn, src, isin)
+    with pytest.raises(IngestionError, match="instrument_links.csv line"):
+        _restore(tmp_path, _edit_links(export_ledger_archive(conn), **values), "copy")
+
+
+# ---------------------------------------------------------------------------------------
+# Proposals: the holding's page, REST and MCP
+# ---------------------------------------------------------------------------------------
+
+
+def _op(instrument_id: int, isin: str) -> dict:
+    return {"op": "same_security", "instrument_id": instrument_id, "same_as_isin": isin}
+
+
+def test_a_link_is_proposed_alone_and_only_with_an_isin(db) -> None:
+    ok = _op(1, " ine000a01011 ")
+    assert validate_change_set_payload(operations=[ok])["operations"] == [_op(1, SHARE_ISIN)]
+    split = {
+        "op": "corporate_action", "action_kind": "SPLIT", "instrument_id": 1,
+        "ex_date": "2024-01-10", "ratio_num": "2", "ratio_den": "1",
+    }  # fmt: skip
+    for operations, words in (
+        ([ok, _op(2, SHARE_ISIN)], "only one"),
+        ([ok, split], "only one"),
+        ([_op(1, "ALPHA")], "12-character ISIN"),
+        ([_op(0, SHARE_ISIN)], "positive integer"),
+        ([{**ok, "ex_date": "2024-01-10"}], "unknown field"),
+    ):
+        with pytest.raises(ChangeSetValidationError, match=words):
+            validate_change_set_payload(operations=operations)
+
+
+def test_the_owners_pick_wins_over_an_agents_and_can_be_proposed_again(db) -> None:
+    cfg, conn = db
+    src, isin = _pair(conn, {"ticker": "ALPHA"}, {"isin": SHARE_ISIN, "ticker": "ALPHA", "name": "Z"})
+    other = _instrument(conn, name="Other", isin="INE000A01029")
+    _event(conn, 1, other, "BUY", "2022-02-10", "1", "10")
+    enqueue_change_set(
+        conn, operations=[_op(src, "INE000A01029")], producer="mcp", producer_label="Agent"
+    )
+    item = propose_same_security(conn, src, isin)
+    assert [i["id"] for i in list_review_items(conn)["items"]] == [item], "one item per holding"
+    reject_review_item(conn, item)
+    assert propose_same_security(conn, src, isin) == item
+    assert get_review_item(conn, item)["state"] == "pending"
+    _approve(cfg, conn, item)
+    assert _held(conn)["Z"] == (isin, D("13"), D("1330"))
+    undo_review_item(conn, item)
+
+    again = propose_same_security(conn, src, isin)
+    preview = _approve(cfg, conn, again)
+    assert preview["operations"][0]["description"] == f"Alpha is the same security as Z ({isin})"
+    assert _held(conn)["Z"] == (isin, D("13"), D("1330"))
+
+
+def test_a_refused_pick_is_explained_at_once_and_queues_nothing(db) -> None:
+    _cfg, conn = db
+    src, isin = _pair(conn, {"kind": "mutual_fund"}, {"isin": SHARE_ISIN})
+    with pytest.raises(ReviewQueueError, match="different kinds"):
+        propose_same_security(conn, src, isin)
+    assert list_review_items(conn)["items"] == []
+
+
+def test_a_holding_is_linked_from_its_page_and_unlinked_from_the_other(db) -> None:
+    cfg, conn = db
+    import_file(conn, cfg, _trades(SGB_BUY))
+    import_file(conn, cfg, _cas())
+    src = _id_of(conn, "SGBFEB24-GB")
+    gold = _id_of(conn, "SGB 2.75% FEB 2024 TR-V")
+    client = client_for(cfg, conn)
+    options = client.get(f"/api/holdings/{src}").json()["same_security_options"]
+    assert options == [{"isin": SGB_ISIN, "name": "SGB 2.75% FEB 2024 TR-V", "symbol_matches": True}]
+    url = f"/api/holdings/{src}/same-security"
+    refused = client.post(url, json={"same_as_isin": GSEC_ISIN}, headers=HDRS)
+    assert refused.status_code == 400 and SGB_ISIN in refused.json()["detail"]
+
+    made = client.post(url, json={"same_as_isin": SGB_ISIN}, headers=HDRS)
+    assert made.status_code == 200, made.text
+    item = made.json()["review_item_id"]
+    shown = client.get(f"/api/review-items/{item}").json()
+    assert shown["change_set_kind"] == "same_security"
+    assert _id_of(conn, "SGBFEB24-GB") in {
+        h["instrument_id"] for h in client.get("/api/holdings").json()
+    }, "nothing changes before approval"
+    _approve(cfg, conn, item)
+
+    detail = client.get(f"/api/holdings/{gold}").json()
+    assert (detail["holding"]["units"], detail["holding"]["cost_basis"]) == ("5.0000", "19000.00")
+    (link,) = detail["same_security_links"]
+    assert (link["name"], link["ticker"]) == ("SGBFEB24-GB", "SGBFEB24-GB")
+    assert detail["same_security_options"] == []
+    path = f"/api/same-security-links/{link['link_id']}"
+    assert client.delete(path, headers=HDRS).status_code == 200
+    assert client.delete(path, headers=HDRS).status_code == 400
+    assert client.get(f"/api/holdings/{gold}").json()["same_security_links"] == []
+    assert client.get(f"/api/holdings/{src}").json()["same_security_options"] == options
+
+    again = client.post(url, json={"same_as_isin": SGB_ISIN}, headers=HDRS).json()["review_item_id"]
+    _approve(cfg, conn, again)
+    assert "SGBFEB24-GB" not in _held(conn)
+
+
+def test_an_agent_can_propose_a_link_for_the_user_to_approve(db) -> None:
+    cfg, conn = db
+    src, isin = _pair(conn, {"ticker": "ALPHA"}, {"isin": SHARE_ISIN, "ticker": "ALPHA", "name": "Z"})
+    mcp_call(cfg, "propose_corporate_action", {"operations": [_op(src, isin)]})
+    (item,) = list_review_items(conn)["items"]
+    assert item["change_set_kind"] == "same_security"
+    assert item["title"] == f"Alpha is the same security as Z ({isin})"
+    assert len(_held(conn)) == 2
+    _approve(cfg, conn, item["id"])
+    assert _held(conn) == {"Z": (isin, D("13"), D("1330"))}

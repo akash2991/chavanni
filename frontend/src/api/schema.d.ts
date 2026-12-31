@@ -1554,6 +1554,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/holdings/{instrument_id}/same-security": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Same Security Link
+         * @description Queue a link from a holding without an ISIN to the same security with one, for review.
+         */
+        post: operations["propose_same_security_link_api_holdings__instrument_id__same_security_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/same-security-links/{link_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Same Security Link */
+        delete: operations["remove_same_security_link_api_same_security_links__link_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/corporate-actions/{action_id}": {
         parameters: {
             query?: never;
@@ -7048,6 +7085,16 @@ export interface components {
              */
             foreign_company_share?: string | null;
             /**
+             * Same Security Options
+             * @description For a holding without an ISIN: holdings with one that it could be linked to.
+             */
+            same_security_options?: components["schemas"]["SameSecurityOptionDto"][];
+            /**
+             * Same Security Links
+             * @description Holdings without an ISIN that are linked to this one as the same security.
+             */
+            same_security_links?: components["schemas"]["SameSecurityLinkDto"][];
+            /**
              * Reconcile Corporate Action Hint
              * @description Read-only clean-ratio hint when a statement unit mismatch matches a split, bonus, or consolidation ratio.
              */
@@ -11330,6 +11377,34 @@ export interface components {
             /** Link Label */
             link_label: string;
         };
+        /** SameSecurityLinkDto */
+        SameSecurityLinkDto: {
+            /** Link Id */
+            link_id: number;
+            /** Name */
+            name: string;
+            /** Ticker */
+            ticker: string | null;
+        };
+        /** SameSecurityOptionDto */
+        SameSecurityOptionDto: {
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /** Symbol Matches */
+            symbol_matches: boolean;
+        };
+        /** SameSecurityProposalRequest */
+        SameSecurityProposalRequest: {
+            /** Same As Isin */
+            same_as_isin: string;
+        };
+        /** SameSecurityProposalResponse */
+        SameSecurityProposalResponse: {
+            /** Review Item Id */
+            review_item_id: number;
+        };
         /** SavedColumnMappingDto */
         SavedColumnMappingDto: {
             /** Id */
@@ -15473,6 +15548,72 @@ export interface operations {
                 "application/json": components["schemas"]["CorporateActionRequest"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorporateActionSavedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    propose_same_security_link_api_holdings__instrument_id__same_security_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                instrument_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SameSecurityProposalRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SameSecurityProposalResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_same_security_link_api_same_security_links__link_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

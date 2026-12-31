@@ -1539,6 +1539,26 @@ class FixedDepositChangeResponse(BaseModel):
     instrument_id: int
 
 
+class SameSecurityOptionDto(BaseModel):
+    isin: str
+    name: str
+    symbol_matches: bool
+
+
+class SameSecurityLinkDto(BaseModel):
+    link_id: int
+    name: str
+    ticker: str | None
+
+
+class SameSecurityProposalRequest(BaseModel):
+    same_as_isin: str
+
+
+class SameSecurityProposalResponse(BaseModel):
+    review_item_id: int
+
+
 class HoldingDetailResponse(BaseModel):
     holding: HoldingDto
     fixed_deposits: list[FixedDepositDto] = Field(default_factory=list)
@@ -1591,6 +1611,14 @@ class HoldingDetailResponse(BaseModel):
         default=None,
         exclude_if=lambda value: value is None,
         description="For a foreign share: company_share | fund | unknown. Only company shares are worked out for tax.",
+    )
+    same_security_options: list[SameSecurityOptionDto] = Field(
+        default_factory=list,
+        description="For a holding without an ISIN: holdings with one that it could be linked to.",
+    )
+    same_security_links: list[SameSecurityLinkDto] = Field(
+        default_factory=list,
+        description="Holdings without an ISIN that are linked to this one as the same security.",
     )
     reconcile_corporate_action_hint: str | None = Field(
         default=None,

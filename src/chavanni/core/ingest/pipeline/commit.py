@@ -83,7 +83,7 @@ from chavanni.core.ingest.pipeline.common import (
     rows_cancelled_by_statement,
 )
 from chavanni.core.ledger.fixed_deposits import create_deposit, deposit_identity, deposit_terms
-from chavanni.core.ledger.isin_history import link_resolution
+from chavanni.core.ledger.isin_history import canonical_instrument_id, link_resolution
 from chavanni.core.ledger.models import Account
 from chavanni.core.ledger.mutations import (
     check_principal_repayment,
@@ -240,6 +240,12 @@ def _upsert_instrument(
                     (clean_in, int(row["id"])),
                 ).fetchone()
                 if conflict is None:
+                    if canonical_instrument_id(conn, int(row["id"])) != int(row["id"]):
+                        raise IngestionError(
+                            f"{row['name']} is linked to another holding as the same security, so "
+                            f"it can't also be {clean_in}. Undo that link in the holding's details "
+                            "first, or answer that this is a different holding."
+                        )
                     conn.execute(
                         "UPDATE instruments SET isin = ? WHERE id = ?",
                         (clean_in, int(row["id"])),

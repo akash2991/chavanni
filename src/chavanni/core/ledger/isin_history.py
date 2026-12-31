@@ -1,7 +1,9 @@
-"""Links between instruments for an ISIN change (issue #26).
+"""Links between instruments: an ISIN change (issue #26), or the same security saved twice.
 
 A link is one row, `old_instrument_id -> new_instrument_id`. It moves nothing: ledger rows,
 snapshots, prices, classifications and actions stay with the instrument they were stored under.
+An ISIN change has a date. A same-security link has none (see `same_security.py`): its old
+instrument was saved without an ISIN and is read as the new one on every day.
 `load_ledger()` resolves linked instruments when reading, so the survivor is the one instrument
 every holder, feed, importer and screen sees. This module is the one place that knows how links
 work; other code calls these helpers instead of reading the table itself.
@@ -12,9 +14,15 @@ from __future__ import annotations
 import re
 import sqlite3
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import date
 
 ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[A-Z0-9]$", re.ASCII)
+
+
+# How a same-security link's missing date is read: the two were one security all along.
+SAME_SECURITY_DATE = date.min.isoformat()
 
 
 def clean_isin(value: object) -> str | None:
@@ -143,43 +151,51 @@ def link_closes_share_action_circle(
     return reaches(old_node, new_node) or reaches(new_node, old_node)
 
 
-def stored_instrument_on_date(
-    conn: sqlite3.Connection, instrument_id: int, on_date: object
-) -> int:
-    """The stored instrument whose ISIN the share had on `on_date` (31-Jan-2018 value, B3)."""
-    from datetime import date
-
-    ref = on_date if isinstance(on_date, date) else date.fromisoformat(str(on_date))
-    links: list[tuple[int, int, date]] = []
-    for r in active_link_rows(conn):
+def dated_links(rows: Iterable[tuple[int, int, str | None]]) -> list[tuple[int, int, date]]:
+    """(old id, new id, day) of each link. A damaged date is left out; a missing one is the first."""
+    out: list[tuple[int, int, date]] = []
+    for old_id, new_id, changed_on in rows:
         try:
-            changed = date.fromisoformat(str(r["changed_on"])[:10])
+            day = date.fromisoformat(str(changed_on or SAME_SECURITY_DATE)[:10])
         except ValueError:
             continue
-        links.append((int(r["old_instrument_id"]), int(r["new_instrument_id"]), changed))
+        out.append((int(old_id), int(new_id), day))
+    return out
+
+
+def instrument_on_date(
+    links: list[tuple[int, int, date]], instrument_id: int, on_date: date
+) -> int:
+    """The stored instrument whose ISIN the share had on `on_date`.
+
+    Follows links dated on or before that day forward, and later ones backward.
+    """
     current = int(instrument_id)
     for _ in range(len(links) + 2):
-        moved = False
-        for old_id, new_id, changed in links:
-            if new_id == current and changed > ref:
-                current = old_id
-                moved = True
-                break
-        if moved:
+        earlier = next((old for old, new, day in links if new == current and day > on_date), None)
+        if earlier is not None:
+            current = earlier
             continue
-        for old_id, new_id, changed in links:
-            if old_id == current and changed <= ref:
-                current = new_id
-                moved = True
-                break
-        if not moved:
+        later = next((new for old, new, day in links if old == current and day <= on_date), None)
+        if later is None:
             break
+        current = later
     return current
 
 
+def stored_instrument_on_date(
+    conn: sqlite3.Connection, instrument_id: int, on_date: object
+) -> int:
+    """`instrument_on_date` for the links saved now (31-Jan-2018 value, B3)."""
+    ref = on_date if isinstance(on_date, date) else date.fromisoformat(str(on_date))
+    links = dated_links(
+        (r["old_instrument_id"], r["new_instrument_id"], r["changed_on"])
+        for r in active_link_rows(conn)
+    )
+    return instrument_on_date(links, instrument_id, ref)
+
+
 def canonical_instrument_id(conn: sqlite3.Connection, instrument_id: int) -> int:
-
-
     """Follow active ISIN links from `instrument_id` to the surviving instrument."""
     current = int(instrument_id)
     seen: set[int] = set()

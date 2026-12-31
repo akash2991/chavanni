@@ -1109,3 +1109,48 @@ def test_populated_v11_database_upgrades_preserving_all_tables_fks_and_triggers(
         assert [ev.id for ev in ledger.events] == [3]
     finally:
         upgraded.close()
+
+
+def test_upgrade_that_allows_undated_links_keeps_saved_isin_changes(tmp_path: Path) -> None:
+    db_path = tmp_path / "data" / "links.db"
+    db_path.parent.mkdir(parents=True)
+    conn = connect_rw(db_path, check_version=False)
+    for number, sql_file in real_migration_files():
+        if number <= 19:
+            conn.executescript(sql_file.read_text(encoding="utf-8"))
+    conn.execute("PRAGMA user_version = 19")
+    conn.execute(
+        "INSERT INTO instruments (id, kind, isin, name) VALUES (1, 'equity', 'INE000A01011', 'Old'), "
+        "(2, 'equity', 'INE000A01029', 'New'), (3, 'equity', NULL, 'No ISIN')"
+    )
+    conn.execute(
+        "INSERT INTO corporate_actions (id, instrument_id, action_kind, ex_date, ratio_num, ratio_den, "
+        "source, created_at) VALUES (7, 1, 'ISIN_CHANGE', '2024-01-10', '1', '1', 'manual', '2026-01-01')"
+    )
+    conn.execute(
+        "INSERT INTO instrument_links (id, old_instrument_id, new_instrument_id, action_id, old_isin, "
+        "new_isin, changed_on, source, created_at, undone_at) VALUES "
+        "(4, 1, 2, NULL, 'INE000A01011', 'INE000A01029', '2023-01-10', 'manual', '2026-01-01', '2026-01-02'), "
+        "(5, 1, 2, 7, 'INE000A01011', 'INE000A01029', '2024-01-10', 'manual', '2026-01-03', NULL)"
+    )
+    conn.commit()
+    before = [tuple(r) for r in conn.execute("SELECT * FROM instrument_links ORDER BY id")]
+    conn.close()
+
+    migrate(db_path)
+
+    conn = connect_rw(db_path)
+    try:
+        assert [tuple(r) for r in conn.execute("SELECT * FROM instrument_links ORDER BY id")] == before
+        undated = (
+            "INSERT INTO instrument_links (old_instrument_id, new_instrument_id, action_id, old_isin, "
+            "new_isin, changed_on, source, created_at) "
+            "VALUES (?, 2, ?, ?, 'INE000A01029', NULL, 'manual', '2026-01-04')"
+        )
+        with write_tx(conn):
+            conn.execute(undated, (3, None, None))
+        for values in ((1, None, None), (2, 7, None), (2, None, "INE000A01011")):
+            with pytest.raises(sqlite3.IntegrityError), write_tx(conn):
+                conn.execute(undated, values)
+    finally:
+        conn.close()

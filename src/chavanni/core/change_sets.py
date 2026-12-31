@@ -2,6 +2,7 @@
 
 Supports:
 - `"corporate_action"` (issue #212): corporate actions (`SPLIT`, `BONUS`, `DEMERGER`, `MERGER`, `ISIN_CHANGE`)
+- `"same_security"`: read a holding saved without an ISIN as the one that has its ISIN
 - `"transaction_edit"` and `"transaction_delete"` (issue #217): bulk edits and deletions of ledger events
 """
 
@@ -64,6 +65,12 @@ from chavanni.core.ledger.mutations import (
     unmatched_units_by_key,
 )
 from chavanni.core.ledger.quality import ACQUIRED_ON_KEY, CUSTOM_VALUE_ORDER_KEY
+from chavanni.core.ledger.same_security import (
+    create_same_security_link,
+    describe_same_security,
+    same_security_warnings,
+    undo_same_security_link,
+)
 from chavanni.core.ledger.user_actions import (
     action_checksum,
     commits_so_far,
@@ -88,7 +95,9 @@ MAX_REASON_CHARS = 500
 
 CORPORATE_ACTION_OP_KINDS = frozenset({"corporate_action"})
 NOTICE_OP_KINDS = frozenset({"corporate_action_notice"})
-INTERNAL_CORPORATE_ACTION_OP_KINDS = frozenset({"corporate_action", "corporate_action_notice"})
+SAME_SECURITY_OP_KINDS = frozenset({"same_security"})
+PROPOSABLE_OP_KINDS = CORPORATE_ACTION_OP_KINDS | SAME_SECURITY_OP_KINDS
+INTERNAL_OP_KINDS = PROPOSABLE_OP_KINDS | NOTICE_OP_KINDS
 TRANSACTION_OP_KINDS = frozenset({"transaction_edit", "transaction_delete"})
 
 _ALLOWED_NOTICE_KINDS = frozenset(
@@ -264,6 +273,10 @@ def is_transaction_change_set(ops: Sequence[Mapping[str, Any]]) -> bool:
 def is_notice_change_set(ops: Sequence[Mapping[str, Any]]) -> bool:
     """Return True if `ops` contains informational `corporate_action_notice` items."""
     return bool(ops) and all(str(op.get("op") or "").lower() in NOTICE_OP_KINDS for op in ops)
+
+
+def is_same_security_change_set(ops: Sequence[Mapping[str, Any]]) -> bool:
+    return any(str(op.get("op") or "").lower() in SAME_SECURITY_OP_KINDS for op in ops)
 
 
 def _normalized_ratio_pair(raw_num: Any, raw_den: Any) -> tuple[str, str]:
@@ -499,6 +512,24 @@ def _validate_corporate_action_op(raw: Mapping[str, Any], path: str) -> dict[str
     if draft.new_name is not None:
         normalized["new_name"] = draft.new_name
     return normalized
+
+
+def _validate_same_security_op(raw: Mapping[str, Any], path: str) -> dict[str, Any]:
+    unknown = sorted(set(raw.keys()) - {"op", "instrument_id", "same_as_isin"})
+    if unknown:
+        raise ChangeSetValidationError(
+            f"{path}: unknown field(s): {', '.join(unknown)}. Valid fields: instrument_id, same_as_isin."
+        )
+    inst_id = raw.get("instrument_id")
+    if isinstance(inst_id, bool) or not isinstance(inst_id, int) or inst_id <= 0:
+        raise ChangeSetValidationError(
+            f"{path}.instrument_id must be the positive integer id of the holding without an ISIN."
+        )
+    raw_isin = raw.get("same_as_isin")
+    isin = clean_isin(raw_isin) if isinstance(raw_isin, str) else None
+    if isin is None or not valid_isin_format(isin):
+        raise ChangeSetValidationError(f"{path}.same_as_isin must be a 12-character ISIN.")
+    return {"op": "same_security", "instrument_id": inst_id, "same_as_isin": isin}
 
 
 def _validate_expected_block(raw_expected: Any, path: str) -> dict[str, Any]:
@@ -863,6 +894,14 @@ OPERATION_HANDLERS: dict[str, OperationHandler] = {
         canonicalize=_canonicalize_corporate_action_op,
         describe=_describe_corporate_action_op,
     ),
+    "same_security": OperationHandler(
+        kind="same_security",
+        validate=_validate_same_security_op,
+        canonicalize=dict,
+        describe=lambda op: (
+            f"Instrument #{op.get('instrument_id')} is the same security as {op.get('same_as_isin')}"
+        ),
+    ),
     "corporate_action_notice": OperationHandler(
         kind="corporate_action_notice",
         validate=_validate_corporate_action_notice_op,
@@ -965,6 +1004,8 @@ def validate_change_set_payload(
             raise ChangeSetValidationError(
                 "Informational corporate_action_notice items cannot define choices."
             )
+    if len(norm_ops) > 1 and is_same_security_change_set(norm_ops):
+        raise ChangeSetValidationError("A same_security operation must be the only one in its proposal.")
     norm_evidence = validate_evidence(evidence, path="evidence")
     options: list[dict[str, Any]] = []
 
@@ -1007,6 +1048,10 @@ def validate_change_set_payload(
                 raise ChangeSetValidationError(
                     f"{cpath}.operations: corporate_action_notice cannot appear inside choices."
                 )
+            if len(choice_ops) > 1 and is_same_security_change_set(choice_ops):
+                raise ChangeSetValidationError(
+                    f"{cpath}.operations: a same_security operation must be the only one."
+                )
             choice_ev = validate_evidence(raw_choice.get("evidence"), path=f"{cpath}.evidence")
             options.append(
                 {
@@ -1046,7 +1091,12 @@ def validate_change_set_payload(
     }
 
 
-def describe_operation(op: Mapping[str, Any]) -> str:
+def describe_operation(
+    op: Mapping[str, Any], *, conn: sqlite3.Connection | None = None
+) -> str:
+    """The operation in words. With `conn`, a same-security link names both holdings."""
+    if conn is not None and op.get("op") in SAME_SECURITY_OP_KINDS:
+        return describe_same_security(conn, int(op["instrument_id"]), str(op["same_as_isin"]))
     handler = OPERATION_HANDLERS.get(str(op.get("op") or "corporate_action"))
     if handler is None:
         return str(op.get("op") or "operation")
@@ -1156,6 +1206,9 @@ def change_set_dedup_key(conn: sqlite3.Connection, ops: Sequence[Mapping[str, An
         purpose_norm = " ".join(str(op.get("purpose_text") or "").upper().split())
         phash = hashlib.sha256(purpose_norm.encode("utf-8")).hexdigest()[:8]
         return f"ca-notice:{inst_tok}:{nkind}:{ex_date}:{phash}"
+    if is_same_security_change_set(ops):
+        # One holding is one security, so another ISIN for it is an alternative, not a second item.
+        return f"same-security:{ops[0]['instrument_id']}"
     if len(ops) == 1:
         op = ops[0]
         inst_tok = _canonical_instrument_token(conn, op)
@@ -1191,10 +1244,21 @@ def _resolve_op_instrument_id(conn: sqlite3.Connection, op: Mapping[str, Any]) -
 
 
 def all_ops_already_recorded(conn: sqlite3.Connection, ops: Sequence[Mapping[str, Any]]) -> bool:
-    """Return True if every corporate action op in `ops` is already live in `corporate_actions`."""
+    """Return True if every corporate action or same-security link in `ops` is already live."""
     if not ops:
         return False
     for op in ops:
+        if op.get("op") in SAME_SECURITY_OP_KINDS:
+            target = stored_instrument_row_by_isin(conn, op["same_as_isin"])
+            source_id = int(op["instrument_id"])
+            survivor = canonical_instrument_id(conn, source_id)
+            if (
+                target is None
+                or survivor == source_id
+                or canonical_instrument_id(conn, int(target["id"])) != survivor
+            ):
+                return False
+            continue
         if str(op.get("op") or "corporate_action") != "corporate_action":
             return False
         inst_id = _resolve_op_instrument_id(conn, op)
@@ -1263,6 +1327,8 @@ def _recorded_since(conn: sqlite3.Connection, op: Mapping[str, Any]) -> str | No
     """Why `op` can't be approved, when its action was recorded after it was proposed."""
     if not all_ops_already_recorded(conn, [op]):
         return None
+    if op.get("op") in SAME_SECURITY_OP_KINDS:
+        return f"Already linked: {describe_operation(op, conn=conn)}. Reject this proposal."
     return (
         f"Already recorded: {describe_operation(op)}, or the same action on a nearby date. "
         "Reject this proposal. If it is a separate action, add it from the holding."
@@ -1311,6 +1377,17 @@ def _build_draft_for_op(conn: sqlite3.Connection, op: Mapping[str, Any]) -> corp
         new_isin=op.get("new_isin"),
         new_name=op.get("new_name"),
     )
+
+
+def _record_op(conn: sqlite3.Connection, op: Mapping[str, Any], result: dict[str, Any]) -> None:
+    """Save one approved operation and add its new row's id to `result`."""
+    if op.get("op") in SAME_SECURITY_OP_KINDS:
+        key = "instrument_link_ids"
+        new_id = create_same_security_link(conn, int(op["instrument_id"]), str(op["same_as_isin"]))
+    else:
+        key = "corporate_action_ids"
+        new_id = corp_actions.create_action(conn, _build_draft_for_op(conn, op))
+    result.setdefault(key, []).append(new_id)
 
 
 def _fetch_active_event_row(conn: sqlite3.Connection, event_id: int) -> sqlite3.Row | None:
@@ -2325,7 +2402,7 @@ def preview_change_set(
     op_effects: list[dict[str, Any]] = []
     warnings: list[str] = []
     blocking_errors: list[str] = []
-    created_ids: list[int] = []
+    created: dict[str, Any] = {}
     shortfalls: list[dict[str, Any]] = []
     shortfall_message: str | None = None
 
@@ -2338,21 +2415,33 @@ def preview_change_set(
         # Checked before any of them is recorded, as one proposal can hold two alike.
         recorded = [_recorded_since(conn, op) for op in ops]
         for idx, op in enumerate(ops):
-            desc = describe_operation(op)
+            desc = describe_operation(op, conn=conn)
+            links = op.get("op") in SAME_SECURITY_OP_KINDS
+            effect = {
+                "index": idx,
+                "op": "same_security" if links else "corporate_action",
+                "action_kind": str(op.get("action_kind") or ""),
+                "description": desc,
+            }
             try:
                 if recorded[idx]:
                     raise corp_actions.CorporateActionConflict(recorded[idx])
-                draft = _build_draft_for_op(conn, op)
-                aid = corp_actions.create_action(conn, draft)
-                created_ids.append(aid)
+                if links:
+                    link_warnings = same_security_warnings(
+                        conn, int(op["instrument_id"]), str(op["same_as_isin"])
+                    )
+                _record_op(conn, op, created)
+                if links:
+                    warnings.extend(link_warnings)
                 op_effects.append(
                     {
-                        "index": idx,
-                        "op": "corporate_action",
-                        "action_kind": str(op.get("action_kind") or ""),
-                        "description": desc,
+                        **effect,
                         "status": "ready",
-                        "message": "Will be recorded as a user-approved corporate action.",
+                        "message": (
+                            "The two will show as one holding. No transaction is changed."
+                            if links
+                            else "Will be recorded as a user-approved corporate action."
+                        ),
                     }
                 )
             except (
@@ -2364,16 +2453,7 @@ def preview_change_set(
                 if isinstance(exc, corp_actions.CorporateActionNotFound):
                     warnings.append(msg)
                 blocking_errors.append(msg)
-                op_effects.append(
-                    {
-                        "index": idx,
-                        "op": "corporate_action",
-                        "action_kind": str(op.get("action_kind") or ""),
-                        "description": desc,
-                        "status": "blocked",
-                        "message": msg,
-                    }
-                )
+                op_effects.append({**effect, "status": "blocked", "message": msg})
 
         after_ledger = load_ledger(conn, as_of=effective_as_of)
         after_replay = replay_lots(after_ledger)
@@ -2416,7 +2496,7 @@ def preview_change_set(
         "as_of": effective_as_of.isoformat(),
         "can_apply": (
             len(blocking_errors) == 0
-            and len(created_ids) == len(ops)
+            and sum(map(len, created.values())) == len(ops)
             and (not shortfalls or confirm_shortfall)
         ),
         "blocking_errors": blocking_errors,
@@ -2774,20 +2854,18 @@ def apply_change_set(
             "Informational corporate_action_notice items need full details and cannot be applied directly."
         )
     before_replay = replay_lots(load_ledger(conn))
-    action_ids: list[int] = []
+    result: dict[str, Any] = {}
     for op in ops:
         if recorded := _recorded_since(conn, op):
             raise corp_actions.CorporateActionConflict(recorded)
     for op in ops:
-        draft = _build_draft_for_op(conn, op)
-        aid = corp_actions.create_action(conn, draft)
-        action_ids.append(aid)
+        _record_op(conn, op, result)
     after_ledger = load_ledger(conn)
     try:
         _check_action_shortfalls(conn, before_replay, after_ledger, replay_lots(after_ledger))
     except ShortfallRequiredError as exc:
         _require_confirmed_shortfalls(exc, confirm_shortfall, expected_shortfalls_signature)
-    return {"corporate_action_ids": action_ids}
+    return result
 
 
 def _active_ids_of_origin(conn: sqlite3.Connection, event_id: int) -> list[int]:
@@ -3147,6 +3225,14 @@ def undo_change_set(
     """Atomically undo an applied change set inside the caller's `write_tx`."""
     if applied_result.get("kind") == "transaction_change_set":
         return _undo_transaction_change_set(conn, applied_result)
+
+    if link_ids := applied_result.get("instrument_link_ids"):
+        try:
+            for link_id in reversed(link_ids):
+                undo_same_security_link(conn, int(link_id))
+        except (corp_actions.CorporateActionError, corp_actions.CorporateActionNotFound) as exc:
+            raise ChangeSetUndoBlockedError(str(exc)) from exc
+        return {"undone_instrument_link_ids": link_ids}
 
     raw_ids = applied_result.get("corporate_action_ids")
     if not isinstance(raw_ids, list) or not raw_ids:
