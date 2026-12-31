@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 import stat
 import time
@@ -19,6 +20,18 @@ RESERVED_SECRET_MESSAGE = (
     "This secret name is reserved. Change alert webhooks and the backup passphrase in their own "
     "Settings sections."
 )
+
+_SECRET_NAME_RE = re.compile(r"[A-Za-z0-9._-]{1,128}")
+
+
+def check_secret_name(name: str) -> None:
+    """Raise ValueError unless `name` can be used for a new secret."""
+    if not name:
+        raise ValueError("The secret name can't be empty.")
+    if not _SECRET_NAME_RE.fullmatch(name):
+        raise ValueError(
+            "Secret name may only contain letters, digits, '.', '_', and '-' (max 128 chars)."
+        )
 
 
 def is_reserved_secret_name(name: str) -> bool:
@@ -146,8 +159,7 @@ def decrypt_secret(key: bytes, name: str, nonce: bytes, ciphertext: bytes) -> st
 
 def set_secret(conn: sqlite3.Connection, config: Config, name: str, plaintext: str) -> None:
     """Encrypt and upsert a secret in the secrets table."""
-    if not isinstance(name, str) or not name.strip():
-        raise ValueError("The secret name can't be empty.")
+    check_secret_name(name)
     key = ensure_master_key(config)
     nonce, ciphertext = encrypt_secret(key, name, plaintext)
     now = datetime.now(UTC).isoformat()
