@@ -13,7 +13,11 @@ import pytest
 from casparser.exceptions import IncorrectPasswordError
 
 from chavanni.cli.main import main as cli_main
-from chavanni.core.ingest.file_guidance import UnknownFileError
+from chavanni.core.ingest.file_guidance import (
+    UnknownFileError,
+    build_unknown_file_info,
+    inspect_file,
+)
 from chavanni.core.ingest.models import (
     ParsedStatement,
 )
@@ -22,6 +26,7 @@ from chavanni.core.ledger.engine import compute_holdings, load_ledger, replay_lo
 from chavanni.core.ledger_export import export_ledger_archive
 from tests.support.app import client_for
 from tests.support.app import fresh_db as setup
+from tests.support.mfcentral_pdf_builder import build_positioned_pdf
 
 PAN = "ABCDE1234F"
 OTHER_PAN = "QQQQQ1111Q"
@@ -165,6 +170,121 @@ def test_generic_unknown_csv_does_not_guess_a_broker(tmp_path: Path) -> None:
     assert "looks like a Groww" not in str(excinfo.value)
     assert "looks like a Zerodha" not in str(excinfo.value)
     assert "MADEUP" not in str(excinfo.value)
+    conn.close()
+
+
+_LEGACY_XLS = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + bytes(600)
+
+
+@pytest.mark.parametrize(
+    ("raw", "name", "kind", "hint"),
+    [
+        (_LEGACY_XLS, "legacy.xls", "excel", "Legacy .xls"),
+        (_LEGACY_XLS, "renamed.csv", "excel", "Legacy .xls"),
+        (b"<html><table><tr><td>Date</td></tr></table></html>", "page.xls", "excel", "Legacy .xls"),
+        (_groww_xlsx(), "zipped.xls", "excel", "Legacy .xls"),
+        (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + bytes(13), "image.csv", "csv", "readable text"),
+        (bytes(range(256)) * 20, "binary.csv", "csv", "readable text"),
+    ],
+)
+def test_a_file_column_matching_cannot_read_says_what_to_do_instead(
+    tmp_path: Path, raw: bytes, name: str, kind: str, hint: str
+) -> None:
+    cfg, conn = setup(tmp_path)
+    files = {"file": (name, raw, "application/octet-stream")}
+    with client_for(cfg, conn) as client:
+        r = client.post("/api/imports/preview", files=files, headers=ORIGIN)
+        plan = client.post("/api/imports/mapping/plan", files=files, headers=ORIGIN)
+    assert plan.status_code == 400
+    assert r.status_code == 400, r.text
+    detail = r.json()["detail"]
+    assert detail["code"] == "unknown_file"
+    assert detail["file_kind"] == kind
+    assert detail["can_match_columns"] is False
+    assert hint in detail["guidance_note"]
+    assert detail["message"].count(detail["guidance_note"]) == 1
+    assert "Match the columns yourself" not in detail["message"]
+    conn.close()
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16", "utf-16-le", "utf-16-be"])
+@pytest.mark.parametrize("headings", ["तारीख,नाम,मात्रा", "தேதி,பெயர்,அளவு", "日付,名前,数量"])
+def test_a_text_file_with_headings_in_any_language_can_still_be_matched(
+    tmp_path: Path, encoding: str, headings: str
+) -> None:
+    cfg, conn = setup(tmp_path)
+    with pytest.raises(UnknownFileError) as excinfo:
+        preview_import(conn, f"{headings}\n2026-01-05,क,10\n".encode(encoding), "file.csv")
+    detail = excinfo.value.detail()
+    assert detail["columns"] == []
+    assert detail["can_match_columns"] is True
+    conn.close()
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-16-le", "utf-16-be"])
+@pytest.mark.parametrize("lead", ["日付,名前", "日付け,名前"])
+def test_a_long_utf16_file_full_of_emoji_is_still_text(encoding: str, lead: str) -> None:
+    raw = f"{lead}\n2026-01-05,{'😀' * 40_000}\n".encode(encoding)
+    assert build_unknown_file_info(raw, "file.csv").guidance_note is None
+
+
+def test_an_unlocked_pdf_that_is_not_a_cas_is_not_called_locked(tmp_path: Path) -> None:
+    raw = build_positioned_pdf([[(40, 700, "Made Up Salary Slip", 12)]], user_password="made-up-pw")
+    assert inspect_file(raw, "slip.pdf").kind == "locked_pdf"
+    assert inspect_file(raw, "slip.pdf", "wrong").kind == "locked_pdf"
+    cfg, conn = setup(tmp_path)
+    with client_for(cfg, conn) as client:
+        r = client.post(
+            "/api/imports/preview",
+            files={"file": ("slip.pdf", raw, "application/pdf")},
+            data={"password": "made-up-pw"},
+            headers=ORIGIN,
+        )
+    assert r.status_code == 400, r.text
+    detail = r.json()["detail"]
+    assert detail["file_kind"] == "pdf"
+    assert "locked" not in detail["message"]
+    assert "does not look like a CAMS" in detail["message"]
+    assert "made-up-pw" not in r.text
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"Instrument,Qty.,Avg. cost,LTP,Cur. val,P&L,Net chg.,Day chg.\nMADEUP,10,20,25,250,50,25,1\n",
+        b"Client ID,AB1234\n\nSymbol,ISIN,Quantity Available,Average Price,Unrealized P&L\n"
+        b"MADEUP,INE002A01018,10,20,50\n",
+    ],
+    ids=["kite", "console"],
+)
+def test_zerodha_holdings_csv_asks_for_the_tradebook_instead_of_column_matching(
+    tmp_path: Path, raw: bytes
+) -> None:
+    cfg, conn = setup(tmp_path)
+    with client_for(cfg, conn) as client:
+        r = client.post(
+            "/api/imports/preview", files={"file": ("holdings.csv", raw, "text/csv")}, headers=ORIGIN
+        )
+    assert r.status_code == 400, r.text
+    detail = r.json()["detail"]
+    assert detail["code"] == "unknown_file"
+    assert detail["brand"] == "Zerodha"
+    assert detail["can_match_columns"] is False
+    assert "Tradebook" in detail["guidance_note"]
+    assert [f["name"] for f in detail["recommended_downloads"]] == ["Zerodha Console tradebook"]
+    assert "MADEUP" not in r.text
+    conn.close()
+
+
+def test_dated_trades_with_holdings_columns_can_still_be_matched(tmp_path: Path) -> None:
+    cfg, conn = setup(tmp_path)
+    raw = (
+        b"Date,Instrument,Side,Qty,Price,Avg. cost,LTP,Cur. val\n"
+        b"2026-11-23,MADEUP,BUY,10,20,20,25,250\n"
+    )
+    with pytest.raises(UnknownFileError) as excinfo:
+        preview_import(conn, raw, "trades.csv")
+    assert excinfo.value.detail()["can_match_columns"] is True
     conn.close()
 
 

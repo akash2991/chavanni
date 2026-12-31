@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
 import { OverviewAllocation } from "./OverviewAllocation";
+import { OverviewAllocationTable } from "./OverviewAllocationTable";
 
 vi.mock("../../charts/echartsLoader", () => ({
   loadECharts: () => Promise.reject(new Error("Failed to load ECharts")),
@@ -370,5 +371,73 @@ describe("OverviewAllocation with only exchange rates missing", () => {
     expect(screen.getByText(/Exchange rates are missing, so equity holdings have no value/)).toBeTruthy();
     expect(screen.queryByText(/prices haven't been synced/i)).toBeNull();
     expect(screen.queryByRole("button", { name: "Sync feeds" })).toBeNull();
+  });
+});
+
+describe("OverviewAllocationTable partial cost basis cues", () => {
+  it("surfaces snapshot-only FD balance exclusion and partial gain cue, and respects privacy", () => {
+    const data = makeOverview({
+      net_worth: "813900.00",
+      total_invested: "500000.00",
+      total_gain: "0.00",
+      total_gain_pct: "0.0",
+      bonus_stripping_adjustment: "0.00",
+      invested_quality: {
+        state: "exact",
+        label: "Exact",
+        note: "All inputs are known.",
+        link_path: null,
+        reasons: [],
+      },
+      allocation_rows: [
+        {
+          label: "Fixed Deposits",
+          cost_basis: "500000.00",
+          market_value: "813900.00",
+          pct: "100.0",
+          day_change: null,
+          unrealized_gain: "0.00",
+          unrealized_gain_pct: "0.0",
+          bonus_stripping_adjustment: "0.00",
+          cost_unknown_count: 1,
+          cost_unknown_value: "313900.00",
+          unpriced_count: 0,
+          rate_missing_count: 0,
+          quality: {
+            state: "incomplete",
+            label: "FD snapshot only",
+            note: "FD snapshot only: 1 item, affected value ₹3,13,900.00. Reported FD balance has no cost or transaction history. Affected holdings count toward current value, and are left out of invested and gain.",
+            link_path: null,
+            link_label: null,
+            reasons: [
+              {
+                code: "fd_snapshot_only",
+                label: "FD snapshot only",
+                note: "Reported FD balance has no cost or transaction history. 1 item affected; affected value ₹3,13,900.00.",
+                count: 1,
+                value: "313900.00",
+                value_unknown: false,
+                link_path: null,
+                link_label: null,
+              },
+            ],
+            groups: [],
+          },
+        },
+      ] as unknown as OverviewResponse["allocation_rows"],
+    });
+
+    const { rerender } = render(<OverviewAllocationTable data={data} privacy={false} />);
+    expect(screen.getAllByText("FD snapshot only").length).toBeGreaterThan(0);
+    expect(
+      screen.getByText(/Leaves out ₹3\.14 L of FD snapshot balance from invested and gain/)
+    ).toBeTruthy();
+    // Shown on both mobile and desktop unrealized-gain cells so partial 0% gain never looks complete.
+    expect(screen.getAllByText(/Costed holdings only/)).toHaveLength(2);
+
+    rerender(<OverviewAllocationTable data={data} privacy={true} />);
+    expect(
+      screen.getByText(/Leaves out ₹•••• of FD snapshot balance from invested and gain/)
+    ).toBeTruthy();
   });
 });

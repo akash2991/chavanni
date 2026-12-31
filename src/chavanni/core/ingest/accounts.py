@@ -42,6 +42,15 @@ _SCHWAB_ACCOUNT_RE = re.compile(
 # The account E*TRADE's files import into.
 ETRADE_INSTITUTION = "E*TRADE"
 ETRADE_EXTERNAL_ID = "STOCK-PLAN"
+_ETRADE_ACCOUNT_RE = re.compile(re.escape(ETRADE_EXTERNAL_ID), re.IGNORECASE)
+# The accounts Interactive Brokers files import into (e.g. U1234567, DU1234567, U***4567).
+IBKR_INSTITUTION = "Interactive Brokers"
+IBKR_ACCOUNT_ID_RE = re.compile(r"(?:DU|DF|U|F)[0-9*]{3,16}", re.IGNORECASE)
+_BROKER_ACCOUNT_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (SCHWAB_INSTITUTION, _SCHWAB_ACCOUNT_RE),
+    (ETRADE_INSTITUTION, _ETRADE_ACCOUNT_RE),
+    (IBKR_INSTITUTION, IBKR_ACCOUNT_ID_RE),
+)
 
 
 _INVISIBLE_EXACT = frozenset({0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x3164, 0xFFA0})
@@ -272,18 +281,12 @@ def manual_account_identity(
     # A custom asset WITH an ISIN is a demat security: it lives in the same kind of account as
     # a share, so broker trades and depository statements are matched for it.
     inst = institution or ("Manual" if fixed_income_kind else "Broker")
-    if not fixed_income_kind and (
-        institution.strip().casefold() == SCHWAB_INSTITUTION.casefold()
-        and _SCHWAB_ACCOUNT_RE.fullmatch(ext_acc)
-    ):
-        # The same account that Schwab's own files import into.
-        return "broker", SCHWAB_INSTITUTION, ext_acc.upper()
-    if not fixed_income_kind and (
-        institution.strip().casefold() == ETRADE_INSTITUTION.casefold()
-        and ext_acc.casefold() == ETRADE_EXTERNAL_ID.casefold()
-    ):
-        # The same account that E*TRADE's own files import into.
-        return "broker", ETRADE_INSTITUTION, ETRADE_EXTERNAL_ID
+    if not fixed_income_kind:
+        inst_fold = institution.strip().casefold()
+        for broker_inst, account_re in _BROKER_ACCOUNT_RULES:
+            if inst_fold == broker_inst.casefold() and account_re.fullmatch(ext_acc):
+                # The same account that the broker's own files import into.
+                return "broker", broker_inst, ext_acc.upper()
     acc_kind = "fixed_income" if fixed_income_kind else "demat"
     ext_acc = normalize_reported_account(acc_kind, ext_acc)
     return acc_kind, inst, ext_acc
@@ -739,12 +742,18 @@ def _find_exact_account(
         return row
     inst_key = account_name_key(acc.institution)
     ext_key = account_name_key(acc.external_id)
-    for cand in _active_rows(conn, acc.kind, planned_accounts):
-        if (
-            account_name_key(cand["institution"]) == inst_key
-            and account_name_key(cand["external_id"]) == ext_key
-        ):
-            return cand
+    kinds = [acc.kind]
+    if acc.kind in ("demat", "broker") and inst_key not in ("cdsl", "nsdl"):
+        # A Chavanni CSV or hand entry keeps a foreign broker's account as "demat", while the
+        # broker's own report keeps it as "broker".
+        kinds.append("broker" if acc.kind == "demat" else "demat")
+    for kind in kinds:
+        for cand in _active_rows(conn, kind, planned_accounts):
+            if (
+                account_name_key(cand["institution"]) == inst_key
+                and account_name_key(cand["external_id"]) == ext_key
+            ):
+                return cand
     return None
 
 

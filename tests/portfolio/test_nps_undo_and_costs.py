@@ -532,7 +532,7 @@ def test_shared_credit_keeps_each_debits_coverage_and_quality() -> None:
     replay, _ = _replay_core(ledger, TODAY, None, nps_slice_sink=slices)
     first, credit, second, _ = ledger.events[-4:]
     links = EventPairMatches(
-        out_to_in={first.id: credit.id, second.id: credit.id},
+        out_to_ins={first.id: (credit.id,), second.id: (credit.id,)},
         kinds={first.id: "nps_scheme_change", second.id: "nps_scheme_change"},
     )
     assert links.in_to_outs[credit.id] == (first.id, second.id)

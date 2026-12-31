@@ -27,14 +27,34 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from decimal import Decimal, localcontext
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 from fractions import Fraction
 from math import lcm
 
+from chavanni.core.ledger.account_links import link_replay_plan
+from chavanni.core.ledger.cash import CASH_LEDGER_KINDS
 from chavanni.core.ledger.engine import uses_whole_units
-from chavanni.core.ledger.models import ZERO, Ledger, LedgerEvent
-from chavanni.core.ledger.moves import row_words
-from chavanni.core.ledger.quality import ACQUIRED_ON_KEY, is_bonus_credit, normalize_demat_id
+from chavanni.core.ledger.models import (
+    ZERO,
+    Account,
+    ClosedLotMatch,
+    Ledger,
+    LedgerEvent,
+    ReplayResult,
+)
+from chavanni.core.ledger.moves import (
+    OWN_TRANSFER_MATCH_DAYS,
+    corporate_action_between,
+    mutual_unique,
+    row_words,
+)
+from chavanni.core.ledger.quality import (
+    ACQUIRED_ON_KEY,
+    SEGREGATION_COST_RULE_ID,
+    event_facts_with_replay,
+    is_bonus_credit,
+    normalize_demat_id,
+)
 from chavanni.core.ledger.settlement import (
     DEPOSITORY_TXN_KEY,
     KIND_MARKET,
@@ -463,6 +483,17 @@ def _plain(value: Decimal) -> str:
     return format(value.normalize(), "f")
 
 
+def _accounts_by_number(ledger: Ledger) -> dict[str, set[int]]:
+    """Active accounts by normalized demat number."""
+    accounts: dict[str, set[int]] = defaultdict(set)
+    for acc in ledger.accounts.values():
+        if acc.status != "superseded" and acc.superseded_by is None and acc.external_id:
+            number = normalize_demat_id(str(acc.external_id))
+            if number:
+                accounts[number].add(acc.id)
+    return accounts
+
+
 def match_family_gifts(
     ledger: Ledger,
     cutoff: date,
@@ -478,12 +509,7 @@ def match_family_gifts(
     """
     from chavanni.core.nps import is_nps_internal_move
 
-    accounts: dict[str, set[int]] = defaultdict(set)
-    for acc in ledger.accounts.values():
-        if acc.status != "superseded" and acc.superseded_by is None and acc.external_id:
-            number = normalize_demat_id(str(acc.external_id))
-            if number:
-                accounts[number].add(acc.id)
+    accounts = _accounts_by_number(ledger)
 
     left_on: dict[tuple[int, int, date], set[date]] = defaultdict(set)
     for ev in ledger.events:
@@ -569,3 +595,158 @@ def match_family_gifts(
         ambiguous_instruments=frozenset(ambiguous),
         unclear_event_ids=frozenset(unclear),
     )
+
+
+@dataclass(frozen=True, slots=True)
+class GiftCostSuggestion:
+    """What the giver paid and when, for the person who received the units to confirm."""
+
+    amount: Decimal
+    fees: Decimal
+    acquired_on: date
+    giver_account_id: int
+    debit_date: date
+
+
+def _certain_gift_pairs(ledger: Ledger, replay: ReplayResult) -> dict[int, int]:
+    """Debit -> credit where both statements name the other account and nothing else fits.
+
+    Stricter than `match_family_gifts`: that one decides money flows, this one offers one
+    person's purchase as the other's cost.
+    """
+    accounts = _accounts_by_number(ledger)
+    own_moves = {eid for mv in replay.matched_moves for eid in (mv.out_event_id, mv.in_event_id)}
+    outs: list[tuple[LedgerEvent, Account]] = []
+    ins: list[tuple[LedgerEvent, Account]] = []
+    named: dict[int, int] = {}
+    for ev in ledger.events:
+        if ev.event_type not in ("TRANSFER_OUT", "TRANSFER_IN") or ev.id in own_moves:
+            continue
+        inst = ledger.instruments.get(ev.instrument_id)
+        acc = ledger.accounts.get(ev.account_id)
+        if (
+            not ev.quantity
+            or ev.id in ledger.settlement_remainders
+            or inst is None
+            or inst.kind in CASH_LEDGER_KINDS
+            or inst.kind == "nps"
+            or (inst.currency or "INR").strip().upper() != "INR"
+            or acc is None
+            or not acc.owner_pan
+            or _not_a_gift(ev)
+        ):
+            continue
+        detail = ev.detail if isinstance(ev.detail, dict) else {}
+        own = accounts.get(normalize_demat_id(str(acc.external_id or "")), set())
+        others = accounts.get(_named_counterparty(detail), set())
+        if own != {acc.id} or len(others) != 1:
+            continue
+        named[ev.id] = next(iter(others))
+        (outs if ev.event_type == "TRANSFER_OUT" else ins).append((ev, acc))
+
+    def accepts(debit: LedgerEvent, giver: Account, credit: LedgerEvent, taker: Account) -> bool:
+        out_day = debit.printed_date or debit.trade_date
+        in_day = credit.printed_date or credit.trade_date
+        return (
+            giver.owner_pan != taker.owner_pan
+            and debit.instrument_id == credit.instrument_id
+            and named[debit.id] == taker.id
+            and named[credit.id] == giver.id
+            and 0 <= (in_day - out_day).days <= OWN_TRANSFER_MATCH_DAYS
+        )
+
+    # Units are compared only after the pair is found: two smaller debits could also explain one
+    # credit, so any second row between the two accounts leaves the giver's purchase uncertain.
+    events = {ev.id: ev for ev, _acc in (*outs, *ins)}
+    return {
+        debit_id: credit_id
+        for debit_id, credit_id in mutual_unique(outs, ins, accepts).items()
+        if abs(events[debit_id].quantity) == abs(events[credit_id].quantity)
+        and not corporate_action_between(
+            ledger,
+            (events[debit_id].instrument_id,),
+            events[debit_id].trade_date,
+            events[credit_id].trade_date,
+        )
+    }
+
+
+def _one_purchase(slices: Sequence[ClosedLotMatch], quantity: Decimal) -> bool:
+    """Whether one amount, one charge and one date say everything about the units given away.
+
+    The credit stores only those three. A split, a bonus, a carried 31-Jan-2018 value or an
+    uncertain cost would be lost on it and could change the receiver's tax.
+    """
+    if not slices or sum((m.units for m in slices), ZERO) != quantity:
+        return False
+    first = slices[0]
+    return all(
+        m.cost_known
+        and m.acquired_known
+        and not m.order_uncertain
+        and m.quality_note is None
+        and m.link_note is None
+        and m.split_date is None
+        and m.bonus_action_id is None
+        and m.statement_bonus_credit_id is None
+        and m.bonus_stripping_adjustment == ZERO
+        and m.bonus_stripping_note is None
+        and not m.fmv_2018_carried
+        and not m.is_sgb_primary
+        and SEGREGATION_COST_RULE_ID not in m.transfer_rule_ids
+        and m.acq_date == first.acq_date
+        # An average of different prices would misstate the cost of a later part sale.
+        and m.cost_amount * first.units == first.cost_amount * m.units
+        and m.allocated_acq_fees * first.units == first.allocated_acq_fees * m.units
+        for m in slices
+    )
+
+
+def gift_cost_suggestions(ledger: Ledger, replay: ReplayResult) -> dict[int, GiftCostSuggestion]:
+    """The giver's cost and purchase date by credit row, for credits that still miss either."""
+    key = ("gift_cost_suggestions", replay.as_of)
+    cached = ledger.memo.get(key)
+    if cached is not None:
+        return cached
+    out: dict[int, GiftCostSuggestion] = {}
+    pairs = _certain_gift_pairs(ledger, replay)
+    if pairs:
+        events = {ev.id: ev for ev in ledger.events}
+        slices: dict[int, list[ClosedLotMatch]] = defaultdict(list)
+        for m in replay.closed_matches:
+            if m.sell_event_id in pairs:
+                slices[m.sell_event_id].append(m)
+        plan = link_replay_plan(ledger, replay.as_of or ledger.as_of)
+        unsure_demat = {
+            (group.owner_pan, instrument_id)
+            for group in (plan.groups if plan is not None else ())
+            for instrument_id in group.instruments
+        }
+        paisa = Decimal("0.01")
+        for debit_id, credit_id in pairs.items():
+            debit, credit = events[debit_id], events[credit_id]
+            giver = ledger.accounts[debit.account_id]
+            given = slices[debit_id]
+            facts = event_facts_with_replay(ledger, credit, replay=replay)
+            if (
+                facts.complete
+                or (giver.owner_pan, debit.instrument_id) in unsure_demat
+                or not _one_purchase(given, abs(debit.quantity))
+            ):
+                continue
+            found = GiftCostSuggestion(
+                amount=sum((m.cost_amount for m in given), ZERO).quantize(paisa, ROUND_HALF_UP),
+                fees=sum((m.allocated_acq_fees for m in given), ZERO).quantize(paisa, ROUND_HALF_UP),
+                acquired_on=given[0].acq_date,
+                giver_account_id=giver.id,
+                debit_date=debit.trade_date,
+            )
+            # What the receiver already entered wins: if it differs, these are not the same units.
+            detail = credit.detail if isinstance(credit.detail, dict) else {}
+            if facts.cost_known and (credit.raw_amount, credit.raw_fees) != (found.amount, found.fees):
+                continue
+            if facts.acquired_known and detail.get(ACQUIRED_ON_KEY) != found.acquired_on.isoformat():
+                continue
+            out[credit_id] = found
+    ledger.memo[key] = out
+    return out

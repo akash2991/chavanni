@@ -103,6 +103,33 @@ def test_scope_by_pan_id(tmp_path: Path, path: str) -> None:
         assert len(by_id.json()) < len(family)
 
 
+def test_renaming_the_primary_pan_keeps_its_role(tmp_path: Path) -> None:
+    client, _cfg = _client(tmp_path)
+
+    def save(pan: str, **extra: object) -> dict:
+        r = client.post(
+            "/api/settings/pans",
+            json={"pan": pan, "label": "Renamed", **extra},
+            headers={"Origin": "https://localhost"},
+        )
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    def primaries() -> set[str]:
+        return {p["pan"] for p in client.get("/api/meta").json()["pans"] if p["is_primary"]}
+
+    assert primaries() == {PRIMARY}
+    assert save(PRIMARY)["is_primary"] is True
+    assert save(PRIMARY, is_primary=None)["is_primary"] is True
+    assert primaries() == {PRIMARY}
+    assert save("PQRST6789K")["is_primary"] is False
+    # A role that was asked for is still changed.
+    assert save(SPOUSE, is_primary=True)["is_primary"] is True
+    assert primaries() == {SPOUSE}
+    assert save(SPOUSE, is_primary=False)["is_primary"] is False
+    assert primaries() == set()
+
+
 def test_unknown_pan_id_is_404(tmp_path: Path) -> None:
     client, _cfg = _client(tmp_path)
     assert client.get("/api/holdings?pan_id=nosuchid").status_code == 404
@@ -121,12 +148,50 @@ def test_risk_note_keys_and_links_use_the_opaque_id(tmp_path: Path) -> None:
         assert not PAN_SHAPE.search(n["note_key"]), n
         assert not PAN_SHAPE.search(n["link_path"]), n
     assert {n["link_path"] for n in headroom} <= {f"/tax?pan_id={pid}" for pid in ids.values()}
+    for n in headroom:
+        assert re.search(r"PAN ••••••[0-9]{3}[A-Z]", n["body"]), n
+        assert not re.search(r"PAN ••••[0-9]{3}[A-Z]", n["body"]), n
 
     # Dismissing a note puts only the opaque key in the URL, and it stays dismissed.
     key = headroom[0]["note_key"]
     r = client.post(f"/api/notes/{key}/dismiss", json={"action": "dismiss"})
     assert r.status_code == 200
     assert key not in {n["note_key"] for n in client.get("/api/overview").json()["risk_notes"]}
+
+
+@pytest.mark.parametrize(
+    ("label", "expected_title_part"),
+    [
+        ("FGHIJ.5678.K", "••••••678K"),
+        ("FGHIJ 5678K", "••••••678K"),
+        ("FGHIJ%35678K", "••••••678K"),
+        ("FGHIJ%2535678K", "••••••678K"),
+        ("Joint ABCDE-1234-F", "Joint ••••••234F"),
+        ("chv_xxFGHIJ5678Ksuffix99", "chv_***"),
+    ],
+)
+def test_risk_notes_mask_separator_and_other_member_pans_in_labels(
+    tmp_path: Path, label: str, expected_title_part: str
+) -> None:
+    client, _cfg = _client(tmp_path)
+    ids = _ids(client)
+    pid = ids[SPOUSE]
+    r = client.patch(f"/api/settings/pans/{pid}", json={"label": label, "is_primary": False})
+    assert r.status_code == 200, r.text
+    notes = client.get(f"/api/overview?pan_id={pid}").json()["risk_notes"]
+    tax_notes = [
+        n
+        for n in notes
+        if n["note_key"].startswith(("tax:headroom:", "tax:headroom_unknown:"))
+    ]
+    assert tax_notes, notes
+    title = tax_notes[0]["title"]
+    assert expected_title_part in title
+    assert PRIMARY not in title
+    assert SPOUSE not in title
+    assert "ABCDE" not in title and "FGHIJ" not in title
+    assert "suffix99" not in title
+    assert "******" not in title
 
 
 def test_csv_file_names_do_not_contain_the_pan(tmp_path: Path) -> None:

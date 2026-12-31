@@ -66,7 +66,7 @@ export interface SettingsPageProps {
   onPauseMcpToken?: (id: number) => Promise<void>;
   onResumeMcpToken?: (id: number) => Promise<void>;
   onRevokeMcpToken: (id: number) => Promise<void>;
-  onUpsertPan: (pan: string, label: string, isPrimary: boolean) => Promise<void>;
+  onUpsertPan: (pan: string, label: string, isPrimary: boolean | null) => Promise<void>;
   onReassignAccountPan: (accountId: number, ownerPan: string) => Promise<void>;
   onSetAccountLink: (
     accountId: number,
@@ -171,7 +171,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [confirmSecretName, setConfirmSecretName] = useState<string | null>(null);
 
   // Family PAN form
-  const [panForm, setPanForm] = useState({ pan: "", label: "", isPrimary: false });
+  const [panForm, setPanForm] = useState<{ pan: string; label: string; isPrimary: boolean | null }>({
+    pan: "",
+    label: "",
+    isPrimary: null,
+  });
   const [acctPanDraft, setAcctPanDraft] = useState<Record<number, string>>({});
 
   // Security / Secret form

@@ -222,6 +222,32 @@ describe("InboxPreview reread", () => {
     ).toBe(false);
   });
 
+  it("counts closing balances on the button when a file adds no transactions", () => {
+    const balances = (id: string, snapshot_count: number) => ({
+      ...item(preview({ new_count: 0, snapshot_count, unconfirmed_accounts: [] })),
+      id,
+    });
+    const show = (batch: BatchItem[], totalCommitCount = 0) => {
+      const s = state(batch);
+      s.totalCommitCount = totalCommitCount;
+      return render(<InboxPreview s={s} pans={pans} accounts={[]} privacy={false} />);
+    };
+    const already = balances("c", 5);
+    already.preview!.already_imported = true;
+    // Balances of a file that was already imported aren't saved again.
+    let view = show([balances("a", 2), already]);
+    expect(screen.getByRole("button", { name: "Commit 2 snapshots" })).toBeTruthy();
+    view.unmount();
+    view = show([balances("a", 1)]);
+    expect(screen.getByRole("button", { name: "Commit 1 snapshot" })).toBeTruthy();
+    view.unmount();
+    view = show([balances("a", 2), balances("b", 1)]);
+    expect(screen.getByRole("button", { name: "Commit 2 files (3 snapshots)" })).toBeTruthy();
+    view.unmount();
+    show([balances("a", 2)], 4);
+    expect(screen.getByRole("button", { name: "Commit 4 transactions" })).toBeTruthy();
+  });
+
   it("says Nothing changes when holdings do not change", () => {
     const batch = item(
       rereadPreview({ holding_changes: [], nothing_changes: true })
@@ -615,6 +641,7 @@ describe("InboxPreview while a preview is running", () => {
             external_id: "OTHER",
             owner_pan: "ABCDE1234F",
             status: "active",
+            is_foreign_broker: false,
           },
         ]}
         privacy={false}

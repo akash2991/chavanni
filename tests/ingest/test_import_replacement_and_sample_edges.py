@@ -348,35 +348,44 @@ def test_replace_group_uses_all_partners_when_both_debits_clash(
     ] * count
 
 
-def test_changed_debit_date_cannot_replace_smaller_change_with_same_credit(tmp_path: Path) -> None:
+@pytest.mark.parametrize("changed_side", ["debit", "credit"])
+def test_changed_date_cannot_replace_smaller_nps_change(tmp_path: Path, changed_side: str) -> None:
     client = nps._client(nps._cfg(tmp_path))
     nps._contribute(client, day="2025-01-11", qty="500", price="20")
     nps._contribute(
         client, day="2025-01-11", qty="500", price="10", scheme_code="SM001004",
         asset_class="C", name="SBI NPS Scheme C Tier I",
     )
+    if changed_side == "credit":
+        nps._contribute(
+            client, day="2025-01-11", qty="500", price="10", scheme_code="SM001005",
+            asset_class="G", name="SBI NPS Scheme G Tier I",
+        )
     header = nps.NPS_CSV_HEADER.rstrip("\n") + ",change_id,change_amount\n"
 
     def change(cid: str, *, pair: bool = False, day: str = "2025-09-01") -> str:
+        extra = "TRANSFER_OUT" if changed_side == "debit" else "TRANSFER_IN"
+        opposite = "TRANSFER_IN" if changed_side == "debit" else "TRANSFER_OUT"
         rows = [
-            ("SM001003", "E", "TRANSFER_OUT", "50", "1000"),
-            ("SM001005", "G", "TRANSFER_IN", "100" if pair else "150", "1000" if pair else "1500"),
+            ("SM001003", "E", extra, "50", "1000"),
+            ("SM001005", "G", opposite, "100" if pair else "150", "1000" if pair else "1500"),
         ]
         if not pair:
-            rows.append(("SM001004", "C", "TRANSFER_OUT", "50", "500"))
+            rows.append(("SM001004", "C", extra, "50", "500"))
         text = ""
         for code, asset, kind, qty, amount in rows:
             row = nps._csv_row(
                 scheme_code=code, name=f"SBI NPS Scheme {asset} Tier I",
                 manager="SBI Pension Funds", asset_class=asset, event_type=kind,
-                day=day if asset == "C" else "2025-09-01", qty=qty, price="0", amount="0",
+                day=day if asset == "C" or (changed_side == "credit" and asset == "E") else "2025-09-01",
+                qty=qty, price="0", amount="0",
             )
             text += row.rstrip("\n") + f",{cid},{amount}\n"
         return text
 
     nps._csv_import(client, header + change("a", pair=True) + change("b"), "original.csv")
     before = {e["id"] for e in nps._events(client) if e.get("nps_scheme_change")}
-    revised = header + change("b2", day="2025-08-30")
+    revised = header + change("b2", day="2025-08-30" if changed_side == "debit" else "2025-09-03")
     preview = client.post(
         "/api/imports/preview", files={"file": ("revised.csv", revised.encode(), "text/csv")},
         headers=nps.ORIGIN,

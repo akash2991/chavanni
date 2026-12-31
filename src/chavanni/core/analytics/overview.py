@@ -21,6 +21,7 @@ from chavanni.core.analytics.returns import (
     family_gift_match,
     gift_cashflow_outside,
     internal_return_event_ids,
+    is_unvalued_transfer_out,
     merge_twr_period_exclusions,
     own_moves_with_uncounted_money,
     portfolio_totals,
@@ -28,10 +29,13 @@ from chavanni.core.analytics.returns import (
     twr_and_series,
 )
 from chavanni.core.analytics.risk_notes import compute_risk_notes
+from chavanni.core.clock import indian_fy
 from chavanni.core.config import Config
 from chavanni.core.jobs import latest_feed_check, latest_feed_data_date
+from chavanni.core.ledger.cash import is_summary_deposit
 from chavanni.core.ledger.engine import (
     CASH_LEDGER_KINDS,
+    acquisition_date,
     compute_holdings,
     compute_reconcile,
     event_facts,
@@ -60,16 +64,19 @@ from chavanni.core.ledger.quality import (
     UNRECORDED_US_SPLIT,
     figure_quality,
     holding_quality,
+    make_reason,
     mismatch_reasons,
     provenance_dates,
     reasons_except,
     returns_quality,
     split_date_left_out_note,
 )
+from chavanni.core.ledger.settlement import is_market_sale
 from chavanni.core.log_redaction import redact_text
 from chavanni.core.pans import pan_ids
 from chavanni.core.rounding import to_paisa
 from chavanni.core.settings import effective_staleness_days, source_staleness_limit
+from chavanni.core.tax.fund_class import company_share_answer
 
 _MAX_CHART_POINTS = 400
 
@@ -113,6 +120,18 @@ class MonthlyCashflowData:
 
 
 @dataclass(slots=True)
+class AnnualCashflowData:
+    fy: str
+    label: str
+    inflow: str
+    outflow: str
+    net: str
+    is_current: bool = False
+    unclear: bool = False
+    note: str | None = None
+
+
+@dataclass(slots=True)
 class BreakdownSliceData:
     label: str
     value: str
@@ -144,6 +163,17 @@ class OverviewHoldingData:
 
 
 @dataclass(slots=True)
+class BenchmarkEquivalentData:
+    benchmark_xirr_pct: str | None = None
+    benchmark_annualised: bool = True
+    simulated_value: str | None = None
+    counted_value: str | None = None
+    diff_amount: str | None = None
+    reason_code: str | None = None
+    reason: str | None = None
+
+
+@dataclass(slots=True)
 class OverviewData:
     as_of: str
     scope_label: str
@@ -163,6 +193,7 @@ class OverviewData:
     xirr_pct: str | None
     xirr_annualised: bool
     xirr_multi_root_warning: bool
+    benchmark_equivalent: BenchmarkEquivalentData
     lead_sentence: str
     freshness_chips: list[FreshnessChipData]
     allocation_rows: list[AllocationRowData]
@@ -180,6 +211,8 @@ class OverviewData:
     top_gainers: list[OverviewHoldingData]
     top_losers: list[OverviewHoldingData]
     monthly_cashflows: list[MonthlyCashflowData]
+    annual_cashflows: list[AnnualCashflowData]
+    cashflow_notes: list[str]
     cost_unknown_count: int
     cost_unknown_value: str | None
     fd_snapshot_value: str | None
@@ -693,6 +726,7 @@ def compute_overview(
             continue
         hm = next((h for h in holdings_list if h.instrument_id == r.instrument_id), None)
         if hm is not None:
+            inst_hm = ledger.instruments.get(hm.instrument_id)
             lbl = classify_asset_label(
                 hm.kind,
                 hm.scheme_basis,
@@ -701,6 +735,9 @@ def compute_overview(
                 category=hm.category,
                 sub_category=hm.sub_category,
                 ticker=hm.ticker,
+                company_share=(
+                    company_share_answer(inst_hm.metadata) if inst_hm is not None else None
+                ),
             )
         else:
             inst = ledger.instruments.get(r.instrument_id)
@@ -714,6 +751,7 @@ def compute_overview(
                 category=inst.category,
                 sub_category=inst.sub_category,
                 ticker=inst.ticker,
+                company_share=company_share_answer(inst.metadata),
             )
         scope_mismatches_by_label.setdefault(lbl, []).extend(
             mismatch_reasons(ledger, [r], pan=pan or None)
@@ -721,6 +759,7 @@ def compute_overview(
     alloc_map: dict[str, dict[str, Decimal]] = {}
     alloc_holdings: dict[str, list] = {}
     for h in holdings_list:
+        inst_h = ledger.instruments.get(h.instrument_id)
         lbl = classify_asset_label(
             h.kind,
             h.scheme_basis,
@@ -730,6 +769,7 @@ def compute_overview(
             sub_category=h.sub_category,
             ticker=h.ticker,
             guessed=h.scheme_basis_source == "guess",
+            company_share=company_share_answer(inst_h.metadata) if inst_h is not None else None,
         )
         alloc_holdings.setdefault(lbl, []).append(h)
         entry = alloc_map.setdefault(
@@ -780,15 +820,37 @@ def compute_overview(
         ug = (d["known_val"] - tax_cost) if any_known else None
         ug_pct = (ug / tax_cost * HUNDRED) if ug is not None and tax_cost > ZERO else None
         pct = (d["val"] / tot_v * HUNDRED) if d["priced"] > ZERO and tot_v > ZERO else None
-        row_quality = figure_quality(
-            "allocation",
+        row_holdings = alloc_holdings.get(lbl, ())
+        row_parts = (
             reasons_except(
-                (hq_by_inst[h.instrument_id] for h in alloc_holdings.get(lbl, ())),
+                (hq_by_inst[h.instrument_id] for h in row_holdings),
                 {UNITS_MISMATCH},
             )
-            + scope_mismatches_by_label.get(lbl, []),
-            figure_known=bool(alloc_holdings.get(lbl))
-            and any(h.market_value is not None for h in alloc_holdings.get(lbl, ())),
+            + scope_mismatches_by_label.get(lbl, [])
+        )
+        fd_snapshot_holdings = [
+            h for h in row_holdings if h.balance_only and h.market_value is not None
+        ]
+        if fd_snapshot_holdings:
+            row_parts.append(
+                make_reason(
+                    FD_SNAPSHOT_ONLY,
+                    count=len(fd_snapshot_holdings),
+                    value=sum(
+                        (
+                            h.market_value
+                            for h in fd_snapshot_holdings
+                            if h.market_value is not None
+                        ),
+                        ZERO,
+                    ),
+                )
+            )
+        row_quality = figure_quality(
+            "allocation",
+            row_parts,
+            figure_known=bool(row_holdings)
+            and any(h.market_value is not None for h in row_holdings),
         )
         alloc_rows.append(
             AllocationRowData(
@@ -860,7 +922,7 @@ def compute_overview(
         key=lambda h: h.unrealized_gain_pct or ZERO,
     )[:5]
 
-    # Last 12 calendar months external inflows vs outflows
+    # Last 12 calendar months and all Indian FYs (Apr-Mar) external inflows vs outflows.
     month_keys: list[tuple[int, int, str, str]] = []
     y0, m0 = today.year, today.month
     for offset in range(11, -1, -1):
@@ -874,7 +936,48 @@ def compute_overview(
     }
     first_month_start = date(month_keys[0][0], month_keys[0][1], 1)
     from chavanni.core.labels import join_notes as _join_notes
-    from chavanni.core.ledger.engine import acquisition_date
+
+    def _fy_start_year(d: date) -> int:
+        return d.year if d.month >= 4 else d.year - 1
+
+    def _fy_key(start_year: int) -> str:
+        return f"{start_year}-{(start_year + 1) % 100:02d}"
+
+    def _cashflow_note(
+        *,
+        period_word: str,
+        has_gift: bool,
+        has_fx: bool,
+        has_cost: bool,
+        has_outflow: bool,
+    ) -> str | None:
+        return _join_notes(
+            (
+                f"Transfers between family members in this {period_word} could not be matched; their amounts are left out."
+                if has_gift
+                else None
+            ),
+            (
+                f"An exchange rate is missing for a foreign transaction in this {period_word}; its amount is left out."
+                if has_fx
+                else None
+            ),
+            (
+                f"An inflow in this {period_word} has no known cost; its amount is left out."
+                if has_cost
+                else None
+            ),
+            (
+                f"A transfer out or sale in this {period_word} has no known value; its amount is left out."
+                if has_outflow
+                else None
+            ),
+        )
+
+    fy_map: dict[str, dict[str, Decimal]] = {}
+    fy_starts_seen: list[int] = []
+    current_fy_start = _fy_start_year(today)
+    current_fy = indian_fy(today)
 
     internal_ids = internal_return_event_ids(
         ledger, today, pan=pan, bucket=bucket
@@ -882,62 +985,108 @@ def compute_overview(
     gift_match = family_gift_match(ledger, today) if pan is None else None
     gift_inside = gift_match.inside_units if gift_match is not None else {}
     gift_unclear = gift_match.unclear_event_ids if gift_match is not None else frozenset()
+
     unclear_months: set[str] = set()
     fx_unclear_months: set[str] = set()
+    cost_unclear_months: set[str] = set()
+    outflow_unclear_months: set[str] = set()
+
+    unclear_fys: set[str] = set()
+    fx_unclear_fys: set[str] = set()
+    cost_unclear_fys: set[str] = set()
+    outflow_unclear_fys: set[str] = set()
+
+    unknown_purchase_fy_count = 0
+
+    def _record_fy_seen(d: date) -> str | None:
+        if d > today:
+            return None
+        start_yr = _fy_start_year(d)
+        fy = _fy_key(start_yr)
+        fy_starts_seen.append(start_yr)
+        fy_map.setdefault(fy, {"in": ZERO, "out": ZERO})
+        return fy
+
+    def _mark_unclear(d: date, month_bucket: set[str], fy_bucket: set[str]) -> None:
+        if d > today:
+            return
+        if d >= first_month_start:
+            mk_u = f"{d.year:04d}-{d.month:02d}"
+            if mk_u in cf_map:
+                month_bucket.add(mk_u)
+        fy_u = _record_fy_seen(d)
+        if fy_u is not None:
+            fy_bucket.add(fy_u)
+
     for ev in ledger.events:
         if ev.id in internal_ids or statement_balance_adds_nothing(ev):
             continue
         acc = ledger.accounts.get(ev.account_id)
-        if acc is None or acc.status == "superseded":
+        if acc is None or acc.status == "superseded" or acc.superseded_by is not None:
             continue
         if pan and acc.owner_pan != pan:
             continue
         inst = ledger.instruments[ev.instrument_id]
         if not inst.matches_bucket(bucket):
             continue
+        if is_summary_deposit(inst.kind, inst.metadata):
+            continue
         if ev.id in gift_unclear:
-            mk_unclear = f"{ev.trade_date.year:04d}-{ev.trade_date.month:02d}"
-            if mk_unclear in cf_map:
-                unclear_months.add(mk_unclear)
+            _mark_unclear(ev.trade_date, unclear_months, unclear_fys)
             continue
+        is_inflow = ev.event_type in INFLOW_TYPES
+        inflow_details = event_facts(ledger, ev) if is_inflow else None
+        is_interest_out = ev.event_type == "INTEREST" and inst.kind not in CASH_LEDGER_KINDS
         if getattr(ev, "fx_missing_date", None) is not None and (
-            ev.event_type in INFLOW_TYPES
-            or ev.event_type in OUTFLOW_TYPES
-            or (ev.event_type == "INTEREST" and inst.kind not in CASH_LEDGER_KINDS)
+            is_inflow or ev.event_type in OUTFLOW_TYPES or is_interest_out
         ):
-            flow_date_fx = acquisition_date(ev) if ev.event_type in INFLOW_TYPES else ev.trade_date
-            mk_fx = f"{flow_date_fx.year:04d}-{flow_date_fx.month:02d}"
-            if mk_fx in cf_map:
-                fx_unclear_months.add(mk_fx)
+            if inflow_details is not None and not inflow_details.acquired_known:
+                unknown_purchase_fy_count += 1
+                continue
+            flow_date_fx = acquisition_date(ev) if is_inflow else ev.trade_date
+            _mark_unclear(flow_date_fx, fx_unclear_months, fx_unclear_fys)
             continue
-        inflow_details = event_facts(ledger, ev) if ev.event_type in INFLOW_TYPES else None
         if inflow_details is not None:
-            if not (inflow_details.cost_known and inflow_details.acquired_known):
-                # Unknown cost, or cost entered without its purchase date: not money put in.
+            if not inflow_details.acquired_known:
+                # Unknown purchase date: don't blame the statement-date FY; report at scope level.
+                unknown_purchase_fy_count += 1
                 continue
             flow_date = acquisition_date(ev)
+            if not inflow_details.cost_known:
+                # Known purchase date but unknown cost: flag that month/FY as unclear.
+                _mark_unclear(flow_date, cost_unclear_months, cost_unclear_fys)
+                continue
         else:
             flow_date = ev.trade_date
-        if flow_date < first_month_start or flow_date > today:
-            continue
-        mk = f"{flow_date.year:04d}-{flow_date.month:02d}"
-        if mk not in cf_map:
+            if is_market_sale(ev.event_type, ev.detail) or is_unvalued_transfer_out(ev):
+                _mark_unclear(flow_date, outflow_unclear_months, outflow_unclear_fys)
+                continue
+        if flow_date > today:
             continue
         inside = gift_inside.get(ev.id, ZERO)
         if inside > ZERO and inside >= abs(ev.quantity):
             continue
-        if ev.event_type in INFLOW_TYPES:
+        in_delta = ZERO
+        out_delta = ZERO
+        if is_inflow:
             amount = ev.amount + ev.fees
-            cf_map[mk]["in"] += (
-                gift_cashflow_outside(amount, ev, inside) if inside > ZERO else amount
-            )
+            in_delta = gift_cashflow_outside(amount, ev, inside) if inside > ZERO else amount
         elif ev.event_type in OUTFLOW_TYPES:
             amount = dividend_cash_received(ev)
-            cf_map[mk]["out"] += (
-                gift_cashflow_outside(amount, ev, inside) if inside > ZERO else amount
-            )
-        elif ev.event_type == "INTEREST" and inst.kind not in CASH_LEDGER_KINDS and ev.amount > ZERO:
-            cf_map[mk]["out"] += max(ZERO, ev.amount - ev.fees)
+            out_delta = gift_cashflow_outside(amount, ev, inside) if inside > ZERO else amount
+        elif is_interest_out and ev.amount > ZERO:
+            out_delta = max(ZERO, ev.amount - ev.fees)
+        else:
+            continue
+        fy = _record_fy_seen(flow_date)
+        if fy is not None:
+            fy_map[fy]["in"] += in_delta
+            fy_map[fy]["out"] += out_delta
+        if flow_date >= first_month_start:
+            mk = f"{flow_date.year:04d}-{flow_date.month:02d}"
+            if mk in cf_map:
+                cf_map[mk]["in"] += in_delta
+                cf_map[mk]["out"] += out_delta
 
     monthly_cfs = [
         MonthlyCashflowData(
@@ -946,22 +1095,90 @@ def compute_overview(
             inflow=_s(cf_map[mk]["in"]) or "0.00",
             outflow=_s(cf_map[mk]["out"]) or "0.00",
             net=_s(cf_map[mk]["in"] - cf_map[mk]["out"]) or "0.00",
-            unclear=(mk in unclear_months or mk in fx_unclear_months),
-            note=_join_notes(
-                (
-                    "Transfers between family members in this month could not be matched; their amounts are left out."
-                    if mk in unclear_months
-                    else None
-                ),
-                (
-                    "An exchange rate is missing for a foreign transaction in this month; its amount is left out."
-                    if mk in fx_unclear_months
-                    else None
-                ),
+            unclear=(
+                mk in unclear_months
+                or mk in fx_unclear_months
+                or mk in cost_unclear_months
+                or mk in outflow_unclear_months
+            ),
+            note=_cashflow_note(
+                period_word="month",
+                has_gift=(mk in unclear_months),
+                has_fx=(mk in fx_unclear_months),
+                has_cost=(mk in cost_unclear_months),
+                has_outflow=(mk in outflow_unclear_months),
             ),
         )
         for _, _, mk, lbl in month_keys
     ]
+
+    annual_cfs: list[AnnualCashflowData] = []
+    if fy_starts_seen:
+        earliest_fy_start = min(min(fy_starts_seen), current_fy_start)
+        for start_yr in range(earliest_fy_start, current_fy_start + 1):
+            fy = _fy_key(start_yr)
+            totals_fy = fy_map.get(fy, {"in": ZERO, "out": ZERO})
+            annual_cfs.append(
+                AnnualCashflowData(
+                    fy=fy,
+                    label=f"FY {fy}",
+                    inflow=_s(totals_fy["in"]) or "0.00",
+                    outflow=_s(totals_fy["out"]) or "0.00",
+                    net=_s(totals_fy["in"] - totals_fy["out"]) or "0.00",
+                    is_current=(fy == current_fy),
+                    unclear=(
+                        fy in unclear_fys
+                        or fy in fx_unclear_fys
+                        or fy in cost_unclear_fys
+                        or fy in outflow_unclear_fys
+                    ),
+                    note=_cashflow_note(
+                        period_word="financial year",
+                        has_gift=(fy in unclear_fys),
+                        has_fx=(fy in fx_unclear_fys),
+                        has_cost=(fy in cost_unclear_fys),
+                        has_outflow=(fy in outflow_unclear_fys),
+                    ),
+                )
+            )
+
+    summary_fd_count = 0
+    unplaced_pf_count = 0
+    for (acc_id, inst_id), state in (rep.cash_balances or {}).items():
+        acc = ledger.accounts.get(acc_id)
+        inst = ledger.instruments.get(inst_id)
+        if acc is None or inst is None or inst.kind not in CASH_LEDGER_KINDS:
+            continue
+        if acc.status == "superseded" or acc.superseded_by is not None:
+            continue
+        if pan and acc.owner_pan != pan:
+            continue
+        if not inst.matches_bucket(bucket):
+            continue
+        if is_summary_deposit(inst.kind, inst.metadata):
+            summary_fd_count += 1
+        elif inst.kind in ("epf", "ppf") and getattr(state, "returns_unknown", False):
+            unplaced_pf_count += 1
+
+    cashflow_notes: list[str] = []
+    if unknown_purchase_fy_count > 0:
+        cashflow_notes.append(
+            f"{unknown_purchase_fy_count} holding row"
+            f"{'s have' if unknown_purchase_fy_count != 1 else ' has'} an unknown purchase date; "
+            "their amounts are left out of cashflow totals rather than assigned to the statement date."
+        )
+    if summary_fd_count > 0:
+        cashflow_notes.append(
+            f"{summary_fd_count} summary fixed deposit"
+            f"{'s have' if summary_fd_count != 1 else ' has'} no transaction history and "
+            f"{'are' if summary_fd_count != 1 else 'is'} left out of cashflow totals."
+        )
+    if unplaced_pf_count > 0:
+        cashflow_notes.append(
+            f"{unplaced_pf_count} provident fund holding"
+            f"{'s have' if unplaced_pf_count != 1 else ' has'} a stated balance that does not "
+            "match the recorded rows; unplaced amounts are left out of cashflow totals."
+        )
 
     asset_mix_slices = [
         BreakdownSliceData(label=s.label, value=_s(s.value) or "0.00", pct=f"{s.pct:.1f}")
@@ -1003,6 +1220,15 @@ def compute_overview(
         xirr_pct=_s(xirr_res.rate_pct, 1),
         xirr_annualised=xirr_res.annualised,
         xirr_multi_root_warning=xirr_res.multi_root_warning,
+        benchmark_equivalent=BenchmarkEquivalentData(
+            benchmark_xirr_pct=_s(totals.benchmark_equivalent.benchmark_xirr_pct, 1),
+            benchmark_annualised=totals.benchmark_equivalent.benchmark_annualised,
+            simulated_value=_s(totals.benchmark_equivalent.simulated_value),
+            counted_value=_s(totals.benchmark_equivalent.counted_value),
+            diff_amount=_s(totals.benchmark_equivalent.diff_amount),
+            reason_code=totals.benchmark_equivalent.reason_code,
+            reason=totals.benchmark_equivalent.reason,
+        ),
         lead_sentence=lead,
         freshness_chips=chips,
         allocation_rows=alloc_rows,
@@ -1035,6 +1261,8 @@ def compute_overview(
         top_gainers=[_map_overview_holding(h, tot_mv_h) for h in gainers],
         top_losers=[_map_overview_holding(h, tot_mv_h) for h in losers],
         monthly_cashflows=monthly_cfs,
+        annual_cashflows=annual_cfs,
+        cashflow_notes=cashflow_notes,
         cost_unknown_count=totals.cost_unknown_count,
         cost_unknown_value=_s(totals.cost_unknown_value) if totals.cost_unknown_count else None,
         fd_snapshot_value=_s(totals.fd_snapshot_value),

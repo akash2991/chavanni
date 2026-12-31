@@ -278,6 +278,20 @@ def seed_demo_data(conn: sqlite3.Connection) -> dict[str, int]:
                 continue
             _insert_price(key, today, cur_px, Decimal("0.992"))
 
+        # Extend Nifty 50 TRI back before the earliest demo cashflow (2017-06-15) so the
+        # cashflow-matched "If invested in Nifty 50" comparison works out of the box in demo mode.
+        demo_bench_start = date(2017, 5, 1)
+        if demo_bench_start < start_month:
+            join_px = monthly_price("NIFTY50", 0)
+            early_px = (join_px * Decimal("0.55")).quantize(Decimal("0.01"))
+            span = (start_month - demo_bench_start).days
+            cur_d = demo_bench_start
+            while cur_d < start_month:
+                frac = Decimal((cur_d - demo_bench_start).days) / Decimal(span)
+                px = (early_px + (join_px - early_px) * frac).quantize(Decimal("0.01"))
+                _insert_price("NIFTY50", cur_d, px, Decimal("0.996"))
+                cur_d += timedelta(days=10)
+
         # Import file records for Freshness chips & Reconcile
         floor = conn.execute("SELECT COALESCE(MAX(id), 0) FROM ledger_events").fetchone()[0]
 

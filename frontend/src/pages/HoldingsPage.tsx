@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Plus, Upload } from "../components/ui/icons";
 import type { components } from "../api/schema";
 import { ApiError, apiJson } from "../lib/api";
@@ -108,6 +108,14 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
     setBulkUndo,
   } = ev;
 
+  // The notice sits above the table, so a refused delete further down would seem to do nothing.
+  const shortfallRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!deleteShortfall) return;
+    shortfallRef.current?.scrollIntoView?.({ block: "center" });
+    shortfallRef.current?.focus({ preventScroll: true });
+  }, [deleteShortfall]);
+
   // Most people have no NPS, so the block comes first only for those who do. It keeps its place
   // while they add their first contribution in it.
   const npsScope = `${selectedPan ?? ""}|${bucket}`;
@@ -171,7 +179,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
           <Callout tone="success">{notice}</Callout>
         </div>
       )}
-      {npsFirst && npsPanel}
+      {npsFirst && subTab === "positions" && npsPanel}
 
       {actionMsg && (
         <div role="status">
@@ -223,6 +231,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
       )}
       {deleteShortfall && (
         <ShortfallNotice
+          ref={shortfallRef}
           shortfalls={deleteShortfall.shortfalls}
           message={deleteShortfall.message}
           busy={actionBusy}

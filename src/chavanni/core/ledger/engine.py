@@ -91,6 +91,9 @@ from chavanni.core.ledger.moves import (
     acquisition_transfer_rules,
     build_matched_moves,
     carried_incoming_lots,
+    circular_nps_credits,
+    combine_nps_lots,
+    credit_slices,
     incoming_main_lot,
     incoming_sources,
     lot_fifo_key,
@@ -144,7 +147,7 @@ from chavanni.core.ledger.sale_order import (
     put_oldest_first,
     statement_not_before,
 )
-from chavanni.core.ledger.scope import instruments_that_matter
+from chavanni.core.ledger.scope import instruments_that_matter, linked_nps_scope
 from chavanni.core.ledger.settlement import (
     DEPOSITORY_ACCOUNT_KINDS,
     DEPOSITORY_TXN_KEY,
@@ -752,6 +755,7 @@ def load_ledger(
     *,
     instrument_ids: list[int] | tuple[int, ...] | set[int] | None = None,
     basis: str = LEDGER_BASIS_BOOK,
+    preview_import_file_id: int | None = None,
 ) -> Ledger:
     """Load all facts and reference data as of `as_of` in a single read transaction.
 
@@ -825,6 +829,11 @@ def load_ledger(
 
     if instrument_ids is not None:
         requested = {int(i) for i in instrument_ids}
+        if requested and conn.execute(
+            f"SELECT 1 FROM instruments WHERE kind = 'nps' AND id IN ({','.join('?' for _ in requested)}) LIMIT 1",
+            tuple(requested),
+        ).fetchone():
+            requested = linked_nps_scope(conn, requested, as_of=effective_as_of)
         expanded_ids = _expand(requested)
         loaded_ids = sorted(expanded_ids)
         price_ids = loaded_ids
@@ -1600,6 +1609,7 @@ def load_ledger(
     )
     ledger = Ledger(
         as_of=effective_as_of,
+        preview_import_file_id=preview_import_file_id,
         pans=pans,
         accounts=accounts,
         instruments=instruments,
@@ -4021,6 +4031,7 @@ def _reorder_matched_day(
     day_events: list[LedgerEvent],
     matches: EventPairMatches,
     same_day_ids: set[int],
+    deferred: Collection[tuple[int, int]] = (),
 ) -> list[LedgerEvent]:
     """Reorder matched rows: out after the sender's own purchases, before any same-day credit.
 
@@ -4031,7 +4042,7 @@ def _reorder_matched_day(
     by_id = {ev.id: ev for ev in day_events}
     moving: set[int] = set()
     links: list[tuple[int, int]] = []
-    for out_id, in_id in matches.out_to_in.items():
+    for out_id, in_id in matches.links():
         if out_id not in day_ids:
             continue
         if out_id in same_day_ids and in_id in day_ids:
@@ -4067,13 +4078,16 @@ def _reorder_matched_day(
 
     for out_id, in_id in links:
         add_edge(out_id, in_id)
+    for earlier, later in deferred:
+        if earlier in day_ids and later in day_ids:
+            add_edge(earlier, later)
     for in_id in dict.fromkeys(in_id for _, in_id in links):
         in_ev = by_id[in_id]
-        for out_id in day_ids.intersection(matches.out_to_in):
+        for out_id in day_ids.intersection(matches.out_to_ins):
             out_ev = by_id[out_id]
             if (
                 out_id in moving
-                and matches.out_to_in[out_id] != in_id
+                and in_id not in matches.out_to_ins[out_id]
                 and out_ev.account_id == in_ev.account_id
                 and out_ev.instrument_id == in_ev.instrument_id
             ):
@@ -4191,6 +4205,7 @@ def _ordered_replay_events(
     same_day_ids: set[int] | None = None,
     *,
     keys: Mapping[int, tuple[object, ...]] | None = None,
+    deferred: Collection[tuple[int, int]] = (),
 ) -> list[LedgerEvent]:
     by_day: dict[date, list[LedgerEvent]] = defaultdict(list)
     for ev in events_all:
@@ -4219,7 +4234,7 @@ def _ordered_replay_events(
         )
         for part in ([*cats[0], *cats[1], *cats[2], *cats[3]], cats[4]):
             if matches is not None:
-                part = _reorder_matched_day(part, matches, same_day_ids or set())
+                part = _reorder_matched_day(part, matches, same_day_ids or set(), deferred)
             out.extend(part)
     return out
 
@@ -6000,6 +6015,7 @@ def _replay_core(
     preset_nps_slices: Mapping[int, Sequence[CarriedSlice]] | None = None,
     nps_slice_sink: dict[int, tuple[CarriedSlice, ...]] | None = None,
     nps_fallback_used: list[bool] | None = None,
+    nps_deferred: set[tuple[int, int]] | None = None,
     forced_unknown: Mapping[tuple[int, int, int | None, int], tuple[Decimal, int, str]] | None = None,
     links: object | None = None,
     part_settled: Mapping[int, Decimal] | None = None,
@@ -6109,6 +6125,8 @@ def _replay_core(
         if parent_id is not None:
             seg_dates_by_parent[parent_id][seg_ev.account_id].add(seg_ev.trade_date)
     carried_slices: dict[int, list[CarriedSlice]] = {}
+    nps_funding: dict[int, set[int]] = defaultdict(set)
+    nps_opening: dict[tuple[date, int, int], Decimal] = {}
     preset_slices = preset_nps_slices or {}
 
     # All accounts of one PAN and instrument are replayed on one timeline, so a statement
@@ -6447,7 +6465,7 @@ def _replay_core(
         gkey = (instrument_id, owner) if owner else (instrument_id, f"account:{keys[0][0]}")
         pool_groups[gkey].append((pkey, keys))
 
-    if matches.out_to_in:
+    if matches.out_to_ins:
         gkey_for_pair: dict[tuple[int, int], tuple] = {}
         opening_days_by_group: dict[tuple, set[date]] = {}
         for gk, entries in pool_groups.items():
@@ -6464,7 +6482,7 @@ def _replay_core(
                 schedule,
             )
         blocked: set[int] = set()
-        for out_id, in_id in matches.out_to_in.items():
+        for out_id, in_id in matches.links():
             out_ev = events_by_id.get(out_id)
             in_ev = events_by_id.get(in_id)
             if (
@@ -6483,22 +6501,12 @@ def _replay_core(
             ):
                 blocked.add(out_id)
         if blocked:
-            pairs = {
-                out_id: in_id
-                for out_id, in_id in matches.out_to_in.items()
-                if out_id not in blocked
-            }
-            matches = EventPairMatches(
-                out_to_in=pairs,
-                kinds={
-                    out_id: matches.kinds.get(out_id, "own_transfer") for out_id in pairs
-                },
-            )
-    matched_out_ids = set(matches.out_to_in)
+            matches = matches.without_debits(blocked)
+    matched_out_ids = set(matches.out_to_ins)
     matched_in_ids = set(matches.in_to_outs)
     same_day_ids: set[int] = set()
     same_day_receivers: dict[int, int] = {}
-    for out_id, in_id in matches.out_to_in.items():
+    for out_id, in_id in matches.links():
         out_ev = events_by_id.get(out_id)
         in_ev = events_by_id.get(in_id)
         if out_ev is None or in_ev is None or out_ev.trade_date != in_ev.trade_date:
@@ -6706,7 +6714,7 @@ def _replay_core(
             events_all = transformed
         event_keys = _event_keys_map(ledger, events_all)
         events_all = _ordered_replay_events(
-            ledger, events_all, matches, same_day_ids, keys=event_keys
+            ledger, events_all, matches, same_day_ids, keys=event_keys, deferred=nps_deferred or ()
         )
         actions = [
             ca
@@ -7439,6 +7447,13 @@ def _replay_core(
                     if carry_moves and ev.id in matched_in_ids:
                         sources = incoming_sources(matches, events_by_id, ev.id, qty)
                         for out_ev, share in sources:
+                            slices = _debit_slices(
+                                out_ev.id,
+                                matches,
+                                carried_slices,
+                                preset_slices,
+                                nps_fallback_used,
+                            )
                             source_lots = carried_incoming_lots(
                                 ledger,
                                 ev,
@@ -7453,18 +7468,14 @@ def _replay_core(
                                 split_date=split_date,
                                 out_ev=out_ev,
                                 out_qty=abs(out_ev.quantity),
-                                slices=_debit_slices(
-                                    out_ev.id,
-                                    matches,
-                                    carried_slices,
-                                    preset_slices,
-                                    nps_fallback_used,
-                                ),
+                                slices=credit_slices(matches, ev.id, slices),
                                 match_kind=matches.kinds.get(out_ev.id, "own_transfer"),
                                 next_lot_id=next_lot_id,
                             )
                             new_lots.extend(source_lots)
                         if instrument_kind == "nps":
+                            if len(sources) > 1:
+                                new_lots = combine_nps_lots(new_lots)
                             # Synthetic IDs from different schemes or a prior replay pass
                             # can coincide. A later debit joins slices with the same ID.
                             credit_id_used = False
@@ -7643,6 +7654,19 @@ def _replay_core(
                         total_stt = _stt_from_detail(ev.detail)
                     if qty_to_close <= ZERO:
                         continue
+                    if matches.credit_shares and matches.kinds.get(ev.id) == "nps_scheme_change":
+                        pool = (day, aid, instrument_id)
+                        if pool not in nps_opening:
+                            # Count units before the first debit, even if it settles later.
+                            # Credits from earlier debit dates are already available.
+                            nps_opening[pool] = sum(
+                                (
+                                    lot.remaining_units
+                                    for lot in lots_by_acc[aid]
+                                    if lot.queue_date != day or lot.moved_in not in same_day_ids
+                                ),
+                                ZERO,
+                            )
                     if broker_assigned and _account_role(ledger.accounts[aid]) == "broker":
                         # The sold units may have come out of any demat, so each one's last
                         # statement promises that many fewer units now.
@@ -8104,6 +8128,13 @@ def _replay_core(
                         closed_matches.append(sl.match)
                         group_slices.append(sl)
                         if sl.carried:
+                            if (
+                                matches.credit_shares
+                                and instrument_kind == "nps"
+                                and sl.moved_in in matched_in_ids
+                                and sl.queued_on == ev.trade_date
+                            ):
+                                nps_funding[ev.id].add(sl.moved_in)
                             carried_slices[matches.slice_key(ev.id)].append(
                                 CarriedSlice.from_match(
                                     sl.match,
@@ -8329,8 +8360,12 @@ def _replay_core(
                     quality_note=cycle_note,
                 )
 
+    if nps_deferred is not None and nps_funding:
+        nps_deferred.update(
+            circular_nps_credits(ledger, matches, nps_funding, nps_opening, events_by_id)
+        )
     if nps_slice_sink is not None:
-        for out_id in matches.out_to_in:
+        for out_id in matches.out_to_ins:
             if matches.kinds.get(out_id) == "nps_scheme_change":
                 nps_slice_sink[out_id] = tuple(carried_slices.get(out_id, ()))
     matched_moves = build_matched_moves(matches, events_by_id, carried_slices, carry_moves)
@@ -8429,6 +8464,7 @@ def _replay_passes(
     while True:
         temp_adj: dict[int, tuple[Decimal, Decimal]] = {}
         preset: dict[int, tuple[CarriedSlice, ...]] | None = None
+        deferred: set[tuple[int, int]] = set()
         for _pass in range(nps_passes):
             pre_sink: dict[
                 tuple[object, date], tuple[dict[int, Decimal], dict[int, Decimal]]
@@ -8438,6 +8474,7 @@ def _replay_passes(
             ] = {}
             fresh: dict[int, tuple[CarriedSlice, ...]] = {}
             fallback_used = [False]
+            previous_deferred = len(deferred)
             if balances is not None:
                 balances.clear()
             rep, cp = _replay_core(
@@ -8453,10 +8490,15 @@ def _replay_passes(
                 preset_nps_slices=preset,
                 nps_slice_sink=fresh,
                 nps_fallback_used=fallback_used,
+                nps_deferred=deferred,
                 links=links,
                 part_settled=part_settled,
                 balances=balances,
             )
+            if len(deferred) != previous_deferred:
+                # The old slices include units that funded their own debit.
+                preset = None
+                continue
             if not fallback_used[0]:
                 break
             if preset is not None and fresh == preset:
@@ -8504,6 +8546,7 @@ def _replay_passes(
                 schedule=schedule,
                 carry_moves=carry_moves,
                 preset_nps_slices=preset,
+                nps_deferred=deferred,
                 forced_unknown=forced,
                 links=links,
                 part_settled=part_settled,

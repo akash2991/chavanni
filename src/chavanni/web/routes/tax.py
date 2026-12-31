@@ -50,6 +50,7 @@ from chavanni.core.ledger.quality import (
     incomplete_row_quality,
     realized_row_quality,
 )
+from chavanni.core.log_redaction import masking_known_pans
 from chavanni.core.pans import pan_id_for as _pan_id_for
 from chavanni.core.pans import pan_ids
 from chavanni.core.tax.class_override import (
@@ -756,7 +757,7 @@ def get_gains(
                         ForeignGainDto(
                             **foreign_gain_payload(r.foreign),
                             lot_event=(
-                                _event_dto(ledger, lot_events[r.foreign.origin_event_id])
+                                _event_dto(ledger, lot_events[r.foreign.origin_event_id], replay=replay)
                                 if r.foreign.origin_event_id in employee_lot_ids
                                 and r.foreign.origin_event_id in lot_events
                                 else None
@@ -810,7 +811,7 @@ def get_gains(
                     upper_limit=r.upper_limit,
                     unsupported_note=r.unsupported_note,
                     lot_event=(
-                        _event_dto(ledger, lot_events[r.edit_event_id])
+                        _event_dto(ledger, lot_events[r.edit_event_id], replay=replay)
                         if r.edit_event_id in lot_events
                         else None
                     ),
@@ -952,7 +953,8 @@ def get_schedule_112a_csv(
     clean_fy = _validate_fy_param(fy)
     ledger = ledger_cache.get()
     rep = realized_gains(ledger, clean_fy, pan, replay=ledger_cache.replay(ledger))
-    csv_text = export_schedule_112a_csv(rep)
+    with masking_known_pans(ledger.pans):
+        csv_text = export_schedule_112a_csv(rep)
     safe_pan = _pan_file_part(conn, pan)
     safe_fy = _safe_filename_part(clean_fy)
     sample_part = "sample_" if cfg.sample_mode else ""

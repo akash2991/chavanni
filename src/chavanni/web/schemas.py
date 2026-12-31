@@ -248,6 +248,10 @@ class AccountDto(BaseModel):
         description="The demat proven by the files for this broker account, or null.",
     )
     proven_link_label: str | None = None
+    is_foreign_broker: bool = Field(
+        default=False,
+        description="True for a broker account of foreign shares, which never settles into an Indian demat.",
+    )
     folio_links: list[AccountFolioLinkDto] = Field(
         default_factory=list,
         description="For a broker account: per mutual fund, the linked fund folio choice (issue #138).",
@@ -524,6 +528,17 @@ class TwrPointDto(BaseModel):
     benchmark_pct: str | None
 
 
+class GiftCostSuggestionDto(BaseModel):
+    """What the giver paid and when, to confirm on a transfer in from a family member."""
+
+    amount: str = Field(description="The giver's cost of these units in rupees, without charges.")
+    fees: str = Field(description="The giver's purchase charges for these units in rupees.")
+    acquired_on: str = Field(description="The giver's purchase date (YYYY-MM-DD).")
+    giver_account_label: str
+    giver_pan: str | None
+    transfer_date: str = Field(description="Date the units left the giver's account (YYYY-MM-DD).")
+
+
 class RecentEventDto(BaseModel):
     id: int
     trade_date: str
@@ -623,6 +638,10 @@ class RecentEventDto(BaseModel):
         default=None,
         description="Purchase date entered for an opening balance, transfer in, merger allotment or segregation, if it differs from trade_date.",
     )
+    gift_cost_suggestion: GiftCostSuggestionDto | None = Field(
+        default=None,
+        description="On a TRANSFER_IN with an unknown cost or date, when the family member's own statement shows the same transfer: what the giver paid. A suggestion to confirm, used in no figure.",
+    )
     quality_reasons: list[str] = Field(default_factory=list, description=QUALITY_REASONS_DESC)
     quality_note: str | None = None
     quality: QualityDto
@@ -664,11 +683,37 @@ class MonthlyCashflowDto(BaseModel):
     net: str
     unclear: bool = Field(
         default=False,
-        description="True when unmatched transfers between family members in this month are left out.",
+        description=(
+            "True when unmatched family transfers, missing exchange rates, known-date/unknown-cost "
+            "inflows, or unvalued outflows in this month are left out."
+        ),
     )
     note: str | None = Field(
         default=None,
         description="Plain note shown with an unclear month's cashflows.",
+    )
+
+
+class AnnualCashflowDto(BaseModel):
+    fy: str = Field(description="Indian financial year key (April to March).")
+    label: str = Field(description="Display label for the Indian financial year.")
+    inflow: str
+    outflow: str
+    net: str
+    is_current: bool = Field(
+        default=False,
+        description="True when this row is the current financial year (year to date).",
+    )
+    unclear: bool = Field(
+        default=False,
+        description=(
+            "True when unmatched family transfers, missing exchange rates, known-date/unknown-cost "
+            "inflows, or unvalued outflows in this financial year are left out."
+        ),
+    )
+    note: str | None = Field(
+        default=None,
+        description="Plain note shown with an unclear financial year's cashflows.",
     )
 
 
@@ -842,6 +887,16 @@ class PluginActionResponse(BaseModel):
     run: PluginRunOutcomeDto | None = None
 
 
+class BenchmarkEquivalentDto(BaseModel):
+    benchmark_xirr_pct: str | None = None
+    benchmark_annualised: bool = True
+    simulated_value: str | None = None
+    counted_value: str | None = None
+    diff_amount: str | None = None
+    reason_code: str | None = None
+    reason: str | None = None
+
+
 class OverviewResponse(BaseModel):
     as_of: str
     scope_label: str
@@ -903,6 +958,13 @@ class OverviewResponse(BaseModel):
     xirr_pct: str | None
     xirr_annualised: bool
     xirr_multi_root_warning: bool
+    benchmark_equivalent: BenchmarkEquivalentDto | None = Field(
+        default=None,
+        description=(
+            "All-history cashflow-matched Nifty 50 TRI comparison using the same flows and "
+            "counted value as XIRR. Fields are null with a reason when unavailable."
+        ),
+    )
     lead_sentence: str
     freshness_chips: list[FreshnessChipDto]
     allocation_rows: list[AllocationRowDto]
@@ -939,6 +1001,14 @@ class OverviewResponse(BaseModel):
     top_gainers: list[OverviewHoldingDto] = Field(default_factory=list)
     top_losers: list[OverviewHoldingDto] = Field(default_factory=list)
     monthly_cashflows: list[MonthlyCashflowDto] = Field(default_factory=list)
+    annual_cashflows: list[AnnualCashflowDto] = Field(default_factory=list)
+    cashflow_notes: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Scope-level notes for cashflow items whose financial year cannot be placed "
+            "(unknown purchase dates, summary fixed deposits, or unplaced provident fund balances)."
+        ),
+    )
     cost_unknown_count: int = Field(
         default=0,
         description=(
@@ -4401,7 +4471,10 @@ class SecretSetRequest(BaseModel):
 class PanUpsertRequest(BaseModel):
     pan: str
     label: str
-    is_primary: bool = False
+    is_primary: bool | None = Field(
+        default=None,
+        description="Leave out to keep an existing PAN's role; a new PAN is then a member.",
+    )
 
 
 class PanRenameRequest(BaseModel):

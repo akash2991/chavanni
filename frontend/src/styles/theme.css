@@ -231,6 +231,19 @@
   white-space: nowrap;
 }
 
+/* Nine columns beside the side rail: on a laptop, XIRR must fit without scrolling. */
+@media (max-width: 1439px) {
+  .cv-ledger-table.cv-positions-table th,
+  .cv-ledger-table.cv-positions-table td {
+    padding-left: calc(var(--spacing) * 1.5);
+    padding-right: calc(var(--spacing) * 1.5);
+  }
+
+  .cv-positions-table .cv-quality-badge-label {
+    white-space: normal;
+  }
+}
+
 /* The details panel is about 420px wide on a laptop, and Edit and Delete must stay in view. */
 .cv-ledger-table.cv-transactions-table th,
 .cv-ledger-table.cv-transactions-table td {

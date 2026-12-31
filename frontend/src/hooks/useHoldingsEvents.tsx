@@ -16,6 +16,7 @@ import { Money } from "../components/money/Money";
 import { accountNameWithOwner } from "../lib/pan";
 import { formatUnits } from "../lib/units";
 import { eventTypeLabel } from "../lib/labels";
+import { sourceKindLabel } from "../lib/sourceLabels";
 
 type RecentEventDto = components["schemas"]["RecentEventDto"];
 
@@ -304,7 +305,13 @@ export function useHoldingsEvents({
           );
         },
       },
-      { accessorKey: "source_kind", header: "Source" },
+      {
+        id: "source_kind",
+        // The filter finds the words on screen and the code in an export.
+        accessorFn: (r) => `${sourceKindLabel(r.source_kind)} ${r.source_kind}`,
+        header: "Source",
+        cell: ({ row }) => sourceKindLabel(row.original.source_kind),
+      },
       {
         id: "ev_actions",
         header: "Actions",

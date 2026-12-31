@@ -155,6 +155,7 @@ _SOURCE_LABELS = {
     "etrade_cash_transactions": "E*TRADE Cash Transactions",
     "schwab_awards_transactions": "Schwab Equity Awards transactions",
     "schwab_brokerage": "Schwab brokerage history",
+    "ibkr_activity_csv": "Interactive Brokers Activity Statement",
 }
 
 _WHAT_TO_ENTER = {
@@ -469,6 +470,8 @@ def _unverified_figures(ledger: Ledger, gains: GainsReport, income: IncomeReport
             for reason in qrow.reasons
             if reason_spec(reason.code).state == "estimated"
         ]
+        if row.foreign is not None and row.foreign.warning:
+            labels.append("check employer value")
         if not labels and row.rule_evidence == "unverified":
             labels.append("tax reading not verified")
         if not labels and row.unsupported:
@@ -708,6 +711,16 @@ def _status_line(complete: bool, missing_count: int) -> str:
     return f"# Status: Incomplete — {missing_count} {noun} missing"
 
 
+def _safe_csv_comment(comment: str) -> str:
+    """Single-line, PAN-masked CSV comment safe against quote absorption and formula cells."""
+    single_line = " ".join(mask_pans_in_text(comment).split())
+    # Double quotes in an unquoted `#` comment line put CSV parsers into quoted-field mode
+    # (absorbing later `#` lines or hiding formula prefixes); replace them and guard each
+    # comma-separated segment with `_csv_safe`.
+    parts = single_line.replace('"', "'").split(",")
+    return ",".join([parts[0], *(_csv_safe(part) for part in parts[1:])])
+
+
 def _csv_text(
     header: list[str],
     rows: list[list[object]],
@@ -724,8 +737,8 @@ def _csv_text(
     for row in rows:
         writer.writerow(row)
     for comment in extra_comments:
-        # A share's name can hold a line break, which would start a new CSV row.
-        buf.write(f"# {' '.join(mask_pans_in_text(comment).split())}\n")
+        # A share's name can hold a line break or a comma-prefixed formula; neutralize both.
+        buf.write(f"# {_safe_csv_comment(comment)}\n")
     unverified = _unverified_entries(rule_ids, fy)
     if unverified:
         buf.write("# Unverified rules this file relies on:\n")
@@ -1537,6 +1550,11 @@ def _lookup_text(fx: FxRateLookup | None, missing_for: date | None) -> list[obje
     return _fx_text(fx.rate, fx.as_of, fx.requested_date)
 
 
+def _row_rule_note(row: RealizedGainRow) -> str:
+    warning = row.foreign.warning if row.foreign is not None else None
+    return " ".join(filter(None, (row.rule_note, warning)))
+
+
 def _build_foreign_sales_csv(gains: GainsReport, complete: bool, missing_count: int) -> str:
     header = [
         "PAN",
@@ -1614,7 +1632,7 @@ def _build_foreign_sales_csv(gains: GainsReport, complete: bool, missing_count: 
                 _text(f.other_term or ""),
                 _text(f.other_note or ""),
                 _text(_evidence_text(r.rule_evidence)),
-                _text(r.rule_note or ""),
+                _text(_row_rule_note(r)),
             ]
         )
     other = gains.other_method
@@ -1630,6 +1648,15 @@ def _build_foreign_sales_csv(gains: GainsReport, complete: bool, missing_count: 
             total[other_at + 1] = term
             total[header.index("Evidence")] = "Not verified"
             rows.append(total)
+    # Omit free-text instrument names from unquoted CSV comment lines so commas cannot split
+    # into formula cells when opened in a spreadsheet; each row's CSV-safe cells carry the name.
+    warning_comments = list(
+        dict.fromkeys(
+            f"Warning (sell event {r.sell_event_id} on {r.sell_date.isoformat()}): {r.foreign.warning}"
+            for r in gains.rows
+            if r.foreign is not None and r.foreign.warning
+        )
+    )
     return _csv_text(
         header,
         rows,
@@ -1640,6 +1667,7 @@ def _build_foreign_sales_csv(gains: GainsReport, complete: bool, missing_count: 
         extra_comments=[
             FOREIGN_TAX_DISCLAIMER,
             *([f"Other method totals: {other.note_naming_sales}"] if other and other.note else []),
+            *warning_comments,
         ],
     )
 
@@ -2009,7 +2037,7 @@ def _foreign_summary_body(
                         r.term,
                         "—" if r.foreign.other_gain is None else _html_money(r.foreign.other_gain),
                         r.foreign.other_term or "—",
-                        " ".join(filter(None, (r.rule_note, r.foreign.other_note))),
+                        " ".join(filter(None, (_row_rule_note(r), r.foreign.other_note))),
                     ]
                     for r in sales
                     if r.foreign is not None
@@ -3290,7 +3318,7 @@ def _build_capital_gains_csv_with_status(
                 _text(r.rule_version),
                 _text("; ".join(r.rule_ids)),
                 _text(r.rule_evidence or ""),
-                _text(r.rule_note or ""),
+                _text(_row_rule_note(r)),
                 _text(r.cost_source),
                 _text(" | ".join(r.assumptions)),
                 _text(_rule_explanation(r.rule_ids, gains.fy)),

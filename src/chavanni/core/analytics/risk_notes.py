@@ -18,9 +18,10 @@ from chavanni.core.ledger.engine import compute_holdings, compute_reconcile, ind
 from chavanni.core.ledger.models import HUNDRED, ZERO, HoldingSummary, Ledger, ReplayResult
 from chavanni.core.ledger.quality import FX_RATE_MISSING
 from chavanni.core.ledger.settlement import find_possible_double_counts
-from chavanni.core.log_redaction import redact_text
+from chavanni.core.log_redaction import mask_member_label_for_display
 from chavanni.core.number_format import format_inr
 from chavanni.core.rounding import without_noise
+from chavanni.core.secrets import mask_pan_display
 from chavanni.core.settings import source_staleness_limit
 from chavanni.core.tax.gains import has_approaching_ltcg_lot, realized_gains
 from chavanni.core.tax.rules import section_label
@@ -316,7 +317,12 @@ def compute_risk_notes(
         pid = pan_ids.get(p)
         if pid is None:
             continue  # no opaque id, so no key or link that keeps the PAN out of URLs
-        label = redact_text(ledger.pans[p].label) if p in ledger.pans else f"PAN ••••{p[-4:]}"
+        masked_pan = mask_pan_display(p)
+        raw_label = ledger.pans[p].label if p in ledger.pans and ledger.pans[p].label else ""
+        label = (
+            mask_member_label_for_display(raw_label, known_pans=ledger.pans.keys())
+            or f"PAN {masked_pan}"
+        )
         if not g.totals_complete:
             # A sale with an unknown cost or date may hold a gain or a loss, so the room left is
             # unknown: never state a figure that could lead to more tax than shown (#13).
@@ -350,7 +356,7 @@ def compute_risk_notes(
             ]
             if listing_unknown and len(listing_unknown) == len(g.incomplete_rows):
                 body = (
-                    f"{n} sale{'' if n == 1 else 's'} in FY {fy} for PAN ••••{p[-4:]} "
+                    f"{n} sale{'' if n == 1 else 's'} in FY {fy} for PAN {masked_pan} "
                     f"ha{'s' if n == 1 else 've'} an unknown Indian listing; answer in Quality "
                     f"or work {'it' if n == 1 else 'them'} out by hand. {ltcg_section} room stays unknown."
                 )
@@ -359,7 +365,7 @@ def compute_risk_notes(
                 for r in g.incomplete_rows
             ):
                 body = (
-                    f"{n} foreign sale{'' if n == 1 else 's'} in FY {fy} for PAN ••••{p[-4:]} "
+                    f"{n} foreign sale{'' if n == 1 else 's'} in FY {fy} for PAN {masked_pan} "
                     f"need{'s' if n == 1 else ''} an answer in Quality or on the Tax page; answer "
                     f"or work {'it' if n == 1 else 'them'} out by hand. {ltcg_section} room stays "
                     "unknown."
@@ -369,19 +375,19 @@ def compute_risk_notes(
                 for r in g.incomplete_rows
             ):
                 body = (
-                    f"{n} foreign sale{'' if n == 1 else 's'} in FY {fy} for PAN ••••{p[-4:]} "
+                    f"{n} foreign sale{'' if n == 1 else 's'} in FY {fy} for PAN {masked_pan} "
                     f"wait{'s' if n == 1 else ''} for E*TRADE sales that are not recorded. "
                     f"{ltcg_section} room stays unknown."
                 )
             elif work_by_hand and len(work_by_hand) == len(g.incomplete_rows):
                 body = (
-                    f"{n} sale{'' if n == 1 else 's'} in FY {fy} for PAN ••••{p[-4:]} "
+                    f"{n} sale{'' if n == 1 else 's'} in FY {fy} for PAN {masked_pan} "
                     f"ha{'s' if n == 1 else 've'} no checked tax rule; work "
                     f"{'it' if n == 1 else 'them'} out by hand. {ltcg_section} room stays unknown."
                 )
             else:
                 body = (
-                    f"{n} sale{'' if n == 1 else 's'} in FY {fy} for PAN ••••{p[-4:]} "
+                    f"{n} sale{'' if n == 1 else 's'} in FY {fy} for PAN {masked_pan} "
                     f"need{'s' if n == 1 else ''} a cost, purchase date or sale price. "
                     f"{ltcg_section} room stays unknown."
                 )
@@ -403,7 +409,7 @@ def compute_risk_notes(
                     title=f"LTCG headroom ({label})",
                     body=(
                         f"About {_fmt_inr_compact(g.ltcg_112a_headroom)} more equity LTCG in {ltcg_section} "
-                        f"can be realized in FY {fy} for PAN ••••{p[-4:]} without adding tax."
+                        f"can be realized in FY {fy} for PAN {masked_pan} without adding tax."
                         + (f" {g.estimate_note}" if g.estimate_note else "")
                     ),
                     link_path=f"/tax?pan_id={pid}",
@@ -530,6 +536,7 @@ def compute_risk_notes(
         "etrade_cash_transactions": "E*TRADE Cash Transactions",
         "schwab_awards_transactions": "Schwab Equity Awards transactions",
         "schwab_brokerage": "Schwab brokerage history",
+        "ibkr_activity_csv": "Interactive Brokers Activity Statement",
     }
     for src_kind, imp_date in sorted(ledger.import_latest_dates.items()):
         threshold = source_staleness_limit(src_kind, limits)

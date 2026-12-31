@@ -3094,6 +3094,12 @@ export interface components {
             /** Proven Link Label */
             proven_link_label?: string | null;
             /**
+             * Is Foreign Broker
+             * @description True for a broker account of foreign shares, which never settles into an Indian demat.
+             * @default false
+             */
+            is_foreign_broker: boolean;
+            /**
              * Folio Links
              * @description For a broker account: per mutual fund, the linked fund folio choice (issue #138).
              */
@@ -3461,6 +3467,42 @@ export interface components {
             /** Rows */
             rows: components["schemas"]["AnnouncedDividendDto"][];
         };
+        /** AnnualCashflowDto */
+        AnnualCashflowDto: {
+            /**
+             * Fy
+             * @description Indian financial year key (April to March).
+             */
+            fy: string;
+            /**
+             * Label
+             * @description Display label for the Indian financial year.
+             */
+            label: string;
+            /** Inflow */
+            inflow: string;
+            /** Outflow */
+            outflow: string;
+            /** Net */
+            net: string;
+            /**
+             * Is Current
+             * @description True when this row is the current financial year (year to date).
+             * @default false
+             */
+            is_current: boolean;
+            /**
+             * Unclear
+             * @description True when unmatched family transfers, missing exchange rates, known-date/unknown-cost inflows, or unvalued outflows in this financial year are left out.
+             * @default false
+             */
+            unclear: boolean;
+            /**
+             * Note
+             * @description Plain note shown with an unclear financial year's cashflows.
+             */
+            note?: string | null;
+        };
         /**
          * AppliedRecipeDto
          * @description Provenance for a broker recipe that matched an uploaded file (issue #211).
@@ -3613,6 +3655,26 @@ export interface components {
              * @default false
              */
             is_bundle: boolean;
+        };
+        /** BenchmarkEquivalentDto */
+        BenchmarkEquivalentDto: {
+            /** Benchmark Xirr Pct */
+            benchmark_xirr_pct?: string | null;
+            /**
+             * Benchmark Annualised
+             * @default true
+             */
+            benchmark_annualised: boolean;
+            /** Simulated Value */
+            simulated_value?: string | null;
+            /** Counted Value */
+            counted_value?: string | null;
+            /** Diff Amount */
+            diff_amount?: string | null;
+            /** Reason Code */
+            reason_code?: string | null;
+            /** Reason */
+            reason?: string | null;
         };
         /** Body_api_import_preview_api_imports_preview_post */
         Body_api_import_preview_api_imports_preview_post: {
@@ -6674,6 +6736,36 @@ export interface components {
             gains_quality: components["schemas"]["QualityDto"];
             tax_quality: components["schemas"]["QualityDto"];
         };
+        /**
+         * GiftCostSuggestionDto
+         * @description What the giver paid and when, to confirm on a transfer in from a family member.
+         */
+        GiftCostSuggestionDto: {
+            /**
+             * Amount
+             * @description The giver's cost of these units in rupees, without charges.
+             */
+            amount: string;
+            /**
+             * Fees
+             * @description The giver's purchase charges for these units in rupees.
+             */
+            fees: string;
+            /**
+             * Acquired On
+             * @description The giver's purchase date (YYYY-MM-DD).
+             */
+            acquired_on: string;
+            /** Giver Account Label */
+            giver_account_label: string;
+            /** Giver Pan */
+            giver_pan: string | null;
+            /**
+             * Transfer Date
+             * @description Date the units left the giver's account (YYYY-MM-DD).
+             */
+            transfer_date: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -8608,7 +8700,7 @@ export interface components {
             net: string;
             /**
              * Unclear
-             * @description True when unmatched transfers between family members in this month are left out.
+             * @description True when unmatched family transfers, missing exchange rates, known-date/unknown-cost inflows, or unvalued outflows in this month are left out.
              * @default false
              */
             unclear: boolean;
@@ -9056,6 +9148,8 @@ export interface components {
             xirr_annualised: boolean;
             /** Xirr Multi Root Warning */
             xirr_multi_root_warning: boolean;
+            /** @description All-history cashflow-matched Nifty 50 TRI comparison using the same flows and counted value as XIRR. Fields are null with a reason when unavailable. */
+            benchmark_equivalent?: components["schemas"]["BenchmarkEquivalentDto"] | null;
             /** Lead Sentence */
             lead_sentence: string;
             /** Freshness Chips */
@@ -9105,6 +9199,13 @@ export interface components {
             top_losers?: components["schemas"]["OverviewHoldingDto"][];
             /** Monthly Cashflows */
             monthly_cashflows?: components["schemas"]["MonthlyCashflowDto"][];
+            /** Annual Cashflows */
+            annual_cashflows?: components["schemas"]["AnnualCashflowDto"][];
+            /**
+             * Cashflow Notes
+             * @description Scope-level notes for cashflow items whose financial year cannot be placed (unknown purchase dates, summary fixed deposits, or unplaced provident fund balances).
+             */
+            cashflow_notes?: string[];
             /**
              * Cost Unknown Count
              * @description Priced holdings with an unknown cost (holdings with no price count in unpriced_count instead, whatever their cost). Invested, gain and XIRR leave them out; net worth includes their market value.
@@ -9247,9 +9348,9 @@ export interface components {
             label: string;
             /**
              * Is Primary
-             * @default false
+             * @description Leave out to keep an existing PAN's role; a new PAN is then a member.
              */
-            is_primary: boolean;
+            is_primary?: boolean | null;
         };
         /** PasskeyDto */
         PasskeyDto: {
@@ -10110,6 +10211,8 @@ export interface components {
              * @description Purchase date entered for an opening balance, transfer in, merger allotment or segregation, if it differs from trade_date.
              */
             acquired_on?: string | null;
+            /** @description On a TRANSFER_IN with an unknown cost or date, when the family member's own statement shows the same transfer: what the giver paid. A suggestion to confirm, used in no figure. */
+            gift_cost_suggestion?: components["schemas"]["GiftCostSuggestionDto"] | null;
             /**
              * Quality Reasons
              * @description Reason codes for a missing or estimated figure: `cost_unknown`, `purchase_date_unknown`, `sale_price_unknown`, `disposal_value_unknown`, `price_missing`, `unmatched_disposal`, `fmv_2018_missing`, `units_mismatch`, `price_stale`, `classification_guessed`, `holding_period_unverified`, `epf_employee_amount_missing`, `epf_split_unknown`, `provident_invested_unknown`, `bonus_stripping`, `segregation_cost_unverified` and `sgb_price_estimated`. The `quality` object carries the state, counts and affected value; see core/ledger/quality.py (issue #17).

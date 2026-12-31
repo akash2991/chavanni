@@ -402,6 +402,26 @@ def _classify_ip(ip_str: str, *, allow_local_address: bool) -> None:
     )
 
 
+def validate_literal_ip_target(
+    validated: ValidatedUrl,
+    *,
+    allow_local_address: bool,
+) -> None:
+    """Validate a literal IP host against egress policy without performing DNS."""
+    host = validated.ascii_host
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        # Also catch non-canonical IPv4 literals (shorthand/decimal/hex/octal) that POSIX
+        # getaddrinfo resolves as numeric IPv4 addresses.
+        try:
+            packed = socket.inet_aton(host)
+        except OSError:
+            return
+        host = str(ipaddress.IPv4Address(packed))
+    _classify_ip(host, allow_local_address=allow_local_address)
+
+
 def _getaddrinfo_with_timeout(
     host: str,
     port: int,

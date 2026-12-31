@@ -30,6 +30,7 @@ from chavanni.core.ingest.recipes.contribute import (
     extract_safe_contribution_spec,
 )
 from chavanni.core.ingest.recipes.schema import RecipeValidationError, parse_recipe_toml
+from chavanni.core.ledger.account_links import account_links
 from chavanni.core.ledger.engine import compute_unmatched_sales, load_ledger
 
 SAMPLE = Path(__file__).resolve().parents[1] / "fixtures/recipes/indmoney_us_trades/sample.xlsx"
@@ -241,6 +242,58 @@ def test_a_later_sale_stays_with_the_shares_this_account_holds(
             reverse_import(conn, result.import_file_id)
         _commit_all(conn, cfg, _later_report(tmp_path, side="Sell"), "later.xlsx")
         assert compute_unmatched_sales(load_ledger(conn, basis="native")) == []
+    finally:
+        conn.close()
+
+
+def _accounts(conn) -> list[tuple[str, str]]:
+    return [(r["kind"], r["external_id"]) for r in conn.execute("SELECT * FROM accounts ORDER BY id")]
+
+
+def test_the_dollar_report_is_a_foreign_broker_account_named_once(tmp_path: Path) -> None:
+    cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
+    cfg.ensure_dirs()
+    migrate(cfg.db_path)
+    conn = connect_rw(cfg.db_path)
+    try:
+        preview = _commit_all(conn, cfg, SAMPLE.read_bytes(), "trades.xlsx")
+        # Owner and account choices saved by an earlier import are stored under this key.
+        assert [a.account_key for a in preview.accounts] == ["demat:INDmoney:INDmoney"]
+        assert _accounts(conn) == [("broker", "INDmoney")]
+        ledger = load_ledger(conn)
+        (account_id,) = ledger.accounts
+        links = account_links(ledger)
+        assert links.is_foreign_broker(account_id)
+        assert links.label(account_id) == "INDmoney"
+        # A later Chavanni CSV of the same account adds to it.
+        _commit_all(conn, cfg, _csv("equity"), "a.csv")
+        assert _accounts(conn) == [("broker", "INDmoney")]
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("number", ["INDmoney", "1234-5678"])
+def test_the_dollar_report_joins_the_account_a_csv_already_made(
+    tmp_path: Path, number: str
+) -> None:
+    cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
+    cfg.ensure_dirs()
+    migrate(cfg.db_path)
+    conn = connect_rw(cfg.db_path)
+    try:
+        csv = _csv("equity").replace(b"INDmoney,INDmoney", f"{number},{number}".encode())
+        _commit_all(conn, cfg, csv, "a.csv")
+        before = _accounts(conn)
+        assert [kind for kind, _ in before] == ["demat"]
+        toml = TOML.replace('default_account = "INDmoney"', f'default_account = "{number}"')
+        recipe = parse_recipe_toml(toml, source="user")
+        mapping = recipe.to_mapping_dict(recipe.columns)
+        raw = SAMPLE.read_bytes()
+        preview = preview_import(conn, raw, "trades.xlsx", mapping=mapping)
+        pans = {a.account_key: PAN for a in preview.unconfirmed_accounts}
+        commit_import(conn, cfg, preview, raw, pan_confirmations=pans)
+        assert _accounts(conn) == before
+        assert _units(conn) == Decimal(2)
     finally:
         conn.close()
 

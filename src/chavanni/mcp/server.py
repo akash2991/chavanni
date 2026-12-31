@@ -80,6 +80,7 @@ from chavanni.core.ledger.models import (
 from chavanni.core.ledger.mutations import (
     ACQUIRED_ON_EVENT_TYPES,
     ALLOWED_EDIT_EVENT_TYPES,
+    format_event_decimal,
 )
 from chavanni.core.ledger.quality import (
     ACQUIRED_ON_KEY,
@@ -1397,6 +1398,31 @@ def create_ext_read_service(
             "twr_period_note": "TWR covers the whole history up to as_of, matching /api/overview without a period.",
             "xirr_pct": str(xirr_res.rate_pct) if xirr_res.rate_pct is not None else None,
             "xirr_annualised": xirr_res.annualised,
+            "benchmark_equivalent": {
+                "benchmark_xirr_pct": (
+                    f"{totals.benchmark_equivalent.benchmark_xirr_pct:.1f}"
+                    if totals.benchmark_equivalent.benchmark_xirr_pct is not None
+                    else None
+                ),
+                "benchmark_annualised": totals.benchmark_equivalent.benchmark_annualised,
+                "simulated_value": (
+                    f"{to_paisa(totals.benchmark_equivalent.simulated_value):.2f}"
+                    if totals.benchmark_equivalent.simulated_value is not None
+                    else None
+                ),
+                "counted_value": (
+                    f"{to_paisa(totals.benchmark_equivalent.counted_value):.2f}"
+                    if totals.benchmark_equivalent.counted_value is not None
+                    else None
+                ),
+                "diff_amount": (
+                    f"{to_paisa(totals.benchmark_equivalent.diff_amount):.2f}"
+                    if totals.benchmark_equivalent.diff_amount is not None
+                    else None
+                ),
+                "reason_code": totals.benchmark_equivalent.reason_code,
+                "reason": totals.benchmark_equivalent.reason,
+            },
             "net_worth_quality": quality_payload(net_quality),
             "day_change_quality": quality_payload(day_quality),
             "invested_quality": quality_payload(invested_quality),
@@ -1602,7 +1628,7 @@ def create_ext_read_service(
                 "sector": h.sector,
                 "market_cap": h.market_cap,
                 "ter": str(h.ter) if h.ter is not None else None,
-                "units": f"{h.units:.4f}",
+                "units": format_event_decimal(h.units, 4),
                 "avg_cost": f"{h.avg_cost:.4f}" if h.avg_cost is not None else None,
                 "cost_basis": f"{to_paisa(h.cost_basis):.2f}" if h.cost_basis is not None else None,
                 "latest_price": f"{to_paisa(h.latest_price):.2f}" if h.latest_price is not None else None,
@@ -1681,7 +1707,7 @@ def create_ext_read_service(
                         "account_id": s.account_id,
                         "account_label": s.account_label,
                         "sell_date": s.sell_date.isoformat(),
-                        "units": f"{s.units:.4f}",
+                        "units": format_event_decimal(s.units, 4),
                         "event_type": s.event_type,
                         "cause": s.cause,
                         "still_held": s.still_held,
@@ -1716,7 +1742,7 @@ def create_ext_read_service(
                 "account_id": s.account_id,
                 "account_label": s.account_label,
                 "sell_date": s.sell_date.isoformat(),
-                "units": f"{s.units:.4f}",
+                "units": format_event_decimal(s.units, 4),
                 "event_type": s.event_type,
                 "cause": s.cause,
                 "still_held": s.still_held,
@@ -1810,7 +1836,7 @@ def create_ext_read_service(
                     "account_label": format_account_label(acc.institution, acc.external_id, acc.kind),
                     "acq_date": lot.acq_date.isoformat() if lot.acquired_known else None,
                     "recorded_on": lot.recorded_on.isoformat() if lot.recorded_on else None,
-                    "remaining_units": f"{lot.remaining_units:.4f}",
+                    "remaining_units": format_event_decimal(lot.remaining_units, 4),
                     "unit_cost": f"{lot.unit_cost:.4f}" if lot.cost_known else None,
                     "remaining_cost": f"{to_paisa(lot.remaining_cost):.2f}" if lot.cost_known else None,
                     "remaining_fees": f"{to_paisa(lot.remaining_fees):.2f}" if lot.cost_known else None,

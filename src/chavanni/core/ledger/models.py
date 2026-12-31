@@ -304,6 +304,7 @@ def classify_asset_label(
     sub_category: str | None = None,
     ticker: str | None = None,
     guessed: bool = False,
+    company_share: bool | None = None,
 ) -> str:
     """Map an instrument kind and tax basis to a human-readable asset allocation label.
 
@@ -319,7 +320,7 @@ def classify_asset_label(
         return "NPS (Retirement)"
     if kind == "sgb":
         return "Gold & SGB"
-    if kind == "etf":
+    if kind == "etf" or (kind == "equity" and company_share is False):
         return "Gold & SGB" if ("gold" in text or "silver" in text) else "ETFs"
     if is_government_bond_saved_as_share(kind, isin):
         return "Other Assets"
@@ -1120,6 +1121,8 @@ class Ledger:
     per_holding_lookups_enabled: bool = True
     # Per share, oldest first. Splits whose Inbox suggestion was rejected aren't listed.
     listed_splits: dict[int, tuple[ListedSplit, ...]] = field(default_factory=dict)
+    # The provisional import must not complete an older file's NPS change.
+    preview_import_file_id: int | None = None
 
     @property
     def listed_events(self) -> list[LedgerEvent]:

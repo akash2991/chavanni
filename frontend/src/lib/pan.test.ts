@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   accountNameWithOwner,
+  maskPan,
   maskPanText,
+  panOptionLabel,
   setKnownPans,
   splitPanFromHash,
   splitPanFromSearch,
@@ -17,6 +19,19 @@ function nestedEncode(value: string, rounds: number): string {
   for (let i = 1; i < rounds; i++) out = out.replaceAll("%", "%25");
   return out;
 }
+
+describe("maskPan", () => {
+  it("uses six bullets plus the uppercase last four characters", () => {
+    expect(maskPan(PAN)).toBe("••••••234F");
+    expect(maskPan("  abcde1234f  ")).toBe("••••••234F");
+    expect(maskPan("1234")).toBe("••••");
+    expect(maskPan("")).toBe("••••");
+    expect(maskPan(null)).toBe("••••");
+    expect(panOptionLabel({ pan: PAN, pan_id: "p123456789012", label: "Aarav (Primary)" })).toBe(
+      "Aarav (Primary) · ••••••234F"
+    );
+  });
+});
 
 describe("accountNameWithOwner", () => {
   it("puts the masked owner PAN next to an account name", () => {

@@ -1,0 +1,57 @@
+﻿Statement,Header,Field Name,Field Value
+Statement,Data,BrokerName,Interactive Brokers LLC
+Statement,Data,BrokerAddress,"1 Sample Plaza, Example City, CT 06830"
+Statement,Data,Title,Activity Statement
+Statement,Data,Period,"January 1, 2026 - December 31, 2026"
+Statement,Data,WhenGenerated,"2026-12-31, 05:00:00 EST"
+Account Information,Header,Field Name,Field Value
+Account Information,Data,Name,Sample Investor
+Account Information,Data,Account,U1234567
+Account Information,Data,Account Type,Individual
+Account Information,Data,Customer Type,Individual
+Account Information,Data,Account Capabilities,Margin
+Account Information,Data,Base Currency,USD
+Financial Instrument Information,Header,Asset Category,Symbol,Description,Conid,Security ID,Underlying,Listing Exch,Multiplier,Type,Code
+Financial Instrument Information,Data,Stocks,ACME,ACME CORP,10001,US0000000010,ACME,NASDAQ,1,COMMON,
+Financial Instrument Information,Data,Stocks,IETF,SAMPLE UCITS ETF,10002,IE0000000012,IETF,LSEETF,1,ETF,
+Financial Instrument Information,Data,Stocks,FRAC,SAMPLE NASDAQ ETF,10003,US0000000028,FRAC,NASDAQ,1,ETF,
+Financial Instrument Information,Data,Stocks,UNUSED,UNUSED CORP,10004,US0000000036,UNUSED,NASDAQ,1,COMMON,
+Open Positions,Header,DataDiscriminator,Asset Category,Currency,Symbol,Quantity,Mult,Cost Price,Cost Basis,Close Price,Value,Unrealized P/L,Code
+Open Positions,Data,Summary,Stocks,USD,ACME,6,1,100.17,601.00,130.00,780.00,179.00,
+Open Positions,Data,Summary,Stocks,USD,IETF,2,1,737.44,1474.87,760.00,1520.00,45.13,
+Open Positions,Data,Summary,Stocks,USD,FRAC,5,1,288.53,1442.64,290.00,1450.00,7.36,
+Open Positions,Data,Summary,Stocks,USD,SHRT,-10,1,50.00,-500.00,52.00,-520.00,-20.00,
+Open Positions,Data,Summary,Stocks,EUR,EURO,2,1,50.00,100.00,55.00,110.00,10.00,
+Open Positions,Total,,Stocks,USD,,,,,3518.51,,3750.00,231.49,
+Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,T. Price,C. Price,Proceeds,Comm/Fee,Basis,Realized P/L,MTM P/L,Code
+Trades,Data,Order,Stocks,USD,ACME,"2026-02-10, 10:15:00",10,100.00,101.00,-1000.00,-1.00,1001.00,0,10.00,O
+Trades,Data,Trade,Stocks,USD,ACME,"2026-02-10, 10:15:00",10,100.00,101.00,-1000.00,-1.00,1001.00,0,10.00,O
+Trades,Data,Order,Stocks,USD,ACME,"2026-06-20, 14:30:00",-4,125.00,124.00,500.00,-1.05,-400.40,98.55,4.00,C
+Trades,SubTotal,,Stocks,USD,ACME,,6,,,-500.00,-2.05,600.60,98.55,14.00,
+Trades,Data,Order,Stocks,USD,IETF,"2026-02-18, 07:50:02",2,736.5842,740.45,-1473.17,-1.70,1474.87,0,7.73,IA;O
+Trades,Data,Order,Stocks,USD,FRAC,"2026-05-18, 14:17:14",5.000,288.457057808,290.63,-1442.28529,-0.351198358,1442.63649,0,10.86,O;P;RPA
+Trades,Data,Order,Stocks,USD,ACME,"2026-07-01, 09:30:00",1,120.00,120.00,-120.00,-1.00,0,0,0,O;Ca
+Trades,Data,Order,Stocks,EUR,EURO,"2026-07-02, 09:30:00",2,50.00,50.00,-100.00,-1.00,0,0,0,O
+Trades,Data,Order,Stocks,USD,ACME,"2026-07-03, 09:30:00",1,120.00,120.00,-120.00,0.25,0,0,0,O
+Trades,Data,Order,Stocks,USD,ACME,"2026-07-04, 09:30:00",1,120.00,120.00,-120.00,-1.00,0,0,0,A
+Trades,Data,Order,Stocks,USD,ACME,"2026-07-05, 09:30:00",1,120.00,120.00,-120.00,-1.00,0,0,0,Ex
+Trades,Total,,Stocks,USD,,,,,,-3415.45529,-4.101198358,3518.10649,98.55,32.59,
+Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,T. Price,Proceeds,Comm in USD,Code
+Trades,Data,Order,Forex,USD,EUR.USD,"2026-02-09, 08:00:00",1000,1.08,-1080.00,-2.00,
+Deposits & Withdrawals,Header,Currency,Settle Date,Description,Amount
+Deposits & Withdrawals,Data,USD,2026-02-09,Electronic Fund Transfer,5000.00
+Deposits & Withdrawals,Data,Total,,,5000.00
+Dividends,Header,Currency,Date,Description,Amount
+Dividends,Data,USD,2026-03-27,FRAC(US0000000028) Cash Dividend USD 0.32769 per Share (Ordinary Dividend),1.46
+Dividends,Data,USD,2026-09-25,IETF(IE0000000012) Cash Dividend USD 2.00 per Share (Ordinary Dividend),4.00
+Dividends,Data,EUR,2026-09-26,EURO(IE0000000012) Cash Dividend EUR 1.00 per Share (Ordinary Dividend),2.00
+Dividends,Data,Total,,,5.46
+Withholding Tax,Header,Currency,Date,Description,Amount,Code
+Withholding Tax,Data,USD,2026-03-27,FRAC(US0000000028) Cash Dividend USD 0.32769 per Share - US Tax,-0.44,
+Withholding Tax,Data,USD,2026-03-27,FRAC(US0000000028) Cash Dividend USD 0.32769 per Share - US Tax,0.44,
+Withholding Tax,Data,USD,2026-03-27,FRAC(US0000000028) Cash Dividend USD 0.32769 per Share - US Tax,-0.37,
+Withholding Tax,Data,USD,2026-09-25,IETF(IE0000000012) Cash Dividend USD 2.00 per Share - IE Tax,-0.60,
+Withholding Tax,Data,GBP,2026-09-26,IETF(IE0000000012) Cash Dividend GBP 1.00 per Share - GB Tax,-0.15,
+Withholding Tax,Data,Total,,,-0.97,
+Corporate Actions,Header,Asset Category,Currency,Report Date,Date/Time,Description,Quantity,Proceeds,Value,Code
+Corporate Actions,Data,Stocks,USD,2026-10-01,2026-10-01,ACME(US0000000010) Split 2 for 1,6,0,0,

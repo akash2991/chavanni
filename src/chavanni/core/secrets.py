@@ -48,11 +48,12 @@ def load_master_key(config: Config) -> bytes:
         raise SecretKeyError(
             f"Master key not found at {path}. Run `chavanni secret set <name>` or create it first."
         )
-    mode = stat.S_IMODE(path.stat().st_mode)
-    if (mode & 0o077) != 0:
-        raise SecretKeyError(
-            f"Master key {path} has insecure permissions {oct(mode)}; must be 0600 (no group/other access)."
-        )
+    if os.name != "nt":
+        mode = stat.S_IMODE(path.stat().st_mode)
+        if (mode & 0o077) != 0:
+            raise SecretKeyError(
+                f"Master key {path} has insecure permissions {oct(mode)}; must be 0600 (no group/other access)."
+            )
     key = path.read_bytes()
     if len(key) != 32:
         raise SecretKeyError(f"Master key {path} must be exactly 32 bytes, got {len(key)}.")
@@ -79,9 +80,10 @@ def _wait_for_master_key(config: Config, path: Path, attempts: int = 100) -> byt
                     return load_master_key(config)
                 except SecretKeyError as second:
                     last = second
-                    mode = stat.S_IMODE(path.stat().st_mode)
-                    if (mode & 0o077) != 0:
-                        raise
+                    if os.name != "nt":
+                        mode = stat.S_IMODE(path.stat().st_mode)
+                        if (mode & 0o077) != 0:
+                            raise
                     if len(path.read_bytes()) != 32:
                         raise
             time.sleep(0.005)
@@ -103,7 +105,11 @@ def ensure_master_key(config: Config) -> bytes:
     config.config_dir.mkdir(parents=True, exist_ok=True)
     key = os.urandom(32)
     try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        fd = os.open(
+            path,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0),
+            0o600,
+        )
     except FileExistsError:
         return _wait_for_master_key(config, path)
     try:
@@ -195,6 +201,16 @@ def mask_pan(pan: str | None) -> str:
     if len(cleaned) <= 4:
         return "****"
     return f"******{cleaned[-4:]}"
+
+
+def mask_pan_display(pan: str | None) -> str:
+    """Mask PAN for UI copy using the design-language convention (`••••••XXXX`)."""
+    if not pan:
+        return "••••"
+    cleaned = pan.strip().upper()
+    if len(cleaned) <= 4:
+        return "••••"
+    return f"••••••{cleaned[-4:]}"
 
 
 def mask_pran(pran: str | None) -> str:

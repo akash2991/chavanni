@@ -27,10 +27,10 @@ Supported files:
 In **Inbox → Import**, preview files before anything is written. The preview groups rows as `+ New`, `= Duplicate`, `Already counted`, `≈ Settles existing broker trades`, `? Needs answer`, and `! Conflict`, and shows the account/PAN routing. Commit stays disabled until required answers are chosen.
 
 - **Passwords:** saved CAS passwords are encrypted locally and can unlock later files. PDFs and workbooks are parsed in a bounded child process, so a bad or oversized file returns a plain error without taking the server down.
-- **Duplicates and conflicts:** matching rows are detected across statements and files. Conflicts show old and new values; skipped conflict choices are remembered as "skipped before" on later imports. If a statement shows that an earlier one's transaction was reversed, such as a bounced SIP, the preview names it and importing takes it out.
+- **Duplicates and conflicts:** matching rows are detected across statements and files. Conflicts show old and new values; skipped conflict choices are remembered as "skipped before" on later imports. If a statement shows that an earlier one's transaction was reversed, such as a bounced SIP, the preview names it and importing takes it out. In a Zerodha tradebook, a row that repeats a trade ID is skipped only when its quantity and price match too; otherwise both rows are kept and the preview shows examples for you to check.
 - **Account ownership:** a row belongs to the chosen PAN, else to the PAN in the file. Folio numbers, demat numbers, and PRANs are normalized. A real number owned by another single holder is refused with masked PANs; joint-holder rows go into the joint account. Made-up names held by another PAN get `<name>-<last4>`.
 - **Depository statements and broker trades:** CDSL/NSDL rows are matched to broker trades for the same PAN and instrument within five calendar days. Statement balances add only units not already explained; a balance adding zero units is not a purchase. A sale with no earlier purchase is not treated as a zero-cost gain — it is listed as needing a cost, date, price, or earlier purchase.
-- **Column matching:** map unknown CSV/Excel columns yourself. Saved mappings are reused when columns match.
+- **Column matching:** map unknown CSV/Excel columns yourself. Saved mappings are reused when columns match. The preview counts and skips exact repeats that have a usable trade or transaction ID. It keeps other rows that share an ID and shows examples for you to check. It skips only when the column heading names a trade or transaction, such as Trade ID. Under an order ID or a plain reference number it keeps even identical rows, because equal fills can share one.
 
 **Inbox → History** lists committed imports and lets you review, reverse (undo) an import, and re-read a saved file after a parser fix. Before reversing, it names the changes you made by hand that would be lost. If you don't keep statement files, preview the same file in **Import** and choose **Read this file again** there. Undo replays the remaining imports and preserves edits, deletions, and manual entries; new unmatched disposal units need confirmation. Imports from older versions or sharing an instrument with another import may not be undoable.
 
@@ -52,6 +52,14 @@ Trades, dividends and the tax taken from them are added. These are not, so enter
 Brokerage sales and the Cash, Qualified and Non-Qualified dividend rows were built from public samples, not a real file. Check those against Schwab after importing.
 
 Chavanni can't import Schwab's **Equity Details** or **Positions** reports, or its JSON and XML files. Two of one person's brokerage accounts that end in the same three digits are read as one account. If two files each hold only part of the same day, an equal trade in the second can be taken for a repeat, so download whole days.
+
+### Interactive Brokers (IBKR) files
+
+In IBKR Client Portal, open **Performance & Reports → Statements → Activity**. Export **Annual** (one file per past calendar year) or a **Custom Date Range** (up to 365 days) as **CSV**, and upload each file as downloaded. Export one account per CSV.
+
+Stock and ETF trades in **USD** (`Order` summary rows, or `Trade` rows if no `Order` rows exist), dividends paired with withholding tax (including reversal/corrected-rate rows), and long USD `Open Positions` summaries (when the statement `Period` end date is present) are added. Non-USD rows (EUR, GBP, etc.), short positions, positive commission rebates, special trade codes (`Ca`, `A`, `Ex`), corporate actions, non-equity trades (such as options or forex), and unmatched or negative-netting withholding tax rows are listed in the import notices for you to check or enter by hand.
+
+Flex Query XML/CSV files are not supported in this version.
 
 ### E\*TRADE files
 
