@@ -171,7 +171,7 @@ describe("SummaryV2", () => {
 
   it("draws the profit of each year with sales, oldest first", async () => {
     const period = (gain: string, unknown_count = 0) => ({
-      inr: { gain, sale_value: "1.00", cost: "1.00", sale_count: 1, unknown_count }, native: null,
+      inr: { gain, sale_value: "1.00", cost: "1.00", sale_count: 1, unknown_count, before_charges_count: 0 }, native: null,
     });
     const row = {
       native_currency: null, lifetime: period("900.00"),

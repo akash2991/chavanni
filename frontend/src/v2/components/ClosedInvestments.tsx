@@ -4,6 +4,7 @@ import { formatDayMonth } from "../../lib/istDate";
 import { useLoaded, type ScopedReport } from "../hooks/useLoaded";
 import { useRemembered } from "../hooks/useRemembered";
 import { ShortMoney } from "./money/ShortMoney";
+import { beforeCharges } from "./RealizedMoney";
 import { Choice, DetailTable, GroupTable, Incomplete, several, StockView, ViewCard, type Column } from "./stockMoney/StockView";
 
 type Answer = components["schemas"]["ClosedInvestmentsResponse"];
@@ -19,7 +20,7 @@ const COLUMNS: Column[] = [{ name: "Put in", className: WIDE }, { name: "Came ba
 const SHOW = [["all", "All"], ["profit", "Profit"], ["loss", "Loss"]] as const;
 const ABOUT = [
   "Everything you have fully sold, redeemed or let mature. Something you still hold a part of isn't here.",
-  "Came back is sales, withdrawals, dividends and interest, after charges and before income tax.",
+  "Came back is sales, withdrawals, dividends and interest, before income tax. Charges are taken off where your files give them.",
   "It isn't added to net worth again: that money is already in your bank balance or in what you bought with it.",
 ];
 
@@ -43,7 +44,7 @@ const Closed: React.FC<{ data: Answer; family: boolean; privacy: boolean }> = ({
       rows={rows.map((r) => ({
         key: `${r.instrument_id}-${r.pan_id}`,
         label: r.name,
-        note: [family && r.label, `${dayWithYear(r.opened_on)} to ${dayWithYear(r.closed_on)}`, r.xirr_pct && `${r.xirr_pct.replace("-", "−")}%${r.xirr_annualised ? " a year" : ""}`]
+        note: [family && r.label, `${dayWithYear(r.opened_on)} to ${dayWithYear(r.closed_on)}`, r.xirr_pct && `${r.xirr_pct.replace("-", "−")}%${r.xirr_annualised ? " a year" : ""}`, r.before_charges && "before charges"]
           .filter(Boolean)
           .join(" · "),
         cells: [amount(r.put_in), amount(r.came_back), <Profit key="profit" value={r.profit} pct={r.profit_pct} privacy={privacy} />],
@@ -82,6 +83,7 @@ const Closed: React.FC<{ data: Answer; family: boolean; privacy: boolean }> = ({
           return [{
             key: g.id,
             label: `${g.label} (${rows.length})`,
+            note: beforeCharges(rows.filter((r) => r.before_charges).length, rows.length, "investment"),
             cells: [amount(own.put_in), amount(own.came_back), <Profit key="profit" value={own.profit} pct={pctOf(own)} privacy={privacy} />],
             detail: () => detail(rows),
           }];

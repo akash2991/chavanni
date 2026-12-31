@@ -28,7 +28,7 @@ const NO_MONEY: Contributions = {
   us_deposits_errors: [],
 };
 const period = (gain: string, unknown_count = 0) => ({
-  inr: { gain, sale_value: "100.00", cost: "50.00", income: "0.00", sale_count: 1, income_count: 0, unknown_count },
+  inr: { gain, sale_value: "100.00", cost: "50.00", income: "0.00", sale_count: 1, income_count: 0, unknown_count, before_charges_count: 0 },
   native: null,
 });
 const row = {

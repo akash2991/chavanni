@@ -41,6 +41,8 @@ class ClosedInvestment:
     came_back: Decimal | None
     xirr: XirrResult | None
     reason: str | None
+    # A trade of it has no charges on record, so the profit is before them.
+    before_charges: bool = False
 
     @property
     def profit(self) -> Decimal | None:
@@ -105,4 +107,5 @@ def _closed(
         came_back=totals.came_back if totals else None,
         xirr=xirr_for_instrument(ledger, instrument_id, pan=owner) if totals and dated else None,
         reason=reason,
+        before_charges=totals is not None and totals.before_charges_count > 0,
     )

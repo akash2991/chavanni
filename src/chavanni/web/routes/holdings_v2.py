@@ -276,6 +276,9 @@ class ClosedInvestmentDto(BaseModel):
     xirr_pct: str | None
     xirr_annualised: bool
     reason: str | None = Field(description="Why the amounts aren't known.")
+    before_charges: bool = Field(
+        description="A trade of it has no charges on record, so the profit is before them."
+    )
 
 
 class ClosedTotalDto(BaseModel):
@@ -288,6 +291,7 @@ class ClosedTotalDto(BaseModel):
     profit: str
     count: int
     unknown_count: int
+    before_charges_count: int = Field(description="Of those with a known profit.")
 
 
 class ClosedInvestmentsResponse(BaseModel):
@@ -323,6 +327,7 @@ def get_closed_investments(
                 profit=f"{to_paisa(sum((c.profit or ZERO for c in known), ZERO)):.2f}",
                 count=len(own),
                 unknown_count=len(own) - len(known),
+                before_charges_count=sum(1 for c in known if c.before_charges),
             )
 
         return ClosedInvestmentsResponse(
@@ -348,6 +353,7 @@ def get_closed_investments(
                     xirr_pct=_s(c.xirr.rate_pct, 1) if c.xirr else None,
                     xirr_annualised=c.xirr is not None and c.xirr.annualised,
                     reason=c.reason,
+                    before_charges=c.before_charges,
                 )
                 for c in found
             ],

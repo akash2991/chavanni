@@ -6990,6 +6990,11 @@ export interface components {
              * @description Why the amounts aren't known.
              */
             reason: string | null;
+            /**
+             * Before Charges
+             * @description A trade of it has no charges on record, so the profit is before them.
+             */
+            before_charges: boolean;
         };
         /** ClosedInvestmentsResponse */
         ClosedInvestmentsResponse: {
@@ -7021,6 +7026,11 @@ export interface components {
             count: number;
             /** Unknown Count */
             unknown_count: number;
+            /**
+             * Before Charges Count
+             * @description Of those with a known profit.
+             */
+            before_charges_count: number;
         };
         /** ColumnMappingAmountBasisQuestionDto */
         ColumnMappingAmountBasisQuestionDto: {
@@ -14857,7 +14867,7 @@ export interface components {
             gain: string | null;
             /**
              * Sale Value
-             * @description What sales and withdrawals brought in, after charges.
+             * @description What sales and withdrawals brought in, after the charges on record.
              */
             sale_value: string | null;
             /**
@@ -14885,6 +14895,11 @@ export interface components {
              * @description Sales left out, wholly or in part, because their cost or price isn't known.
              */
             unknown_count: number;
+            /**
+             * Before Charges Count
+             * @description Of `sale_count`, the sales of shares and ETFs whose file gives no charges for them or for the purchase, as `/api/trading-fees` counts it. Their gain is before those charges.
+             */
+            before_charges_count: number;
         };
         /** RealizedGainRowDto */
         RealizedGainRowDto: {

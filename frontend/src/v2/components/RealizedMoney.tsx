@@ -5,6 +5,10 @@ import { ShortMoney } from "./money/ShortMoney";
 
 type Period = components["schemas"]["RealizedPeriodDto"];
 
+/** Said beside a figure when a file with trades has no charges, as Zerodha's: they aren't taken off. */
+export const beforeCharges = (count: number, of: number, one = "sale"): string | null =>
+  count === 0 ? null : count >= of ? "before charges" : `before charges for ${count} of ${of} ${one}s`;
+
 /** One realized figure, in dollars first when everything behind it was in dollars. */
 export const RealizedMoney: React.FC<{
   period: Period;

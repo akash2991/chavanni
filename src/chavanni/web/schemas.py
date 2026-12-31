@@ -5700,7 +5700,7 @@ class RealizedFiguresDto(BaseModel):
     """`sale_value` + `income` - `cost` is `gain`. All four are null when only unknown sales are left."""
 
     gain: str | None
-    sale_value: str | None = Field(description="What sales and withdrawals brought in, after charges.")
+    sale_value: str | None = Field(description="What sales and withdrawals brought in, after the charges on record.")
     cost: str | None = Field(
         description="What the sold units cost, purchase charges included, or the money paid in that a withdrawal took."
     )
@@ -5711,6 +5711,9 @@ class RealizedFiguresDto(BaseModel):
     income_count: int = Field(description="Dividend and interest payments counted.")
     unknown_count: int = Field(
         description="Sales left out, wholly or in part, because their cost or price isn't known."
+    )
+    before_charges_count: int = Field(
+        description="Of `sale_count`, the sales of shares and ETFs whose file gives no charges for them or for the purchase, as `/api/trading-fees` counts it. Their gain is before those charges."
     )
 
 

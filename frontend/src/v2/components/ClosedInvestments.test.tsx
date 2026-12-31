@@ -5,10 +5,10 @@ import { ClosedInvestments } from "./ClosedInvestments";
 const row = (name: string, group: string, profit: string | null) => ({
   instrument_id: name.length, name, group, pan_id: "p1", label: "Ravi", opened_on: "2024-04-01", closed_on: "2025-04-01",
   put_in: profit && "1000.00", came_back: profit && String(1000 + Number(profit)), profit, profit_pct: profit && "10.0",
-  xirr_pct: null, xirr_annualised: false, reason: profit ? null : "a sale has no known price",
+  xirr_pct: null, xirr_annualised: false, reason: profit ? null : "a sale has no known price", before_charges: false,
 });
 const sum = (id: string, label: string, count: number, profit: string, unknown_count = 0) => ({
-  id, label, put_in: "1000.00", came_back: "1100.00", profit, count, unknown_count,
+  id, label, put_in: "1000.00", came_back: "1100.00", profit, count, unknown_count, before_charges_count: 0,
 });
 const ANSWER = {
   groups: [sum("mutual_funds", "Mutual funds", 2, "-50.00"), sum("fixed_deposits", "Fixed deposits", 2, "100.00", 1)],
