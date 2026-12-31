@@ -385,7 +385,9 @@ def test_buy_sell_edit_rules_keep_quantity_times_price_equal_amount(demo) -> Non
             assert r.status_code == 400, (kind, qty, r.text)
             assert _rows(conn) == before
 
-    # A SELL quantity-only edit keeps amount and recomputes price.
+    # A SELL quantity-only edit keeps amount and recomputes price. Buy the units first: the demo's
+    # own TCS purchase moves with the year, and from 2027 it is after this sale.
+    _manual(client, quantity="10")
     se = _manual(client, event_type="SELL", quantity="10", price="100", amount="1000", fees="5")
     r = _patch(client, se, {"quantity": "5"})
     assert r.status_code == 200, r.text
