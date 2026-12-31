@@ -228,6 +228,7 @@ def sync_equity_metadata(
     client = http or (httpx.Client(timeout=20.0, follow_redirects=True, headers=BROWSER_HEADERS) if csv_overrides is None else None)
     try:
         for fname, cap_label in INDEX_CAP_SOURCES:
+            last_failure = "no usable rows"
             csv_text: str | None = None
             if csv_overrides is not None:
                 csv_text = csv_overrides.get(fname)
@@ -244,7 +245,7 @@ def sync_equity_metadata(
             rows = parse_nse_index_csv(csv_text or "")
             if not rows:
                 if cap_label:
-                    unread_cap_lists.append(fname)
+                    unread_cap_lists.append(f"{fname} ({last_failure})")
                 continue
             indices_fetched += 1
             for r in rows:
@@ -261,7 +262,7 @@ def sync_equity_metadata(
         # A stored market cap is kept by later syncs, so AMFI's must not stand in for one that NSE
         # gives but that couldn't be read this time.
         if client is not None and unread_cap_lists:
-            amfi_problem = f"NSE's {', '.join(unread_cap_lists)} could not be read ({last_failure})"
+            amfi_problem = f"NSE's {', '.join(unread_cap_lists)} could not be read"
         elif client is not None:
             try:
                 amfi_caps = _download_amfi_market_caps(client)
