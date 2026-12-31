@@ -48,6 +48,15 @@ function installBrowserOpenStubs(temp: TempEnvironment): string {
   for (const name of ["open", "xdg-open"]) {
     fs.writeFileSync(path.join(binDir, name), openStub, { mode: 0o755 });
   }
+  const wslviewStub = String.raw`#!/bin/sh
+if [ -f "$1" ]; then
+  python3 -c 'import pathlib, sys; print(pathlib.Path(sys.argv[1]).resolve().as_uri())' "$1" >> "$CHAVANNI_TEST_OPEN_LOG"
+else
+  printf '%s\n' "$1" >> "$CHAVANNI_TEST_OPEN_LOG"
+fi
+exit 0
+`;
+  fs.writeFileSync(path.join(binDir, "wslview"), wslviewStub, { mode: 0o755 });
   fs.writeFileSync(
     path.join(binDir, "gio"),
     [

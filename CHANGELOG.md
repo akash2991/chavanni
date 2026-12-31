@@ -20,6 +20,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **Summary, Quality and Look-through:** headline KPIs, movers, legends and coverage cards now use compact Indian formatting (`L` / `Cr`, whole rupees below ₹1 L) with exact rupee hover tooltips, and Look-through margin notes use the same compact format, while Net worth, 1D change, tables, detail panels and Tax remain exact, by [Ishpreet S](https://github.com/raro123) (#521).
 
 ### Fixed
+- **WSL:** When no Linux browser is available, local sign-in opens in the Windows browser.
 - **Figures in tables** now line up: units, gains and returns in Holdings, NPS and the asset allocation summary, and the total row in the Glaze and Quartz themes. By [Vijay Singh](https://github.com/vijayksingh) (#516).
 - **Empty section on Overview:** selecting an empty Stocks, ETFs, NPS, Fixed/Gold or Mutual Funds view (or an empty person when your ledger already has accounts) now shows guidance for that view instead of the new-user CAMS mutual fund setup panel. Reported by [Prateek Sharma](https://github.com/pratts) (#508).
 - **US shares with a split recorded a few days off:** TWR now leaves out just that share and names it, instead of showing `—` for the whole portfolio when money moved between the two dates (#463).

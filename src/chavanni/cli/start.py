@@ -20,6 +20,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import webbrowser
 from collections.abc import Callable, Iterator
 from dataclasses import replace
@@ -563,6 +564,77 @@ def _open_in_default_web_browser(target_uri: str) -> bool:
     return False
 
 
+def _is_wsl() -> bool:
+    """Return True when this Linux process is running inside WSL."""
+    if sys.platform != "linux":
+        return False
+    if os.environ.get("WSL_INTEROP"):
+        return True
+    try:
+        release = Path("/proc/sys/kernel/osrelease").read_text(
+            encoding="utf-8", errors="replace"
+        )
+    except OSError:
+        return False
+    return "microsoft" in release.casefold()
+
+
+def _wsl_file_path(path_or_url: Path | str) -> Path | None:
+    """Return a local path for a handoff Path or file URI, if one was passed."""
+    if isinstance(path_or_url, Path):
+        return path_or_url.resolve()
+    try:
+        parsed = urllib.parse.urlsplit(path_or_url)
+    except ValueError:
+        return None
+    if parsed.scheme != "file" or parsed.netloc not in {"", "localhost"}:
+        return None
+    return Path(urllib.parse.unquote(parsed.path)).resolve()
+
+
+def _open_in_wsl_windows_browser(path_or_url: Path | str) -> bool:
+    """Open a local handoff or URL with the Windows browser from WSL."""
+    if not _is_wsl():
+        return False
+
+    local_path = _wsl_file_path(path_or_url)
+    target = str(local_path) if local_path is not None else str(path_or_url)
+    if shutil.which("wslview"):
+        try:
+            if _launch_browser_cmd(["wslview", target]):
+                return True
+        except OSError as exc:
+            log.debug("Could not launch wslview: %s", exc)
+
+    if not shutil.which("explorer.exe"):
+        return False
+    if local_path is not None:
+        if not shutil.which("wslpath"):
+            return False
+        try:
+            converted = subprocess.run(
+                ["wslpath", "-w", str(local_path)],
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=2.0,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            log.debug("Could not convert a WSL handoff path for Windows: %s", exc)
+            return False
+        if converted.returncode != 0:
+            return False
+        target = converted.stdout.strip()
+        if not target:
+            return False
+    try:
+        return _launch_browser_cmd(["explorer.exe", target])
+    except OSError as exc:
+        log.debug("Could not launch the Windows browser: %s", exc)
+        return False
+
+
 def open_in_browser(path_or_url: Path | str) -> bool:
     """Open a local handoff HTML file or URL in the user's default desktop browser.
 
@@ -579,6 +651,8 @@ def open_in_browser(path_or_url: Path | str) -> bool:
         if sys.platform == "win32":
             return bool(webbrowser.open(target_uri))
         if target_uri.startswith("file:") and _open_in_default_web_browser(target_uri):
+            return True
+        if _open_in_wsl_windows_browser(path_or_url):
             return True
         if shutil.which("xdg-open"):
             return _launch_browser_cmd(["xdg-open", target_uri])

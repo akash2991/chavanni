@@ -61,6 +61,7 @@ XDG_MIME_HTTP = ("xdg-mime", "query", "default", "x-scheme-handler/http")
 def desktop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FakeDesktop:
     fake = FakeDesktop(tmp_path / "share")
     monkeypatch.setattr(start_cli.sys, "platform", "linux")
+    monkeypatch.setattr(start_cli, "_is_wsl", lambda: False)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "home-share"))
     monkeypatch.setenv("XDG_DATA_DIRS", str(fake.share))
     monkeypatch.setattr(start_cli, "_EXTRA_APPLICATION_ROOTS", ())
@@ -298,3 +299,58 @@ def test_tries_gtk_launch_when_gio_launch_fails(
         ["gio", "launch", str(chrome), FILE_URI],
         ["gtk-launch", "google-chrome.desktop", FILE_URI],
     ]
+
+
+def test_wsl_uses_wslview_for_a_web_address(
+    desktop: FakeDesktop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(start_cli, "_is_wsl", lambda: True)
+
+    assert start_cli.open_in_browser(HTTP_URI) is True
+
+    assert desktop.launched == [["wslview", HTTP_URI]]
+
+
+def test_wsl_uses_wslview_for_a_handoff_file(
+    desktop: FakeDesktop, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(start_cli, "_is_wsl", lambda: True)
+    handoff = tmp_path / "Chavanni-sign-in-example.html"
+    handoff.write_text("<!doctype html>")
+
+    assert start_cli.open_in_browser(handoff) is True
+
+    assert desktop.launched == [["wslview", str(handoff.resolve())]]
+
+
+def test_wsl_uses_wslpath_and_explorer_when_wslview_is_missing(
+    desktop: FakeDesktop, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(start_cli, "_is_wsl", lambda: True)
+    desktop.missing.add("wslview")
+    handoff = tmp_path / "Chavanni-sign-in-example.html"
+    handoff.write_text("<!doctype html>")
+    windows_path = r"\\wsl.localhost\Ubuntu-26.04\home\sample\Chavanni-sign-in-example.html"
+    desktop.answers[("wslpath", "-w", str(handoff.resolve()))] = f"{windows_path}\n"
+
+    assert start_cli.open_in_browser(handoff) is True
+
+    assert desktop.launched == [["explorer.exe", windows_path]]
+
+
+def test_wsl_falls_back_to_xdg_open_when_windows_tools_are_missing(
+    desktop: FakeDesktop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(start_cli, "_is_wsl", lambda: True)
+    desktop.missing.update({"wslview", "explorer.exe", "wslpath"})
+
+    assert start_cli.open_in_browser(FILE_URI) is True
+
+    assert desktop.launched == [["xdg-open", FILE_URI]]
+
+
+def test_is_wsl_detects_the_interop_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(start_cli.sys, "platform", "linux")
+    monkeypatch.setenv("WSL_INTEROP", "/run/WSL/interop")
+
+    assert start_cli._is_wsl() is True
