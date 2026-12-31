@@ -23,6 +23,7 @@ from chavanni.core.loans.entries import Entry
 from chavanni.core.loans.find import possible_payments
 from chavanni.core.loans.from_bank import BankLoan, loans_in_bank
 from chavanni.core.loans.owed import (
+    CLOSED,
     UNKNOWN,
     Loan,
     LoanPart,
@@ -89,12 +90,15 @@ def _bank_loan_dto(one: BankLoan) -> BankLoanDto:
 def _loan_dto(part: LoanPart, ledger: Ledger, labels: dict[str, str]) -> LoanDto:
     loan, t = part.loan, part.loan.terms
     owed, paid = loan.owed(ledger.as_of), loan.paid(ledger.as_of)
-    ends = t.closed_on or (add_months(t.start, t.term_months) if t.term_months else None)
+    by_term = add_months(t.start, t.term_months) if t.start and t.term_months and not t.closed else None
+    ends = t.closed_on or by_term
+    in_all = loan.paid_in_all if owed and owed.how == CLOSED else None
     # In the family's view what one member lent another counts for nobody, but is listed whole.
     here = (part.owes + part.lent) or 1
     return LoanDto(
-        id=loan.id, name=loan_name(part), lender=masked(t.lender), lender_id=t.lender_id, kind=t.kind,
-        amount=_s(t.amount), start_date=t.start.isoformat(),
+        id=loan.id, name=loan_name(part), purpose=masked(t.purpose) or None, lender=masked(t.lender) or None,
+        lender_id=t.lender_id, kind=t.kind,
+        amount=_s(t.amount), start_date=t.start.isoformat() if t.start else None,
         borrowers=[
             LoanBorrowerDto(pan_id=owner, label=labels.get(owner, "—"), share=f"{share.normalize():f}")
             for owner, share in t.borrowers
@@ -102,17 +106,22 @@ def _loan_dto(part: LoanPart, ledger: Ledger, labels: dict[str, str]) -> LoanDto
         rate=None if t.rate is None else f"{t.rate:f}", term_months=t.term_months, emi=_s(t.emi),
         ends_on=ends.isoformat() if ends else None,
         property_id=t.property_id, note=masked(t.note),
-        closed_on=t.closed_on.isoformat() if t.closed_on else None,
+        closed=t.closed, closed_on=t.closed_on.isoformat() if t.closed_on else None,
         balances=[
             LoanBalanceDto(as_of=day.isoformat(), balance=_s(amount) or "0.00")
             for day, amount in reversed(loan.balances)
         ],
         owed=_s(owed and owed.amount), owed_here=_s(owed and owed.amount * here),
         lent_here=bool(part.lent), in_family=t.lender_id is not None,
-        owed_as_of=owed.as_of.isoformat() if owed else None, how=owed.how if owed else UNKNOWN,
+        owed_as_of=owed.as_of.isoformat() if owed and owed.as_of else None, how=owed.how if owed else UNKNOWN,
         estimated=owed is not None and owed.estimated, explanation=explain(loan, owed),
         paid_pct=_paid_pct(paid, owed.amount) if owed else None, paid=_s(paid) or "0.00",
         paid_count=len(loan.payments),
+        start_about=t.start_about or None, store=masked(t.store) or None, price=_s(t.price),
+        down_payment=_s(t.down_payment), down_payment_certain=t.down_payment_certain, all_payments=t.all_payments,
+        paid_in_all=_s(in_all and in_all.amount), paid_in_all_from=in_all and in_all.how,
+        paid_in_all_complete=in_all is not None and in_all.complete,
+        interest_paid=_s(loan.interest_paid) if in_all else None,
         received=_s(sum((p.amount for p in loan.received), ZERO)) if loan.received else None,
         received_count=len(loan.received),
         last_paid_on=loan.payments[-1].day.isoformat() if loan.payments else None,
@@ -220,7 +229,9 @@ def _terms(body: LoanRequest) -> LoanTerms:
         lender=body.lender, lender_id=body.lender_id, kind=body.kind, amount=body.amount,
         start=body.start_date, borrowers=tuple((b.pan_id, b.share) for b in body.borrowers),
         rate=body.rate, term_months=body.term_months, emi=body.emi, property_id=body.property_id,
-        note=body.note, closed_on=body.closed_on,
+        note=body.note, closed_on=body.closed_on, closed=body.closed, purpose=body.purpose,
+        start_about=body.start_about, store=body.store, price=body.price, down_payment=body.down_payment,
+        down_payment_certain=body.down_payment_certain, all_payments=body.all_payments,
     )
 
 
@@ -237,13 +248,14 @@ def change_loan(
 ) -> LoanSavedResponse:
     """Replace everything said about a loan. Its balances and payments stay."""
     require_full_session(request, conn, get_config(request))
-    saved = conn.execute("SELECT lender, note FROM loans WHERE id = ?", (loan_id,)).fetchone() if (
+    saved = conn.execute("SELECT * FROM loans WHERE id = ?", (loan_id,)).fetchone() if (
         loan_schema_version(conn)
     ) else None
     terms = _terms(body)
     if saved:
         # The page got them with long numbers masked, which mustn't replace the numbers.
-        kept = {n: saved[n] for n in ("lender", "note") if getattr(terms, n) == masked(saved[n])}
+        kept = {n: saved[n] for n in ("lender", "note", "purpose", "store")
+                if n in saved.keys() and getattr(terms, n) == masked(saved[n])}
         terms = replace(terms, **kept)
     with _explained():
         return LoanSavedResponse(id=store.save_loan(conn, terms, loan_id))

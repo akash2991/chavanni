@@ -116,6 +116,34 @@ Over HTTPS the cookie is `__Host-chavanni_session`. The session skips the review
       "balances": [{ "as_of": "2026-09-30", "balance": "4950000" }]
     },
     {
+      "lender": "Sample Finance",
+      "kind": "personal",
+      "closed": true,
+      "closed_on": "2026-03-10",
+      "amount": "45000",
+      "emi": "7000",
+      "borrowers": [{ "person": "Asha", "share": "100" }],
+      "payments": [
+        { "date": "2025-12-05", "amount": "7000" },
+        { "date": "2026-02-05", "amount": "21000" },
+        { "date": "2026-03-10", "amount": "23500" }
+      ],
+      "all_payments": true
+    },
+    {
+      "for": "TV",
+      "store": "Sample Mart",
+      "kind": "other",
+      "closed": true,
+      "start_about": "2025-04",
+      "price": "50000",
+      "down_payment": "8000",
+      "down_payment_certain": false,
+      "emi": "3500",
+      "term_months": 12,
+      "borrowers": [{ "person": "Asha", "share": "100" }]
+    },
+    {
       "lender": "Ravi",
       "family_lender": "Ravi",
       "kind": "family",
@@ -149,12 +177,16 @@ A file can have any of the three lists. People are named by their label or id fr
 
 **Loans**
 
-- Only `lender`, `kind` (`home`, `car`, `family` or `other`), `start_date` and `borrowers` are needed. Without an `amount` or a balance, what is owed shows as not known and net worth doesn't count the loan. Shares add up to 100, and amounts go in quotes.
+- Only `lender`, `kind` (`home`, `car`, `personal`, `family` or `other`), `start_date` and `borrowers` are needed. Without an `amount` or a balance, what is owed shows as not known and net worth doesn't count the loan. Shares add up to 100, and amounts go in quotes.
 - `rate` is percent a year. Use `"0"` for a loan without interest, and leave it out if you don't know it. `term_months`, `emi`, `note` and `closed_on` are optional too.
+- `closed: true` says that a loan is finished. It can then be without `start_date` and `closed_on`, and without its start date or closing day it counts as owed on no day, in net worth or its history. **Loans** lists it under **Closed**.
+- `start_about` is a month or a day that is only approximate, for a finished loan without a `start_date`. It is shown as "about Apr 2025" and nothing is worked out from it.
+- `for` is what the money was for, shown as the loan's title. With it, `lender` can be left out. `store`, `price` and `down_payment` are optional; `down_payment_certain: false` marks a down payment you aren't certain of.
+- What was paid on a finished loan is the sum of its linked `payments`, or `emi` × `term_months` when none is linked. `all_payments: true` says that the linked ones are all there were. The interest paid is shown when the `amount` and every payment are known: with `all_payments`, or when the payments come to `emi` × `term_months`.
 - `property` is the name of a property in this file, or one you already added in Chavanni. Name a `family_lender` when a member of the family lent the money: the loan then cancels out in the family's net worth.
 - `received` lists the bank payments that the borrowed money came in by, one or more. They then leave **Seen in the bank**. They change nothing that is owed: that starts from `amount`.
 - `payees` link every payment a borrower makes to that payee: the payee as **Bank** names it, or `EMI` and the loan's number when the bank prints only that. `payments` link single ones. For both lists, add `bank`, `last4` or `balance` when more than one has that date and amount. `not_payments` leaves payments out.
-- A loan is known by its lender, kind and start date. Loading it again replaces its other fields, and adds balances, payees and payments to those saved. One saved without an `amount` is replaced even if the new `start_date` differs, so its statement never adds a second.
+- A loan is known by its lender, kind, start date and `for`. When a start date isn't known, the other three decide, so call the second TV from one lender "Second TV". Loading it again replaces its other fields, and adds balances, payees and payments to those saved. One saved without an `amount` is replaced even if the new `start_date` differs, so its statement never adds a second.
 
 **Loans to friends**
 

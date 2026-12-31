@@ -12646,22 +12646,33 @@ export interface components {
             id: number;
             /** Name */
             name: string;
-            /** Lender */
-            lender: string;
+            /**
+             * Purpose
+             * @description What the money was for. Null when nobody said.
+             */
+            purpose: string | null;
+            /**
+             * Lender
+             * @description Null isn't known.
+             */
+            lender: string | null;
             /** Lender Id */
             lender_id: string | null;
             /**
              * Kind
              * @enum {string}
              */
-            kind: "home" | "car" | "family" | "other";
+            kind: "home" | "car" | "personal" | "family" | "other";
             /**
              * Amount
              * @description Null when it isn't known yet.
              */
             amount: string | null;
-            /** Start Date */
-            start_date: string;
+            /**
+             * Start Date
+             * @description Null isn't known, for a finished loan.
+             */
+            start_date: string | null;
             /** Borrowers */
             borrowers: components["schemas"]["LoanBorrowerDto"][];
             /** Rate */
@@ -12679,7 +12690,12 @@ export interface components {
             property_id: number | null;
             /** Note */
             note: string;
-            /** Closed On */
+            /** Closed */
+            closed: boolean;
+            /**
+             * Closed On
+             * @description Null while it is open, and for a finished loan when it isn't known.
+             */
             closed_on: string | null;
             /** Balances */
             balances: components["schemas"]["LoanBalanceDto"][];
@@ -12729,6 +12745,44 @@ export interface components {
             paid: string;
             /** Paid Count */
             paid_count: number;
+            /**
+             * Start About
+             * @description An approximate month or day, when `start_date` is null.
+             */
+            start_about: string | null;
+            /** Store */
+            store: string | null;
+            /** Price */
+            price: string | null;
+            /** Down Payment */
+            down_payment: string | null;
+            /** Down Payment Certain */
+            down_payment_certain: boolean;
+            /**
+             * All Payments
+             * @description The person said that the linked payments are all there were.
+             */
+            all_payments: boolean;
+            /**
+             * Paid In All
+             * @description For a finished loan. Null isn't known.
+             */
+            paid_in_all: string | null;
+            /**
+             * Paid In All Complete
+             * @description False when some payments can be missing from `paid_in_all`.
+             */
+            paid_in_all_complete: boolean;
+            /**
+             * Interest Paid
+             * @description `paid_in_all` less `amount`. Null unless both are fully known.
+             */
+            interest_paid: string | null;
+            /**
+             * Paid In All From
+             * @description bank: the linked payments. emi: the EMI for every month of the term.
+             */
+            paid_in_all_from: ("bank" | "emi") | null;
             /**
              * Received
              * @description Linked bank payments the borrowed money came in by. Null without one.
@@ -12843,7 +12897,17 @@ export interface components {
         };
         /** LoanRequest */
         LoanRequest: {
-            /** Lender */
+            /**
+             * Purpose
+             * @description What it was for, such as "TV".
+             * @default
+             */
+            purpose: string;
+            /**
+             * Lender
+             * @description Empty isn't known.
+             * @default
+             */
             lender: string;
             /**
              * Lender Id
@@ -12854,7 +12918,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "home" | "car" | "family" | "other";
+            kind: "home" | "car" | "personal" | "family" | "other";
             /**
              * Amount
              * @description Null isn't known yet.
@@ -12862,9 +12926,9 @@ export interface components {
             amount?: number | string | null;
             /**
              * Start Date
-             * Format: date
+             * @description Only a finished loan can be without one.
              */
-            start_date: string;
+            start_date?: string | null;
             /**
              * Borrowers
              * @description Their shares add up to 100.
@@ -12889,6 +12953,39 @@ export interface components {
              * @default
              */
             note: string;
+            /**
+             * Closed
+             * @description Finished, even when the day isn't known.
+             * @default false
+             */
+            closed: boolean;
+            /**
+             * Start About
+             * @description A month such as 2025-04, or a day, when `start_date` is only known roughly.
+             * @default
+             */
+            start_about: string;
+            /**
+             * Store
+             * @description Where it was bought.
+             * @default
+             */
+            store: string;
+            /** Price */
+            price?: number | string | null;
+            /** Down Payment */
+            down_payment?: number | string | null;
+            /**
+             * Down Payment Certain
+             * @default true
+             */
+            down_payment_certain: boolean;
+            /**
+             * All Payments
+             * @description The linked bank payments are all that was ever paid.
+             * @default false
+             */
+            all_payments: boolean;
             /** Closed On */
             closed_on?: string | null;
         };

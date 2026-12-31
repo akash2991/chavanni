@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
@@ -10,7 +11,16 @@ import pytest
 
 from chavanni.core.clock import today_ist
 from chavanni.core.db.connect import write_tx
-from chavanni.core.loans.owed import Loan, LoanPayment, LoanTerms, explain, load_loans, loan_payee
+from chavanni.core.loans import schema
+from chavanni.core.loans.owed import (
+    Loan,
+    LoanPayment,
+    LoanTerms,
+    PaidInAll,
+    explain,
+    load_loans,
+    loan_payee,
+)
 from chavanni.core.loans.schema import ensure_loan_schema
 from chavanni.core.loans.store import (
     LoanError,
@@ -162,19 +172,119 @@ def test_borrowers_shares_and_balances_are_checked(world: World) -> None:
     assert load_loans(world.conn, today_ist())[0].balances == ()
 
 
-def test_loans_saved_before_an_amount_could_be_unknown_are_kept(world: World) -> None:
-    ensure_loan_schema(world.conn)
+@pytest.mark.parametrize("version", [2, 3])
+def test_loans_saved_by_an_older_version_are_kept(
+    world: World, monkeypatch: pytest.MonkeyPatch, version: int
+) -> None:
+    with monkeypatch.context() as old:
+        old.setattr(schema, "_STEPS", schema._STEPS[:version])
+        old.setattr(schema, "LOAN_SCHEMA_VERSION", version)
+        ensure_loan_schema(world.conn)
+    owner = world.ids["Asha"]
     with write_tx(world.conn):
-        world.conn.execute("ALTER TABLE loans DROP COLUMN amount")
-        world.conn.execute("ALTER TABLE loans ADD COLUMN amount TEXT NOT NULL DEFAULT ''")
-        world.conn.execute("UPDATE loan_meta SET version = 2")
-        world.conn.execute(
-            "INSERT INTO loans (lender, kind, amount, start_date, note) VALUES ('Sample Bank', 'home', '100000.00', '2025-04-01', '')"
-        )
-        world.conn.execute("INSERT INTO loan_borrowers VALUES (1, ?, '100')", (world.ids["Asha"],))
-    assert load_loans(world.conn, today_ist())[0].terms.amount == D(100000)
+        for closed_on in None, "2025-09-01":
+            loan_id = world.conn.execute(
+                "INSERT INTO loans (lender, kind, amount, start_date, note, closed_on) "
+                "VALUES ('Sample Bank', 'home', '100000.00', ?, 'Kept', ?)",
+                ("2025-05-01" if closed_on else "2025-04-01", closed_on),
+            ).lastrowid
+            world.conn.execute("INSERT INTO loan_borrowers VALUES (?, ?, '100')", (loan_id, owner))
+            world.conn.execute("INSERT INTO loan_balances VALUES (?, '2025-06-01', '90000.00')", (loan_id,))
+            world.conn.execute("INSERT INTO loan_payees VALUES (?, ?)", (f"PAYEE {loan_id}", loan_id))
+            world.conn.execute("INSERT INTO loan_payments VALUES (?, ?, 1)", (loan_id, loan_id))
+    # Looking at them doesn't upgrade the tables, and shows the same as afterwards.
+    before = load_loans(world.conn, today_ist())
+    links = [world.conn.execute(f"SELECT * FROM {t}").fetchall() for t in schema.LOAN_TABLES[1:]]
+    assert schema.loan_schema_version(world.conn) == version
     ensure_loan_schema(world.conn)
-    [kept] = load_loans(world.conn, today_ist())
-    assert (kept.terms.amount, kept.terms.borrowers) == (D(100000), ((world.ids["Asha"], D(100)),))
-    save_loan(world.conn, replace(kept.terms, amount=None), kept.id)
-    assert load_loans(world.conn, today_ist())[0].owed(today_ist()) is None
+    assert load_loans(world.conn, today_ist()) == before
+    assert [world.conn.execute(f"SELECT * FROM {t}").fetchall() for t in schema.LOAN_TABLES[1:]] == links
+    assert [(one.terms.amount, one.terms.closed, one.owed(today_ist()).amount) for one in before] == [
+        (D(100000), False, D(90000)), (D(100000), True, D(0)),
+    ]
+    assert not world.conn.execute("PRAGMA foreign_key_check").fetchall()
+    with pytest.raises(sqlite3.IntegrityError):
+        world.conn.execute("INSERT INTO loan_borrowers VALUES (99, 'x', '100')")
+    save_loan(world.conn, replace(before[0].terms, amount=None), before[0].id)
+
+
+FINISHED = replace(TERMS, lender="", kind="other", amount=None, start=None, closed=True, purpose="TV")
+
+
+@pytest.mark.parametrize(
+    "terms",
+    [
+        FINISHED, replace(FINISHED, start=START), replace(FINISHED, closed_on=date(2025, 9, 1)),
+        replace(FINISHED, amount=D(60000), rate=D(0)),
+    ],
+)
+def test_a_finished_loan_without_its_days_is_owed_on_none(terms: LoanTerms) -> None:
+    known = Loan(1, terms, balances=((date(2025, 6, 1), D(500)),))
+    for day in date(2020, 1, 1), START, date(2025, 6, 2), today_ist():
+        owed = known.owed(day)
+        assert (owed.amount, owed.how, owed.as_of, explain(known, owed)) == (D(0), "closed", terms.closed_on, None)
+
+
+def test_what_was_paid_on_a_finished_loan() -> None:
+    known = Loan(1, replace(FINISHED, emi=D("2500.50"), term_months=6))
+    assert known.paid_in_all == PaidInAll(D("15003.00"), "emi", True)
+    assert replace(known, payments=EMIS).paid_in_all == PaidInAll(D(4000), "bank", False)
+    assert Loan(1, replace(FINISHED, emi=D(2500))).paid_in_all is None
+    # Closed long before its term, so an EMI for every month would be too much.
+    early = replace(known.terms, start=START, closed_on=date(2025, 6, 1))
+    assert Loan(1, early).paid_in_all is None
+    assert Loan(1, replace(early, closed_on=date(2025, 9, 1))).paid_in_all == known.paid_in_all
+
+
+def test_interest_is_only_said_when_every_payment_is_known() -> None:
+    terms = replace(FINISHED, amount=D(3500), emi=D(2000))
+    some = Loan(1, terms, payments=EMIS)
+    assert some.interest_paid is None
+    assert replace(some, terms=replace(terms, all_payments=True)).interest_paid == D(500)
+    # One payment can cover several EMIs, so the amounts decide and not how many there were.
+    assert replace(some, terms=replace(terms, term_months=2)).interest_paid == D(500)
+    at_once = (LoanPayment(1, date(2025, 5, 1), D(4000)),)
+    assert Loan(1, replace(terms, term_months=2), payments=at_once).interest_paid == D(500)
+    assert Loan(1, replace(terms, term_months=2)).interest_paid == D(500)
+    for unknown in (
+        replace(terms, term_months=3), replace(terms, all_payments=True, amount=None),
+        replace(terms, all_payments=True, amount=D(9000)),
+    ):
+        assert Loan(1, unknown, payments=EMIS).interest_paid is None
+
+
+@pytest.mark.parametrize(
+    ("about", "start", "why"),
+    [
+        ("2025-4", None, "a month such as"), ("2025-13", None, "real date"), ("2999-01", None, "future"),
+        ("2025-04", START, "not both"),
+    ],
+)
+def test_an_approximate_start(world: World, about: str, start: date | None, why: str) -> None:
+    with pytest.raises(LoanError, match=why):
+        add(world, start=start, closed=True, start_about=about)
+
+
+def test_a_loan_without_a_start_date_is_finished_and_says_what_it_was_for(world: World) -> None:
+    with pytest.raises(LoanError, match="Only a finished loan"):
+        add(world, start=None, purpose="TV")
+    with pytest.raises(LoanError, match="who lent the money"):
+        add(world, lender="")
+    tv = add(world, start=None, closed=True, purpose="TV", emi=D(2000), term_months=6)
+    for same in "TV", "tv":
+        for start in None, START:
+            with pytest.raises(LoanError, match="already here"):
+                add(world, start=start, closed=True, purpose=same)
+    # Another thing on the same day from the same lender is another loan.
+    for purpose in "Laptop", "Fridge":
+        add(world, purpose=purpose)
+    with pytest.raises(LoanError, match="already here"):
+        add(world)
+    with pytest.raises(LoanError, match="start date first"):
+        set_balance(world.conn, tv, START, D(5))
+    # Its payments count whatever their day.
+    world.bank([("2025-05-01", "EMI 000000123 CHQ S1", "", "2000", "")])
+    set_payee(world.conn, tv, "EMI 000000123", True)
+    loans = {one.terms.purpose: one for one in load_loans(world.conn, today_ist())}
+    assert list(loans) == ["Laptop", "Fridge", "TV"]
+    assert loans["TV"].paid_in_all == PaidInAll(D(2000), "bank", False)

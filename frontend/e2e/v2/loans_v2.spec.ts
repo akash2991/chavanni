@@ -48,10 +48,12 @@ test("the page and its forms fit a phone and a desktop, and pass the accessibili
       await expect(page.locator("main")).toContainText(/In cash, you said so₹4,000/);
       await expect(page.getByRole("group", { name: "Sample Flat" })).toHaveCount(0);
       await expect(page.getByRole("group", { name: "Family loan, Kiran Rao" })).toBeHidden();
-      await page.getByText("Closed (1)").press("Enter");
+      await page.getByText("Closed (4)").press("Enter");
+      await expect(page.getByRole("group", { name: "TV: Loan, lender not known" })).toContainText("about Apr 2025 to —");
+      await expect(page.getByRole("group", { name: "Personal loan, Sample Finance" })).toContainText("₹4,000 of it interest");
       await expect(page.getByRole("group", { name: "Family loan, Kiran Rao" })).toBeVisible();
       await check("Loans");
-      for (const open of ["Edit: Home loan, Example Bank", "Balance: Home loan, Example Bank", "Payments: Home loan, Example Bank", "Payments: KIRAN RAO", "Cash: KIRAN RAO"]) {
+      for (const open of ["Edit: Home loan, Example Bank", "Balance: Home loan, Example Bank", "Payments: Home loan, Example Bank", "Payments: KIRAN RAO", "Cash: KIRAN RAO", "Edit: TV: Loan, lender not known"]) {
         await page.getByRole("button", { name: open }).click();
         await expect(page.getByRole("dialog")).toBeVisible();
         await expect(page.getByText("Loading…")).toHaveCount(0);

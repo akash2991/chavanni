@@ -243,7 +243,7 @@ def _loan(ledger: Ledger, loan: Loan, day: date) -> Iterator[Rated]:
     owed = loan.owed(day)
     if owed is not None and owed.how == CLOSED:
         return
-    paper = Step(DOCUMENT, f"The loan statement or agreement from {loan.terms.lender}")
+    paper = Step(DOCUMENT, f"The loan statement or agreement from {loan.terms.lender or 'the lender'}")
     if owed is None:
         amount = Part(AMOUNT, Level.UNKNOWN, "How much is owed isn't known, so net worth leaves it out.", (), paper)
     else:

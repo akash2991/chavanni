@@ -44,7 +44,7 @@ def possible_payments(
         t
         for t in reversed(book.txns)
         # Borrowed money can come in before the day the loan is said to begin.
-        if (t.credit or t.posted >= terms.start) and t.id not in taken and t.category != REVERSED and fits(t)
+        if (t.credit or terms.start is None or t.posted >= terms.start) and t.id not in taken and t.category != REVERSED and fits(t)
     ]
 
 
