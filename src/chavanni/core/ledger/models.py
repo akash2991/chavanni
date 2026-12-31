@@ -334,7 +334,7 @@ def classify_asset_label(
     `guessed` is true when the tax class is a guess: a guess says only what is safe for tax, not what
     the fund holds, so it is never used to call a fund debt.
     """
-    if kind == FIXED_DEPOSIT_KIND:
+    if kind == FIXED_DEPOSIT_KIND and asset_type is None:
         return "Fixed Deposits"
     if kind in ("epf", "ppf"):
         return kind.upper()

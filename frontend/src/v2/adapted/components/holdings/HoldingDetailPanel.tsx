@@ -378,10 +378,11 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
             ownerByAccount={ownerByAccount}
           />
 
-          {detail.holding.kind === "custom" && (
+          {["custom", "fixed_deposit"].includes(detail.holding.kind) && (
             <AssetTypePanel
               key={detail.holding.instrument_id}
               instrumentId={detail.holding.instrument_id}
+              deposit={detail.holding.kind === "fixed_deposit"}
               onEnterValue={() => onEnterValue(detail.holding, onlyAccount(detail))}
               onChanged={onTaxClassChanged}
             />

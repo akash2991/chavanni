@@ -9,13 +9,14 @@ import { LoadError } from "./LoadError";
 type Saved = components["schemas"]["AssetTypeDto"];
 const PLAIN = "custom";
 
-/** What a custom asset is, such as a PMS, and who runs it. It moves the holding to that asset filter. */
+/** What a custom asset is, such as a PMS, and who runs it, or that a deposit is really a property. It moves the holding to that asset filter. */
 export const AssetTypePanel: React.FC<{
   instrumentId: number;
+  deposit?: boolean;
   onEnterValue: () => void;
   /** Reloads every figure. */
   onChanged: () => Promise<void>;
-}> = ({ instrumentId, onEnterValue, onChanged }) => {
+}> = ({ instrumentId, deposit = false, onEnterValue, onChanged }) => {
   const url = `/api/instruments/${instrumentId}/asset-type`;
   const [version, setVersion] = useState(0);
   const { data, failed, retry } = useLoaded<Saved>(url, version);
@@ -69,8 +70,8 @@ export const AssetTypePanel: React.FC<{
             disabled={busy}
             onValueChange={(type) => setDraft({ ...shown, type })}
             options={[
-              { value: PLAIN, label: "Other custom asset" },
-              ...ASSET_TYPES.map((t) => ({ value: t.id, label: t.label })),
+              { value: PLAIN, label: deposit ? "Fixed deposit" : "Other custom asset" },
+              ...ASSET_TYPES.filter((t) => !deposit || t.id === "property").map((t) => ({ value: t.id, label: t.label })),
             ]}
           />
         </Field>
@@ -92,9 +93,11 @@ export const AssetTypePanel: React.FC<{
             Save asset type
           </Button>
         )}
-        <Button size="sm" onClick={onEnterValue}>
-          Enter a new value
-        </Button>
+        {!deposit && (
+          <Button size="sm" onClick={onEnterValue}>
+            Enter a new value
+          </Button>
+        )}
       </div>
     </Card>
   );

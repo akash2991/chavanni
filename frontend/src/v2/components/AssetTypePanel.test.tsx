@@ -26,3 +26,15 @@ it("shows a PMS and its manager, and saves another type", async () => {
   await waitFor(() => expect(onChanged).toHaveBeenCalled());
   expect(sent).toEqual([{ asset_type: "pms", manager: "Another Sample" }]);
 });
+
+it("lets a deposit be only a deposit or a property", async () => {
+  const sent: unknown[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method === "PATCH") sent.push(JSON.parse(String(init.body)));
+    return new Response(JSON.stringify({ asset_type: null, manager: null }));
+  }));
+  render(<AssetTypePanel instrumentId={7} deposit onChanged={async () => {}} onEnterValue={() => {}} />);
+  fireEvent.click(await screen.findByRole("combobox", { name: "Asset type" }));
+  expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual(["Fixed deposit", "Property"]);
+  expect(screen.queryByRole("button", { name: "Enter a new value" })).toBeNull();
+});

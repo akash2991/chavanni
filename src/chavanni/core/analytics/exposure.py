@@ -97,7 +97,7 @@ def investment_type(ledger: Ledger, instrument_id: int) -> str:
             return label
     if kind in _RETIREMENT_KINDS:
         return _RETIREMENT_KINDS[kind]
-    if kind == FIXED_DEPOSIT_KIND:
+    if kind == FIXED_DEPOSIT_KIND and inst.asset_type is None:
         return DEPOSITS
     # The wallets Chavanni works out, and dollar cash typed in for a broker without one.
     if inst.is_dollar_cash:
@@ -119,7 +119,7 @@ def asset_held(ledger: Ledger, instrument_id: int) -> Asset:
     kind = inst.effective_kind
     if kind in _RETIREMENT_KINDS:
         return Asset(RETIREMENT)
-    if kind == FIXED_DEPOSIT_KIND:
+    if kind == FIXED_DEPOSIT_KIND and inst.asset_type is None:
         return Asset(DEBT)
     if inst.asset_type == PROPERTY:
         return Asset("Property")
