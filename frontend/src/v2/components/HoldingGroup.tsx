@@ -18,14 +18,12 @@ import {
   columnHeading,
   columnsOf,
   hasNavs,
-  insideColumns,
   OtherRate,
-  tableColumns,
   type CellContext,
   type ColumnId,
 } from "./holdingColumns";
 import { Dot } from "./stockMoney/StockView";
-import { groupTitleId, RUPEES, shortNames, sumKnown, totalsFor, type Group, type Row, type ServerTotals } from "./holdingFigures";
+import { groupTitleId, RUPEES, shortNames, shownFigure, sumKnown, totalsFor, type Group, type Row, type ServerTotals } from "./holdingFigures";
 
 import { OtherDay, UpdatedOn, useUsualDay } from "./UpdatedOn";
 
@@ -238,6 +236,7 @@ const PhoneHolding: React.FC<
 > = ({ row, children, ...props }) => {
   const { privacy, group, onSelectInstrument } = props;
   const [shown, setShown] = useState(false);
+  const view = useCurrency();
   const partsId = useId();
   const h = row.holding;
   const id = h.instrument_id;
@@ -264,6 +263,15 @@ const PhoneHolding: React.FC<
           {!shown && names.length > 0 && (
             <span className="block text-xs text-ink-muted">
               {names.length > 2 ? `${names.length} people` : names.join(", ")}
+            </span>
+          )}
+          {!shown && row.hasUnits && (
+            <span className="block text-xs text-ink-muted tabular-nums">
+              <span className="block">
+                {figure("units")} units
+                {shownFigure(h, "avg_cost", view) != null && <> at {figure("avg_cost")}</>}
+              </span>{" "}
+              {shownFigure(h, "cost_basis", view) != null && <span className="block">Invested {figure("invested")}</span>}
             </span>
           )}
           {!shown && note && <span className="block text-xs text-warning">{note}</span>}
@@ -306,8 +314,6 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
   const subtotalName = only ? `Subtotal: ${only.label}` : "Subtotal";
   const view = useCurrency();
   const columns = columnsOf(group.id);
-  const across = tableColumns(group.id);
-  const inside = insideColumns(group.id);
   const usual = useUsualDay(rows.map((r) => r.holding.instrument_id));
   const held = rows.map((r) => r.holding);
   const whole = rows.length === group.totals?.count;
@@ -382,7 +388,7 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
         <table className="cv-ledger-table v2-holdings-table" aria-label={group.label}>
           <thead>
             <tr>
-              {(["name", ...across] as ColumnId[]).map((id, i) => (
+              {(["name", ...columns] as ColumnId[]).map((id, i) => (
                 <th
                   key={id}
                   onClick={() => onSort(id)}
@@ -427,7 +433,7 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
                       <div className="flex min-w-40 items-start gap-1">
                         <IconButton
                           size="sm"
-                          label={`${holdingName(row.holding)}: ${props.family && inParts(row) ? "units, cost and each person's part" : "units, cost and dates"}`}
+                          label={`${holdingName(row.holding)}: ${props.family && inParts(row) ? "dates and each person's part" : "dates and notes"}`}
                           aria-expanded={open}
                           onClick={(e) => {
                             e.stopPropagation();
@@ -436,10 +442,10 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
                         >
                           {open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
                         </IconButton>
-                        <ShortTitle row={row} open={open} privacy={privacy} family={props.family} pricesDay={group.prices_as_of} usualDay={usual?.day ?? null} colour={props.colours?.get(id)} />
+                        <ShortTitle row={row} open={open} privacy={privacy} family={props.family} pricesDay={columns.includes("price") ? null : group.prices_as_of} usualDay={usual?.day ?? null} colour={props.colours?.get(id)} />
                       </div>
                     </td>
-                    {across.map((column) => (
+                    {columns.map((column) => (
                       <td key={column} className="num">
                         {cell(column, context(row, open, true))}
                       </td>
@@ -447,12 +453,9 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
                   </tr>
                   {open && (
                     <tr>
-                      <td colSpan={across.length + 1} className="bg-surface-sunken whitespace-normal!">
+                      <td colSpan={columns.length + 1} className="bg-surface-sunken whitespace-normal!">
                         <div className="space-y-2 pl-8">
                           <Title row={row} {...props} named={false} />
-                          {inside.length > 0 && (
-                            <Fields wide columns={inside} group={group} render={(c) => cell(c, context(row, true, false))} />
-                          )}
                         </div>
                       </td>
                     </tr>
@@ -463,14 +466,9 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
                         <td className="cv-sticky-col">
                           <div className="pl-8 text-sm">
                             {name}
-                            {inside.includes("units") && (
-                              <div className="text-xs text-ink-muted">
-                                {cell("units", context(row, true, false), part)} units, {cell("invested", context(row, true, false), part)} invested
-                              </div>
-                            )}
                           </div>
                         </td>
-                        {across.map((column) => (
+                        {columns.map((column) => (
                           <td key={column} className="num text-sm">
                             {cell(column, context(row, true, true), part)}
                           </td>
@@ -479,7 +477,7 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
                     ))}
                   {open && Object.keys(row.gaps).length > 0 && (
                     <tr>
-                      <td colSpan={across.length + 1}>
+                      <td colSpan={columns.length + 1}>
                         <GapNote row={row} privacy={privacy} />
                       </td>
                     </tr>
@@ -491,7 +489,7 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
           <tfoot>
             <tr>
               <td>{subtotalName}</td>
-              {across.map((column) => (
+              {columns.map((column) => (
                 <td key={column} className="num">
                   {subtotal(column, true)}
                 </td>
@@ -540,10 +538,8 @@ const Fields: React.FC<{
   columns: ColumnId[];
   group: Group;
   render: (id: ColumnId) => React.ReactNode;
-  /** All on one line, where there is room. */
-  wide?: boolean;
-}> = ({ columns, group, render, wide = false }) => (
-  <dl className={`text-sm tabular-nums ${wide ? "flex flex-wrap gap-x-10 gap-y-1" : "grid grid-cols-2 gap-x-3 gap-y-1.5"}`}>
+}> = ({ columns, group, render }) => (
+  <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-sm tabular-nums">
     {columns.map((id) => {
       const shown = render(id);
       if (shown === null) return null;

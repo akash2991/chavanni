@@ -383,7 +383,7 @@ test("on a laptop Holdings and NPS show every column without scrolling, in every
     );
   await page.setViewportSize({ width: 1280, height: 800 });
   await openApp(page, "/holdings");
-  // Ours has a table for each type, with units and cost inside an open row.
+  // Ours has a table for each type, with units and cost in each row.
   const holdings = page.locator("table").filter({ has: page.getByRole("columnheader", { name: "Share" }) });
   const nps = page.getByRole("region", { name: "NPS holdings" });
   const npsTable = nps.locator("table");
