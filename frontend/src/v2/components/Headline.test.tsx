@@ -4,7 +4,7 @@ import type { components } from "../../api/schema";
 import type { RangedReport } from "../hooks/useRangedReport";
 import { NO_DATA, YEAR } from "../testRange";
 import { REALIZED_CARD_ID } from "./cards";
-import { NetWorthCard, Returns } from "./Headline";
+import { NetWorthCard, SoldAndPutIn } from "./Headline";
 
 type Contributions = components["schemas"]["ContributionsResponse"];
 type Realized = components["schemas"]["RealizedProfitResponse"];
@@ -87,8 +87,7 @@ const headline = (
       data={{ ...DATA, ...data }}
       privacy={privacy}
     />
-    <Returns
-      data={{ ...DATA, ...data }}
+    <SoldAndPutIn
       contributions={contributions}
       realized={realized}
       privacy={privacy}

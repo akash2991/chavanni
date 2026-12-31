@@ -7,7 +7,7 @@ import type { RangedReport } from "../hooks/useRangedReport";
 import { bucketLabel, FUNDS_BUCKET } from "../lib/buckets";
 import { rupeeText, useCurrency } from "../lib/currency";
 import { rateText } from "../lib/rateText";
-import { rowTotals, type Holding } from "./holdingFigures";
+import { RUPEES, totalsFor, type Holding } from "./holdingFigures";
 import { moneyIn } from "./HoldingsCards";
 import { changedToday, dayChangeNote, XIRR_TIP } from "./Headline";
 import { IfInNifty } from "./IfInNifty";
@@ -76,13 +76,13 @@ export const TypeHeader: React.FC<{
 }> = ({ bucket, holdings, summary, overview, privacy }) => {
   const view = useCurrency();
   const { data } = overview;
-  const totals = rowTotals(holdings, view);
+  const totals = totalsFor(holdings, view, summary?.totals);
   const money = moneyIn(totals, privacy);
   const updated = useOldestDay(holdings.map((h) => h.instrument_id));
   const rate = rateText(holdings, view);
   const name = bucketLabel(bucket);
   const fullName = bucket === FUNDS_BUCKET ? "Mutual funds" : name;
-  const inRupees = rowTotals(holdings, { choice: "INR", usdRate: null }).invested;
+  const inRupees = totalsFor(holdings, RUPEES, summary?.totals).invested;
   const partCost = data?.gain_cost != null && inRupees !== null && Math.abs(Number(data.gain_cost) - inRupees) >= 1;
   const nifty = data?.benchmark_equivalent;
   const later = (shown: (data: Overview) => React.ReactNode) =>

@@ -15,7 +15,7 @@ from typing import Any
 import httpx
 import pytest
 
-from chavanni.core.clock import today_ist
+from chavanni.core.clock import now_utc, to_ist_date
 from chavanni.core.config import Config
 from chavanni.core.db.connect import SCHEMA_VERSION, connect_rw, write_tx
 from chavanni.core.db.full_backup import create_full_backup_file, restore_full_backup
@@ -28,7 +28,8 @@ from chavanni.core.ledger_export import export_ledger_archive, parse_ledger_expo
 from tests.support.app import client_with_own_connection, fresh_config, fresh_db
 
 PAN, SPOUSE = "ABCDE1234F", "FGHIJ5678K"
-TODAY = today_ist()
+NOW = now_utc()
+TODAY = to_ist_date(NOW)
 EX = TODAY - timedelta(days=30)
 RECEIVED = EX + timedelta(days=10)
 LIST = "/api/dividend-announcements"
@@ -128,7 +129,9 @@ class Book:
 
 
 @pytest.fixture
-def book(tmp_path: Path) -> Iterator[Book]:
+def book(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Book]:
+    # The app's day is the one these dates were made from, even when midnight passes in between.
+    monkeypatch.setattr("chavanni.core.clock.now_utc", lambda: NOW)
     cfg, conn = fresh_db(tmp_path)
     yield Book(cfg, conn)
     conn.close()

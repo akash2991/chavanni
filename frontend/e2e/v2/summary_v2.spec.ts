@@ -81,6 +81,21 @@ test("our Summary works on a phone and a desktop, and gives way to the original"
   expect(failures).toEqual([]);
   await expectPrivacyHidesAmounts(page);
 
+  // Each chart has a switch: realized profit in this one, and net worth by year in the first.
+  await choiceIn(choices(page, "Money chart"), "Realized profit").click();
+  await expect(page.getByRole("heading", { name: "Realized profit and loss, by year" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Net invested, by year" })).toHaveCount(0);
+  await choiceIn(choices(page, "Show"), "By year").click();
+  await expect(page.getByRole("heading", { name: "Net worth by year" })).toBeVisible();
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await addOverflowFailures(page, `Other charts at ${width}`, failures);
+    await addAxeFailures(page, `Other charts at ${width}`, failures);
+  }
+  expect(failures).toEqual([]);
+  await expectPrivacyHidesAmounts(page);
+
   // Gold, however it is held, by the keyboard alone.
   await choiceIn(page.getByLabel("Group by"), "Asset type").click();
   await page.getByRole("button", { name: "Gold: show what it is made of" }).press("Enter");

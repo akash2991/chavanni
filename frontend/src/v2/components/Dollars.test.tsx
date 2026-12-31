@@ -97,7 +97,6 @@ describe("US holdings on the new Summary", () => {
     const { container } = render(
       <HoldingList
         title="Up the most"
-        empty="None"
         holdings={data.top_gainers ?? []}
         privacy={false}
         onNavigate={vi.fn()}

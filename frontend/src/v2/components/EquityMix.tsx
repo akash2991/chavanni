@@ -9,7 +9,6 @@ type Slice = components["schemas"]["BreakdownSliceDto"];
 
 /** Why there is no company size to show, and what brings it. */
 function noSizes(data: OverviewResponse): string {
-  if (!data.market_cap_eligible_count) return "No shares or share funds under this filter.";
   if (
     data.market_cap_unpriced_count > 0 &&
     data.market_cap_unpriced_count === data.market_cap_rate_missing_count
@@ -54,8 +53,8 @@ const MixTable: React.FC<{ title: string; about: string; slices: Slice[]; empty:
   </section>
 );
 
-/** The companies behind shares and share funds, by size and by sector. */
-export const EquityMix: React.FC<{ data: OverviewResponse; privacy: boolean }> = ({ data, privacy }) => (
+/** The companies behind shares and share funds, by size and by sector. Nothing for a type that has neither. */
+export const EquityMix: React.FC<{ data: OverviewResponse; privacy: boolean }> = ({ data, privacy }) => !!data.market_cap_eligible_count && (
   <>
     <MixTable
       title="Company size"

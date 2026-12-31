@@ -6,8 +6,11 @@ import { NO_DATA, YEAR } from "../testRange";
 import { SummaryV2, type SummaryV2Props } from "./SummaryV2";
 
 vi.mock("../../charts/LedgerChart", () => ({
-  LedgerChart: ({ title, tableRows }: { title: string; tableRows: string[][] }) => (
-    <section aria-label={title}>{tableRows.map((row) => row.join(" ")).join(" | ")}</section>
+  LedgerChart: ({ title, tableRows, headerExtra }: { title: string; tableRows: string[][]; headerExtra?: React.ReactNode }) => (
+    <>
+      <section aria-label={title}>{tableRows.map((row) => row.join(" ")).join(" | ")}</section>
+      {headerExtra}
+    </>
   ),
 }));
 vi.mock("../../components/overview/UpdateNotice", () => ({ UpdateNotice: () => null }));
@@ -36,7 +39,7 @@ const DATA = {
     { label: "Made-up Metals", market_value: "300000.00", pct: "75.0", unrealized_gain: null, quality: EXACT },
     { label: "Cash", market_value: "100000.00", pct: "25.0", unrealized_gain: null, quality: EXACT },
   ],
-  freshness_chips: [], risk_notes: [], recent_events: [], top_holdings: [], top_gainers: [], top_losers: [],
+  freshness_chips: [], risk_notes: [], recent_events: [], top_holdings: [], top_gainers: [], top_losers: [], market_cap_eligible_count: 1, market_cap_unpriced_count: 0,
 } as unknown as Overview;
 
 const person = (label: string, net_worth: string | null, share_pct: string | null) => ({
@@ -184,11 +187,35 @@ describe("SummaryV2", () => {
     };
     answers["/api/realized-profit"] = sold;
     const { rerender } = render(<SummaryV2 {...props()} />);
+    // One chart at a time: the switch has the other.
+    fireEvent.click(await screen.findByRole("button", { name: "Realized profit" }));
+    expect(screen.queryByRole("region", { name: /^Invested and taken out/ })).toBeNull();
     const chart = await screen.findByRole("region", { name: "Realized profit and loss, by year" });
     await waitFor(() => expect(chart.textContent).toBe("FY 2024-25 −300 | FY 2026-27 1,200"));
     expect(screen.getByText(/\* Some sales are left out/)).toBeTruthy();
     rerender(<SummaryV2 {...props({ privacy: true })} />);
     expect(chart.textContent).toBe("FY 2024-25 ₹ ••••• | FY 2026-27 ₹ •••••");
+  });
+
+  it("has net worth by year in the same chart, asks for it only then, and remembers the choice", async () => {
+    answers["/api/net-worth-by-year"] = { current_year: "2026", years: [{ year: "2026", net_worth: "400000.00", added: null, first_counted: "0.00" }] };
+    const { unmount } = render(<SummaryV2 {...props()} />);
+    expect(screen.getByRole("region", { name: "Net worth over time" })).toBeTruthy();
+    expect(fetched.some((url) => url.startsWith("/api/net-worth-by-year"))).toBe(false);
+    fireEvent.click(within(screen.getByRole("group", { name: "Show" })).getByRole("button", { name: "By year" }));
+    const chart = await screen.findByRole("region", { name: "Net worth by year" });
+    await waitFor(() => expect(chart.textContent).toContain("2026 so far 4,00,000"));
+    expect(screen.queryByRole("region", { name: "Net worth over time" })).toBeNull();
+    unmount();
+    render(<SummaryV2 {...props()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Value" }));
+    expect(screen.getByRole("region", { name: "Net worth over time" })).toBeTruthy();
+  });
+
+  it("offers no profit chart when nothing was ever sold", async () => {
+    render(<SummaryV2 {...props()} />);
+    await screen.findByRole("region", { name: /^Invested and taken out/ });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Realized profit" })).toBeNull());
   });
 
   it("asks only for one person's figures when one is chosen", async () => {
@@ -386,14 +413,27 @@ describe("SummaryV2", () => {
     await screen.findByRole("button", { name: "Made-up Metals: show what it is made of" });
     expect(more().getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(more());
-    await screen.findByText("Up the most");
+    await screen.findByText("Company size");
     unmount();
     render(<SummaryV2 {...props()} />);
     expect(more().getAttribute("aria-expanded")).toBe("true");
-    await screen.findByText("Up the most");
+    await screen.findByText("Company size");
     // Holdings has the wallet's breakup, and Attention the notes.
     expect(fetched.some((url) => url.startsWith("/api/us-wallet"))).toBe(false);
     expect(screen.queryByText("Worth knowing")).toBeNull();
+  });
+
+  it("leaves out what can't apply to the type", async () => {
+    const up = { instrument_id: 5, name: "Sample FD", market_value: "110.00", weight_pct: "100.0", unrealized_gain: "10.00", unrealized_gain_pct: "10.0" };
+    const data = { ...DATA, market_cap_eligible_count: 0, top_gainers: [up], top_losers: [] } as unknown as SummaryV2Props["data"];
+    const { unmount } = render(<SummaryV2 {...props({ data, bucket: "metals" })} />);
+    fireEvent.click(more());
+    await screen.findByText("Up the most");
+    expect(screen.queryByText("Down the most")).toBeNull();
+    unmount();
+    render(<SummaryV2 {...props({ data, bucket: "fixed" })} />);
+    await screen.findByRole("heading", { name: /Realized/ });
+    for (const title of ["Up the most", "Down the most", "Company size", "Top sectors"]) expect(screen.queryByText(title)).toBeNull();
   });
 
   it("offers the first steps when there is nothing yet, and asks for no figures", async () => {

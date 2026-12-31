@@ -587,8 +587,11 @@ class _Matcher:
         for lefts, rights in pairs:
             self.take([movements[i] for i in lefts], [payments[j] for j in rights])
 
-    def whole_days(self) -> None:
-        """All of a day's payments from one account for all of a day's purchases, if equal."""
+    def whole_days(self, *, own: bool) -> None:
+        """All of a day's payments from one account for all of a day's purchases, if equal.
+
+        With `own`, only from the owner's account; without, from anyone's and for the whole family.
+        """
         days: dict[tuple[object, ...], list[Movement]] = defaultdict(list)
         for m in self.movements:
             days[(m.channel, m.direction, m.day)].append(m)
@@ -597,7 +600,7 @@ class _Matcher:
             by_owner: dict[str, list[Movement]] = defaultdict(list)
             for m in group:
                 by_owner[m.owner_id].append(m)
-            for wanted in ([group] if len(by_owner) > 1 else []) + list(by_owner.values()):
+            for wanted in ([group] if len(by_owner) > 1 and not own else []) + list(by_owner.values()):
                 if any(m not in self.movements for m in wanted):
                     continue
                 paid: dict[tuple[int, date], list[Payment]] = defaultdict(list)
@@ -606,6 +609,7 @@ class _Matcher:
                         p.channels[0] == wanted[0].channel
                         and p.first.direction == direction
                         and start <= p.first.posted <= end
+                        and (not own or p.first.account.owner_id == wanted[0].owner_id)
                         and all(self.may_pair(m, p) for m in wanted)
                     ):
                         paid[(p.first.account.id, p.first.posted)].append(p)
@@ -615,8 +619,8 @@ class _Matcher:
                     and (len(by_owner) == 1 or sorted(p.amount for p in ps) == sorted(m.amount for m in wanted))
                 ]
                 same_day = [ps for ps in equal if ps[0].first.posted == wanted[0].day] or equal
-                own = [ps for ps in same_day if ps[0].first.account.owner_id == wanted[0].owner_id]
-                best = own or same_day
+                theirs = [ps for ps in same_day if ps[0].first.account.owner_id == wanted[0].owner_id]
+                best = theirs or same_day
                 if len(best) == 1 and len(best[0]) + len(wanted) > 2:
                     self.take(wanted, best[0])
 
@@ -651,9 +655,11 @@ class _Matcher:
     def run(self) -> None:
         self.one_to_one(lambda r: r[0] == 0)
         self.one_to_one(lambda r: r[1] == 0 and r[4] == 0)
-        self.whole_days()
+        self.whole_days(own=True)
         self.sums_same_day()
         self.one_to_one(lambda r: r[1] == 0)
+        # Only now another member's payments: a person's own exact payment comes first.
+        self.whole_days(own=False)
         self.sums()
         self.one_to_one(lambda _r: True)
         self.sums()

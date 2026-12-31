@@ -627,7 +627,9 @@ def test_a_damaged_encrypted_copy_is_not_shown_as_the_last_good_one(
     home: Install, folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     home.encrypt()
-    today = today_ist() - timedelta(days=1)
+    # Today and tomorrow, not yesterday and today: a monthly copy is dated by its file time, and on
+    # the 1st one written after today's daily copy is the newest good copy.
+    today = today_ist()
     monkeypatch.setattr(jobs, "today_ist", lambda: today)
     first = home.backup()
     today += timedelta(days=1)

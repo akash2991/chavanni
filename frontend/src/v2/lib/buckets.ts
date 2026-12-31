@@ -24,6 +24,11 @@ export const ASSET_BUCKETS: readonly AssetBucket[] = [
   { id: "property", label: "Property" },
 ];
 
+/** Types whose value only grows by interest, or is cash: none of them is ever up or down on a price. */
+const WITHOUT_PRICES = new Set(["fixed", "epf", "ppf", "cash"]);
+
+export const hasPrices = (id: string | null): boolean => !WITHOUT_PRICES.has(id ?? "all");
+
 /** The second choice, shown while Metals is on. */
 export const METAL_BUCKETS: readonly AssetBucket[] = [
   { id: "metals", label: "All" },

@@ -5,7 +5,7 @@ import { useCurrency } from "../lib/currency";
 import { chartSwatches } from "../../lib/overview";
 import { ShareBar } from "./drawings";
 import { FigureCard } from "./FigureCard";
-import { ALL_FUNDS, rowTotals, type FundType, type Group, type Row } from "./holdingFigures";
+import { ALL_FUNDS, totalsFor, type FundType, type Group, type Row } from "./holdingFigures";
 import { moneyIn, TypeFigures } from "./HoldingsCards";
 
 /** The types of fund held, each with how many. */
@@ -48,8 +48,8 @@ export const FundTypeCard: React.FC<{
 }> = ({ group, rows, type, privacy }) => {
   const view = useCurrency();
   const holdings = rows.filter((r) => r.fundType?.id === type.id).map((r) => r.holding);
-  const totals = rowTotals(holdings, view);
-  const all = rowTotals(rows.map((r) => r.holding), view).netWorth;
+  const totals = totalsFor(holdings, view, type.totals);
+  const all = totalsFor(rows.map((r) => r.holding), view, group.totals).netWorth;
   const share = totals.netWorth !== null && all ? (totals.netWorth / all) * 100 : null;
   const label = type.label;
   return (

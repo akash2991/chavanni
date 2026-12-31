@@ -1,0 +1,207 @@
+[
+  {
+    "name": "known, one of them with a tax adjustment to its cost",
+    "rows": [
+      {
+        "currency": "INR",
+        "cost_basis": "1000.10",
+        "tax_cost_basis": "1000.10",
+        "market_value": "1500.25",
+        "unrealized_gain": "500.15",
+        "native_cost_basis": null,
+        "native_market_value": null,
+        "native_unrealized_gain": null
+      },
+      {
+        "currency": "INR",
+        "cost_basis": "2000.00",
+        "tax_cost_basis": "2050.00",
+        "market_value": "1900.00",
+        "unrealized_gain": "-150.00",
+        "native_cost_basis": null,
+        "native_market_value": null,
+        "native_unrealized_gain": null
+      }
+    ],
+    "totals": {
+      "count": 2,
+      "inr": {
+        "value": "3400.25",
+        "invested": "3000.10",
+        "gain": "350.15",
+        "gain_pct": "11.479951"
+      },
+      "native_currency": null,
+      "native": null,
+      "without_cost_count": 0,
+      "unpriced_count": 0
+    }
+  },
+  {
+    "name": "a cost, a price and a gain not known",
+    "rows": [
+      {
+        "currency": "INR",
+        "cost_basis": "1000.00",
+        "tax_cost_basis": "1000.00",
+        "market_value": "1200.00",
+        "unrealized_gain": "200.00",
+        "native_cost_basis": null,
+        "native_market_value": null,
+        "native_unrealized_gain": null
+      },
+      {
+        "currency": "INR",
+        "cost_basis": null,
+        "tax_cost_basis": null,
+        "market_value": "800.00",
+        "unrealized_gain": null,
+        "native_cost_basis": null,
+        "native_market_value": null,
+        "native_unrealized_gain": null
+      },
+      {
+        "currency": "INR",
+        "cost_basis": "500.00",
+        "tax_cost_basis": "500.00",
+        "market_value": null,
+        "unrealized_gain": null,
+        "native_cost_basis": null,
+        "native_market_value": null,
+        "native_unrealized_gain": null
+      },
+      {
+        "currency": "INR",
+        "cost_basis": "4000.00",
+        "tax_cost_basis": "4000.00",
+        "market_value": "3900.00",
+        "unrealized_gain": null,
+        "native_cost_basis": null,
+        "native_market_value": null,
+        "native_unrealized_gain": null
+      }
+    ],
+    "totals": {
+      "count": 4,
+      "inr": {
+        "value": "5900.00",
+        "invested": "5000.00",
+        "gain": "200.00",
+        "gain_pct": "20.000000"
+      },
+      "native_currency": null,
+      "native": null,
+      "without_cost_count": 1,
+      "unpriced_count": 1
+    }
+  },
+  {
+    "name": "dollars only",
+    "rows": [
+      {
+        "currency": "USD",
+        "cost_basis": "8000.00",
+        "tax_cost_basis": "8000.00",
+        "market_value": "9900.00",
+        "unrealized_gain": "1900.00",
+        "native_cost_basis": "100.00",
+        "native_market_value": "110.00",
+        "native_unrealized_gain": "10.00"
+      },
+      {
+        "currency": "USD",
+        "cost_basis": "16000.00",
+        "tax_cost_basis": "16000.00",
+        "market_value": "13500.00",
+        "unrealized_gain": "-2500.00",
+        "native_cost_basis": "200.00",
+        "native_market_value": "150.00",
+        "native_unrealized_gain": "-50.00"
+      }
+    ],
+    "totals": {
+      "count": 2,
+      "inr": {
+        "value": "23400.00",
+        "invested": "24000.00",
+        "gain": "-600.00",
+        "gain_pct": "-2.500000"
+      },
+      "native_currency": "USD",
+      "native": {
+        "value": "260.00",
+        "invested": "300.00",
+        "gain": "-40.00",
+        "gain_pct": "-13.333333"
+      },
+      "without_cost_count": 0,
+      "unpriced_count": 0
+    }
+  },
+  {
+    "name": "dollars and rupees",
+    "rows": [
+      {
+        "currency": "USD",
+        "cost_basis": "8000.00",
+        "tax_cost_basis": "8000.00",
+        "market_value": "9900.00",
+        "unrealized_gain": "1900.00",
+        "native_cost_basis": "100.00",
+        "native_market_value": "110.00",
+        "native_unrealized_gain": "10.00"
+      },
+      {
+        "currency": "INR",
+        "cost_basis": "1000.00",
+        "tax_cost_basis": "1000.00",
+        "market_value": "1100.00",
+        "unrealized_gain": "100.00",
+        "native_cost_basis": null,
+        "native_market_value": null,
+        "native_unrealized_gain": null
+      }
+    ],
+    "totals": {
+      "count": 2,
+      "inr": {
+        "value": "11000.00",
+        "invested": "9000.00",
+        "gain": "2000.00",
+        "gain_pct": "22.222222"
+      },
+      "native_currency": null,
+      "native": null,
+      "without_cost_count": 0,
+      "unpriced_count": 0
+    }
+  },
+  {
+    "name": "no price at all",
+    "rows": [
+      {
+        "currency": "INR",
+        "cost_basis": "500.00",
+        "tax_cost_basis": "500.00",
+        "market_value": null,
+        "unrealized_gain": null,
+        "native_cost_basis": null,
+        "native_market_value": null,
+        "native_unrealized_gain": null
+      }
+    ],
+    "totals": {
+      "count": 1,
+      "inr": {
+        "value": null,
+        "invested": null,
+        "gain": null,
+        "gain_pct": null
+      },
+      "native_currency": null,
+      "native": null,
+      "without_cost_count": 0,
+      "unpriced_count": 1
+    }
+  }
+]

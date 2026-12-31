@@ -25,7 +25,7 @@ import {
   type ColumnId,
 } from "./holdingColumns";
 import { Dot } from "./stockMoney/StockView";
-import { groupTitleId, rowTotals, shortNames, sumKnown, type Group, type Row } from "./holdingFigures";
+import { groupTitleId, RUPEES, shortNames, sumKnown, totalsFor, type Group, type Row, type ServerTotals } from "./holdingFigures";
 
 import { OtherDay, UpdatedOn, useUsualDay } from "./UpdatedOn";
 
@@ -41,7 +41,7 @@ interface HoldingGroupProps {
   /** Already searched, filtered and sorted. */
   rows: Row[];
   /** The fund type or fund house these rows are limited to. */
-  only?: { label: string } | null;
+  only?: { label: string; totals?: ServerTotals } | null;
   /** Under the heading, above the rows. */
   choice?: React.ReactNode;
   totalValue: number | null;
@@ -309,8 +309,12 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
   const across = tableColumns(group.id);
   const inside = insideColumns(group.id);
   const usual = useUsualDay(rows.map((r) => r.holding.instrument_id));
-  const totals = rowTotals(rows.map((r) => r.holding), view);
-  const inRupees = rowTotals(rows.map((r) => r.holding), { choice: "INR", usdRate: null });
+  const held = rows.map((r) => r.holding);
+  const whole = rows.length === group.totals?.count;
+  // One fund type on its own has its own total.
+  const added = only?.totals ?? group.totals;
+  const totals = totalsFor(held, view, added);
+  const inRupees = totalsFor(held, RUPEES, added);
   const own = { currency: totals.currency, decimals: totals.currency === "INR" ? 0 : 2, privacy };
   const note = leftOut(rows, group.id, totals.costUnknownCount, totals.unpricedCount);
 
@@ -327,9 +331,9 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
       case "gain":
         return <Money value={totals.gain} pct={totals.gainPct} signed showArrow inColumn={inColumn} {...own} />;
       case "principal":
-        return <Money value={sumKnown(rows.map((r) => r.deposit?.principal))} privacy={privacy} />;
+        return <Money value={whole ? group.principal : sumKnown(rows.map((r) => r.deposit?.principal))} privacy={privacy} />;
       case "interest":
-        return <Money value={sumKnown(rows.map((r) => r.deposit?.interest))} privacy={privacy} />;
+        return <Money value={whole ? group.interest : sumKnown(rows.map((r) => r.deposit?.interest))} privacy={privacy} />;
       default:
         return null;
     }
