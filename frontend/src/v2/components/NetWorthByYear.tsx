@@ -6,6 +6,7 @@ import { SegmentedControl } from "../../components/ui";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useLoaded } from "../hooks/useLoaded";
 import { useRemembered } from "../hooks/useRemembered";
+import { lastInInk } from "../adapted/lib/overviewCharts";
 import { fmtCompact } from "../lib/compact";
 import { fromRupees, pastAmountsNote, rupeeSymbol, rupeesShownIn, tableRupees, useCurrency } from "../lib/currency";
 import { yearBar } from "../lib/yearlyWorth";
@@ -19,8 +20,8 @@ const SPANS = [{ value: "5", label: "5 years" }, { value: "all", label: "All" }]
 const FEW_YEARS = 5;
 
 /** Net worth at the end of each calendar or financial year, with what the year added on top of the one before. */
-export const NetWorthByYear: React.FC<{ panId: string; refreshToken: unknown; themeKey: string; privacy: boolean }> = ({
-  panId, refreshToken, themeKey, privacy,
+export const NetWorthByYear: React.FC<{ panId: string; refreshToken: unknown; themeKey: string; privacy: boolean; control: React.ReactNode }> = ({
+  panId, refreshToken, themeKey, privacy, control,
 }) => {
   const view = useCurrency();
   const [span, setSpan] = useRemembered("net_worth_years", ["5", "all"], "5");
@@ -48,8 +49,8 @@ export const NetWorthByYear: React.FC<{ panId: string; refreshToken: unknown; th
         name,
         type: "bar" as const,
         stack: "worth",
-        barMaxWidth: 56,
-        itemStyle: { color, opacity: faded ? 0.45 : 1 },
+        barMaxWidth: 44,
+        itemStyle: { color, opacity: faded ? 0.45 : 1, borderRadius: name === "Added" ? [4, 4, 0, 0] : 0 },
         data: years.map((y) => {
           const own = value(y);
           return own === null ? null : fromRupees(own, view);
@@ -77,10 +78,11 @@ export const NetWorthByYear: React.FC<{ panId: string; refreshToken: unknown; th
           data: years.map((y) => y.label),
           axisLine: { onZero: false, lineStyle: { color: tokens.rule } },
           axisTick: { show: false },
-          axisLabel: { color: tokens.inkMuted, fontSize: 10, hideOverlap: true },
+          axisLabel: { color: lastInInk(tokens, years.length), fontSize: 11, hideOverlap: true },
         },
         yAxis: {
           type: "value" as const,
+          splitNumber: 3,
           axisLabel: { color: tokens.inkMuted, fontSize: 10, formatter: (v: number) => fmtCompact(v, privacy, currency) },
           splitLine: { lineStyle: { color: tokens.rule, type: "dashed" as const } },
         },
@@ -116,8 +118,14 @@ export const NetWorthByYear: React.FC<{ panId: string; refreshToken: unknown; th
     },
     [years, privacy, view, labelled, kind]
   );
-  if (failed) return <LoadError title={`${NAME} couldn't be loaded`} message={failed} onRetry={retry} />;
-  if (data && data.years.length === 0) return null;
+  if (failed) {
+    return (
+      <div className="min-w-0 space-y-2">
+        {control}
+        <LoadError title={`${NAME} couldn't be loaded`} message={failed} onRetry={retry} />
+      </div>
+    );
+  }
   const symbol = rupeeSymbol(view);
   const cell = (value: string | null) => (value === null ? "—" : tableRupees(value, privacy, view));
   return (
@@ -126,19 +134,20 @@ export const NetWorthByYear: React.FC<{ panId: string; refreshToken: unknown; th
         title={NAME}
         subtitle={`On 31 ${kind === "calendar" ? "December" : "March"}, and what each year added${pastAmountsNote(view)}`}
         ariaSummary="Bar chart of net worth at the end of each year and how much the year added."
-        height={280}
+        height={264}
         headingLevel={2}
         themeKey={`${themeKey}-years-${privacy}-${rupeesShownIn(view)}-${span}-${labelled}-${kind}`}
         buildOption={option}
         headerExtra={
           <>
+            {control}
             <SegmentedControl label="Kind of year" size="sm" value={kind} onValueChange={setKind} items={[...KINDS]} />
             {(data?.years.length ?? 0) > FEW_YEARS && (
               <SegmentedControl label="Years shown" size="sm" value={span} onValueChange={setSpan} items={[...SPANS]} />
             )}
           </>
         }
-        emptyMessage="Loading…"
+        emptyMessage={data ? "No year to show yet." : "Loading…"}
         tableHeaders={["Year", `Net worth (${symbol})`, `Added (${symbol})`, ...(joined ? [`First counted (${symbol})`] : [])]}
         tableRows={years.map((y) => [y.label, cell(y.net_worth), cell(y.added), ...(joined ? [cell(y.first_counted)] : [])])}
       />

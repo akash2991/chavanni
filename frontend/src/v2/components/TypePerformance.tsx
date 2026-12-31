@@ -8,7 +8,7 @@ import type { OverviewNavigate } from "../lib/navigate";
 import { AssetTypes } from "./AssetTypes";
 import { NetWorthChart } from "./Charts";
 import { Flows, useMore } from "./Flows";
-import { PutIn, Sold } from "./Headline";
+import { SoldAndPutIn } from "./Headline";
 import { LoadError } from "./LoadError";
 
 type Overview = components["schemas"]["OverviewResponse"];
@@ -57,10 +57,7 @@ const Filled: React.FC<Props & { data: Overview }> = ({
         <div aria-busy={overview.loading} className={overview.loading ? "min-w-0 opacity-60" : "min-w-0"}>
           <NetWorthChart ofType data={data} range={overview} themeKey={themeKey} privacy={privacy} onNavigate={onNavigate} />
         </div>
-        <section aria-label="Sold and put in" className="grid grid-cols-1 content-start gap-3 sm:grid-cols-2 lg:grid-cols-1">
-          <Sold report={realized} privacy={privacy} onDetails={more.openAt} />
-          <PutIn report={contributions} privacy={privacy} onDetails={more.openAt} />
-        </section>
+        <SoldAndPutIn contributions={contributions} realized={realized} privacy={privacy} onDetails={more.openAt} />
       </div>
       {manyParts && (
         <AssetTypes
