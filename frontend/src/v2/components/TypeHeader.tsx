@@ -4,12 +4,12 @@ import { Money, ReturnBadge } from "../../components/money/Money";
 import { Button, Card } from "../../components/ui";
 import { screenText } from "../../lib/privacy";
 import type { RangedReport } from "../hooks/useRangedReport";
-import { bucketLabel, FUNDS_BUCKET, hasDailyPrices } from "../lib/buckets";
+import { bucketLabel, FUNDS_BUCKET, hasDailyPrices, hasIndex } from "../lib/buckets";
 import { rupeeText, useCurrency } from "../lib/currency";
 import { rateText } from "../lib/rateText";
 import { RUPEES, totalsFor, type Holding } from "./holdingFigures";
 import { moneyIn } from "./HoldingsCards";
-import { changedToday, dayChangeNote, XIRR_TIP } from "./Headline";
+import { changedToday, dayChangeNote, NIFTY_TIP } from "./Headline";
 import { IfInNifty } from "./IfInNifty";
 import { ShortMoney } from "./money/ShortMoney";
 import { OneMark } from "./OneMark";
@@ -122,7 +122,7 @@ export const TypeHeader: React.FC<{
               label: "XIRR",
               note: `The yearly return on your money, sold holdings included.${data && data.xirr_excluded_count > 0 ? ` It leaves out ${several(data.xirr_excluded_count, "holding")}.` : ""}`,
             },
-            { label: "If invested in Nifty 50", note: nifty?.reason ?? XIRR_TIP.split("\n\n")[1] },
+            hasIndex(bucket) && { label: "If invested in Nifty 50", note: nifty?.reason ?? NIFTY_TIP },
             updated && { label: "Updated", note: updated },
             rate && { label: "Exchange rate", note: rate },
           ]}
@@ -166,7 +166,7 @@ export const TypeHeader: React.FC<{
             data && (
               <>
                 {data.xirr_multi_root_warning && <p className="text-warning">More than one answer fits</p>}
-                <IfInNifty compared={nifty} privacy={privacy} reasonElsewhere />
+                {hasIndex(bucket) && <IfInNifty compared={nifty} privacy={privacy} reasonElsewhere />}
               </>
             )
           ),

@@ -113,9 +113,10 @@ const Filled: React.FC<SummaryV2Props> = ({
     <div className="space-y-6">
       <UpdateNotice />
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-        <NetWorthCard data={data} panId={panId} privacy={privacy} />
+        <NetWorthCard data={data} bucket={bucket} panId={panId} privacy={privacy} />
         <NetWorthChart
           data={data}
+          bucket={bucket}
           range={range}
           themeKey={themeKey}
           privacy={privacy}

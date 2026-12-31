@@ -9,6 +9,7 @@ import { Button, SegmentedControl } from "../../components/ui";
 import { ReturnBadge } from "../../components/money/Money";
 import { formatDayMonth } from "../../lib/istDate";
 import { pastAmountsNote, rupeeSymbol, tableRupees, useCurrency } from "../lib/currency";
+import { hasIndex } from "../lib/buckets";
 import type { OverviewNavigate } from "../lib/navigate";
 import { BankOnChart } from "./NetWorthParts";
 
@@ -39,6 +40,8 @@ const SHOWN = [...PLAIN, "year"] as const;
 
 export const NetWorthChart: React.FC<{
   data: OverviewResponse;
+  /** Some types aren't compared with an index. */
+  bucket: string;
   range: RangeChoice;
   themeKey: string;
   privacy: boolean;
@@ -47,16 +50,18 @@ export const NetWorthChart: React.FC<{
   ofType?: boolean;
   /** Another chart to switch to, by year. It gets the switch to show among its own controls. */
   byYear?: (control: React.ReactNode) => React.ReactNode;
-}> = ({ data, range, themeKey, privacy, onNavigate, ofType = false, byYear }) => {
-  const [shown, setShown] = useRemembered(ofType ? "type_value_shown" : "net_worth_shown", byYear ? SHOWN : PLAIN, "wealth");
+}> = ({ data, bucket, range, themeKey, privacy, onNavigate, ofType = false, byYear }) => {
+  const compared = hasIndex(bucket);
+  const [remembered, setShown] = useRemembered(ofType ? "type_value_shown" : "net_worth_shown", byYear ? SHOWN : PLAIN, "wealth");
+  const shown = remembered === "twr" && !compared ? "wealth" : remembered;
   const mode = shown === "twr" ? "twr" : "wealth";
   const view = useCurrency();
   const symbol = rupeeSymbol(view);
   const benchmark = data.benchmark_label ?? "Nifty 50";
-  const indexes: { name: string; pct: string | null; of: "benchmark_pct" | "second_benchmark_pct" }[] = [
-    { name: benchmark, pct: data.benchmark_twr_pct, of: "benchmark_pct" },
-  ];
-  if (data.second_benchmark_label) {
+  const indexes: { name: string; pct: string | null; of: "benchmark_pct" | "second_benchmark_pct" }[] = compared
+    ? [{ name: benchmark, pct: data.benchmark_twr_pct, of: "benchmark_pct" }]
+    : [];
+  if (compared && data.second_benchmark_label) {
     const { second_benchmark_label: name, second_benchmark_twr_pct: pct = null } = data;
     indexes.push({ name, pct, of: "second_benchmark_pct" });
   }
@@ -71,7 +76,7 @@ export const NetWorthChart: React.FC<{
     () => build?.(data, mode, privacy, benchmark, view, ofType) ?? (() => ({})),
     [build, data, mode, privacy, benchmark, view, ofType]
   );
-  const show = (
+  const show = (compared || byYear) && (
     <SegmentedControl<(typeof SHOWN)[number]>
       label="Show"
       size="sm"
@@ -79,7 +84,7 @@ export const NetWorthChart: React.FC<{
       onValueChange={setShown}
       items={[
         { value: "wealth", label: "Value" },
-        { value: "twr", label: `vs ${shortNames}` },
+        ...(compared ? [{ value: "twr" as const, label: `vs ${shortNames}` }] : []),
         ...(byYear ? [{ value: "year" as const, label: "By year" }] : []),
       ]}
     />

@@ -29,6 +29,11 @@ const WITHOUT_PRICES = new Set(["fixed", "epf", "ppf", "cash"]);
 
 export const hasPrices = (id: string | null): boolean => !WITHOUT_PRICES.has(id ?? "all");
 
+/** Held for safety or to live in, so what the same money would have made in an index says nothing useful. */
+const WITHOUT_INDEX = new Set(["fixed", "epf", "ppf", "property"]);
+
+export const hasIndex = (id: string): boolean => !WITHOUT_INDEX.has(id);
+
 /** Types that get a new price most days. The others are worth what someone last entered. */
 export const hasDailyPrices = (id: string): boolean => hasPrices(id) && !["property", "esops", "pms"].includes(id);
 

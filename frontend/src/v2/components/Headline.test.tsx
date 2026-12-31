@@ -83,6 +83,7 @@ const headline = (
 ) => (
   <>
     <NetWorthCard
+      bucket="all"
       panId=""
       data={{ ...DATA, ...data }}
       privacy={privacy}
@@ -113,6 +114,7 @@ const doubt = (...reasons: [string, string][]) => ({
 const card = (data: object, privacy = false) =>
   render(
     <NetWorthCard
+      bucket="all"
       data={{ ...DATA, bank: { value: "30000.00", old_value: null, accounts: [], starts: [], gaps: [] }, ...data }}
       panId=""
       privacy={privacy}
