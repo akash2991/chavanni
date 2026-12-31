@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal, localcontext
@@ -97,15 +97,16 @@ _WITH_METALS = {"india_stocks": "equity", "funds": "mutual_funds"}
 
 
 def under_metals(
-    ledger: Ledger, metals: Sequence[HoldingSummary], bucket: str
+    ledger: Ledger, metals: Callable[[], Sequence[HoldingSummary]], bucket: str
 ) -> list[HoldingSummary]:
     """Of the holdings under Metals, the ETFs or funds that someone may look for under this type."""
     wider = _WITH_METALS.get(bucket)
+    if wider is None:
+        return []
     return [
         h
-        for h in metals
-        if wider
-        and (inst := ledger.instruments[h.instrument_id]).matches_bucket(wider)
+        for h in metals()
+        if (inst := ledger.instruments[h.instrument_id]).matches_bucket(wider)
         and not inst.matches_bucket(bucket)
         and normalize_currency(inst.currency) == "INR"
     ]
