@@ -244,7 +244,7 @@ export const RealizedChart: React.FC<{
   );
   if (report.failed) {
     return (
-      <LoadError title="Profit on what you sold couldn't be loaded" message={report.failed} onRetry={report.retry} />
+      <LoadError title="Realized profit and loss couldn't be loaded" message={report.failed} onRetry={report.retry} />
     );
   }
   if (data && data.range.data_from === null) return null;
@@ -252,14 +252,14 @@ export const RealizedChart: React.FC<{
   return (
     <div className="min-w-0" aria-busy={report.loading}>
       <LedgerChart
-        title="Profit on what you sold, by year"
+        title="Realized profit and loss, by year"
         subtitle={`${data ? `${rangeText(data.range)} · ` : ""}Before tax${currency === "USD" ? pastAmountsNote(view) : ""}`}
-        ariaSummary="Bar chart of the profit or loss on sales in each financial year."
+        ariaSummary="Bar chart of the realized profit or loss in each financial year."
         height={236}
         headingLevel={2}
         themeKey={`${themeKey}-sold-${privacy}-${currency}`}
         buildOption={option}
-        headerExtra={<PanelRange of="Profit on what you sold, by year" range={report} />}
+        headerExtra={<PanelRange of="Realized profit and loss, by year" range={report} />}
         emptyMessage={data ? "Nothing was sold in this period." : "Loading…"}
         tableHeaders={["Year", `Profit (${symbol})`]}
         tableRows={years.map((y) => [

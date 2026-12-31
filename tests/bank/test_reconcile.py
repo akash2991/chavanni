@@ -491,3 +491,29 @@ def test_a_custom_asset_that_is_no_pms_has_no_bank_side(world: World) -> None:
     world.event("2025-06-10", "3000000", instrument=pms(world, marked=False))
     world.bank([paid("2025-06-10", "3000000", "RTGS DR-CAPITALMIND SAMPLE-0001")])
     assert world.statuses("other") == ["no_investment"]
+
+
+def test_a_propertys_bank_payments_can_be_linked_and_its_cash_has_no_bank_side(world: World) -> None:
+    with write_tx(world.conn):
+        flat = world.conn.execute(
+            "INSERT INTO instruments (kind, name, metadata) VALUES "
+            "('custom', 'Kiran Builders', '{\"asset_type\": \"property\"}')"
+        ).lastrowid
+    bank = {"paid_by_bank": True}
+    world.event("2025-06-10", "3000000", instrument=flat, detail=bank)
+    world.event("2025-06-10", "700000", instrument=flat)
+    world.event("2025-09-30", "90000", event_type="INTEREST", instrument=flat, detail={**bank, "tds": "9000"})
+    world.event("2026-01-10", "3000000", event_type="SELL", instrument=flat, detail=bank)
+    world.bank([
+        paid("2025-06-10", "3000000", "RTGS DR-KIRAN BUILDERS-0001"),
+        received("2025-10-03", "81000", "NEFT CR-KIRAN BUILDERS-0002"),
+        received("2026-01-12", "3000000", "NEFT CR-KIRAN BUILDERS-0003"),
+    ])
+    records = sorted(world.items("deposits"), key=lambda i: i.day)
+    # The part paid in cash isn't among them.
+    assert [m.amount for i in records for m in i.movements] == [3000000, 90000, 3000000]
+    rows = sorted(world.book().txns, key=lambda t: t.posted)
+    for row, record in zip(rows, records, strict=True):
+        save_links(world.conn, [(row.id, record.movements[0].key)], group=f"g{row.id}", linked=True)
+    linked = world.items("deposits")
+    assert [(i.status, i.difference) for i in linked] == [("matched", 0)] * 3

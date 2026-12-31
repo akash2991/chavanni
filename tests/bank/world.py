@@ -54,6 +54,7 @@ class World:
     def event(
         self, day: str, amount: str, *, who: str = "Asha", event_type: str = "BUY",
         words: str = "Purchase", instrument: int | None = None, tds: str = "",
+        detail: dict[str, object] | None = None,
     ) -> None:
         self.seq += 1
         with write_tx(self.conn):
@@ -64,7 +65,7 @@ class World:
                 "VALUES (?, ?, ?, ?, '10', '1', ?, '0', 'INR', 'cas_cams', ?, 0, ?, ?)",
                 (
                     event_type, self.accounts[who], instrument or self.fund, day, amount, f"k{self.seq}",
-                    json.dumps({"description": words} | ({"tds": tds} if tds else {})), NOW,
+                    json.dumps({"description": words} | ({"tds": tds} if tds else {}) | (detail or {})), NOW,
                 ),
             )
 

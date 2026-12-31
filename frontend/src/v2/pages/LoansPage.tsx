@@ -50,6 +50,7 @@ export const LoansPage: React.FC<{
   };
   const loan = data?.loans.find((l) => l.id === open?.id);
   const totals = data?.loans_total;
+  const empty = data && ![data.loans, data.from_bank, data.friends, data.unnamed].some((list) => list.length > 0);
   const closed = data?.loans.filter((l) => l.how === "closed") ?? [];
   const cards = (label: string, loans: Loan[]) => (
     <ul aria-label={label} className={GRID}>
@@ -75,11 +76,11 @@ export const LoansPage: React.FC<{
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-semibold tracking-tight">Loans</h1>
-        {data && data.loans.length + data.from_bank.length + data.friends.length > 0 && add}
+        {data && !empty && add}
       </div>
       {failed && <LoadError title="Loans couldn't be loaded" message={failed} onRetry={retry} />}
       {!data && !failed && <Card className="h-64 animate-pulse" aria-busy="true" />}
-      {data && data.loans.length + data.from_bank.length + data.friends.length === 0 && (
+      {empty && (
         <EmptyState
           title="No loans"
           action={add}
@@ -142,7 +143,7 @@ export const LoansPage: React.FC<{
           onChanged={changed}
         />
       )}
-      {data && data.friends.length > 0 && <Friends friends={data.friends} privacy={privacy} decisions={decisions} />}
+      {data && data.friends.length + data.unnamed.length > 0 && <Friends friends={data.friends} unnamed={data.unnamed} privacy={privacy} decisions={decisions} />}
       <DecisionNotice decisions={decisions} />
     </div>
   );

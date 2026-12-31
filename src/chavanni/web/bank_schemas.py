@@ -181,18 +181,30 @@ class BankCategoryTotalDto(BaseModel):
     change: str | None
 
 
+class FriendCashDto(BaseModel):
+    id: int
+    amount: str
+    paid_on: str | None = Field(description="Null when the day isn't known.")
+    note: str
+
+
 class BankFriendDto(BaseModel):
+    id: str = Field(description="Names the friend in a request, as long as the spelling of the name stays.")
     name: str
     lent: str
-    returned: str
+    returned: str = Field(description="By bank and in cash.")
+    returned_bank: str
+    returned_cash: str = Field(description="Only the person's word proves it. No balance or net worth has it.")
+    cash: list[FriendCashDto]
     open_balance: str
     returned_pct: str | None = Field(description="`returned` as a part of `lent`, 100 at most.")
-    last_day: str
+    cash_pct: str | None = Field(description="The part of `returned_pct` that came back in cash.")
+    last_day: str | None
     confirmed: bool
     # Why it is suggested; "" once confirmed.
     why: str
-    # Any one of their transactions: how to name them in a request.
-    txn_id: int
+    # Any one of their transactions; null with only cash.
+    txn_id: int | None
 
 
 class BankMissingSideDto(BaseModel):

@@ -1,5 +1,5 @@
 """Save the demo family's made-up bank statements, a flat with a bank loan and a family loan on it, a car loan whose terms
-aren't known, and payments filed as borrowed and paid back."""
+aren't known, payments filed as borrowed and paid back, and a loan to a friend that partly came back in cash."""
 
 from __future__ import annotations
 
@@ -53,9 +53,11 @@ def main() -> None:
                 "borrowers": [{"person": "Aarav", "share": "100"}], "payees": ["UBER INDIA"],
             },
         ],
+        "friends": [{"name": "Kiran Rao", "cash": [{"amount": "4000", "date": None, "note": "Handed over at home"}]}],
     }
     conn = connect_rw(Config.load().db_path)
     set_payee_rules(conn, "ROHAN VERMA", {"out": "loan_repayment"})
+    set_payee_rules(conn, "KIRAN RAO", {"out": "lent", "in": "loan_returned"})
     conn.close()
     with tempfile.TemporaryDirectory() as folder:
         file = Path(folder) / "loans.json"

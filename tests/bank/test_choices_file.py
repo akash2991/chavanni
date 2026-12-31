@@ -200,7 +200,7 @@ def test_a_rebuild_also_gets_loans_recurring_and_rent_back(tmp_path: Path) -> No
 
     first = build(tmp_path / "first")
     first_before = net(first)
-    done = restore_loans(first.conn, [flat], [loan], apply=True)
+    done = restore_loans(first.conn, [flat], [loan], [], apply=True)
     assert done.unmatched == []
     ids = [t.id for t in first.book().txns if t.debit]
     said = RecurringAnswer("insurance", "yearly", PAYING, Decimal("10500.50"), "2026-01")

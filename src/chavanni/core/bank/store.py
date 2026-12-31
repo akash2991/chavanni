@@ -6,11 +6,18 @@ import hashlib
 import hmac
 import sqlite3
 from collections import Counter
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
 
+from chavanni.core.bank.friend_store import (
+    FriendCash,
+    cash_of,
+    load_friend_cash,
+    set_friend_cash,
+    set_friend_row,
+)
 from chavanni.core.bank.insurance_store import (
     InsuranceAnswer,
     load_insurance,
@@ -613,6 +620,10 @@ class Decisions:
     insurers: dict[str, str | None] = field(default_factory=dict)
     # Premiums told apart, to the policy each is of.
     policy_parts: dict[int, str | None] = field(default_factory=dict)
+    # Payments to the friend each was really for.
+    friend_rows: dict[int, str | None] = field(default_factory=dict)
+    # A friend's name to all the cash that came back from them.
+    friend_cash: dict[str, Sequence[FriendCash]] = field(default_factory=dict)
     # Categories the person gave in their own words, by `payment_said` or `payee_said`.
     confirmed: dict[Confirmed, str | None] = field(default_factory=dict)
 
@@ -628,6 +639,8 @@ def decide(conn: sqlite3.Connection, new: Decisions) -> Decisions:
         rent, rent_rules = load_rent_choices(conn), {r.key: r for r in load_rent_rules(conn)}
         insurance, insurers = load_insurance(conn), load_insurers(conn)
         parts, confirmed = load_policy_parts(conn), load_confirmed(conn)
+        friends = dict(conn.execute("SELECT txn_id, friend FROM bank_friend_rows").fetchall())
+        cash = load_friend_cash(conn)
         before = Decisions(
             {k: choices.get(k) for k in new.choices}, {k: rules.get(k) for k in new.rules},
             {k: names.get(k) for k in new.names}, {k: k in dismissed for k in new.dismissed},
@@ -635,6 +648,7 @@ def decide(conn: sqlite3.Connection, new: Decisions) -> Decisions:
             {k: rent.get(k) for k in new.rent}, {k: rent_rules.get(k) for k in new.rent_rules},
             {k: insurance.get(k) for k in new.insurance}, {k: insurers.get(k) for k in new.insurers},
             {k: parts.get(k) for k in new.policy_parts},
+            {k: friends.get(k) for k in new.friend_rows}, {k: cash_of(cash, k) for k in new.friend_cash},
             {k: confirmed.get(k) for k in new.confirmed},
         )
         for txn_id, category in new.choices.items():
@@ -657,6 +671,10 @@ def decide(conn: sqlite3.Connection, new: Decisions) -> Decisions:
             set_insurer(conn, payee, kind)
         for txn_id, part in new.policy_parts.items():
             set_policy_part(conn, txn_id, part)
+        for txn_id, friend in new.friend_rows.items():
+            set_friend_row(conn, txn_id, friend)
+        for friend, returned in new.friend_cash.items():
+            set_friend_cash(conn, friend, returned)
         set_confirmed(conn, new.confirmed)
     return before
 

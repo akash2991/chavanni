@@ -74,8 +74,30 @@ def test_an_unknown_amount_is_said_and_left_out_of_the_totals(world: World) -> N
     assert (answer["total"]["profit"], answer["total"]["count"], answer["total"]["unknown_count"]) == ("30.00", 3, 2)
     rows = {r["name"]: r for r in answer["rows"]}
     assert rows["Sample B Ltd"]["profit"] is None
-    assert "no known cost" in rows["Sample B Ltd"]["reason"]
+    assert "cost isn't known" in rows["Sample B Ltd"]["reason"]
     assert "moved to another account" in rows["Sample C Ltd"]["reason"]
+
+
+def test_the_profit_is_the_realized_profit(world: World) -> None:
+    """Both screens read one calculation, for every kind of investment."""
+    a = world.acc_a
+    share, plot = world.instrument(), world.instrument("custom", "Sample Plot", "INE000A01029")
+    deposit = world.instrument("fixed_deposit", "Sample Bank FD", "")
+    world.event(a, share, "BUY", "2024-01-01", "10", "1000", fees="5")
+    world.event(a, share, "DIVIDEND", "2024-06-01", "0", "50")
+    world.sell(a, share, "2025-01-01", "10", "900")
+    world.buy(a, plot, "2024-01-01", "1", "2000")
+    world.event(a, plot, "INTEREST", "2024-06-01", "0", "900")
+    world.sell(a, plot, "2025-01-01", "1", "1100")
+    world.event(a, deposit, "CONTRIBUTION", "2024-01-01", "1", "10000")
+    world.event(a, deposit, "INTEREST", "2025-01-01", "1", "700")
+    world.event(a, deposit, "WITHDRAWAL", "2025-01-01", "1", "10700")
+    realized = world.client().get("/api/realized-profit").json()
+    closed = _closed(world)
+    assert {c["key"]: c["row"]["lifetime"]["inr"]["gain"] for c in realized["classes"]} == {
+        g["id"]: g["profit"] for g in closed["groups"]
+    }
+    assert realized["total"]["row"]["lifetime"]["inr"]["gain"] == closed["total"]["profit"] == "645.00"
 
 
 def test_a_reversed_sale_is_still_held(world: World) -> None:

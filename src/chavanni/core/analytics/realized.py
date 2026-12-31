@@ -1,4 +1,15 @@
-"""Realized profit and loss: what sales brought in, less their charges and what the units cost.
+"""Realized profit and loss: the money that came back from investments, less what it cost.
+
+The only place that works it out: Realized profit and loss and the closed investments both read it,
+so that realized + unrealized of an investment is its value + money back - money put in. It counts
+
+- sales, less their charges and what the units cost;
+- withdrawals from a deposit or provident fund, less the part of the money paid in that they took;
+- dividends and paid-out interest. Interest added to a deposit counts once it is withdrawn.
+
+What a property investment paid out counts, once it is closed, on the day its money came back: until
+then it may be a part of that money. In a year of its own it would show as a profit, and the year of
+the exit as a loss, on an investment that made neither.
 
 This is what a person made, not what is taxed. It reads the sales that the ledger replay already
 matched to purchases, first in, first out, and applies no holding period, 31-Jan-2018 value,
@@ -15,44 +26,46 @@ from datetime import date
 from decimal import Decimal
 
 from chavanni.core.analytics.date_range import DateRange
+from chavanni.core.analytics.holdings_split import GROUP_LABELS, instrument_group
+from chavanni.core.analytics.income import INCOME_EVENT_TYPES
+from chavanni.core.analytics.returns import dividend_cash_received
 from chavanni.core.clock import indian_fy
+from chavanni.core.ledger.cash import CASH_LEDGER_KINDS
 from chavanni.core.ledger.models import (
     ZERO,
     ClosedLotMatch,
     Instrument,
     Ledger,
+    LedgerEvent,
     ReplayResult,
     normalize_currency,
     require_rupee_ledger,
 )
 from chavanni.core.ledger.quality import fx_missing_reason
 from chavanni.core.ledger.reported_sales import unmatched_sale_note
+from chavanni.core.nps import is_nps_internal_move
 from chavanni.core.rounding import to_paisa
 from chavanni.core.tax.gains import MERGER_FRACTION_NOTE, SALE_PRICE_NOTE
 
 _COST_UNKNOWN_NOTE = "What these units cost isn't known. Enter it in Holdings."
-
-# In the order shown.
-ASSET_CLASSES = {
-    "mutual_funds": "Mutual funds",
-    "us_stocks_etfs": "US stocks & ETFs",
-    "indian_stocks_etfs": "Indian stocks & ETFs",
-    "sgb": "Sovereign gold bonds",
-    "nps": "NPS",
-    "other": "Bonds & other assets",
-}
+_PAID_IN_UNKNOWN_NOTE = "How much of this withdrawal was money paid in isn't known."
 
 
 @dataclass(slots=True)
 class SaleFigures:
-    """One sale in one currency. The money covers only `known_units`."""
+    """One sale, withdrawal, dividend or interest payment in one currency.
+
+    The money covers only `known_units`. A dividend or interest payment has no units and no cost.
+    """
 
     known_units: Decimal = ZERO
     unknown_units: Decimal = ZERO
     # What came in after the sale's charges, and what the units cost with purchase charges.
     sale_value: Decimal = ZERO
     cost: Decimal = ZERO
-    # Why the unknown units are left out.
+    # A dividend or interest received; None for a sale.
+    income: Decimal | None = None
+    # Why the unknown units, or a whole payment, are left out.
     reasons: list[str] = field(default_factory=list)
 
     def add(self, units: Decimal, sale_value: Decimal, cost: Decimal) -> None:
@@ -74,6 +87,8 @@ class RealizedSale:
     owner_pan: str | None
     sold_on: date
     units: Decimal
+    # The day it counts on: `sold_on`, except for what a closed property paid out before.
+    counted_on: date
     inr: SaleFigures
     # The same sale in the holding's own currency; None for a rupee holding.
     native: SaleFigures | None
@@ -81,21 +96,28 @@ class RealizedSale:
 
     @property
     def fy(self) -> str:
-        return indian_fy(self.sold_on)
+        return indian_fy(self.counted_on)
 
 
 @dataclass(frozen=True, slots=True)
 class Totals:
-    """Sums over sales. A sale is in `sale_count` with its known part, in `unknown_count` with the rest."""
+    """Sums over sales and payments. A sale is in `sale_count` with its known part, in
+    `unknown_count` with the rest."""
 
     sale_value: Decimal
     cost: Decimal
+    income: Decimal
     sale_count: int
+    income_count: int
     unknown_count: int
 
     @property
     def gain(self) -> Decimal:
-        return self.sale_value - self.cost
+        return self.came_back - self.cost
+
+    @property
+    def came_back(self) -> Decimal:
+        return self.sale_value + self.income
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,15 +170,6 @@ class RealizedReport:
     partial_fy: str | None = None
 
 
-def _asset_class(inst: Instrument) -> str:
-    foreign = normalize_currency(inst.currency) != "INR"
-    if inst.bucket == "equity":
-        return "us_stocks_etfs" if foreign else "indian_stocks_etfs"
-    if inst.bucket in ("mutual_funds", "nps"):
-        return inst.bucket
-    return "sgb" if inst.effective_kind == "sgb" else "other"
-
-
 def _unknown_reason(inst: Instrument, m: ClosedLotMatch) -> str | None:
     """Why a matched sale has no gain; None when it has one. A missing purchase date is no reason."""
     missing_rate = m.sale_fx_missing_date or (None if m.cost_known else m.cost_fx_missing_date)
@@ -175,18 +188,27 @@ class _Found:
     instrument_id: int
     owner_pan: str | None
     sold_on: date
+    counted_on: date
     figures: SaleFigures = field(default_factory=SaleFigures)
     stt: Decimal = ZERO
 
 
+_WITHDRAWALS = frozenset({"WITHDRAWAL", "SELL", "REDEMPTION"})
+
+
+def _received(ev: LedgerEvent) -> Decimal:
+    """A payment after charges and foreign tax. A reinvested one is what its new units cost."""
+    return ev.amount + ev.fees if ev.event_type == "DIVIDEND_REINVEST" else dividend_cash_received(ev)
+
+
 def _sales_in(ledger: Ledger, rep: ReplayResult, wanted: Callable[[int, int], bool]) -> dict[int, _Found]:
-    """Every sale the replay closed or couldn't match, by the sale's event id."""
+    """Every sale the replay closed or couldn't match, and every payment, by its event id."""
     found: dict[int, _Found] = {}
 
     def sale(event_id: int, event_type: str, instrument_id: int, account_id: int, day: date) -> _Found:
         if event_id not in found:
             found[event_id] = _Found(
-                event_type, instrument_id, ledger.accounts[account_id].owner_pan, day
+                event_type, instrument_id, ledger.accounts[account_id].owner_pan, day, day
             )
         return found[event_id]
 
@@ -215,11 +237,50 @@ def _sales_in(ledger: Ledger, rep: ReplayResult, wanted: Callable[[int, int], bo
         if ud.taxable and wanted(ud.account_id, ud.instrument_id):
             s = sale(ud.event_id, ud.event_type, ud.instrument_id, ud.account_id, ud.date)
             s.figures.leave_out(ud.units, unmatched_sale_note(ledger, rep, ud))
+    for ev in ledger.events:
+        if ev.trade_date > ledger.as_of or not wanted(ev.account_id, ev.instrument_id):
+            continue
+        inst = ledger.instruments[ev.instrument_id]
+        if inst.kind in CASH_LEDGER_KINDS:
+            if ev.event_type in _WITHDRAWALS and ev.amount > ZERO:
+                s = sale(ev.id, ev.event_type, inst.id, ev.account_id, ev.trade_date)
+                paid_in = rep.cash_balances[ev.account_id, inst.id].withdrawal_cost.get(ev.id)
+                if paid_in is None:
+                    s.figures.leave_out(ev.amount, _PAID_IN_UNKNOWN_NOTE)
+                else:
+                    s.figures.add(ev.amount, ev.amount - ev.fees, paid_in)
+        elif ev.event_type in INCOME_EVENT_TYPES and ev.amount > ZERO and not is_nps_internal_move(ev.detail):
+            s = sale(ev.id, ev.event_type, inst.id, ev.account_id, ev.trade_date)
+            if ev.fx_missing_date is not None:
+                s.figures.leave_out(ZERO, fx_missing_reason(inst.currency, ev.fx_missing_date).detail)
+            else:
+                s.figures.income = to_paisa(_received(ev))
     for s in found.values():
         # Rounded once per sale, so that every sum adds up to the sales listed under it.
         s.figures.sale_value = to_paisa(s.figures.sale_value)
         s.figures.cost = to_paisa(s.figures.cost)
+    _count_property_payments_at_the_end(ledger, rep, found)
     return found
+
+
+def _count_property_payments_at_the_end(
+    ledger: Ledger, rep: ReplayResult, found: dict[int, _Found]
+) -> None:
+    held = {
+        (ledger.accounts[lot.account_id].owner_pan, lot.instrument_id)
+        for lot in rep.open_lots
+        if lot.remaining_units > ZERO
+    }
+    by_property: dict[tuple[str | None, int], list[_Found]] = defaultdict(list)
+    for s in found.values():
+        key = (s.owner_pan, s.instrument_id)
+        if key not in held and instrument_group(ledger.instruments[s.instrument_id], None) == "property":
+            by_property[key].append(s)
+    for rows in by_property.values():
+        sold = [s.sold_on for s in rows if s.event_type not in INCOME_EVENT_TYPES]
+        for s in rows:
+            if sold and s.event_type in INCOME_EVENT_TYPES:
+                s.counted_on = max(s.sold_on, *sold)
 
 
 def _totals(figures: Iterable[SaleFigures]) -> Totals:
@@ -227,8 +288,10 @@ def _totals(figures: Iterable[SaleFigures]) -> Totals:
     return Totals(
         sale_value=sum((f.sale_value for f in rows), ZERO),
         cost=sum((f.cost for f in rows), ZERO),
+        income=sum((f.income for f in rows if f.income is not None), ZERO),
         sale_count=sum(1 for f in rows if f.known_units > ZERO),
-        unknown_count=sum(1 for f in rows if f.unknown_units > ZERO),
+        income_count=sum(1 for f in rows if f.income is not None),
+        unknown_count=sum(1 for f in rows if f.reasons),
     )
 
 
@@ -268,6 +331,45 @@ def _group(key: str, label: str, sales: Sequence[RealizedSale]) -> RealizedGroup
     )
 
 
+def _in_scope(
+    ledger: Ledger, pan: str | None, bucket: str | None
+) -> Callable[[int, int], bool]:
+    def wanted(account_id: int, instrument_id: int) -> bool:
+        acc = ledger.accounts.get(account_id)
+        if acc is None or acc.status == "superseded" or acc.superseded_by is not None:
+            return False
+        inst = ledger.instruments.get(instrument_id)
+        return (
+            (not pan or acc.owner_pan == pan)
+            and inst is not None
+            and inst.matches_bucket(bucket)
+            and (bucket == "cash" or not inst.matches_bucket("cash"))
+        )
+
+    return wanted
+
+
+@dataclass(frozen=True, slots=True)
+class Made:
+    """What one person's investment has brought back so far, and why a part of it is left out."""
+
+    totals: Totals
+    reasons: list[str]
+
+
+def made_by_investment(
+    ledger: Ledger, replay: ReplayResult, *, pan: str | None = None, bucket: str | None = None
+) -> dict[tuple[str | None, int], Made]:
+    """By owner PAN and instrument, in the ledger's own currency."""
+    found: dict[tuple[str | None, int], list[SaleFigures]] = defaultdict(list)
+    for s in _sales_in(ledger, replay, _in_scope(ledger, pan, bucket)).values():
+        found[s.owner_pan, s.instrument_id].append(s.figures)
+    return {
+        key: Made(_totals(rows), list(dict.fromkeys(r for f in rows for r in f.reasons)))
+        for key, rows in found.items()
+    }
+
+
 def realized_profit(
     ledger: Ledger,
     replay: ReplayResult,
@@ -278,21 +380,16 @@ def realized_profit(
     bucket: str | None = None,
     days: DateRange | None = None,
 ) -> RealizedReport:
-    """Every sale in scope, summed by asset class, person, holding and Indian financial year.
+    """Every sale and payment in scope, summed by asset class, person, holding and Indian financial year.
 
-    With `days`, only the sales on them.
+    With `days`, only those on them.
 
     `native_ledger` and its replay add the dollar figures of foreign holdings, which can be known
     where the rupee ones aren't (a missing exchange rate).
     """
     require_rupee_ledger(ledger, "realized_profit")
 
-    def wanted(account_id: int, instrument_id: int) -> bool:
-        acc = ledger.accounts.get(account_id)
-        if acc is None or acc.status == "superseded" or acc.superseded_by is not None:
-            return False
-        inst = ledger.instruments.get(instrument_id)
-        return (not pan or acc.owner_pan == pan) and inst is not None and inst.matches_bucket(bucket)
+    wanted = _in_scope(ledger, pan, bucket)
 
     def foreign_and_wanted(account_id: int, instrument_id: int) -> bool:
         return wanted(account_id, instrument_id) and (
@@ -300,9 +397,9 @@ def realized_profit(
         )
 
     found = _sales_in(ledger, replay, wanted)
-    data_from = min((s.sold_on for s in found.values()), default=None)
+    data_from = min((s.counted_on for s in found.values()), default=None)
     if days is not None:
-        found = {event_id: s for event_id, s in found.items() if days.has(s.sold_on)}
+        found = {event_id: s for event_id, s in found.items() if days.has(s.counted_on)}
     native = (
         _sales_in(native_ledger, native_replay, foreign_and_wanted)
         if native_ledger is not None and native_replay is not None
@@ -315,6 +412,7 @@ def realized_profit(
             instrument_id=s.instrument_id,
             owner_pan=s.owner_pan,
             sold_on=s.sold_on,
+            counted_on=s.counted_on,
             units=s.figures.known_units + s.figures.unknown_units,
             inr=s.figures,
             native=native[event_id].figures if event_id in native else None,
@@ -330,12 +428,12 @@ def realized_profit(
     years = {s.fy for s in sales}
     start = days.start if days is not None else None
     cut = indian_fy(start) if start and (start.month, start.day) != (4, 1) else None
-    by_class = _grouped(sales, lambda s: _asset_class(ledger.instruments[s.instrument_id]))
+    by_class = _grouped(sales, lambda s: instrument_group(ledger.instruments[s.instrument_id], bucket))
     by_holding = _grouped(sales, lambda s: (s.instrument_id, s.owner_pan))
     return RealizedReport(
         fys=sorted(years, reverse=True),
         classes=[
-            _group(key, label, by_class[key]) for key, label in ASSET_CLASSES.items() if key in by_class
+            _group(key, label, by_class[key]) for key, label in GROUP_LABELS.items() if key in by_class
         ],
         total=_group("total", "Total", sales) if sales else None,
         holdings=[

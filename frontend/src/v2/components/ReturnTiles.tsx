@@ -15,8 +15,8 @@ export const SoldTile: React.FC<{ data: RealizedProfitResponse; privacy: boolean
     return (
       <p className="text-sm text-ink-muted">
         {data.range.data_from === null
-          ? "Nothing sold yet under this filter."
-          : `Nothing sold: ${rangeText(data.range)}`}
+          ? "Nothing sold or paid out yet under this filter."
+          : `Nothing sold or paid out: ${rangeText(data.range)}`}
       </p>
     );
   }
@@ -27,10 +27,10 @@ export const SoldTile: React.FC<{ data: RealizedProfitResponse; privacy: boolean
         <RealizedMoney period={row.lifetime} currency={row.native_currency} privacy={privacy} short />
       </Figure>
       <p className="text-sm text-ink-muted">{rangeText(data.range)}</p>
-      <p className="text-sm text-ink-muted">Already sold (realized), before tax</p>
+      <p className="text-sm text-ink-muted">Sales, dividends and interest, before tax</p>
       {unknown > 0 && (
         <p className="text-sm text-warning">
-          {unknown === 1 ? "1 sale is" : `${unknown} sales are`} left out, in full or in part: a cost,
+          {unknown === 1 ? "1 entry is" : `${unknown} entries are`} left out, in full or in part: a cost,
           price or exchange rate isn&apos;t known.
         </p>
       )}
