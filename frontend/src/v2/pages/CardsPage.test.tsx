@@ -40,11 +40,12 @@ const show = async (privacy = false) => {
   await screen.findByRole("group", { name: "Card bills paid" }).catch(() => undefined);
 };
 
-it("shows each card with what isn't known about it as a dash", async () => {
+it("shows each card paid, and says once what isn't known about them", async () => {
   await show();
   expect(screen.getByRole("group", { name: "Card bills paid" }).textContent).toMatch(/9,700.*3 payments, 2 cards.*aren't known until card statements/);
   const named = screen.getByRole("group", { name: "Sample Bank ••7890, Asha" });
-  expect(named.textContent).toMatch(/9,000.*Owed now—Limit—Due date—/);
+  expect(named.textContent).toMatch(/9,000.*Paid by Asha · last ₹4,000/);
+  expect(document.body.textContent).not.toMatch(/Owed now|Due date/);
   const unnamed = screen.getByRole("group", { name: "Card paid through CRED, Ravi" });
   expect(unnamed.textContent).toContain("Bank and last four digits not known");
 });
@@ -58,7 +59,17 @@ it("has a dash, not zero, for a month without a statement, by card or by person"
   expect(rows()[0]).toContain("Card paid through CRED");
   fireEvent.click(within(chart).getByText("Person"));
   expect(rows()[0]).toContain("Ravi");
-  expect(screen.getByText(/No statement, so a bill may be missing/).textContent).toMatch(/Asha, Sample Bank ••1111 \(1 Oct.* to 31 Oct/);
+  expect(screen.getByText(/A bill may be missing/).parentElement!.textContent).toMatch(/1 account without.*Asha, Sample Bank ••1111: 1 Oct.* to 31 Oct/);
+});
+
+it("keeps cards not paid in these dates in one closed line, without a zero", async () => {
+  served = { ...DATA, cards: [...DATA.cards, card({ id: 2, last4: "2345", paid: "0.00", count: 0, last_paid: "2024-05-10" })] };
+  await show();
+  const line = screen.getByText("Not paid in this period (1)");
+  expect(line.closest("details")!.open).toBe(false);
+  expect(line.closest("details")!.textContent).toContain("Sample Bank ••2345 Paid by Asha");
+  expect(screen.queryByRole("group", { name: /2345/ })).toBeNull();
+  expect(document.body.textContent).not.toMatch(/₹0(?!\d)/);
 });
 
 it("hides digits and amounts in privacy mode", async () => {

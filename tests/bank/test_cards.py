@@ -80,6 +80,14 @@ def test_a_month_without_a_statement_is_unknown_and_one_without_a_bill_is_nothin
     assert found.data_from == date(2026, 1, 1)
 
 
+def test_only_a_gap_long_enough_for_a_bill_is_named(world: World) -> None:
+    bank(world, [out("2026-01-10", HDFC, "1000")], start="2026-01-01", end="2026-01-31")
+    bank(world, [], start="2026-02-05", end="2026-02-28", opening="8999000")
+    bank(world, [], start="2026-04-01", end="2026-12-19", opening="8999000")
+    found = bills(world, "CY")
+    assert [(g.start, g.end) for _a, g in found.gaps] == [(date(2026, 3, 1), date(2026, 3, 31))]
+
+
 def test_dates_after_the_last_statement_have_no_total(world: World) -> None:
     bank(world, [out("2025-02-10", HDFC, "1000")], end="2025-03-31")
     found = bills(world, "6M")

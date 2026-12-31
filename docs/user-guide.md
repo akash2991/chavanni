@@ -236,7 +236,8 @@ Family transfers, investments, tax, cash, refunds and buying property never coun
 
 - **Which card:** the bank's text can name the card's bank and its last four digits. Payments that name both are one card, whoever paid. The others stay together for each person, and the card says what isn't known. A bill paid through CRED never says which card it was for.
 - **Not known yet:** what was bought, what is still owed, the limit and the due date. Bank statements don't have them, and Chavanni can't read card statements yet.
-- A month without a statement shows —, not ₹0.
+- A month without a statement shows —, not ₹0. The total says so when an account has no statement for a month or more.
+- Cards not paid in the chosen dates are in one line under the others.
 
 ### Insurance
 
