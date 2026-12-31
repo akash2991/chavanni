@@ -51,7 +51,8 @@ async function expectHoldingRow(page: Page, units: number, open = false): Promis
 /** Plain numbers drawn in a chart, such as the prices on its axis. */
 async function chartNumbers(scope: Locator): Promise<string[]> {
   const labels = await scope.locator("svg text").allTextContents();
-  return labels.filter((text) => /^[\d,.]+$/.test(text.trim()));
+  // A year without a comma is the date axis: where a new year starts, it says only that.
+  return labels.filter((text) => /^[\d,.]+$/.test(text.trim()) && !/^20\d\d$/.test(text.trim()));
 }
 
 function metricCard(page: Page, label: string) {
@@ -358,8 +359,11 @@ test("matches the columns of an unknown CSV by keyboard and imports it", async (
   await page.keyboard.press("Enter");
   const firstPan = page.getByRole("listbox").getByRole("option", { name: firstPanLabel });
   await expect(firstPan).toBeVisible();
+  // The list takes the keyboard a moment after it shows. Until then Enter would only close it.
+  await expect(page.getByRole("option").and(page.locator(":focus"))).toHaveCount(1);
   await page.keyboard.type(firstPanLabel.slice(0, 6));
   await expect(firstPan).toHaveAttribute("data-highlighted");
+  await expect(firstPan).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(panSelect).toHaveText(firstPanLabel);
   await expect(page.getByText("Before you can commit:")).toHaveCount(0);

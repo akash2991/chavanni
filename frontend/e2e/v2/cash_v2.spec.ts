@@ -24,7 +24,10 @@ const hand = (page: Page) => page.getByRole("region", { name: "Cash in hand" });
 async function amount(page: Page, place: Locator): Promise<string> {
   await expect(place).toContainText(/[₹$][\d,]/);
   await expect(page.locator("[aria-busy=true]")).toHaveCount(0);
-  return (await exactText(place)).match(/[₹$][\d,]+(\.\d+)?/)![0];
+  // It can say "Loading" once more, when the page's own data arrives after it.
+  let found = "";
+  await expect.poll(async () => (found = (await exactText(place)).match(/[₹$][\d,]+(\.\d+)?/)?.[0] ?? "")).not.toBe("");
+  return found;
 }
 
 async function addCash(page: Page, rupees: string) {
@@ -89,6 +92,8 @@ test("Cash and what Liquid is made of fit in every theme, and privacy mode hides
       await filter(page, "Cash");
       await hand(page).getByRole("button", { name: "Add cash in hand" }).click();
       await amount(page, page.getByRole("group", { name: "Total cash" }));
+      // Pressing the button scrolled the page, and a control half under the top bar counts as too small.
+      await page.evaluate(() => window.scrollTo(0, 0));
       await addOverflowFailures(page, `Cash ${place}`, failures);
       await addAxeFailures(page, `Cash ${place}`, failures);
       await page.goto(`${server.url}/#overview`);
