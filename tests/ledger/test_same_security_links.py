@@ -554,6 +554,22 @@ def test_a_split_that_changed_the_isin_leaves_later_units_as_the_file_gave_them(
     assert (holding.instrument_id, holding.units) == (new, D("23"))
 
 
+def test_principal_repaid_on_the_isin_comes_out_of_the_linked_cost_until_undone(db) -> None:
+    _cfg, conn = db
+    acc = _account(conn)
+    src = _instrument(conn, name="10ACME29", ticker="10ACME29")
+    bond = _instrument(conn, kind="custom", name="Acme 10% 2029", isin="INE001A07AB1")
+    _event(conn, acc, src, "BUY", "2022-01-10", "10", "10000")
+    _event(
+        conn, acc, bond, "PRINCIPAL_REPAYMENT", "2024-01-10", "0", "2500",
+        face_value_before="1000", face_value_after="750",
+    )  # fmt: skip
+    link = create_same_security_link(conn, src, "INE001A07AB1")
+    assert _held(conn) == {"Acme 10% 2029": ("INE001A07AB1", D("10"), D("7500"))}
+    undo_same_security_link(conn, link)
+    assert _held(conn)["10ACME29"] == (None, D("10"), D("10000"))
+
+
 def test_the_new_isin_is_offered_when_every_row_names_the_old_one(db) -> None:
     _cfg, conn = db
     acc = _account(conn)

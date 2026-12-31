@@ -29,7 +29,7 @@ from chavanni.core.ledger.corporate_actions import (
     link_delete_refusal,
     undo_link,
 )
-from chavanni.core.ledger.disclosure_rows import is_debt_security_isin
+from chavanni.core.ledger.disclosure_rows import is_government_security_isin
 from chavanni.core.ledger.fmv_2018 import listed_fmv_for_isin
 from chavanni.core.ledger.isin_history import (
     active_link_rows,
@@ -54,6 +54,7 @@ from chavanni.core.tax.fund_class import (
     LISTING_STATUS_NOT_INDIAN,
     company_share_answer,
     indian_listed_answer,
+    is_indian_bond_isin,
     listing_status,
 )
 
@@ -91,6 +92,10 @@ class _Trade:
     trade_id: str
 
 
+def _isin_says_bond(isin: str | None) -> bool:
+    return is_government_security_isin(isin) or is_indian_bond_isin(isin)
+
+
 def stored_kinds_can_be_one_security(
     source_kind: str, target_kind: str, target_isin: str | None
 ) -> bool:
@@ -104,7 +109,7 @@ def stored_kinds_can_be_one_security(
     if tranche_for_isin(target_isin) is not None:
         return True
     return instruments_same_stored_kind({"kind": source_kind}, {"kind": target_kind}) or (
-        source_kind == "equity" and target_kind == "custom" and is_debt_security_isin(target_isin)
+        source_kind == "equity" and target_kind == "custom" and _isin_says_bond(target_isin)
     )
 
 
@@ -142,7 +147,7 @@ def _pair_refusal(conn: sqlite3.Connection, source: sqlite3.Row, target: sqlite3
         fits = instruments_can_join(source, target) or (
             source["kind"] == "equity"
             and target["kind"] == "custom"
-            and is_debt_security_isin(isin)
+            and _isin_says_bond(isin)
         )
     if not fits or source["kind"] not in LINKABLE_KINDS:
         return f"{source['name']} and {named} are different kinds of holding."

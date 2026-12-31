@@ -112,14 +112,6 @@ def is_government_security_isin(isin: str | None) -> bool:
     return _GOVERNMENT_ISIN_RE.fullmatch((isin or "").strip().upper()) is not None
 
 
-def is_debt_security_isin(isin: str | None) -> bool:
-    """Whether the ISIN itself says bond: a government security, or a company's debenture or bond."""
-    code = valid_isin(isin) or ""
-    return is_government_security_isin(code) or (
-        code.startswith("INE") and code[7:9] in ("07", "08")
-    )
-
-
 def _section_says_equity(section: str) -> bool:
     return bool(_EQUITY_SECTION_RE.search(section or ""))
 
