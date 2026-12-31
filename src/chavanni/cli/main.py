@@ -12,7 +12,6 @@ import math
 import os
 import sqlite3
 import sys
-import warnings
 from contextlib import ExitStack
 from datetime import date, timedelta
 from pathlib import Path
@@ -79,7 +78,15 @@ from chavanni.core.permissions import (
     restrict_process_umask,
 )
 from chavanni.core.scheduler import run_scheduler_loop
-from chavanni.core.secrets import list_secret_names, mask_pan, set_secret
+from chavanni.core.secrets import (
+    RESERVED_SECRET_MESSAGE,
+    check_secret_name,
+    delete_secret,
+    is_reserved_secret_name,
+    list_secret_names,
+    mask_pan,
+    set_secret,
+)
 from chavanni.core.seed_demo import seed_demo_data
 from chavanni.core.settings import (
     MCP_PERMISSION_ORDER,
@@ -375,8 +382,12 @@ def _main(argv: list[str] | None = None) -> None:
 
     p_sec = sub.add_parser("secret", help="Manage encrypted secrets")
     sec_sub = p_sec.add_subparsers(dest="secret_cmd", required=True)
-    p_sec_set = sec_sub.add_parser("set", help="Set a secret value from interactive prompt")
+    p_sec_set = sec_sub.add_parser(
+        "set", help="Set a secret value from a hidden prompt or one line on stdin"
+    )
     p_sec_set.add_argument("name")
+    p_sec_delete = sec_sub.add_parser("delete", help="Delete a stored secret")
+    p_sec_delete.add_argument("name")
     sec_sub.add_parser("list", help="List stored secret names")
 
     p_auth = sub.add_parser("auth", help="Passkey bootstrap & session management")
@@ -1699,19 +1710,37 @@ def _run_command(
                 print(name)
             return
         secret_name = args.name.strip()
-        if not secret_name:
-            print("Error: The secret name can't be empty.", file=sys.stderr)
-            raise SystemExit(1)
-        from chavanni.core.secrets import RESERVED_SECRET_MESSAGE, is_reserved_secret_name
-
+        if args.secret_cmd == "set":
+            try:
+                check_secret_name(secret_name)
+            except ValueError as exc:
+                print(f"Error: {exc}", file=sys.stderr)
+                raise SystemExit(1) from exc
         if is_reserved_secret_name(secret_name):
             print(f"Error: {RESERVED_SECRET_MESSAGE}", file=sys.stderr)
             raise SystemExit(1)
         _prepare_nonservice_database(cfg, state=db_state)
+        if args.secret_cmd == "delete":
+            conn = connect_rw(cfg.db_path)
+            try:
+                deleted = delete_secret(conn, secret_name)
+            finally:
+                conn.close()
+            if not deleted:
+                print(
+                    f"Error: No secret named '{secret_name}'. Run `chavanni secret list` to see "
+                    "the stored names.",
+                    file=sys.stderr,
+                )
+                raise SystemExit(1)
+            print(f"Deleted secret '{secret_name}'.")
+            return
         try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", getpass.GetPassWarning)
+            # getpass reads the terminal even when stdin is a pipe.
+            if sys.stdin.isatty():
                 val = getpass.getpass(f"Enter value for secret '{secret_name}': ")
+            else:
+                val = sys.stdin.readline().rstrip("\r\n")
         except (EOFError, KeyboardInterrupt) as exc:
             if isinstance(exc, EOFError):
                 print("", file=sys.stderr)

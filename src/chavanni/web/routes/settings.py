@@ -85,6 +85,7 @@ from chavanni.core.scheduler import get_job_schedules, update_job_schedule
 from chavanni.core.secrets import (
     RESERVED_SECRET_MESSAGE,
     SecretKeyError,
+    check_secret_name,
     is_reserved_secret_name,
     list_secret_names,
     set_secret,
@@ -169,7 +170,6 @@ from chavanni.web.schemas import (
 router = APIRouter()
 
 _PAN_RE = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]$")
-_SECRET_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
 def _token_pans(conn: sqlite3.Connection, pan_id_list: list[str] | None) -> list[McpTokenPanDto] | None:
     if pan_id_list is None:
@@ -834,11 +834,10 @@ def save_secret(body: SecretSetRequest, request: Request, conn: DbDep) -> dict:
     name = body.name.strip()
     if not name or not body.value:
         raise HTTPException(status_code=400, detail="Secret name and value are required.")
-    if not _SECRET_NAME_RE.match(name):
-        raise HTTPException(
-            status_code=400,
-            detail="Secret name may only contain letters, digits, '.', '_', and '-' (max 128 chars).",
-        )
+    try:
+        check_secret_name(name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if is_reserved_secret_name(name):
         raise HTTPException(
             status_code=400,
@@ -851,13 +850,12 @@ def save_secret(body: SecretSetRequest, request: Request, conn: DbDep) -> dict:
     return {"saved": True, "name": name}
 
 
-@router.delete("/api/settings/secrets/{name}", tags=["settings"])
+# Older CLI versions stored names with spaces, slashes and punctuation, so any name can be deleted.
+@router.delete("/api/settings/secrets/{name:path}", tags=["settings"])
 def delete_secret(name: str, request: Request, conn: DbDep) -> dict:
     cfg = get_config(request)
     require_full_session(request, conn, cfg)
     clean_name = name.strip()
-    if not _SECRET_NAME_RE.match(clean_name):
-        raise HTTPException(status_code=400, detail="Invalid secret name.")
     if is_reserved_secret_name(clean_name):
         raise HTTPException(
             status_code=400,
