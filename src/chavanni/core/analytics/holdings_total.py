@@ -14,7 +14,6 @@ from chavanni.core.ledger.models import (
     ZERO,
     ForeignHoldingBreakdown,
     HoldingSummary,
-    normalize_currency,
 )
 
 
@@ -73,16 +72,14 @@ def rupee_sum(holdings: Sequence[HoldingSummary]) -> HoldingsSum:
 def native_sum(
     holdings: Sequence[HoldingSummary], native: dict[int, ForeignHoldingBreakdown]
 ) -> tuple[str, HoldingsSum] | None:
-    """In the one foreign currency that all of them are in, or None."""
-    currencies = {normalize_currency(h.currency) for h in holdings}
-    if len(currencies) != 1 or "INR" in currencies:
+    """In the one foreign currency that all of them are in, or None.
+
+    A holding's own `currency` is rupees once it is converted, so only its breakdown says which it is in.
+    """
+    own = [native[h.instrument_id] for h in holdings if h.instrument_id in native]
+    currencies = {n.native_currency for n in own}
+    if len(own) != len(holdings) or len(currencies) != 1:
         return None
-    own = [native.get(h.instrument_id) for h in holdings]
     return currencies.pop(), add_up(
-        [
-            Amounts(n.native_market_value, n.native_cost_basis, None, n.native_unrealized_gain)
-            if n
-            else Amounts(None, None, None, None)
-            for n in own
-        ]
+        [Amounts(n.native_market_value, n.native_cost_basis, None, n.native_unrealized_gain) for n in own]
     )

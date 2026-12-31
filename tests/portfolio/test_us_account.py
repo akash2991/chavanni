@@ -96,6 +96,19 @@ def test_a_transfer_trades_and_a_dividend(world: UsWorld) -> None:
     assert (last.portfolio_value, last.invested) == (D("52717.50"), D("48285.90"))
 
 
+def test_us_shares_total_in_dollars_too(world: UsWorld) -> None:
+    _trade(world, world.us_a)
+    client = world.client()
+    for path in ("/api/holdings/summary", "/api/holdings-v2"):
+        totals = client.get(path, params={"bucket": "us_stocks"}).json()["totals"]
+        (share,) = client.get("/api/holdings", params={"bucket": "us_stocks"}).json()
+        assert totals["native_currency"] == "USD"
+        assert (totals["native"]["value"], totals["native"]["invested"], totals["native"]["gain"]) == (
+            share["native_market_value"], share["native_cost_basis"], share["native_unrealized_gain"],
+        )
+        assert D(totals["native"]["value"]) == 260
+
+
 def test_cash_grows_in_rupees_when_the_dollar_does(world: UsWorld) -> None:
     world.dollar_rate(TODAY.isoformat(), "99")
     world.price(world.share, "100", "2026-06-01", "yahoo_us")

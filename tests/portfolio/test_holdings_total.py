@@ -27,12 +27,12 @@ def test_the_server_gives_the_shared_totals(case: dict) -> None:
 
     rows = [
         SimpleNamespace(
-            instrument_id=i, currency=row["currency"], **known(row, ("cost", "tax", "market", "unrealized"))
+            instrument_id=i, currency="INR", **known(row, ("cost", "tax", "market", "unrealized"))
         )
         for i, row in enumerate(case["rows"])
     ]
     native = {
-        i: SimpleNamespace(**known(row, "native"))
+        i: SimpleNamespace(native_currency=row["currency"], **known(row, "native"))
         for i, row in enumerate(case["rows"])
         if row["currency"] != "INR"
     }

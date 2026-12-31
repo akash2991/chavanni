@@ -92,7 +92,7 @@ export async function openRow(page: Page, name: string): Promise<void> {
 }
 
 /** The button that opens a holding's row on a wide screen. */
-export const rowOpener = (row: Locator): Locator => row.first().getByRole("button", { name: /: units, cost/ });
+export const rowOpener = (row: Locator): Locator => row.first().getByRole("button", { name: /: dates and / });
 
 /**
  * Units and cost are inside a holding's row on a wide screen, and each must be exactly this. Leaves

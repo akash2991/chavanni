@@ -153,19 +153,22 @@ describe("Positions", () => {
     await show();
     const us = table("US stocks & ETFs");
     expect(within(us).getByText("TEST · 2 people")).toBeTruthy();
-    expect(us.textContent).not.toContain("Average cost");
+    expect(headings("US stocks & ETFs")).toEqual([
+      "Holding", "Units", "Average price", "Price", "Invested", "Value", "Gain", expect.stringContaining("XIRR"), "Share",
+    ]);
+    // Nothing has to be opened to see what was paid.
+    expect(cells(within(us).getByRole("row", { name: /^Test Corp/ })).slice(1, 6)).toEqual(["10.000", "$100.00", "$150.00", "$1,000.00", "$1,500.00"]);
     expect(within(us).queryAllByTestId("person-line")).toHaveLength(0);
     openLines();
     expect(onSelect).not.toHaveBeenCalled();
     const [asha, ravi] = within(us).getAllByTestId("person-line").map(cells);
     expect(asha).toEqual([
-      "Asha Sample · 60.0% of this6.0000 units, $600.00 invested", "$900.00", "",
-      "▲ +$300.00 +50.0%", "▲ +12.5% p.a.",
+      "Asha Sample · 60.0% of this", "6.0000", "$100.00", "", "$600.00", "$900.00",
+      "▲ +$300.00 +50.0%", "▲ +12.5% p.a.", "",
     ]);
     const amount = (text: string | null) => Number(text!.replace(/[^\d.]/g, ""));
     const whole = cells(within(us).getByRole("row", { name: /^Test Corp/ }));
-    expect(amount(asha[1]) + amount(ravi[1])).toBe(amount(whole[1]));
-    expect(us.textContent).toMatch(/Units10\.0000Average cost\$100\.00Price\$150\.00Invested\$1,000\.00/);
+    for (const column of [1, 4, 5]) expect(amount(asha[column]) + amount(ravi[column])).toBe(amount(whole[column]));
   });
 
   it("has a card per asset type, with the server's return, that goes to its holdings", async () => {
@@ -272,11 +275,10 @@ describe("Positions", () => {
     await show();
     openLines();
     expect(within(table("US stocks & ETFs")).getByText("Price")).toBeTruthy();
-    fireEvent.click(within(table("Mutual funds")).getByRole("button", { name: /units, cost and dates/ }));
     expect(within(table("Mutual funds")).getByText("NAV")).toBeTruthy();
     expect(screen.getByText("Prices of 24 Dec")).toBeTruthy();
     expect(table("US stocks & ETFs").textContent).not.toContain("24 Dec");
-    expect(table("Mutual funds").textContent).toContain("Price of 22 Dec");
+    expect(table("Mutual funds").textContent).toContain("22 Dec");
   });
 
   it("shows a deposit's terms and money, without units or average cost", async () => {
@@ -302,9 +304,9 @@ describe("Positions", () => {
     };
     await show({ holdings: [account], groups: [group] });
     const line = within(table("PMS")).getByRole("row", { name: /^Sample PMS/ });
-    expect(cells(line).slice(1)).toEqual(["31 Mar", "₹55,00,000", expect.anything(), "▲ +₹5,00,000 +10.0%", expect.stringContaining("8.0%")]);
-    fireEvent.click(within(line).getByRole("button", { name: /units, cost/ }));
-    expect(table("PMS").textContent).toMatch(/Managed by Sample Managers.*Invested₹50,00,000/);
+    expect(cells(line).slice(1)).toEqual(["31 Mar", "₹50,00,000", "₹55,00,000", "▲ +₹5,00,000 +10.0%", expect.stringContaining("8.0%"), expect.anything()]);
+    fireEvent.click(within(line).getByRole("button", { name: /dates and notes/ }));
+    expect(table("PMS").textContent).toContain("Managed by Sample Managers");
     expect(screen.getByText(/What's inside isn't known until its statement is added/)).toBeTruthy();
   });
 
@@ -313,7 +315,7 @@ describe("Positions", () => {
     const group = { ...US_GROUP, id: "india_stocks", label: "Indian stocks & ETFs", rows: [row(4, [])] };
     await show({ holdings: [unknown], groups: [group] });
     const got = cells(within(table(group.label)).getByRole("row", { name: /^No Cost/ }));
-    expect([got[1], ...got.slice(3)]).toEqual(["₹700", "—", "—"]);
+    expect(got.slice(2, 8)).toEqual(["—", expect.stringContaining("₹70"), "—", "₹700", "—", "—"]);
     expect(screen.getByText(/leave out 1 without a known cost/)).toBeTruthy();
   });
 
@@ -339,6 +341,7 @@ describe("Positions", () => {
     await show();
     fireEvent.click(within(table("US stocks & ETFs")).getByRole("row", { name: /^Test Corp/ }));
     expect(onSelect).toHaveBeenLastCalledWith(1);
+    expect(screen.getByRole("article", { name: "Test Corp" }).textContent).toMatch(/10\.000 units at \$100\.00 Invested \$1,000\.00/);
     const card = screen.getByRole("article", { name: "Sample Bank FD" });
     expect(card.textContent).toContain("₹10,356");
     expect(card.textContent).not.toContain("7.1%");
