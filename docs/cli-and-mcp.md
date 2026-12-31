@@ -24,8 +24,9 @@ Data commands default to real data and print `Data source: real data (...)`; pas
 | `chavanni source-files repair [--from <folder>] [--apply]` | Save originals that older imports didn't keep, found in the folder by content, and the row number of each bank row. The file of saved US broker deposits is found by its name and must have every one of them in it. Says what it would do unless `--apply` is given; a row that differs from its file is left alone. |
 | `chavanni source-files dates [--apply]` | How old your data is: the last day each statement or export covers, oldest first. `--apply` first keeps the days stated in saved originals that older imports left out. |
 | `chavanni source-files set-date <file> <YYYY-MM-DD>` | Say up to which day an imported file goes, when neither the file nor its name says it. The file is recognised by its content. No figure changes. |
-| `chavanni bank-choices export <file> [--overwrite]` | Save what you decided about bank payments (categories, payee rules, investment links, loan answers, family names, HUF PANs, what repeats, insurance types, premiums of separate policies, premiums entered by hand, which answers were your own, claims and what policy papers say, rent within the family, who a loan to a friend was for and what came back in cash) and your loans and the properties you loaded from a file to one JSON file. It has payees and amounts in plain text. |
+| `chavanni bank-choices export <file> [--overwrite]` | Save what you decided about bank payments (categories, payee rules, investment links, loan answers, family names, HUF PANs, what repeats, insurance types, premiums of separate policies, premiums entered by hand, which answers were your own, claims and what policy papers say, rent within the family, who a loan to a friend was for and what came back in cash, your notes on payments) and your loans and the properties you loaded from a file to one JSON file. It has payees and amounts in plain text. |
 | `chavanni bank-choices restore <file> [--apply]` | Put them back after a rebuild. Payments are found by bank, last four digits, date, amount, balance and reference. Says what it would do unless `--apply` is given; names every entry that fits nothing, and then exits with 1. |
+| `chavanni bank-choices notes <file> [--apply]` | Save [notes on bank payments](#notes-file) from a JSON file, and say which of them read as a category other than the payment has now. It files nothing. Says what it would do unless `--apply` is given; exits with 1 if a payment isn't found. |
 | `chavanni loans list [--person <person>] [--json]` | What is owed on each loan, and net worth before and after loans. Read-only. |
 | `chavanni loans load <file> [--apply]` | Add or change properties, loans with balances and repayments, and what the bank can't say about money lent to friends, from a JSON file ([format](#loans-file)). Says what it would save unless `--apply` is given; names what didn't fit, and then exits with 1. |
 | `chavanni insurance import <file or folder>... [--apply]` | Save what policy papers say, one JSON file per policy ([format](#policy-file)), with their PDFs and bank payments. Says what it would save unless `--apply` is given; the same policy again replaces what was saved. Names what didn't fit, and then exits with 1. |
@@ -159,6 +160,21 @@ A file can have any of the three lists. People are named by their label or id fr
 - `lent` and `returned` list bank payments that are part of the loan, whoever the bank names on them. They also get the category **Lent to a friend** or **Loan returned**. Those that the bank names the friend on needn't be listed if they have that category already. Add `bank`, `last4` or `balance` when more than one has that date and amount.
 - `cash` is everything that came back in cash. `date` is `null` if you don't know the day; `note` is optional. The list replaces the cash saved for that friend, so a corrected amount never counts twice; leave `cash` out to keep what is saved.
 - If one payment isn't found, nothing of that friend's entry is saved, as a part would show a wrong balance.
+
+### Notes file
+
+```json
+{
+  "notes": [
+    { "date": "2026-04-07", "amount": "90000", "note": "Goa trip, booked by Kiran" },
+    { "date": "2026-04-09", "amount": "6000", "direction": "in", "bank": "HDFC Bank", "last4": "1111", "note": "" }
+  ]
+}
+```
+
+- A payment is found by its date and amount. Add `direction` (`in` or `out`), `bank`, `last4` or `balance` when more than one fits.
+- The note replaces the one saved on that payment, dated today. An empty `note` takes it away. It can have up to 1,000 letters, and a PAN in it is masked before it is saved.
+- The bank's own text never changes, and neither does the category. The command names each entry that reads as another category; choose it in **Bank**.
 
 ### Policy file
 
@@ -316,7 +332,7 @@ Connected apps share the same Bearer tokens (`Authorization: Bearer chv_...`), P
 
 ### Read endpoints (`read` permission, `connect_ro` only)
 
-Every MCP read tool has a 1:1 REST mirror. `bucket` takes the app's asset filters: `all`, `mutual_funds`, `india_stocks` (Indian shares and ETFs), `us_stocks` (US shares and ETFs), `etfs` (the ETFs of both), `rsus` (shares with an RSU vest), `esops`, `pms`, `nps`, `epf`, `ppf`, `fixed` (deposits, bonds and other assets), `cash` (bank balances, cash at US brokers and cash in hand), `metals`, `gold`, `silver` or `property`. They can overlap: a gold ETF is under `india_stocks`, `etfs`, `metals` and `gold`. A fund holding both metals is only under `metals`. The older `stocks` (shares in any currency), `equity` (shares and ETFs in any currency) and `fixed_gold` (everything except shares, ETFs, mutual funds and NPS) still work.
+Every MCP read tool has a 1:1 REST mirror. `bucket` takes the app's asset filters: `all`, `funds` (mutual funds without gold and silver ones), `india_stocks` (Indian shares and ETFs, without gold and silver ones), `us_stocks` (US shares and ETFs), `etfs` (the ETFs of both), `rsus` (shares with an RSU vest), `esops`, `pms`, `nps`, `epf`, `ppf`, `fixed` (deposits, bonds and other assets), `cash` (bank balances, cash at US brokers and cash in hand), `metals`, `gold`, `silver` or `property`. They can overlap: a gold ETF is under `etfs`, `metals` and `gold`. A fund holding both metals is only under `metals`. `mutual_funds` is every fund, gold and silver ones too. The older `stocks` (shares in any currency), `equity` (shares and ETFs in any currency) and `fixed_gold` (everything except shares, ETFs, mutual funds and NPS) still work.
 
 - `GET /api/ext/pans`
 - `GET /api/ext/overview` (`pan_id`, `bucket`, `as_of`)

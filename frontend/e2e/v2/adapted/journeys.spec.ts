@@ -826,7 +826,7 @@ test("switching asset filter keeps page state and handles a failed load", async 
   const mfResponse = page.waitForResponse(
     (response) =>
       response.url().includes("/api/holdings?") &&
-      response.url().includes("bucket=mutual_funds") &&
+      response.url().includes("bucket=funds") &&
       response.status() === 200
   );
   await page.getByRole("button", { name: "MFs", exact: true }).click();

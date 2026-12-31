@@ -87,6 +87,10 @@ class MonthlyCashflows:
     months: list[MonthlyCashflowData]
     # What came in less what went out over all of them.
     net: str
+    # In the money in of the months, and in that of every year: what was moved from another fund. It is
+    # money out of that one too, and no new money.
+    switched: str
+    switched_ever: str
     # How US money is treated: one of the US_FLOWS_* values, or None when nothing here depends on
     # saved broker deposits.
     us_basis: str | None
@@ -215,6 +219,7 @@ def monthly_cashflows(
     # By day: what came in and went out, and the days with an amount nobody knows.
     moved_in: dict[date, Decimal] = defaultdict(Decimal)
     moved_out: dict[date, Decimal] = defaultdict(Decimal)
+    switched: dict[date, Decimal] = defaultdict(Decimal)
     unclear_days: dict[str, set[date]] = {_GIFT: set(), _FX: set(), _COST: set(), _OUTFLOW: set()}
     us_left_out_days: set[date] = set()
     unknown_dates = 0
@@ -267,6 +272,8 @@ def monthly_cashflows(
             moved_in[flow_date] += (
                 gift_cashflow_outside(amount, ev, inside) if inside > ZERO else amount
             )
+            if ev.event_type == "SWITCH_IN":
+                switched[flow_date] += amount
         elif ev.event_type in OUTFLOW_TYPES:
             amount = dividend_cash_received(ev)
             moved_out[flow_date] += (
@@ -344,6 +351,8 @@ def monthly_cashflows(
         )
     return MonthlyCashflows(
         months=months,
+        switched=f"{to_paisa(sum((a for day, a in switched.items() if shown(day)), ZERO)):.2f}",
+        switched_ever=f"{to_paisa(sum((a for day, a in switched.items() if day <= today), ZERO)):.2f}",
         net=_figures(sum(ins.values(), ZERO), sum(outs.values(), ZERO))["net"],
         us_basis=us_basis,
         us_errors=list(deposit_errors) if us_basis == US_FLOWS_UNKNOWN else [],

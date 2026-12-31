@@ -27,7 +27,7 @@ import {
 } from "../../lib/settingsTabs";
 import { CurrencyContext } from "../lib/currency";
 import { KeepsCurrency } from "../components/money/CurrencySwitch";
-import { ASSET_BUCKETS, bucketLabel, isBucket } from "../lib/buckets";
+import { ASSET_BUCKETS, bucketLabel, linkedBucket } from "../lib/buckets";
 import { bucketIn, holdingsParams, holdingsViewIn } from "../lib/holdingsView";
 import { OriginalScreenLink } from "../components/OriginalScreenLink";
 import { useSyncOutcome } from "../hooks/useSyncOutcome";
@@ -90,6 +90,7 @@ const RecurringPage = lazyPage(() =>
 const InsurancePage = lazyPage(() =>
   import("../pages/InsurancePage").then((m) => ({ default: m.InsurancePage }))
 );
+const CardsPage = lazyPage(() => import("../pages/CardsPage").then((m) => ({ default: m.CardsPage })));
 const LoansPage = lazyPage(() => import("../pages/LoansPage").then((m) => ({ default: m.LoansPage })));
 const MissingPage = lazyPage(() => import("../pages/MissingPage").then((m) => ({ default: m.MissingPage })));
 const AttentionPage = lazyPage(() =>
@@ -128,6 +129,7 @@ function loadPageFile(tab: NavTab) {
     bank: BankPage,
     recurring: RecurringPage,
     insurance: InsurancePage,
+    cards: CardsPage,
     loans: LoansPage,
     missing: MissingPage,
     overlap: OverlapRiskPage,
@@ -152,6 +154,7 @@ const TAB_LOADING_LABELS: Record<NavTab, string> = {
   bank: "Loading bank transactions…",
   recurring: "Finding payments that repeat…",
   insurance: "Loading insurance…",
+  cards: "Loading credit cards…",
   loans: "Loading loans…",
   missing: "Loading the list…",
   overlap: "Computing fund overlap & look-through exposure…",
@@ -251,6 +254,7 @@ const NAV_TABS: readonly NavTab[] = [
   "bank",
   "recurring",
   "insurance",
+  "cards",
   "loans",
   "missing",
   "overlap",
@@ -380,7 +384,7 @@ const AppRoot: React.FC = () => {
   // query strings without reaching access logs or browser history.
   const [selectedPan, setSelectedPan] = useState("");
   const bankScope = useBankScope(
-    tab === "bank" || tab === "recurring" || tab === "insurance" || (tab === "reconcile" && reconcileView !== "units") ||
+    tab === "bank" || tab === "recurring" || tab === "insurance" || tab === "cards" || (tab === "reconcile" && reconcileView !== "units") ||
       (tab === "files" && filesTab === "files"),
     selectedPan,
     setSelectedPan
@@ -491,9 +495,9 @@ const AppRoot: React.FC = () => {
   }, [dataMode]);
 
   // Import & export works with the Inbox's data, the files imported so far; Attention with Summary's.
-  // Bank, Recurring, Insurance and Loans load their own.
+  // Bank, Recurring, Insurance, Credit cards and Loans load their own.
   const loadsItself =
-    tab === "bank" || tab === "recurring" || tab === "insurance" || tab === "loans" || tab === "missing";
+    tab === "bank" || tab === "recurring" || tab === "insurance" || tab === "cards" || tab === "loans" || tab === "missing";
   const dataTab =
     tab === "files" || loadsItself ? "inbox" : tab === "attention" ? "overview" : tab;
   const { syncFailed, setLedgerError, runSync } = useSyncOutcome(setBannerError);
@@ -981,6 +985,7 @@ const AppRoot: React.FC = () => {
           b: "bank",
           c: "recurring",
           u: "insurance",
+          k: "cards",
           n: "loans",
           l: "overlap",
           e: "files",
@@ -1094,6 +1099,7 @@ const AppRoot: React.FC = () => {
       bank: "bank",
       recurring: "recurring",
       insurance: "insurance",
+      cards: "cards",
       loans: "loans",
       missing: "missing",
       overlap: "overlap",
@@ -1145,8 +1151,8 @@ const AppRoot: React.FC = () => {
       setSettingsAccountRequest(null);
       setSettingsInstrumentRequest(null);
     }
-    const linkedBucket = target === "holdings" ? params.get("bucket") : null;
-    if (linkedBucket && isBucket(linkedBucket)) setSelectedBucket(linkedBucket);
+    const bucket = target === "holdings" ? linkedBucket(params.get("bucket")) : null;
+    if (bucket) setSelectedBucket(bucket);
     if (target === "holdings" || target === "tax") {
       const inst = params.get("instrument");
       const instId = inst && /^\d+$/.test(inst) ? Number(inst) : null;
@@ -1999,6 +2005,23 @@ const AppRoot: React.FC = () => {
             <KeepsCurrency note="Bank amounts are always in rupees.">
               <InsurancePage
                 privacy={privacy}
+                owner={bankScope.owner}
+                onOpenHolding={(instrumentId) => {
+                  setSelectedInstrumentId(instrumentId);
+                  setTab("holdings");
+                }}
+                onOpenReconcile={() => {
+                  setReconcileView("bank");
+                  setTab("reconcile");
+                }}
+              />
+            </KeepsCurrency>
+          )}
+          {tab === "cards" && (
+            <KeepsCurrency note="Bank amounts are always in rupees.">
+              <CardsPage
+                privacy={privacy}
+                themeKey={themeKey}
                 owner={bankScope.owner}
                 onOpenHolding={(instrumentId) => {
                   setSelectedInstrumentId(instrumentId);

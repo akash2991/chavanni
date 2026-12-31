@@ -3,9 +3,11 @@ import type { components } from "../../api/schema";
 import { LedgerChart } from "../../charts/LedgerChart";
 import { InfoTip } from "../../components/common/InfoTip";
 import type { RangeChoice } from "../hooks/useRangedReport";
+import { useRemembered } from "../hooks/useRemembered";
 import { PanelRange, rangeText } from "./PanelRange";
 import { Button, SegmentedControl } from "../../components/ui";
 import { ReturnBadge } from "../../components/money/Money";
+import { formatDayMonth } from "../../lib/istDate";
 import { pastAmountsNote, rupeeSymbol, tableRupees, useCurrency } from "../lib/currency";
 import type { OverviewNavigate } from "../lib/navigate";
 import { BankOnChart } from "./NetWorthParts";
@@ -32,6 +34,9 @@ function useNetWorthOption(): BuildOption | null {
   return loaded.build ?? null;
 }
 
+const PLAIN = ["wealth", "twr"] as const;
+const SHOWN = [...PLAIN, "year"] as const;
+
 export const NetWorthChart: React.FC<{
   data: OverviewResponse;
   range: RangeChoice;
@@ -40,8 +45,11 @@ export const NetWorthChart: React.FC<{
   onNavigate: OverviewNavigate;
   /** On an asset type's page, where there is no bank money or loan. */
   ofType?: boolean;
-}> = ({ data, range, themeKey, privacy, onNavigate, ofType = false }) => {
-  const [mode, setMode] = useState<"wealth" | "twr">("wealth");
+  /** Another chart to switch to, by year. It gets the switch to show among its own controls. */
+  byYear?: (control: React.ReactNode) => React.ReactNode;
+}> = ({ data, range, themeKey, privacy, onNavigate, ofType = false, byYear }) => {
+  const [shown, setShown] = useRemembered(ofType ? "type_value_shown" : "net_worth_shown", byYear ? SHOWN : PLAIN, "wealth");
+  const mode = shown === "twr" ? "twr" : "wealth";
   const view = useCurrency();
   const symbol = rupeeSymbol(view);
   const benchmark = data.benchmark_label ?? "Nifty 50";
@@ -57,18 +65,33 @@ export const NetWorthChart: React.FC<{
   const series = data.twr_series;
   const name = ofType ? "Value over time" : "Net worth over time";
   const splitDateShares = data.twr_split_date_shares ?? [];
+  const longSteps = data.twr_pct === null ? [] : (data.twr_long_steps ?? []);
   const build = useNetWorthOption();
   const option = useMemo(
     () => build?.(data, mode, privacy, benchmark, view, ofType) ?? (() => ({})),
     [build, data, mode, privacy, benchmark, view, ofType]
   );
+  const show = (
+    <SegmentedControl<(typeof SHOWN)[number]>
+      label="Show"
+      size="sm"
+      value={shown}
+      onValueChange={setShown}
+      items={[
+        { value: "wealth", label: "Value" },
+        { value: "twr", label: `vs ${shortNames}` },
+        ...(byYear ? [{ value: "year" as const, label: "By year" }] : []),
+      ]}
+    />
+  );
+  if (byYear && shown === "year") return byYear(show);
   return (
     <div className="min-w-0">
       <LedgerChart
         title={mode === "wealth" ? name : `Growth compared with ${names}`}
         subtitle={
           mode === "wealth"
-            ? `${rangeText(data.range)} · ${ofType ? "What it was worth" : `Holdings, bank money, and cash at US brokers and in hand${data.loans ? ", less loans" : ""}`}, and what ${ofType ? "it" : "the investments"} cost${pastAmountsNote(view)}`
+            ? `${rangeText(data.range)}${pastAmountsNote(view)}`
             : `${rangeText(data.range)} · Growth of what you invested, leaving out ${ofType ? "" : "bank money and "}when money came and went`
         }
         ariaSummary={
@@ -76,23 +99,14 @@ export const NetWorthChart: React.FC<{
             ? `Line chart of ${ofType ? "the value" : "your net worth"} and the cost of what you invested.`
             : `Line chart of your growth and ${names}.`
         }
-        height={236}
+        height={264}
         headingLevel={2}
         themeKey={`${themeKey}-${mode}-${privacy}-${range.period}`}
         buildOption={option}
         headerExtra={
           <div className="flex flex-wrap items-center gap-1.5">
+            {show}
             <PanelRange of={name} range={range} />
-            <SegmentedControl
-              label="Show"
-              size="sm"
-              value={mode}
-              onValueChange={setMode}
-              items={[
-                { value: "wealth", label: "Value" },
-                { value: "twr", label: `vs ${shortNames}` },
-              ]}
-            />
           </div>
         }
         emptyMessage="No values to draw for this period yet."
@@ -121,6 +135,19 @@ export const NetWorthChart: React.FC<{
           </React.Fragment>
         ))}
       </p>
+      {longSteps.length > 0 && (
+        <p className="text-sm text-warning">
+          Not measured for this period alone:{" "}
+          {longSteps
+            .map((s) =>
+              s.next_on
+                ? `${s.name}, from its value on ${formatDayMonth(s.known_on)} to ${formatDayMonth(s.next_on)}`
+                : `${s.name}, without a new value since ${formatDayMonth(s.known_on)}`
+            )
+            .join("; ")}
+          .
+        </p>
+      )}
       {splitDateShares.length > 0 && (
         <p className="text-sm text-warning">
           Split date needs checking, so TWR leaves out{" "}

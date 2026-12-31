@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -11,7 +11,7 @@ from typing import TypedDict
 from chavanni.core.analytics.returns import PortfolioTotals
 from chavanni.core.ledger.engine import compute_holdings, property_not_valued
 from chavanni.core.ledger.models import ZERO, Ledger, ReplayResult
-from chavanni.core.ledger.quality import LOAN_ESTIMATED, QualityReason, make_reason
+from chavanni.core.ledger.quality import LOAN_ESTIMATED, LOAN_UNKNOWN, QualityReason, make_reason
 from chavanni.core.loans.owed import UNKNOWN, LoanPart
 from chavanni.core.loans.store import KINDS
 from chavanni.core.log_redaction import redact_text
@@ -23,22 +23,31 @@ def loan_name(part: LoanPart) -> str:
     return f"{KINDS.get(part.loan.terms.kind, KINDS['other'])} from {redact_text(part.loan.terms.lender)}"
 
 
-def loan_reasons(parts: Iterable[LoanPart], day: date) -> list[QualityReason]:
-    found = [
+def loans_not_known(parts: Iterable[LoanPart], day: date) -> list[LoanPart]:
+    """Loans that had begun by then with no known amount: net worth leaves them out."""
+    return [p for p in parts if day >= p.loan.terms.start and p.loan.owed(day) is None]
+
+
+def loan_reasons(parts: Sequence[LoanPart], day: date) -> list[QualityReason]:
+    unknown = loans_not_known(parts, day)
+    estimated = [
         (part, owed)
         for part in parts
         if (owed := part.loan.owed(day)) is not None and owed.estimated
     ]
-    if not found:
-        return []
-    return [
-        make_reason(
-            LOAN_ESTIMATED,
-            count=len(found),
-            value=sum((owed.amount * (p.owes + p.lent) for p, owed in found), ZERO),
-            detail=f"{', '.join(loan_name(p) for p, _ in found)}.",
+    out = []
+    if unknown:
+        out.append(make_reason(LOAN_UNKNOWN, count=len(unknown), detail=f"{', '.join(map(loan_name, unknown))}."))
+    if estimated:
+        out.append(
+            make_reason(
+                LOAN_ESTIMATED,
+                count=len(estimated),
+                value=sum((owed.amount * (p.owes + p.lent) for p, owed in estimated), ZERO),
+                detail=f"{', '.join(loan_name(p) for p, _ in estimated)}.",
+            )
         )
-    ]
+    return out
 
 
 class LoanPayload(TypedDict):

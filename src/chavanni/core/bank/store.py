@@ -28,6 +28,7 @@ from chavanni.core.bank.insurance_store import (
     set_policy_part,
 )
 from chavanni.core.bank.narration import payee_key
+from chavanni.core.bank.notes import Note, load_notes, set_note
 from chavanni.core.bank.schema import (
     bank_schema_version,
     bump_revision,
@@ -624,6 +625,7 @@ class Decisions:
     friend_rows: dict[int, str | None] = field(default_factory=dict)
     # A friend's name to all the cash that came back from them.
     friend_cash: dict[str, Sequence[FriendCash]] = field(default_factory=dict)
+    notes: dict[int, Note | None] = field(default_factory=dict)
     # Categories the person gave in their own words, by `payment_said` or `payee_said`.
     confirmed: dict[Confirmed, str | None] = field(default_factory=dict)
 
@@ -640,7 +642,7 @@ def decide(conn: sqlite3.Connection, new: Decisions) -> Decisions:
         insurance, insurers = load_insurance(conn), load_insurers(conn)
         parts, confirmed = load_policy_parts(conn), load_confirmed(conn)
         friends = dict(conn.execute("SELECT txn_id, friend FROM bank_friend_rows").fetchall())
-        cash = load_friend_cash(conn)
+        cash, notes = load_friend_cash(conn), load_notes(conn)
         before = Decisions(
             {k: choices.get(k) for k in new.choices}, {k: rules.get(k) for k in new.rules},
             {k: names.get(k) for k in new.names}, {k: k in dismissed for k in new.dismissed},
@@ -649,6 +651,7 @@ def decide(conn: sqlite3.Connection, new: Decisions) -> Decisions:
             {k: insurance.get(k) for k in new.insurance}, {k: insurers.get(k) for k in new.insurers},
             {k: parts.get(k) for k in new.policy_parts},
             {k: friends.get(k) for k in new.friend_rows}, {k: cash_of(cash, k) for k in new.friend_cash},
+            {k: notes.get(k) for k in new.notes},
             {k: confirmed.get(k) for k in new.confirmed},
         )
         for txn_id, category in new.choices.items():
@@ -675,6 +678,8 @@ def decide(conn: sqlite3.Connection, new: Decisions) -> Decisions:
             set_friend_row(conn, txn_id, friend)
         for friend, returned in new.friend_cash.items():
             set_friend_cash(conn, friend, returned)
+        for txn_id, note in new.notes.items():
+            set_note(conn, txn_id, note)
         set_confirmed(conn, new.confirmed)
     return before
 

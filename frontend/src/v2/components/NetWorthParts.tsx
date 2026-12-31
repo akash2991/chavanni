@@ -51,7 +51,7 @@ export const AfterLoans: React.FC<{ data: Overview; privacy: boolean }> = ({ dat
 
 /** What net worth has besides holdings, for the headline's mark. Its quality names old balances. */
 export function besidesHoldings(data: Overview, privacy: boolean, view: CurrencyView): Note[] {
-  const { bank, us_wallet_value: wallet } = data;
+  const { bank, us_wallet_value: wallet, us_wallet_cost_unknown: noCost } = data;
   const money = (value: string) => rupeeText(value, privacy, view);
   return [
     bank && {
@@ -60,7 +60,7 @@ export function besidesHoldings(data: Overview, privacy: boolean, view: Currency
     },
     wallet && {
       label: "Cash at US brokers",
-      note: `${money(wallet)}. Gain and returns leave it out.`,
+      note: `${money(wallet)}. Invested, gain and returns count it too, in rupees${noCost ? `, but for ${money(noCost)} without a known rupee cost` : ""}.`,
     },
   ].filter((n): n is Note => Boolean(n));
 }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -98,6 +99,72 @@ def test_the_profit_is_the_realized_profit(world: World) -> None:
         g["id"]: g["profit"] for g in closed["groups"]
     }
     assert realized["total"]["row"]["lifetime"]["inr"]["gain"] == closed["total"]["profit"] == "645.00"
+
+
+def _time(of: dict) -> tuple[int | None, str | None, bool]:
+    return of["held_days"], of["xirr_pct"], of["no_growth"]
+
+
+def test_a_type_has_one_rate_over_all_its_payments_together(world: World) -> None:
+    """Money that went in by two routes and all came back by one of them: neither route's rate is what
+    the money made, which is nothing in 19 months."""
+    bank, cheque = (
+        world.instrument("custom", f"Sample Plot ({n})", f"INE000A010{i}9") for i, n in ((2, "bank"), (3, "cheque"))
+    )
+    world.buy(world.acc_a, bank, "2024-08-29", "1", "5000")
+    world.buy(world.acc_a, cheque, "2024-08-29", "1", "2000")
+    world.sell(world.acc_a, bank, "2026-03-19", "1", "5600")
+    world.sell(world.acc_a, cheque, "2026-03-19", "1", "1400")
+    answer = _closed(world)
+    rates = {r["name"]: (Decimal(r["xirr_pct"]), r["no_growth"]) for r in answer["rows"]}
+    assert rates["Sample Plot (bank)"][0] > 7 and not rates["Sample Plot (bank)"][1]
+    assert rates["Sample Plot (cheque)"][0] < -15 and rates["Sample Plot (cheque)"][1]
+    (group,) = answer["groups"]
+    for of in (group, answer["total"]):
+        assert (of["profit"], of["profit_pct"], of["xirr_annualised"]) == ("0.00", "0.0", True)
+        assert _time(of) == (567, "0.0", True)
+    # Of only those that lost, or only those that didn't, it is of just their payments.
+    assert [(g["count"], g["profit"]) for g in answer["profit_groups"]] == [(1, "600.00")]
+    assert [(g["count"], g["profit"]) for g in answer["loss_groups"]] == [(1, "-600.00")]
+
+
+def test_the_time_is_the_days_something_was_held(world: World) -> None:
+    share, other, brief = (
+        world.instrument(name=f"Sample {n} Ltd", isin=f"INE000{n}01011") for n in "ABC"
+    )
+    # A year, nothing for a year, then 31 days.
+    for bought, sold in (("2022-01-01", "2023-01-01"), ("2024-01-01", "2024-02-01")):
+        world.buy(world.acc_a, share, bought, "10", "1000")
+        world.sell(world.acc_a, share, sold, "10", "1200")
+    world.buy(world.acc_a, other, "2022-07-01", "1", "1000")
+    world.sell(world.acc_a, other, "2023-07-01", "1", "1009")
+    world.buy(world.acc_a, brief, "2024-01-01", "1", "1000")
+    world.sell(world.acc_a, brief, "2024-03-01", "1", "1000")
+    answer = _closed(world)
+    rows = {r["name"]: r for r in answer["rows"]}
+    assert rows["Sample A Ltd"]["held_days"] == 365 + 31
+    assert _time(rows["Sample B Ltd"]) == (365, "0.9", True)
+    # Under a year, no growth isn't a phase, and the rate isn't a yearly one.
+    assert _time(rows["Sample C Ltd"]) == (60, "0.0", False)
+    assert rows["Sample C Ltd"]["xirr_annualised"] is False
+    # January 2022 to July 2023, and January to March 2024: each day once.
+    assert answer["total"]["held_days"] == 546 + 60
+
+
+def test_a_type_with_something_unknown_has_no_rate_and_names_it(world: World) -> None:
+    known, unknown = (world.instrument(name=f"Sample {n} Ltd", isin=f"INE000{n}01011") for n in "AB")
+    world.buy(world.acc_a, known, "2024-01-01", "1", "100")
+    world.sell(world.acc_a, known, "2025-01-01", "1", "130")
+    world.event(world.acc_a, unknown, "OPENING_LOT", "2024-01-01", "1", "100", detail={"acquired_known": False})
+    world.sell(world.acc_a, unknown, "2025-01-01", "1", "500")
+    answer = _closed(world)
+    rows = {r["name"]: r for r in answer["rows"]}
+    assert _time(rows["Sample A Ltd"]) == (366, "29.9", False)
+    # Its profit is known, only not when it was bought.
+    assert (rows["Sample B Ltd"]["profit"], rows["Sample B Ltd"]["reason"]) == ("400.00", None)
+    assert "purchase date" in rows["Sample B Ltd"]["undated_reason"]
+    assert _time(answer["total"]) == (None, None, False)
+    assert (answer["total"]["profit"], answer["total"]["undated"]) == ("430.00", ["Sample B Ltd"])
 
 
 def test_a_reversed_sale_is_still_held(world: World) -> None:

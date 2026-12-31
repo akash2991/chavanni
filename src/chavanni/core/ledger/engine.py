@@ -9922,6 +9922,13 @@ def _custom_price_on_raw(
     return series[idx]
 
 
+def custom_price_days(
+    ledger: Ledger, instrument_id: int, account_id: int, *, pan: str | None = None
+) -> list[date]:
+    """The days a custom asset has a price for: those entered, and its purchases and sales."""
+    return [p.as_of for p in _custom_price_series(ledger, instrument_id, account_id, pan=pan)]
+
+
 def latest_price_status(
     ledger: Ledger,
     instrument_id: int,

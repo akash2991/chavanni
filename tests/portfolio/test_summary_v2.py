@@ -9,7 +9,7 @@ import pytest
 
 from tests.support.corporate_action_world import World
 
-FILTERS = "all,mutual_funds,india_stocks,us_stocks,etfs,nps,fixed,metals,gold,silver"
+FILTERS = "all,funds,india_stocks,us_stocks,etfs,nps,fixed,metals,gold,silver"
 
 
 @pytest.fixture
@@ -72,8 +72,10 @@ def test_every_asset_type_opens_the_narrowest_filter_that_shows_it(world: World)
 
     for section, rows in (("investment_types", "investment_rows"), ("assets", "asset_rows")):
         assert set(filters(section)) == {r["label"] for r in overview[rows]}
-    # Shares and a silver ETF are held alike; the metals are assets of their own.
-    assert filters("investment_types")["Indian stocks & ETFs"] == "india_stocks"
+    # A silver ETF is with the other metals, each of which is an asset of its own.
+    assert filters("investment_types") == {
+        "Indian stocks & ETFs": "india_stocks", "Mutual funds": "funds", "Gold & silver": "metals",
+    }
     assert {k: v for k, v in filters("assets").items() if "old" in k or "ilver" in k} == {
         "Gold": "gold", "Silver": "silver", "Gold & silver mixed": "metals",
     }

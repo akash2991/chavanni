@@ -76,7 +76,7 @@ interface CacheEntry {
 
 const MAX_CACHE_ENTRIES = 16;
 const MAX_CACHE_UNITS = 40000;
-const PREFETCH_BUCKETS = new Set<string>(["all", "mutual_funds", "stocks", "etfs", "india_stocks", "us_stocks"]);
+const PREFETCH_BUCKETS = new Set<string>(["all", "mutual_funds", "funds", "stocks", "etfs", "india_stocks", "us_stocks"]);
 
 function estimateUnits(value: unknown, depth = 0): number {
   if (value === null || typeof value !== "object") return 1;

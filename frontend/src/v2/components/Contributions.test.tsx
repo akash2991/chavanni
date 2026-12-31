@@ -26,6 +26,7 @@ const FUNDS = {
     sip_by_pattern_count: 2,
     unknown_count: 2,
   }),
+  metal_total: null as string | null,
 };
 const DEPOSITS = {
   rows: [
@@ -69,7 +70,7 @@ describe("Contributions", () => {
   it("shows funds and US deposits apart, with the estimated part and what is unknown", async () => {
     answer({ mutual_funds: FUNDS, us_deposits: DEPOSITS });
     const { container } = render(card());
-    const funds = await screen.findByRole("table", { name: "Mutual funds" });
+    const funds = await screen.findByRole("table", { name: "Fund purchases" });
     const cells = (name: RegExp) =>
       within(within(funds).getByRole("row", { name })).getAllByRole("cell").map((c) => c.textContent);
     expect(cells(/^Asha/)).toEqual(["Asha", "₹6,000", "₹75,000", "₹81,000"]);
@@ -89,7 +90,7 @@ describe("Contributions", () => {
     };
     answer({ total, mutual_funds: FUNDS, us_deposits: DEPOSITS });
     const { container } = render(card());
-    await screen.findByRole("table", { name: "Mutual funds" });
+    await screen.findByRole("table", { name: "Fund purchases" });
     expect(container.querySelector("dl")?.textContent).toBe("SIP₹21,000 20.8%Lump sum₹80,000 79.2%");
   });
 
@@ -118,7 +119,7 @@ describe("Contributions", () => {
   it("asks for the chosen person and never shows the last one's figures meanwhile", async () => {
     const mock = answer({ mutual_funds: FUNDS });
     const { rerender, container } = render(card());
-    await screen.findByRole("table", { name: "Mutual funds" });
+    await screen.findByRole("table", { name: "Fund purchases" });
     mock.mockReturnValueOnce(new Promise(() => {}));
     rerender(card({ panId: "p2" }));
     expect(container.textContent).toContain("Loading…");
@@ -130,7 +131,7 @@ describe("Contributions", () => {
     answer({ mutual_funds: FUNDS, us_deposits_errors: ["Deposit 3: date is in the future."] });
     render(card());
     expect((await screen.findByRole("alert")).textContent).toContain("Deposit 3");
-    expect(screen.getByRole("table", { name: "Mutual funds" })).toBeTruthy();
+    expect(screen.getByRole("table", { name: "Fund purchases" })).toBeTruthy();
   });
 
   it("shows a load error and recovers", async () => {
@@ -140,7 +141,7 @@ describe("Contributions", () => {
     render(card());
     await screen.findByRole("alert");
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("table", { name: "Mutual funds" })).toBeTruthy();
+    expect(await screen.findByRole("table", { name: "Fund purchases" })).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });

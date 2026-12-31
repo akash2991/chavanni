@@ -24,13 +24,15 @@ export const FigureCard: React.FC<{
   children?: React.ReactNode;
 }> = ({ label, title, tip, action, control, figure, strong = false, drawing, footer, className = "", children }) => {
   const head = (
-    <div className={`flex flex-wrap items-center gap-x-2 text-sm ${strong ? "" : "min-h-7 text-ink-muted"}`}>
-      <span className="flex min-w-0 items-center gap-1 font-semibold">
-        {title ?? label}
-        {tip}
+    <div className={`flex flex-wrap items-center justify-between gap-x-2 text-sm ${strong ? "" : "min-h-7 text-ink-muted"}`}>
+      <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+        <span className="flex min-w-0 items-center gap-1 font-semibold">
+          {title ?? label}
+          {tip}
+        </span>
+        {action}
       </span>
-      {action}
-      {control && <span className="ml-auto flex min-w-0 max-w-full">{control}</span>}
+      {control && <span className="flex min-w-0 max-w-full">{control}</span>}
     </div>
   );
   return (
@@ -57,6 +59,17 @@ export const FigureCard: React.FC<{
 /** A card's figure, where it isn't `strong`. */
 export const Figure: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <div className="text-lg font-semibold tabular-nums sm:text-xl">{children}</div>
+);
+
+/** One more figure in a card, under a line. Its name is also what a screen reader calls it. */
+export const Part: React.FC<{ label: string; tip?: React.ReactNode; children: React.ReactNode }> = ({ label, tip, children }) => (
+  <div role="group" aria-label={label} className="min-w-0 space-y-1 border-t border-rule pt-3">
+    <div className="flex items-center gap-1 text-sm text-ink-muted">
+      <span className="font-semibold">{label}</span>
+      {tip}
+    </div>
+    {children}
+  </div>
 );
 
 /** A short word above its figure, for the plain part of a card. */

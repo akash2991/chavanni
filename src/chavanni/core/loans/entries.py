@@ -18,6 +18,14 @@ def text_of(entry: Entry, name: str) -> str:
     return value.strip()
 
 
+def text_in(entry: Entry, name: str) -> str:
+    """Like `text_of`, but it can be empty."""
+    value = entry.get(name)
+    if not isinstance(value, str):
+        raise LoanError(f"“{name}” is missing.")
+    return value
+
+
 def day_of(entry: Entry, name: str) -> date:
     try:
         return date.fromisoformat(str(entry.get(name)))

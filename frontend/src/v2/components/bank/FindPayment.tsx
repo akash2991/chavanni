@@ -78,7 +78,7 @@ export const FindPayment: React.FC<
     <section ref={section} aria-label="Find a transaction" className="space-y-3">
       <Field
         label="Find a transaction"
-        description="Paste a reference number or a whole line from a statement, or type a name, amount or date."
+        description="Paste a reference number or a whole line from a statement, or type a name, amount, date or words from a note."
       >
         <Input
           ref={input}
