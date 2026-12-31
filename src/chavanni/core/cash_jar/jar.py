@@ -12,7 +12,6 @@ into one, is. Nothing here changes net worth.
 from __future__ import annotations
 
 import hashlib
-import sqlite3
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
@@ -23,7 +22,7 @@ from chavanni.core.bank import categories as cat
 from chavanni.core.bank.book import BankBook, Txn
 from chavanni.core.bank.periods import Period
 from chavanni.core.cash_jar.records import APP, BANK, GoneError, Sources, kind_of
-from chavanni.core.cash_jar.store import ASIDE, IN, Entry, load_entries
+from chavanni.core.cash_jar.store import ASIDE, IN, Entry
 from chavanni.core.ledger.cash_in_hand import cash_in_hand_on
 from chavanni.core.ledger.models import ZERO, Ledger
 
@@ -226,10 +225,6 @@ def _count(ledger: Ledger) -> Count | None:
     if amount is None or any(c.balance is None for c in ledger.cash_in_hand):
         return None
     return Count(amount, max(c.as_of for c in ledger.cash_in_hand))
-
-
-def load_jar(conn: sqlite3.Connection, ledger: Ledger, book: BankBook | None) -> Jar:
-    return fill_jar(Sources(conn, ledger, book), load_entries(conn))
 
 
 def lines_of(lines: Iterable[Line], owner_id: str | None, days: Period) -> tuple[list[Line], int]:

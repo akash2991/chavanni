@@ -15,7 +15,9 @@ from chavanni.cli.main import main
 from chavanni.core.bank.friend_store import FriendCash, set_friend_cash
 from chavanni.core.bank.schema import bank_tables_readable
 from chavanni.core.bank.store import set_choice
-from chavanni.core.cash_jar.jar import Jar, load_jar
+from chavanni.core.cash_jar.jar import Jar, fill_jar
+from chavanni.core.cash_jar.records import Sources
+from chavanni.core.cash_jar.store import load_entries
 from chavanni.core.clock import today_ist
 from chavanni.core.ledger.cash_in_hand import set_cash_in_hand
 from chavanni.core.ledger.engine import load_ledger
@@ -86,7 +88,8 @@ def load(world: World, came: list[Any], went: list[Any], *, apply: bool = True, 
 
 
 def jar(world: World) -> Jar:
-    return load_jar(world.conn, load_ledger(world.conn, as_of=today_ist()), world.book() if bank_tables_readable(world.conn) else None)
+    book = world.book() if bank_tables_readable(world.conn) else None
+    return fill_jar(Sources(world.conn, load_ledger(world.conn, as_of=today_ist()), book), load_entries(world.conn))
 
 
 def test_everything_in_less_everything_out_whatever_paid_for_what(world: World) -> None:
