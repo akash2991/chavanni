@@ -95,6 +95,7 @@ US_WALLET_INCOMPLETE = "us_wallet_incomplete"
 BANK_BALANCE_OLD = "bank_balance_old"
 BANK_BALANCE_UNKNOWN = "bank_balance_unknown"
 LOAN_ESTIMATED = "loan_estimated"
+LOAN_UNKNOWN = "loan_unknown"
 
 # Keys in `ledger_events.detail`.
 COST_KNOWN_KEY = "cost_known"
@@ -365,10 +366,15 @@ TWR_LEFT_OUT_REASONS = frozenset(
     }
 )
 
+def left_out_labels(reasons: Collection[str]) -> str | None:
+    """Why an instrument's return is left out, in words, or None when it is not."""
+    return "; ".join(RETURN_LEFT_OUT_LABELS[code] for code in RETURN_LEFT_OUT_LABELS if code in reasons) or None
+
+
 def left_out_note(reasons: Collection[str]) -> str | None:
     """The sentence shown when an instrument's return is left out, or None when it is not."""
-    labels = [RETURN_LEFT_OUT_LABELS[code] for code in RETURN_LEFT_OUT_LABELS if code in reasons]
-    return f"Left out of returns: {'; '.join(labels)}." if labels else None
+    labels = left_out_labels(reasons)
+    return f"Left out of returns: {labels}." if labels else None
 
 
 _OPENING_MARKERS = ("demat_opening_balance", "opening_balance_only", "summary_cas")
@@ -1104,6 +1110,15 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
         "/bank",
         "Open Bank",
     ),
+    LOAN_UNKNOWN: ReasonSpec(
+        LOAN_UNKNOWN,
+        "Loan not counted",
+        "What is owed on a loan isn't known, so net worth leaves it out. Add the balance on its newest "
+        "statement.",
+        INCOMPLETE,
+        "/loans",
+        "Open Loans",
+    ),
     LOAN_ESTIMATED: ReasonSpec(
         LOAN_ESTIMATED,
         "Loan estimated",
@@ -1174,6 +1189,7 @@ REASON_ORDER: tuple[str, ...] = (
     US_WALLET_INCOMPLETE,
     BANK_BALANCE_UNKNOWN,
     BANK_BALANCE_OLD,
+    LOAN_UNKNOWN,
     LOAN_ESTIMATED,
 )
 _REASON_INDEX = {code: i for i, code in enumerate(REASON_ORDER)}
@@ -1285,7 +1301,7 @@ _TWR_CODES = (TWR_LEFT_OUT_REASONS - {FD_SNAPSHOT_ONLY}) | frozenset(
     }
 )
 FIGURE_REASON_CODES: dict[str, frozenset[str]] = {
-    "net_worth": _NET_VALUE_CODES | _BANK_CODES | {LOAN_ESTIMATED},
+    "net_worth": _NET_VALUE_CODES | _BANK_CODES | {LOAN_ESTIMATED, LOAN_UNKNOWN},
     "market_value": _NET_VALUE_CODES,
     "day_change": _NET_VALUE_CODES,
     "allocation": _NET_VALUE_CODES

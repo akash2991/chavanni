@@ -67,14 +67,14 @@ const row = (id: number, people: Person[], over = {}) => ({
 const TERMS = { rate_pct: "7.1", maturity_date: "2030-01-31", principal: "10000.00", interest: "355.50" };
 const XIRR = { pct: "12.5", annualised: true, multi_root_warning: false, left_out_count: 0 };
 const US_GROUP: Group = {
-  xirr: XIRR,
+  xirr: XIRR, spent_dollars_gain: null,
   id: "us_stocks", label: "US stocks & ETFs", prices_as_of: "2026-12-24", rows: [row(1, [ASHA, RAVI])],
 };
 const GROUPS: Group[] = [
   US_GROUP,
-  { xirr: { ...XIRR, pct: "-3.0" }, id: "mutual_funds", label: "Mutual funds", prices_as_of: "2026-12-24", rows: [row(2, [part("Asha Sample", {})])] },
+  { xirr: { ...XIRR, pct: "-3.0" }, spent_dollars_gain: null, id: "mutual_funds", label: "Mutual funds", prices_as_of: "2026-12-24", rows: [row(2, [part("Asha Sample", {})])] },
   {
-    xirr: { ...XIRR, pct: null, left_out_count: 1 }, id: "fixed_deposits", label: "Fixed deposits", prices_as_of: null,
+    xirr: { ...XIRR, pct: null, left_out_count: 1 }, spent_dollars_gain: null, id: "fixed_deposits", label: "Fixed deposits", prices_as_of: null,
     rows: [row(3, [part("Ravi Sample", { deposit: TERMS })], { has_units: false, deposit: TERMS })],
   },
 ];
@@ -191,6 +191,21 @@ describe("Positions", () => {
     expect(gain).toContain("−₹500");
     expect(gain).toContain("−10.0%");
     expect(card("Property").textContent).not.toContain("300");
+  });
+
+  it("says what the XIRR of cash has that its gain doesn't", async () => {
+    const wallet = holding({ instrument_id: 9, name: "Sample US cash", kind: "custom", currency: "USD", market_value: "9000.00", cost_basis: "8000.00", unrealized_gain: "1000.00", us_wallet: true });
+    const cash = (spent: string | null): Group[] => [
+      US_GROUP,
+      { id: "cash", label: "Cash", prices_as_of: null, xirr: { ...XIRR, pct: "-6.0" }, spent_dollars_gain: spent, rows: [row(9, [])] },
+    ];
+    await show({ holdings: [US, wallet], groups: cash("-2500.00"), view: VIEWS.INR });
+    expect(card("Cash").textContent).toMatch(/\+₹1,000.*−6\.0%.*XIRR also has −₹2,500 on dollars already spent/);
+    fireEvent.click(screen.getByRole("button", { name: /table/ }));
+    expect(table("By investment type").textContent).toContain("XIRR also has −₹2,500 on dollars already spent");
+    cleanup();
+    await show({ holdings: [US, wallet], groups: cash("0.00"), view: VIEWS.INR });
+    expect(card("Cash").textContent).not.toContain("already spent");
   });
 
   it("has no card per asset type when there is only one", async () => {
@@ -351,7 +366,7 @@ describe("Positions", () => {
       row(11, [], { fund_type: "index" }), row(12, [], { fund_type: "index" }), row(13, [], { fund_type: "gold_silver" }),
     ];
     const funds = { ...GROUPS[1], rows: fundRows };
-    const options = { holdings: [INDEX, INDEX_TWO, GOLD], groups: [funds], types, bucket: "mutual_funds" };
+    const options = { holdings: [INDEX, INDEX_TWO, GOLD], groups: [funds], types, bucket: "funds" };
     const band = () => screen.getByRole("region", { name: "Mutual funds by type or fund house" });
     const columns = () => within(band()).getAllByRole("button").filter((b) => b.classList.contains("v2-column"));
     const column = (name: RegExp) => columns().find((b) => name.test(b.textContent!))!;

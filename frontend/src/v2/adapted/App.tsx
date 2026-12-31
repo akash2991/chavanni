@@ -27,7 +27,7 @@ import {
 } from "../../lib/settingsTabs";
 import { CurrencyContext } from "../lib/currency";
 import { KeepsCurrency } from "../components/money/CurrencySwitch";
-import { ASSET_BUCKETS, bucketLabel, isBucket } from "../lib/buckets";
+import { ASSET_BUCKETS, bucketLabel, linkedBucket } from "../lib/buckets";
 import { bucketIn, holdingsParams, holdingsViewIn } from "../lib/holdingsView";
 import { OriginalScreenLink } from "../components/OriginalScreenLink";
 import { useSyncOutcome } from "../hooks/useSyncOutcome";
@@ -1151,8 +1151,8 @@ const AppRoot: React.FC = () => {
       setSettingsAccountRequest(null);
       setSettingsInstrumentRequest(null);
     }
-    const linkedBucket = target === "holdings" ? params.get("bucket") : null;
-    if (linkedBucket && isBucket(linkedBucket)) setSelectedBucket(linkedBucket);
+    const bucket = target === "holdings" ? linkedBucket(params.get("bucket")) : null;
+    if (bucket) setSelectedBucket(bucket);
     if (target === "holdings" || target === "tax") {
       const inst = params.get("instrument");
       const instId = inst && /^\d+$/.test(inst) ? Number(inst) : null;

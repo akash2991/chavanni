@@ -7055,6 +7055,11 @@ export interface components {
              */
             net: string | null;
             /**
+             * Switched Between Funds
+             * @description Moved from one fund to another in the period: in the inflow, and in the outflow of the fund it left.
+             */
+            switched_between_funds: string;
+            /**
              * Us Cashflow Basis
              * @description As in `/api/overview`.
              */
@@ -7202,6 +7207,28 @@ export interface components {
         };
         /** ClosedInvestmentDto */
         ClosedInvestmentDto: {
+            /**
+             * Profit Pct
+             * @description Of what was put in.
+             */
+            profit_pct: string | null;
+            /**
+             * Held Days
+             * @description Days it was held, or any of them was. None when a date or amount isn't known.
+             */
+            held_days: number | null;
+            /**
+             * Xirr Pct
+             * @description One XIRR over every payment in and out of them together.
+             */
+            xirr_pct: string | null;
+            /** Xirr Annualised */
+            xirr_annualised: boolean;
+            /**
+             * No Growth
+             * @description Held for a year or more, and made less than 1% a year or lost.
+             */
+            no_growth: boolean;
             /** Instrument Id */
             instrument_id: number;
             /** Name */
@@ -7226,24 +7253,35 @@ export interface components {
             /** Profit */
             profit: string | null;
             /**
-             * Profit Pct
-             * @description Of what was put in.
-             */
-            profit_pct: string | null;
-            /** Xirr Pct */
-            xirr_pct: string | null;
-            /** Xirr Annualised */
-            xirr_annualised: boolean;
-            /**
              * Reason
              * @description Why the amounts aren't known.
              */
             reason: string | null;
+            /**
+             * Undated Reason
+             * @description Why the time and the rate aren't known.
+             */
+            undated_reason: string | null;
+            /**
+             * Before Charges
+             * @description A trade of it has no charges on record, so the profit is before them.
+             */
+            before_charges: boolean;
         };
         /** ClosedInvestmentsResponse */
         ClosedInvestmentsResponse: {
             /** Groups */
             groups: components["schemas"]["ClosedTotalDto"][];
+            /**
+             * Profit Groups
+             * @description Only those that made or kept their money.
+             */
+            profit_groups: components["schemas"]["ClosedTotalDto"][];
+            /**
+             * Loss Groups
+             * @description Only those that lost some.
+             */
+            loss_groups: components["schemas"]["ClosedTotalDto"][];
             total: components["schemas"]["ClosedTotalDto"];
             /**
              * Rows
@@ -7253,9 +7291,31 @@ export interface components {
         };
         /**
          * ClosedTotalDto
-         * @description The investments with a known profit; `unknown_count` are left out.
+         * @description The investments with a known profit; `unknown_count` are left out. The time and rate need them all.
          */
         ClosedTotalDto: {
+            /**
+             * Profit Pct
+             * @description Of what was put in.
+             */
+            profit_pct: string | null;
+            /**
+             * Held Days
+             * @description Days it was held, or any of them was. None when a date or amount isn't known.
+             */
+            held_days: number | null;
+            /**
+             * Xirr Pct
+             * @description One XIRR over every payment in and out of them together.
+             */
+            xirr_pct: string | null;
+            /** Xirr Annualised */
+            xirr_annualised: boolean;
+            /**
+             * No Growth
+             * @description Held for a year or more, and made less than 1% a year or lost.
+             */
+            no_growth: boolean;
             /** Id */
             id: string;
             /** Label */
@@ -7270,6 +7330,16 @@ export interface components {
             count: number;
             /** Unknown Count */
             unknown_count: number;
+            /**
+             * Before Charges Count
+             * @description Of those with a known profit.
+             */
+            before_charges_count: number;
+            /**
+             * Undated
+             * @description The names of those for which no time and rate can be given.
+             */
+            undated: string[];
         };
         /** ColumnMappingAmountBasisQuestionDto */
         ColumnMappingAmountBasisQuestionDto: {
@@ -10150,6 +10220,11 @@ export interface components {
             /** Rows */
             rows: components["schemas"]["FundContributionRowDto"][];
             total: components["schemas"]["ContributionSplitDto"];
+            /**
+             * Metal Total
+             * @description The part of `total` in gold and silver funds, which Holdings has under Gold & silver. Only for the bucket `all`.
+             */
+            metal_total: string | null;
         };
         /** FundLookThroughDto */
         FundLookThroughDto: {
@@ -11219,6 +11294,11 @@ export interface components {
             prices_as_of: string | null;
             /** @description With what was sold from the group since. */
             xirr: components["schemas"]["ReturnDto"];
+            /**
+             * Spent Dollars Gain
+             * @description Of the cash: the gain or loss in rupees on dollars already spent or sent back. `xirr` has it, and the gain of the rows, which is on the dollars still there, doesn't.
+             */
+            spent_dollars_gain: string | null;
             /** Rows */
             rows: components["schemas"]["HoldingRowDto"][];
         };
@@ -12766,6 +12846,23 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** LongStepDto */
+        LongStepDto: {
+            /** Instrument Id */
+            instrument_id: number;
+            /** Name */
+            name: string;
+            /**
+             * Known On
+             * @description The last day before the period with a value for it.
+             */
+            known_on: string;
+            /**
+             * Next On
+             * @description The newest such day in the period. None when it has none.
+             */
+            next_on: string | null;
+        };
         /** LookThroughResponse */
         LookThroughResponse: {
             /**
@@ -14182,6 +14279,12 @@ export interface components {
              */
             cashflow_notes?: string[];
             /**
+             * Switched Between Funds
+             * @description Moved from one fund to another, over all of `annual_cashflows`. It is in their inflow, and in the outflow of the fund it left.
+             * @default 0.00
+             */
+            switched_between_funds: string;
+            /**
              * Cost Unknown Count
              * @description Priced holdings with an unknown cost (holdings with no price count in unpriced_count instead, whatever their cost). Invested, gain and XIRR leave them out; net worth includes their market value.
              * @default 0
@@ -14202,6 +14305,11 @@ export interface components {
              * @description Dollar cash at US brokers, in rupees. It is in net worth, invested, gain, XIRR and TWR. None without any. See `/api/us-wallet`.
              */
             us_wallet_value?: string | null;
+            /**
+             * Us Wallet Cost Unknown
+             * @description The part of `us_wallet_value` without a known rupee cost, which only net worth counts.
+             */
+            us_wallet_cost_unknown?: string | null;
             /** @description Bank money: in net worth, but not in invested, gain, XIRR or TWR. None without any account in the scope, and with an asset filter. */
             bank?: components["schemas"]["BankInNetWorthDto"] | null;
             /**
@@ -14228,6 +14336,11 @@ export interface components {
              * @default 0
              */
             twr_excluded_count: number;
+            /**
+             * Twr Long Steps
+             * @description Holdings valued only by what was entered, whose growth in TWR is over a longer time than this period, as nothing was entered near its start.
+             */
+            twr_long_steps?: components["schemas"]["LongStepDto"][];
             /**
              * Twr Split Date Shares
              * @description Shares this period's TWR leaves out because a split is recorded on a different day from the one the price source lists, so no price is usable when money moved.
@@ -15146,7 +15259,7 @@ export interface components {
             gain: string | null;
             /**
              * Sale Value
-             * @description What sales and withdrawals brought in, after charges.
+             * @description What sales and withdrawals brought in, after the charges on record.
              */
             sale_value: string | null;
             /**
@@ -15174,6 +15287,11 @@ export interface components {
              * @description Sales left out, wholly or in part, because their cost or price isn't known.
              */
             unknown_count: number;
+            /**
+             * Before Charges Count
+             * @description Of `sale_count`, the sales of shares and ETFs whose file gives no charges for them or for the purchase, as `/api/trading-fees` counts it. Their gain is before those charges.
+             */
+            before_charges_count: number;
         };
         /** RealizedGainRowDto */
         RealizedGainRowDto: {
@@ -26725,7 +26843,7 @@ export interface operations {
         parameters: {
             query?: {
                 pan_id?: string | null;
-                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
+                bucket?: "all" | "mutual_funds" | "funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
                 as_of?: string | null;
             };
             header?: never;
@@ -26787,7 +26905,7 @@ export interface operations {
         parameters: {
             query?: {
                 pan_id?: string | null;
-                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
+                bucket?: "all" | "mutual_funds" | "funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
                 as_of?: string | null;
             };
             header?: never;
@@ -26849,7 +26967,7 @@ export interface operations {
         parameters: {
             query?: {
                 pan_id?: string | null;
-                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
+                bucket?: "all" | "mutual_funds" | "funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
                 as_of?: string | null;
                 limit?: number;
                 offset?: number;
@@ -26913,7 +27031,7 @@ export interface operations {
         parameters: {
             query?: {
                 pan_id?: string | null;
-                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
+                bucket?: "all" | "mutual_funds" | "funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
                 as_of?: string | null;
             };
             header?: never;
@@ -26976,7 +27094,7 @@ export interface operations {
             query?: {
                 pan_id?: string | null;
                 instrument_id?: number | null;
-                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
+                bucket?: "all" | "mutual_funds" | "funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
                 as_of?: string | null;
                 limit?: number;
                 offset?: number;
@@ -27106,7 +27224,7 @@ export interface operations {
         parameters: {
             query?: {
                 pan_id?: string | null;
-                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
+                bucket?: "all" | "mutual_funds" | "funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
             };
             header?: never;
             path?: never;
@@ -27291,7 +27409,7 @@ export interface operations {
             query?: {
                 pan_id?: string | null;
                 fy?: string | null;
-                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
+                bucket?: "all" | "mutual_funds" | "funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
                 limit?: number;
             };
             header?: never;
@@ -27353,7 +27471,7 @@ export interface operations {
         parameters: {
             query?: {
                 pan_id?: string | null;
-                bucket?: "all" | "mutual_funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
+                bucket?: "all" | "mutual_funds" | "funds" | "india_stocks" | "us_stocks" | "etfs" | "rsus" | "esops" | "nps" | "epf" | "ppf" | "fixed" | "cash" | "metals" | "gold" | "silver" | "property" | "pms" | "fixed_gold" | "stocks" | "equity";
                 as_of?: string | null;
                 top_n?: number;
                 min_overlap_pct?: number;

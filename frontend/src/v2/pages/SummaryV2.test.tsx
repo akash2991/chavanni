@@ -162,9 +162,19 @@ describe("SummaryV2", () => {
     expect(actions.onNavigate).toHaveBeenCalledWith("holdings", { instrumentId: 7 });
   });
 
+  it("says which entered values a return is between, when that is longer than the period", async () => {
+    const steps = [
+      { instrument_id: 7, name: "Sample PMS", known_on: "2025-11-01", next_on: "2026-12-10" },
+      { instrument_id: 8, name: "Sample Coins", known_on: "2025-11-02", next_on: null },
+    ];
+    render(<SummaryV2 {...props({ data: { ...DATA, twr_pct: "5.0", twr_long_steps: steps } })} />);
+    const said = screen.getByText(/Not measured for this period alone/).textContent;
+    expect(said).toMatch(/Sample PMS, .*1 Nov 2025 to 10 Dec.*; Sample Coins, .*since 2 Nov 2025/);
+  });
+
   it("draws the profit of each year with sales, oldest first", async () => {
     const period = (gain: string, unknown_count = 0) => ({
-      inr: { gain, sale_value: "1.00", cost: "1.00", sale_count: 1, unknown_count }, native: null,
+      inr: { gain, sale_value: "1.00", cost: "1.00", sale_count: 1, unknown_count, before_charges_count: 0 }, native: null,
     });
     const row = {
       native_currency: null, lifetime: period("900.00"),

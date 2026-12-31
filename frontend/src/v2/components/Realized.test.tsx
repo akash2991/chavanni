@@ -13,6 +13,7 @@ const figures = (gain: string | null, sale_value: string | null, cost: string | 
   income_count: 0,
   sale_count: gain === null ? 0 : 1,
   unknown_count: unknown,
+  before_charges_count: 0,
 });
 const inr = (...args: Parameters<typeof figures>) => ({ inr: figures(...args), native: null });
 const row = (lifetime: object, by_fy: object, native_currency: string | null = null) => ({
@@ -89,6 +90,23 @@ afterEach(() => {
 });
 
 describe("Realized", () => {
+  it("says which profit is before charges, and only then", async () => {
+    const shares = row(
+      { inr: { ...figures("50.00", "150.00", "100.00"), sale_count: 2, before_charges_count: 2 }, native: null }, {}
+    );
+    const all = row({ inr: { ...figures("60.00", "160.00", "100.00"), sale_count: 5, before_charges_count: 2 }, native: null }, {});
+    const group = (key: string, label: string, of: object) => ({ key, label, row: of, members: [] });
+    answer({
+      ...DATA, holdings: [], total: group("total", "Total", all),
+      classes: [group("india_stocks", "Indian stocks & ETFs", shares), group("mutual_funds", "Mutual funds", FUND)],
+    });
+    render(card());
+    const text = (await screen.findByLabelText("Realized profit totals")).textContent!;
+    expect(text).toMatch(/Lifetime[^a-z]*before charges for 2 of 5 sales/);
+    expect(text).toMatch(/Indian stocks & ETFs, lifetime[^a-z]*before chargesMutual funds/);
+    expect(text.match(/before charges/g)).toHaveLength(2);
+  });
+
   it("shows profit by asset class and year, US sales in dollars, with what is unknown counted", async () => {
     answer();
     render(card());

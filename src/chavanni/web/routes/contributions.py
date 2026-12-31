@@ -25,7 +25,7 @@ from chavanni.core.broker_deposits import (
     load_broker_deposits,
 )
 from chavanni.core.clock import today_ist
-from chavanni.core.ledger.models import US_MONEY_BUCKETS, Ledger
+from chavanni.core.ledger.models import US_MONEY_BUCKETS, ZERO, Ledger
 from chavanni.core.log_redaction import redact_text
 from chavanni.core.pans import pan_id_for
 from chavanni.web.auth import require_full_session
@@ -135,6 +135,11 @@ def get_contributions(
 
     def build() -> ContributionsResponse:
         funds = fund_contributions(ledger, pan=pan, bucket=bucket, days=days)
+        metal = (
+            sum_splits(fund_contributions(ledger, pan=pan, bucket="metals", days=days).values()).total
+            if bucket == "all"
+            else ZERO
+        )
         saved: tuple[BrokerDeposit, ...] = ()
         errors: tuple[str, ...] = ()
         if bucket in US_MONEY_BUCKETS:
@@ -169,6 +174,7 @@ def get_contributions(
                     for owner in _in_family_order(ledger, funds)
                 ],
                 total=_split_dto(sum_splits(funds.values())),
+                metal_total=_s(metal) if metal else None,
             )
             if funds
             else None,

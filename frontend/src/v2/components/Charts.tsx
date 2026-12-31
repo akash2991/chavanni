@@ -7,6 +7,7 @@ import { useRemembered } from "../hooks/useRemembered";
 import { PanelRange, rangeText } from "./PanelRange";
 import { Button, SegmentedControl } from "../../components/ui";
 import { ReturnBadge } from "../../components/money/Money";
+import { formatDayMonth } from "../../lib/istDate";
 import { pastAmountsNote, rupeeSymbol, tableRupees, useCurrency } from "../lib/currency";
 import type { OverviewNavigate } from "../lib/navigate";
 import { BankOnChart } from "./NetWorthParts";
@@ -64,6 +65,7 @@ export const NetWorthChart: React.FC<{
   const series = data.twr_series;
   const name = ofType ? "Value over time" : "Net worth over time";
   const splitDateShares = data.twr_split_date_shares ?? [];
+  const longSteps = data.twr_pct === null ? [] : (data.twr_long_steps ?? []);
   const build = useNetWorthOption();
   const option = useMemo(
     () => build?.(data, mode, privacy, benchmark, view, ofType) ?? (() => ({})),
@@ -133,6 +135,19 @@ export const NetWorthChart: React.FC<{
           </React.Fragment>
         ))}
       </p>
+      {longSteps.length > 0 && (
+        <p className="text-sm text-warning">
+          Not measured for this period alone:{" "}
+          {longSteps
+            .map((s) =>
+              s.next_on
+                ? `${s.name}, from its value on ${formatDayMonth(s.known_on)} to ${formatDayMonth(s.next_on)}`
+                : `${s.name}, without a new value since ${formatDayMonth(s.known_on)}`
+            )
+            .join("; ")}
+          .
+        </p>
+      )}
       {splitDateShares.length > 0 && (
         <p className="text-sm text-warning">
           Split date needs checking, so TWR leaves out{" "}

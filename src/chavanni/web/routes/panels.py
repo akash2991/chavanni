@@ -38,6 +38,9 @@ class CashflowsResponse(BaseModel):
     range: RangeDto
     months: list[MonthlyCashflowDto]
     net: str | None = Field(description="In less out over the period. None when nothing ever moved.")
+    switched_between_funds: str = Field(
+        description="Moved from one fund to another in the period: in the inflow, and in the outflow of the fund it left."
+    )
     us_cashflow_basis: str | None = Field(description="As in `/api/overview`.")
     us_cashflow_errors: list[str]
     notes: list[str] = Field(description="As `cashflow_notes` in `/api/overview`.")
@@ -81,6 +84,7 @@ def get_cashflows(
         range=range_dto(days, flows.data_from),
         months=[MonthlyCashflowDto.model_validate(m, from_attributes=True) for m in flows.months],
         net=flows.net if flows.data_from else None,
+        switched_between_funds=flows.switched,
         us_cashflow_basis=flows.us_basis,
         us_cashflow_errors=flows.us_errors,
         notes=flows.notes,

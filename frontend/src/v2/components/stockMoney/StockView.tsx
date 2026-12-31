@@ -146,6 +146,7 @@ const classOf = (c: Column | undefined) => typeof c === "object" && c.className;
 export interface GroupRow {
   key: string;
   label: string;
+  note?: string | null;
   colour?: string;
   cells: React.ReactNode[];
   /** Drawn once the row is open. */
@@ -194,6 +195,7 @@ export const GroupTable: React.FC<{ name: string; columns: Column[]; rows: Group
                       ) : (
                         <span className="font-semibold"><Dot colour={row.colour} />{row.label}</span>
                       )}
+                      {row.note && <div className="text-xs font-normal text-ink-muted">{row.note}</div>}
                     </td>
                     {row.cells.map((c, i) => <td key={i} className={cx("num", classOf(columns[i + 1]))}>{c}</td>)}
                   </tr>

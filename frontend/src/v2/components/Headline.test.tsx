@@ -16,7 +16,7 @@ const split = {
 const MONEY: Contributions = {
   range: YEAR,
   total: { split, sip_pct: "75.0", lump_sum_pct: "25.0", us_purchases_without_deposits: ["Ravi"] },
-  mutual_funds: { rows: [], total: split },
+  mutual_funds: { rows: [], total: split, metal_total: null },
   us_deposits: null,
   us_deposits_errors: [],
 };
@@ -28,7 +28,7 @@ const NO_MONEY: Contributions = {
   us_deposits_errors: [],
 };
 const period = (gain: string, unknown_count = 0) => ({
-  inr: { gain, sale_value: "100.00", cost: "50.00", income: "0.00", sale_count: 1, income_count: 0, unknown_count },
+  inr: { gain, sale_value: "100.00", cost: "50.00", income: "0.00", sale_count: 1, income_count: 0, unknown_count, before_charges_count: 0 },
   native: null,
 });
 const row = {
@@ -134,7 +134,13 @@ describe("The headline's one mark", () => {
     expect(said).toContain("Old bank balance (only net worth): Ravi's bank.");
     expect(said).toContain("It covers 3 of 4 holdings, at prices of 24 Dec");
     expect(said).toContain("₹30,000 is in them. Gain and returns leave it out.");
-    expect(said).toContain("Cash at US brokers: ₹9,000.");
+    expect(said).toMatch(/Cash at US brokers: ₹9,000\. Invested, gain and returns count it too, in rupees\./);
+  });
+
+  it("says how much cash at US brokers only net worth counts", () => {
+    card({ us_wallet_cost_unknown: "4000.00" });
+    fireEvent.click(screen.getByRole("button", { name: /^Explain net worth/ }));
+    expect(document.body.textContent).toMatch(/count it too, in rupees, but for ₹4,000 without/);
   });
 
   it("calls it today's only when every price is today's", () => {

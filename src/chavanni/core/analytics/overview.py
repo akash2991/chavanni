@@ -34,6 +34,7 @@ from chavanni.core.analytics.lookthrough import (
     equity_market_cap_eligibility,
 )
 from chavanni.core.analytics.returns import (
+    LongStep,
     day_change_summary,
     merge_twr_period_exclusions,
     portfolio_totals,
@@ -228,10 +229,12 @@ class OverviewData:
     monthly_cashflows: list[MonthlyCashflowData]
     annual_cashflows: list[AnnualCashflowData]
     cashflow_notes: list[str]
+    switched_between_funds: str
     cost_unknown_count: int
     cost_unknown_value: str | None
     fd_snapshot_value: str | None
     us_wallet_value: str | None
+    us_wallet_cost_unknown: str | None
     unpriced_count: int
     rate_missing_count: int
     xirr_excluded_count: int
@@ -240,6 +243,7 @@ class OverviewData:
     returns_left_out: list[tuple[str, str, int, bool]]
     # (instrument id, name) of shares this period's TWR leaves out until a split date is checked.
     twr_split_date_shares: list[tuple[int, str]]
+    twr_long_steps: list[tuple[str, LongStep]]
     net_worth_quality: Any
     day_change_quality: Any
     invested_quality: Any
@@ -276,6 +280,7 @@ def _s(v: Decimal | None, places: int = 2) -> str | None:
 def bucket_label(bucket: str) -> str:
     return {
         "mutual_funds": "Mutual Funds",
+        "funds": "Mutual Funds",
         "us_stocks": "US Stocks",
         "india_stocks": "India Stocks",
         "stocks": "Stocks",
@@ -1207,12 +1212,14 @@ def compute_overview(
         monthly_cashflows=flows.months,
         annual_cashflows=flows.years,
         cashflow_notes=flows.notes,
+        switched_between_funds=flows.switched_ever,
         us_cashflow_basis=flows.us_basis,
         us_cashflow_errors=flows.us_errors,
         cost_unknown_count=totals.cost_unknown_count,
         cost_unknown_value=_s(totals.cost_unknown_value) if totals.cost_unknown_count else None,
         fd_snapshot_value=_s(totals.fd_snapshot_value),
         us_wallet_value=_s(totals.us_wallet_value),
+        us_wallet_cost_unknown=_s(totals.us_wallet_cost_unknown),
         unpriced_count=totals.unpriced_count,
         rate_missing_count=totals.rate_missing_count,
         xirr_excluded_count=totals.xirr_excluded_count,
@@ -1220,6 +1227,9 @@ def compute_overview(
             " ".join(h.pending_bonus_note for h in holdings_list if h.pending_bonus_note) or None
         ),
         twr_excluded_count=combined_twr_excluded_count,
+        twr_long_steps=[
+            (redact_text(ledger.instruments[s.instrument_id].name), s) for s in twr_res.long_steps
+        ],
         twr_split_date_shares=sorted(
             ((i, redact_text(ledger.instruments[i].name)) for i in twr_res.split_date_ids),
             key=lambda share: share[1],

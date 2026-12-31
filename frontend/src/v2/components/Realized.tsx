@@ -10,7 +10,7 @@ import { ChevronDown, ChevronRight } from "../../components/ui/icons";
 import { REALIZED_CARD_ID } from "./cards";
 import { fyLabel } from "./FlowCharts";
 import { PanelRange, rangeText } from "./PanelRange";
-import { RealizedMoney } from "./RealizedMoney";
+import { beforeCharges, RealizedMoney } from "./RealizedMoney";
 
 type RealizedProfitResponse = components["schemas"]["RealizedProfitResponse"];
 type Row = components["schemas"]["RealizedRowDto"];
@@ -38,6 +38,8 @@ const SALE_TYPES: Record<string, string> = {
   INTEREST: "Interest",
 };
 const WITHOUT_UNITS = new Set(["WITHDRAWAL", "DIVIDEND", "DIVIDEND_REINVEST", "INTEREST"]);
+
+const chargesOf = (of: Period) => beforeCharges(of.inr.before_charges_count, of.inr.sale_count);
 
 const periodOf = (row: Row, period: string): Period | undefined =>
   period === WHOLE ? row.lifetime : row.by_fy[period];
@@ -99,6 +101,7 @@ const HoldingRows: React.FC<{
           </Button>
           <div className="font-semibold">{holding.name}</div>
           {showOwner && <div className="text-xs text-ink-muted">{holding.owner_label}</div>}
+          {chargesOf(totals) && <div className="text-xs text-ink-muted">{chargesOf(totals)}</div>}
         </td>
         {FIGURES.map(({ value }) => (
           <PeriodCell key={value} row={row} period={period} figure={value} privacy={privacy} />
@@ -173,7 +176,10 @@ const Headline: React.FC<{ data: RealizedProfitResponse; total: Row; privacy: bo
           <dt className="text-sm text-ink-muted">{label}</dt>
           <dd className={`font-semibold tabular-nums ${key === WHOLE ? "text-2xl" : "text-lg"}`}>
             {period ? (
-              <RealizedMoney period={period} currency={row.native_currency} privacy={privacy} short />
+              <>
+                <RealizedMoney period={period} currency={row.native_currency} privacy={privacy} short />
+                {chargesOf(period) && <div className="text-xs font-normal text-ink-muted">{chargesOf(period)}</div>}
+              </>
             ) : (
               <span className="text-sm font-normal text-ink-muted">None</span>
             )}
@@ -304,8 +310,12 @@ export const Realized: React.FC<{
               </p>
             )}
             <p>
-              Before tax: what sales and withdrawals brought in after charges, plus dividends and interest
-              paid out, less what it cost, oldest units first. The taxable gain can differ:{" "}
+              Before tax: what sales and withdrawals brought in, plus dividends and interest paid out, less
+              what it cost, oldest units first. Charges are taken off
+              {total.row.lifetime.inr.before_charges_count > 0
+                ? ", but not where the file with your trades has none: see Fees in Holdings"
+                : ""}
+              . The taxable gain can differ:{" "}
               <Button variant="link" size="sm" onClick={() => onNavigate("tax")}>
                 see Tax
               </Button>
