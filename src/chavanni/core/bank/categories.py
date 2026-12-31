@@ -33,6 +33,7 @@ FRIEND_LOANS = (LENT, LOAN_RETURNED)
 BORROWED = "borrowed"
 LOAN_REPAYMENT = "loan_repayment"
 HOUSE_HELP = "house_help"
+CASH = "cash"
 SALARY = "salary"
 OTHER_IN = "other_in"
 # Claims, maturity money and premiums given back: `insurance.py` tells which.
@@ -78,7 +79,7 @@ CATEGORIES = (
     Category("gifts", "Gifts & donations", OUT),
     Category("tax", "Tax", OUT),
     Category("bank_charges", "Bank charges", OUT),
-    Category("cash", "Cash withdrawal", OUT),
+    Category(CASH, "Cash withdrawal", OUT),
     Category("card_payment", "Card payment", OUT),
     Category(LOAN_REPAYMENT, "Loan repayment", OUT),
     Category(LENT, "Lent to a friend", OUT),
@@ -110,6 +111,8 @@ def _rule(category: str, direction: str, words: str, reason: str) -> _Rule:
 # How ICICI ("ACH/Payment for PF ...") and HDFC ("ACH C- CLAIM PAYMENT FOR PF-...") print an EPF withdrawal.
 PF_PAYMENT = r"^ACH(?:/| C- CLAIM )PAYMENT FOR PF\b"
 
+_CASH_DEPOSIT = r"^CASH DEPOSIT"
+
 # What the bank itself did. Matched against the whole narration.
 _BANK_RULES = (
     _rule("tax", OUT, r"^TAX RECOVERY|\bTCS (?:CHARGES|RECOVERY)\b", "Tax the bank deducted"),
@@ -130,8 +133,8 @@ _BANK_RULES = (
         r"|^SMSCHGS|^DCARDFEE|^ECSRTN|\bDP CHGS\b",
         "Bank charge",
     ),
-    _rule("cash", OUT, r"\bATM (?:WDL|CASH)|CASH WITHDRAWAL|^CAS CASH|^(?:NWD|ATW|EAW)-|^(?:NFS|ATM)/.*CASH WDL", "Cash"),
-    _rule(OTHER_IN, IN, r"^CASH DEPOSIT", "Cash paid in"),
+    _rule(CASH, OUT, r"\bATM (?:WDL|CASH)|CASH WITHDRAWAL|^CAS CASH|^(?:NWD|ATW|EAW)-|^(?:NFS|ATM)/.*CASH WDL", "Cash"),
+    _rule(OTHER_IN, IN, _CASH_DEPOSIT, "Cash paid in"),
     _rule("card_payment", OUT, r"^IB BILLPAY DR|CREDIT CA(?:RD)?\b|^AUTOPAY.*CARD|^BIL/.*/CC BILLPAY|^BIL/PAVC/", "Credit card bill"),
     _rule("refund", IN, r"^CMS/.*CREDIT CARD|^(?:MCD|IPS) REF\b|^IIN/RFND/|^(?:FT-)?BIL/? ?REV|^BIL/ONL/REVERSAL", "A payment sent back"),
     _rule("refund", IN, r"^EXC PYMT", "Extra card payment sent back"),
@@ -205,6 +208,10 @@ def refund_rule(narration: str, upi_id: str) -> tuple[str, str] | None:
     if _SHOP_ADDRESS_RE.search(upi_id):
         return "refund", "Paid back from the address a shop collects at"
     return None
+
+
+def is_cash_deposit(narration: str) -> bool:
+    return bool(re.search(_CASH_DEPOSIT, narration, re.IGNORECASE))
 
 
 def says_rent(narration: str) -> bool:

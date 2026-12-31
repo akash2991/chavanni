@@ -839,6 +839,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash-jar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Cash Jar
+         * @description Cash in hand as one jar. Which cash paid for what isn't worked out: it is one pool.
+         */
+        get: operations["get_cash_jar_api_cash_jar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash-jar/bank-row": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Cash Bank Row
+         * @description Put cash withdrawn from a bank, or paid into one, in the jar, say it isn't tracked, or take either back.
+         */
+        post: operations["post_cash_bank_row_api_cash_jar_bank_row_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/attention": {
         parameters: {
             query?: never;
@@ -7022,6 +7062,166 @@ export interface components {
              */
             gaps: components["schemas"]["CardGapDto"][];
         };
+        /** CashBankRowDto */
+        CashBankRowDto: {
+            /** Txn Id */
+            txn_id: number;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "in" | "out";
+            /** Day */
+            day: string;
+            /** Amount */
+            amount: string;
+            /** Account */
+            account: string;
+            /** Owner Label */
+            owner_label: string;
+        };
+        /** CashBankRowRequest */
+        CashBankRowRequest: {
+            /** Txn Id */
+            txn_id: number;
+            /**
+             * Put
+             * @description Null takes back what was chosen.
+             */
+            put: ("jar" | "not_tracked") | null;
+            /**
+             * Note
+             * @description Why it isn't tracked in cash.
+             * @default
+             */
+            note: string;
+        };
+        /**
+         * CashBankRowsDto
+         * @description Cash withdrawn from a bank, or paid into one, that isn't in the jar and isn't daily spending.
+         */
+        CashBankRowsDto: {
+            /** Withdrawn */
+            withdrawn: string;
+            /** Paid In */
+            paid_in: string;
+            /**
+             * Rows
+             * @description Newest first.
+             */
+            rows: components["schemas"]["CashBankRowDto"][];
+        };
+        /**
+         * CashCountDto
+         * @description The last cash in hand people entered, together.
+         */
+        CashCountDto: {
+            /** Amount */
+            amount: string;
+            /** Day */
+            day: string;
+        };
+        /**
+         * CashDailyDto
+         * @description Small withdrawals no entry has, assumed to be spent on daily needs. They are in no other figure here.
+         */
+        CashDailyDto: {
+            /** Count */
+            count: number;
+            /** Amount */
+            amount: string;
+            /**
+             * Limit
+             * @description The most one of them can be.
+             */
+            limit: string;
+        };
+        /** CashEntryDto */
+        CashEntryDto: {
+            /** Id */
+            id: string;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "in" | "out" | "not_tracked";
+            /** What */
+            what: string;
+            /**
+             * Amount
+             * @description Null isn't known, and is in no sum.
+             */
+            amount: string | null;
+            /**
+             * Day
+             * @description Null isn't known: it counts in the total, but on no day.
+             */
+            day: string | null;
+            /** Owner Label */
+            owner_label: string;
+            /**
+             * Known
+             * @description How it is known: a bank statement, a record in the app, or only the person's word.
+             * @enum {string}
+             */
+            known: "bank" | "app" | "said";
+            /**
+             * Unsure
+             * @description What about it isn't confirmed.
+             */
+            unsure: components["schemas"]["CashUnsureDto"][];
+            /**
+             * Less
+             * @description Taken off the record before the cash changed hands.
+             */
+            less: components["schemas"]["CashLessDto"][];
+            /**
+             * Part Of Record
+             * @description Whether it is only a part of its record.
+             */
+            part_of_record: boolean;
+            /** Problems */
+            problems: string[];
+            /** Note */
+            note: string;
+            /**
+             * Instrument Id
+             * @description The investment its record is of.
+             */
+            instrument_id: number | null;
+            /**
+             * Txn Id
+             * @description The bank payment that is its record.
+             */
+            txn_id: number | null;
+            /**
+             * Balance
+             * @description The family's cash after it, among entries with a day.
+             */
+            balance: string | null;
+            /**
+             * Movable
+             * @description Whether `/api/cash-jar/bank-row` can take it out again.
+             */
+            movable: boolean;
+        };
+        /** CashFlowDto */
+        CashFlowDto: {
+            /** Name */
+            name: string;
+            /** Amount */
+            amount: string;
+            /**
+             * Things
+             * @description How many things it stands for: more than 1 for the small ones together.
+             */
+            things: number;
+            /**
+             * Entries
+             * @description Their ids.
+             */
+            entries: string[];
+        };
         /** CashInHandRequest */
         CashInHandRequest: {
             /** Pan Id */
@@ -7046,6 +7246,93 @@ export interface components {
         CashInHandSaved: {
             /** Instrument Id */
             instrument_id: number;
+        };
+        /**
+         * CashJarResponse
+         * @description Physical cash only. Bank balances and US wallets are never in it, and it changes no net worth.
+         */
+        CashJarResponse: {
+            /**
+             * Balance
+             * @description Cash that should be in hand now, for the family: the last count and what moved since, or without one, all in less all out.
+             */
+            balance: string;
+            /** @description Null when nobody entered how much cash there is. */
+            counted: components["schemas"]["CashCountDto"] | null;
+            /**
+             * Missing
+             * @description What the entries can't explain. Above 0 more went out than came in: with a count, an unknown source. Below 0 it is an unknown use, or without a count, what is in hand.
+             */
+            missing: string;
+            /**
+             * Unconfirmed
+             * @description Cash out that may not have been cash, or not as much.
+             */
+            unconfirmed: string;
+            /** Missing Without Unconfirmed */
+            missing_without_unconfirmed: string;
+            /**
+             * Closed
+             * @description Whether nothing is missing.
+             */
+            closed: boolean;
+            /**
+             * Unknown
+             * @description Entries without an amount, which no sum has in it.
+             */
+            unknown: number;
+            /**
+             * Below Zero From
+             * @description The first day more had gone out than the records show coming in by then.
+             */
+            below_zero_from: string | null;
+            /**
+             * Years
+             * @description Calendar years with entries, newest first.
+             */
+            years: string[];
+            /** Financial Years */
+            financial_years: string[];
+            /**
+             * Came
+             * @description Of the person and days asked for, as everything below.
+             */
+            came: string;
+            /** Went */
+            went: string;
+            /**
+             * Without Day
+             * @description Entries that aren't shown for these days because theirs isn't known.
+             */
+            without_day: number;
+            /** Flows In */
+            flows_in: components["schemas"]["CashFlowDto"][];
+            /** Flows Out */
+            flows_out: components["schemas"]["CashFlowDto"][];
+            /**
+             * Entries
+             * @description Without a day first, then newest first.
+             */
+            entries: components["schemas"]["CashEntryDto"][];
+            daily: components["schemas"]["CashDailyDto"];
+            bank_rows: components["schemas"]["CashBankRowsDto"];
+            /**
+             * Not Tracked
+             * @description Bank payments kept out of the jar, in no figure here.
+             */
+            not_tracked: components["schemas"]["CashEntryDto"][];
+        };
+        /** CashJarSaved */
+        CashJarSaved: {
+            /** Balance */
+            balance: string;
+        };
+        /** CashLessDto */
+        CashLessDto: {
+            /** What */
+            what: string;
+            /** Amount */
+            amount: string;
         };
         /** CashPersonDto */
         CashPersonDto: {
@@ -7074,6 +7361,16 @@ export interface components {
              * @description Who cash in hand can be entered for.
              */
             people: components["schemas"]["CashPersonDto"][];
+        };
+        /** CashUnsureDto */
+        CashUnsureDto: {
+            /**
+             * About
+             * @enum {string}
+             */
+            about: "day" | "amount" | "purpose" | "cash";
+            /** Why */
+            why: string;
         };
         /**
          * CashflowsResponse
@@ -20984,6 +21281,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CashInHandSaved"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_cash_jar_api_cash_jar_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+                period?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashJarResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_cash_bank_row_api_cash_jar_bank_row_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashBankRowRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashJarSaved"];
                 };
             };
             /** @description Validation Error */

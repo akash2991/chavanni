@@ -29,6 +29,9 @@ Data commands default to real data and print `Data source: real data (...)`; pas
 | `chavanni bank-choices notes <file> [--apply]` | Save [notes on bank payments](#notes-file) from a JSON file, and say which of them read as a category other than the payment has now. It files nothing. Says what it would do unless `--apply` is given; exits with 1 if a payment isn't found. |
 | `chavanni loans list [--person <person>] [--json]` | What is owed on each loan, and net worth before and after loans. Read-only. |
 | `chavanni loans load <file> [--apply]` | Add or change properties, loans with balances and repayments, and what the bank can't say about money lent to friends, from a JSON file ([format](#loans-file)). Says what it would save unless `--apply` is given; names what didn't fit, and then exits with 1. |
+| `chavanni cash list` | Cash in and out by date, the cash in hand after each entry, and what has no known source or use. Read-only. |
+| `chavanni cash load <file> [--apply]` | Read all cash entries from a JSON file ([format](#cash-file)). They replace the saved ones. Says what it would add, change or remove until you add `--apply`; with one mistake in it, nothing is saved. |
+| `chavanni cash export <file> [--overwrite]` | Write them to such a file, to change or to keep before a rebuild. |
 | `chavanni insurance import <file or folder>... [--apply]` | Save what policy papers say, one JSON file per policy ([format](#policy-file)), with their PDFs and bank payments. Says what it would save unless `--apply` is given; the same policy again replaces what was saved. Names what didn't fit, and then exits with 1. |
 | `chavanni confidence [--below <level>] [--area <area>] [--person <person>] [--limit <n>] [--json]` | How sure each figure is, from 5 Proven to 1 Unknown, in rupees for each area, then what to settle below that level (4 unless given), the largest doubts first, with the reason and what would raise it. `--json` adds counts, people and financial years, and the payments' ids. Read-only, unless `--save` keeps today's levels or `--said <ids> <category>` records that the person themself said what payments were: never use it for a guess. The web app has the same at `GET /api/confidence` and `/api/confidence/work`. |
 | `chavanni tax-documents import <folder> [--apply]` | Read every Form 26AS, AIS, TIS, ITR acknowledgment and tax computation in the folder. Says what it would save, and which documents don't add up; saves only with `--apply` |
@@ -162,6 +165,35 @@ A file can have any of the three lists. People are named by their label or id fr
 - `lent` and `returned` list bank payments that are part of the loan, whoever the bank names on them. They also get the category **Lent to a friend** or **Loan returned**. Those that the bank names the friend on needn't be listed if they have that category already. Add `bank`, `last4` or `balance` when more than one has that date and amount.
 - `cash` is everything that came back in cash. `date` is `null` if you don't know the day; `note` is optional. The list replaces the cash saved for that friend, so a corrected amount never counts twice; leave `cash` out to keep what is saved.
 - If one payment isn't found, nothing of that friend's entry is saved, as a part would show a wrong balance.
+
+### Cash file
+
+All cash that came in and went out, for [Cash in and out](user-guide.md#summary-and-look-through):
+
+```json
+{
+  "format": "chavanni-cash",
+  "version": 1,
+  "in_hand": [{ "person": "Asha", "date": "2026-04-01", "amount": "500" }],
+  "in": [
+    { "id": "atm-june", "record": { "payment": { "bank": "Sample Bank", "last4": "1111", "date": "2025-06-10", "amount": "60000" } } },
+    { "id": "wages", "what": "Wages", "amount": "8000", "person": "Ravi", "unsure": { "day": "Some time in June." } }
+  ],
+  "out": [
+    { "id": "coins", "record": { "transaction": { "asset": "Silver coins", "type": "BUY", "date": "2025-08-05" } }, "only_said": true },
+    { "id": "house", "record": { "property": "Sample House", "part": { "date": "2025-09-01", "paid_by": "Cash" } }, "part": "40000" }
+  ],
+  "not_tracked": [
+    { "id": "passed-on", "record": { "payment": { "bank": "Sample Bank", "date": "2025-07-01", "amount": "20000" } }, "note": "Handed straight on." }
+  ]
+}
+```
+
+- `in_hand` is the cash someone has on a day. It is saved as **Cash in hand**, as when you enter it in the app. What the entries can't explain up to that day is the unknown.
+- An entry with a `record` takes its amount, date and person from it each time, and says so when the record was changed or deleted. A record is a bank `payment`, a `transaction`, a `property`'s `part` or `cost`, a `loan` you took, or `friend_cash`: what a friend gave back in cash, as `{ "friend": "Kiran Rao", "amount": "50000", "date": null }`. Without one, give `what`, `amount` and `person`, and the `date` if you know it.
+- `part` counts only so much of a record, and `"rest"` what its other entries leave. `less` lists what was taken off before the cash changed hands, each with `what` and `amount`.
+- `only_said` marks that only your word says it was cash. `unsure` says why the `day`, `amount`, `purpose` or `cash` isn't confirmed.
+- `group` puts entries in one stream. `not_tracked` keeps a bank payment out of the jar, with the reason in `note`.
 
 ### Notes file
 
