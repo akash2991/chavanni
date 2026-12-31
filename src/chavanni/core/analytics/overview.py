@@ -232,6 +232,7 @@ class OverviewData:
     cost_unknown_value: str | None
     fd_snapshot_value: str | None
     us_wallet_value: str | None
+    us_wallet_cost_unknown: str | None
     unpriced_count: int
     rate_missing_count: int
     xirr_excluded_count: int
@@ -1214,6 +1215,7 @@ def compute_overview(
         cost_unknown_value=_s(totals.cost_unknown_value) if totals.cost_unknown_count else None,
         fd_snapshot_value=_s(totals.fd_snapshot_value),
         us_wallet_value=_s(totals.us_wallet_value),
+        us_wallet_cost_unknown=_s(totals.us_wallet_cost_unknown),
         unpriced_count=totals.unpriced_count,
         rate_missing_count=totals.rate_missing_count,
         xirr_excluded_count=totals.xirr_excluded_count,

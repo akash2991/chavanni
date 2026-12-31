@@ -1088,6 +1088,7 @@ def overview_response(data, ledger: Ledger, *, replay=None) -> OverviewResponse:
         cost_unknown_value=data.cost_unknown_value,
         fd_snapshot_value=data.fd_snapshot_value,
         us_wallet_value=data.us_wallet_value,
+        us_wallet_cost_unknown=data.us_wallet_cost_unknown,
         bank=_bank_dto(data),
         unpriced_count=data.unpriced_count,
         rate_missing_count=data.rate_missing_count,

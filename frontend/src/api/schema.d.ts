@@ -13870,6 +13870,11 @@ export interface components {
              * @description Dollar cash at US brokers, in rupees. It is in net worth, invested, gain, XIRR and TWR. None without any. See `/api/us-wallet`.
              */
             us_wallet_value?: string | null;
+            /**
+             * Us Wallet Cost Unknown
+             * @description The part of `us_wallet_value` without a known rupee cost, which only net worth counts.
+             */
+            us_wallet_cost_unknown?: string | null;
             /** @description Bank money: in net worth, but not in invested, gain, XIRR or TWR. None without any account in the scope, and with an asset filter. */
             bank?: components["schemas"]["BankInNetWorthDto"] | null;
             /**

@@ -1164,6 +1164,10 @@ class OverviewResponse(BaseModel):
             "None without any. See `/api/us-wallet`."
         ),
     )
+    us_wallet_cost_unknown: str | None = Field(
+        default=None,
+        description="The part of `us_wallet_value` without a known rupee cost, which only net worth counts.",
+    )
     bank: BankInNetWorthDto | None = Field(
         default=None,
         description=(

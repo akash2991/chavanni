@@ -135,7 +135,13 @@ describe("The headline's one mark", () => {
     expect(said).toContain("Old bank balance (only net worth): Ravi's bank.");
     expect(said).toContain("It covers 3 of 4 holdings, at prices of 24 Dec");
     expect(said).toContain("₹30,000 is in them. Gain and returns leave it out.");
-    expect(said).toContain("Cash at US brokers: ₹9,000.");
+    expect(said).toMatch(/Cash at US brokers: ₹9,000\. Invested, gain and returns count it too, in rupees\./);
+  });
+
+  it("says how much cash at US brokers only net worth counts", () => {
+    card({ us_wallet_cost_unknown: "4000.00" });
+    fireEvent.click(screen.getByRole("button", { name: /^Explain net worth/ }));
+    expect(document.body.textContent).toMatch(/count it too, in rupees, but for ₹4,000 without/);
   });
 
   it("calls it today's only when every price is today's", () => {

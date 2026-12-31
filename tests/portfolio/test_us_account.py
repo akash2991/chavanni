@@ -169,6 +169,7 @@ def test_no_rate_for_a_trade_leaves_the_cost_unknown(world: UsWorld) -> None:
     t = world.totals()
     assert t.us_wallet_cost_unknown == t.us_wallet_value == D("36000")
     assert "rupee cost of some cash at US brokers isn't known" in world.overview().lead_sentence
+    assert world.overview().us_wallet_cost_unknown == "36000.00"
 
 
 @pytest.mark.parametrize("seed", range(6))
