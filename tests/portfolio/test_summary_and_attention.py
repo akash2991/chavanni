@@ -236,3 +236,8 @@ def test_deposits_due_within_ninety_days_are_listed_soonest_first(world: UsWorld
     assert "matured on" in due[0]["text"] and due[1]["text"].endswith("in 5 days")
     assert due[0]["amount"] == "5000.00"
     assert got["undated_deposits"] == 1
+    # The Fixed page says the same of the same deposits.
+    plan = world.client().get("/api/deposits").json()
+    assert (plan["count"], plan["undated"], plan["overdue"], plan["at_balance"]) == (5, 1, 1, 3)
+    assert (plan["next"]["name"], plan["next"]["days"], plan["next"]["amount_known"]) == ("Sample FD 2", 5, False)
+    assert sum(Decimal(p["amount"]) for p in plan["periods"]) == Decimal(15000)

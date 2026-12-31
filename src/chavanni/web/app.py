@@ -55,6 +55,7 @@ from chavanni.web.routes import (
     confidence,
     contributions,
     data_age,
+    deposits,
     dividends,
     exports,
     ext,
@@ -530,6 +531,7 @@ def create_app(
     app.include_router(recurring.router)
     app.include_router(insurance.router)
     app.include_router(cards.router)
+    app.include_router(deposits.router)
     app.include_router(family_rent.router)
     app.include_router(loans.router)
     app.include_router(friends.router)

@@ -1783,6 +1783,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/deposits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Deposits
+         * @description When the fixed deposits mature, what comes back then, and their average interest rate.
+         */
+        get: operations["get_deposits_api_deposits_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bank/family-rent": {
         parameters: {
             query?: never;
@@ -9256,6 +9276,47 @@ export interface components {
              */
             add_keeps_cost: boolean;
         };
+        /** DepositsResponse */
+        DepositsResponse: {
+            /**
+             * Count
+             * @description Deposits still open.
+             */
+            count: number;
+            next: components["schemas"]["NextDepositDto"] | null;
+            /**
+             * Average Rate Pct
+             * @description Weighted by balance, over the deposits whose rate is saved.
+             */
+            average_rate_pct: string | null;
+            /** Without Rate */
+            without_rate: number;
+            /**
+             * Undated
+             * @description Deposits without a maturity date, in none of the periods.
+             */
+            undated: number;
+            /**
+             * Overdue
+             * @description Matured, but still open here. In none of the periods.
+             */
+            overdue: number;
+            /**
+             * At Balance
+             * @description Deposits in `periods` at today's balance: what the bank will pay isn't saved.
+             */
+            at_balance: number;
+            /**
+             * By
+             * @enum {string}
+             */
+            by: "month" | "year";
+            /**
+             * Periods
+             * @description From now to the last to mature, those with nothing due included.
+             */
+            periods: components["schemas"]["MaturingDto"][];
+        };
         /** DiagnosticsResponse */
         DiagnosticsResponse: {
             /** Generated At */
@@ -13885,6 +13946,18 @@ export interface components {
             /** Account Id */
             account_id: number;
         };
+        /** MaturingDto */
+        MaturingDto: {
+            /**
+             * Period
+             * @description `2027-03` for a month, `2027` for a calendar year.
+             */
+            period: string;
+            /** Amount */
+            amount: string | null;
+            /** Count */
+            count: number;
+        };
         /** McpTokenCreateRequest */
         McpTokenCreateRequest: {
             /** Label */
@@ -14171,6 +14244,27 @@ export interface components {
              * @description People who bought US holdings and have no saved bank deposits. That money isn't in `split`.
              */
             us_purchases_without_deposits: string[];
+        };
+        /** NextDepositDto */
+        NextDepositDto: {
+            /** Instrument Id */
+            instrument_id: number;
+            /** Name */
+            name: string;
+            /** Matures */
+            matures: string;
+            /** Days */
+            days: number;
+            /**
+             * Amount
+             * @description What the bank will pay, or today's balance when that isn't known.
+             */
+            amount: string | null;
+            /**
+             * Amount Known
+             * @description Whether what the bank will pay is saved.
+             */
+            amount_known: boolean;
         };
         /** NoteActionRequest */
         NoteActionRequest: {
@@ -23199,6 +23293,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CardsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_deposits_api_deposits_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepositsResponse"];
                 };
             };
             /** @description Validation Error */
