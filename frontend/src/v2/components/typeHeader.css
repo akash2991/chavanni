@@ -1,0 +1,31 @@
+/* By its own width, not the window's: the details panel beside it takes some. */
+.v2-type-header {
+  container-type: inline-size;
+}
+
+.v2-type-figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem 1rem;
+}
+
+/* Room for the longest note, so another type or person doesn't move what is below. Figures in it
+   make a line a pixel taller than words do. */
+.v2-type-note {
+  min-height: 3.875rem;
+}
+
+.v2-type-figures > :nth-child(-n + 2) .v2-type-note {
+  min-height: 2.625rem;
+}
+
+@container (min-width: 52rem) {
+  .v2-type-figures {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.5fr);
+    gap: 0.5rem 1.5rem;
+  }
+
+  .v2-type-figures .v2-type-note.v2-type-note {
+    min-height: 1.375rem;
+  }
+}

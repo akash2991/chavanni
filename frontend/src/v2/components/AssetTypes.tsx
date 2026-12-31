@@ -69,6 +69,8 @@ interface AssetTypesProps {
   privacy: boolean;
   onNavigate: OverviewNavigate;
   onSelectBucket: (bucket: string) => void;
+  /** On an asset type's page: only the ways it has more than one part. */
+  within?: string;
 }
 
 /** Where the money is, by investment type or by asset type: a ring of shares and a bar for each. One opens to what it is made of. */
@@ -78,8 +80,11 @@ export const AssetTypes: React.FC<AssetTypesProps> = ({
   privacy,
   onNavigate,
   onSelectBucket,
+  within,
 }) => {
-  const [by, setBy] = useState(savedBy);
+  const [saved, setBy] = useState(savedBy);
+  const choices = within ? CHOICES.filter((c) => data[SECTIONS[c.value].rows].length > 1) : CHOICES;
+  const by = choices.some((c) => c.value === saved) || choices.length === 0 ? saved : choices[0].value;
   const [opened, setOpened] = useState<string | null>(null);
   const [pointed, setPointed] = useState<string | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -120,6 +125,8 @@ export const AssetTypes: React.FC<AssetTypesProps> = ({
   // Bank money isn't in Holdings, whichever side it is seen from.
   const isBank =
     row?.label === BANK_ACCOUNTS || Boolean(made?.parts.length && made.parts.every((p) => p.label === BANK_ACCOUNTS));
+  // From a type's own page there is nowhere else to go, unless the part has a page too.
+  const canOpen = isBank || (made && (!within || (made.filter && made.filter !== within)));
   const openHoldings = (panId?: string) => {
     if (isBank) {
       onNavigate("bank", panId ? { panId } : undefined);
@@ -142,7 +149,7 @@ export const AssetTypes: React.FC<AssetTypesProps> = ({
           {row.label}
         </h3>
         <span className="flex flex-wrap gap-2">
-          {(isBank || made) && (
+          {canOpen && (
             <Button variant="link" size="sm" onClick={() => openHoldings()}>
               {isBank ? "Open Bank →" : made?.filter ? "Open in Holdings →" : "Open all holdings →"}
             </Button>
@@ -182,7 +189,7 @@ export const AssetTypes: React.FC<AssetTypesProps> = ({
       parts={rows.map((row) => ({ label: row.label, pct: Math.max(0, Number(row.pct ?? 0)) }))}
     >
       <span className={`max-w-32 text-ink-muted ${detail ? "text-xs" : "text-sm"}`}>
-        {shown ? shown.label : data.loans ? "Assets" : "Net worth"}
+        {shown ? shown.label : within ? "Value" : data.loans ? "Assets" : "Net worth"}
       </span>
       <span className={`font-semibold tabular-nums ${detail ? "text-lg" : "text-xl lg:text-2xl"}`}>
         {shown ? (
@@ -199,11 +206,14 @@ export const AssetTypes: React.FC<AssetTypesProps> = ({
       )}
     </ShareRing>
   );
+  if (choices.length === 0) return null;
   return (
     <section className="min-w-0 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold tracking-tight">What you own</h2>
-        <SegmentedControl label="Group by" size="sm" value={by} onValueChange={choose} items={CHOICES} />
+        <h2 className="text-lg font-semibold tracking-tight">{within ? "What it is made of" : "What you own"}</h2>
+        {choices.length > 1 && (
+          <SegmentedControl label="Group by" size="sm" value={by} onValueChange={choose} items={choices} />
+        )}
       </div>
       {detail ? (
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,4fr)]">

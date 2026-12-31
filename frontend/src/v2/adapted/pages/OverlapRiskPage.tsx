@@ -9,7 +9,6 @@ import { rupeeSymbol, tableRupees, useCurrency } from "../../lib/currency";
 import { Money } from "../../../components/money/Money";
 import { FundLookThroughTable } from "../../../components/overlap/FundLookThroughTable";
 import { OverlapMatrix } from "../../../components/overlap/OverlapMatrix";
-import { PlanAuditTable } from "../../../components/overlap/PlanAuditTable";
 import { UncoveredHoldingsTable } from "../../../components/overlap/UncoveredHoldingsTable";
 import { UnderlyingStocksTable } from "../../../components/overlap/UnderlyingStocksTable";
 import { Badge, Button, Callout, Card, type Tone } from "../../../components/ui";
@@ -254,7 +253,7 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
       </Card>
 
       {/* Headline Metrics */}
-      <div className="cv-stats grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="cv-stats grid grid-cols-1 sm:grid-cols-3 gap-3">
         <Card className="p-4 space-y-1">
           <div className="text-xs label-case tracking-wider font-semibold text-ink-muted">
             Covered Value
@@ -305,38 +304,6 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
             </div>
           )}
           <div className="text-xs text-ink-muted">Of company exposure</div>
-        </Card>
-
-        <Card className="p-4 space-y-1">
-          <div className="text-xs label-case tracking-wider font-semibold text-ink-muted">
-            Regular-plan extra cost / yr
-          </div>
-          {data.all_direct ? (
-            <>
-              <div className="text-xl font-semibold text-gain">
-                {rupeeSymbol(view)}0 · All Direct ✓
-              </div>
-              <div className="text-xs text-ink-muted">
-                No plan commission drag
-              </div>
-            </>
-          ) : data.estimated_annual_commission_drag !== null ? (
-            <>
-              <div className="text-xl font-semibold">
-                <Money value={data.estimated_annual_commission_drag} privacy={privacy} compact />
-              </div>
-              <div className="text-xs text-ink-muted">
-                {data.plan_audit_notes[0] ?? "Over Direct, at published expense ratios"}
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="text-xl font-semibold text-ink-muted">—</div>
-              <div className="text-xs text-ink-muted">
-                {data.plan_audit.length === 0 ? "No mutual funds" : data.plan_audit_notes[0]}
-              </div>
-            </>
-          )}
         </Card>
       </div>
 
@@ -429,8 +396,6 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
       <OverlapMatrix data={data} />
 
       <UnderlyingStocksTable data={data} privacy={privacy} />
-
-      <PlanAuditTable data={data} privacy={privacy} />
     </div>
   );
 };

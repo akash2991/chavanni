@@ -7,9 +7,10 @@ import { Button, Card, IconButton, Input, SegmentedControl, Select } from "../..
 import { Search, X } from "../../components/ui/icons";
 import { useLoaded } from "../hooks/useLoaded";
 import { useRemembered } from "../hooks/useRemembered";
-import { useCurrency, usdRateText, type CurrencyView } from "../lib/currency";
+import { useCurrency, type CurrencyView } from "../lib/currency";
 import { holdingName } from "../lib/holdingName";
 import { isStockBucket } from "../lib/holdingsView";
+import { latestRate, rateText } from "../lib/rateText";
 import { formatDayMonth } from "../../lib/istDate";
 import { takesTyping } from "../../lib/keyboard";
 import { eventTypeLabel, instrumentKindLabel } from "../../lib/labels";
@@ -99,25 +100,10 @@ const matches = ({ holding: h, fundType }: Row, words: string[]): boolean => {
   return words.every((word) => text.includes(word));
 };
 
-/** The exchange rate behind the figures on the page, said once. */
-function rateText(holdings: Holding[], rate: Holding | undefined, view: CurrencyView): string | null {
-  const isForeign = (h: Holding) => (h.currency || "INR").toUpperCase() !== "INR";
-  const foreign = holdings.some(isForeign);
-  const rupees = holdings.some((h) => !isForeign(h));
-  const own = rate?.fx_rate && rate.fx_rate_date
-    ? `$1 = ₹${Number(rate.fx_rate).toFixed(2)} · ${formatDayMonth(rate.fx_rate_date)}`
-    : null;
-  if (view.choice === "USD" && view.usdRate) {
-    if (rupees) {
-      return `Rupee holdings and totals are converted at ${usdRateText(view.usdRate)}, also for past amounts.`;
-    }
-  } else if (foreign && own && (view.choice === "INR" || rupees)) {
-    return view.choice === "INR"
-      ? `US holdings are valued at ${own}. Invested uses the rate of each purchase.`
-      : `Totals of both currencies are in rupees, at ${own}.`;
-  }
-  return null;
-}
+const Rate: React.FC<{ holdings: Holding[] }> = ({ holdings }) => {
+  const rate = rateText(holdings, useCurrency());
+  return rate && <p className="text-sm text-ink-muted">{rate}</p>;
+};
 
 const SoldOut: React.FC<{
   sales: UnmatchedSale[];
@@ -209,13 +195,7 @@ export const Positions: React.FC<{
     () => rowTotals(holdings, { choice: "INR", usdRate: null }).netWorth,
     [holdings]
   );
-  const latestRate = useMemo(
-    () =>
-      holdings
-        .filter((h) => h.fx_rate && h.fx_rate_date)
-        .sort((a, b) => b.fx_rate_date!.localeCompare(a.fx_rate_date!))[0],
-    [holdings]
-  );
+  const pageRate = useMemo(() => latestRate(holdings)?.fx_rate ?? null, [holdings]);
   const allGroups = useMemo(
     () => (split.data ? groupRows(holdings, split.data.groups, split.data.fund_types) : []),
     [split.data, holdings]
@@ -286,7 +266,6 @@ export const Positions: React.FC<{
     );
   }
 
-  const rate = rateText(holdings, latestRate, view);
   const shownCount = groups.reduce((n, g) => n + g.rows.length, 0);
   const columns = [...new Set<ColumnId>(["value", "name", ...groups.flatMap((g) => columnsOf(g.group.id))])];
   const filters: Array<{ value: PosFilter; label: string }> = [
@@ -303,13 +282,8 @@ export const Positions: React.FC<{
       {holdings.length > 0 && isStockBucket(bucket) && (
         <Allocation
           of={bucketLabel(bucket)}
-          count={holdings.length}
           rows={shares}
           colours={colours}
-          totals={totals}
-          xirr={split.data?.xirr ?? null}
-          summary={summary}
-          rate={rate}
           privacy={privacy}
           onSelect={onSelectInstrument}
         />
@@ -324,13 +298,11 @@ export const Positions: React.FC<{
             onFundType(ALL_FUNDS);
           }}
           onChoose={onFundType}
-          xirr={split.data?.xirr ?? null}
-          summary={summary}
-          rate={rate}
           privacy={privacy}
         />
       )}
-      {holdings.length > 0 && !isStockBucket(bucket) && !onlyFunds && (
+      {/* An asset type has its figures at the top of its page. */}
+      {holdings.length > 0 && bucket === "all" && (
         <HoldingsHeadline
           totals={totals}
           count={holdings.length}
@@ -338,7 +310,7 @@ export const Positions: React.FC<{
           xirrFailed={split.failed !== null}
           summary={summary}
           balanceOnly={holdings.some((h) => h.xirr_left_out_reasons?.includes("fd_snapshot_only"))}
-          rate={rate && <p className="text-sm text-ink-muted">{rate}</p>}
+          rate={<Rate holdings={holdings} />}
           privacy={privacy}
         />
       )}
@@ -419,7 +391,7 @@ export const Positions: React.FC<{
             ) : null
           }
           totalValue={rupeeValue}
-          pageRate={latestRate?.fx_rate ?? null}
+          pageRate={pageRate}
           family={!panId}
           privacy={privacy}
           sort={sort}

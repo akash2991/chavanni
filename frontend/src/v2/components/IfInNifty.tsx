@@ -4,14 +4,22 @@ import { ShortMoney } from "./money/ShortMoney";
 
 type Compared = components["schemas"]["OverviewResponse"]["benchmark_equivalent"];
 
-/** Beside XIRR: the same money on the same dates in the Nifty 50, dividends included, and how far apart the two are. */
-export const IfInNifty: React.FC<{ compared: Compared; privacy: boolean }> = ({ compared, privacy }) => {
+/**
+ * Beside XIRR: the same money on the same dates in the Nifty 50, dividends included, and how far
+ * apart the two are. `reasonElsewhere`: another place says why it isn't known.
+ */
+export const IfInNifty: React.FC<{ compared: Compared; privacy: boolean; reasonElsewhere?: boolean }> = ({
+  compared,
+  privacy,
+  reasonElsewhere = false,
+}) => {
   if (!compared || compared.reason_code === "no_cashflows") return null;
   const { benchmark_xirr_pct: rate, diff_amount: gap } = compared;
   if (gap === null || gap === undefined) {
     return (
       <p className="text-sm text-ink-muted">
-        If invested in Nifty 50: —{compared.reason && <span className="block">{compared.reason}</span>}
+        If invested in Nifty 50: —
+        {compared.reason && !reasonElsewhere && <span className="block">{compared.reason}</span>}
       </p>
     );
   }

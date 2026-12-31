@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 import seed_loans
 
 from chavanni.core.broker_deposits import save_broker_deposits
+from chavanni.core.clock import today_ist
 from chavanni.core.config import Config
 from chavanni.core.db.connect import connect_rw, write_tx
 
@@ -19,6 +20,11 @@ def main() -> None:
     try:
         now = datetime.now(UTC).isoformat()
         with write_tx(conn):
+            # Its own rate for today, as the bundled ones end some day.
+            conn.execute(
+                "INSERT OR IGNORE INTO fx_rates (base, quote, as_of, source, rate) VALUES ('USD', 'INR', ?, 'manual', '90')",
+                (today_ist().isoformat(),),
+            )
             for n, person in enumerate(conn.execute("SELECT pan FROM pans ORDER BY label").fetchall()):
                 conn.execute(
                     "INSERT INTO accounts (kind, institution, external_id, owner_pan, status, created_at) "

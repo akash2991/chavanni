@@ -368,7 +368,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: "nav-overlap",
         section: "Navigate",
         label: "Look-through",
-        sub: "Exposure, SEBI overlap & plan audit",
+        sub: "Exposure & SEBI overlap",
         shortcut: "g l",
         icon: PieChart,
         onSelect: () => onNavigate("/overlap"),

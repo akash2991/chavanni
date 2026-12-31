@@ -21,7 +21,7 @@ type OverviewResponse = components["schemas"]["OverviewResponse"];
 type ContributionsResponse = components["schemas"]["ContributionsResponse"];
 type RealizedProfitResponse = components["schemas"]["RealizedProfitResponse"];
 
-const XIRR_TIP =
+export const XIRR_TIP =
   "Annualised return on your money, weighted by the dates and amounts of each cashflow.\n\nIf invested in Nifty 50 puts the same amounts on the same dates into Nifty 50 TRI (dividends reinvested) and compares the result with the value counted in XIRR.";
 
 const Tile: React.FC<{
@@ -83,6 +83,19 @@ const SoldTile = lazyPage(() => import("./ReturnTiles").then((m) => ({ default: 
 const PutInTile = lazyPage(() => import("./ReturnTiles").then((m) => ({ default: m.PutInTile })));
 for (const tile of [SoldTile, PutInTile]) void tile.loadFile().catch(() => undefined);
 
+/** Only prices of this very day make the change today's. */
+export const changedToday = (data: OverviewResponse) =>
+  (data.day_change_dates ?? []).length > 0 && data.day_change_dates!.every((d) => d === data.as_of);
+
+/** What the change in a day covers, for a mark. */
+export function dayChangeNote(data: OverviewResponse): string {
+  if (data.day_change === null) return "Not known: no holding has prices for two days to compare.";
+  const priced = (data.day_change_dates ?? []).map((d) => formatDayMonth(d)).join(", ");
+  const covers = `It covers ${data.day_change_holdings_count} of ${data.holdings_count} ${data.holdings_count === 1 ? "holding" : "holdings"}`;
+  const rest = data.day_change_holdings_count < data.holdings_count ? " The rest don't have prices for two days to compare." : "";
+  return `${covers}${priced && `, at prices of ${priced}`}.${rest}`;
+}
+
 /** Net worth, its change in a day, and the two ways to bring it up to date. */
 export const NetWorthCard: React.FC<{
   data: OverviewResponse;
@@ -94,12 +107,6 @@ export const NetWorthCard: React.FC<{
     data.bank?.old_value ? `/api/net-worth-notes${panId ? `?pan_id=${encodeURIComponent(panId)}` : ""}` : null,
     data
   );
-  const dates = data.day_change_dates ?? [];
-  const priced = dates.map((d) => formatDayMonth(d)).join(", ");
-  const known = data.day_change !== null;
-  const covers = `It covers ${data.day_change_holdings_count} of ${data.holdings_count} ${data.holdings_count === 1 ? "holding" : "holdings"}`;
-  // Only prices of this very day make it today's.
-  const when = dates.length > 0 && dates.every((d) => d === data.as_of) ? "today" : "in a day";
   return (
     <FigureCard
       strong
@@ -123,7 +130,7 @@ export const NetWorthCard: React.FC<{
           wrapPct
         />
         <span className="text-sm font-normal text-ink-muted">
-          {known ? when : "Change in a day isn't known"}
+          {data.day_change === null ? "Change in a day isn't known" : changedToday(data) ? "today" : "in a day"}
         </span>
         <OneMark
           subject="net worth and its change in a day"
@@ -133,12 +140,7 @@ export const NetWorthCard: React.FC<{
           ]}
           privacy={privacy}
           notes={[
-            data.holdings_count > 0 && {
-              label: "Change in a day",
-              note: known
-                ? `${covers}${priced && `, at prices of ${priced}`}.${data.day_change_holdings_count < data.holdings_count ? " The rest don't have prices for two days to compare." : ""}`
-                : "Not known: no holding has prices for two days to compare.",
-            },
+            data.holdings_count > 0 && { label: "Change in a day", note: dayChangeNote(data) },
             ...besidesHoldings(data, privacy, view),
             ...sinceOldBalances(sinceOld.data, sinceOld.failed !== null, privacy, view),
           ]}
@@ -151,6 +153,40 @@ export const NetWorthCard: React.FC<{
   );
 };
 
+interface TileProps<T> {
+  report: RangedReport<T>;
+  privacy: boolean;
+  /** Opens More at one of its cards. */
+  onDetails: (cardId: string) => void;
+}
+
+export const Sold: React.FC<TileProps<RealizedProfitResponse>> = ({ report, privacy, onDetails }) => (
+  <Tile
+    label="Profit on what you sold"
+    range={report}
+    onDetails={report.data?.range.data_from ? () => onDetails(REALIZED_CARD_ID) : undefined}
+  >
+    <Loaded report={report}>{(sold) => <SoldTile data={sold} privacy={privacy} />}</Loaded>
+  </Tile>
+);
+
+export const PutIn: React.FC<TileProps<ContributionsResponse>> = ({ report, privacy, onDetails }) => {
+  const money = report.data;
+  return (
+    <Tile
+      label="Money put in"
+      range={report}
+      onDetails={
+        money && (money.range.data_from || money.us_deposits_errors.length > 0)
+          ? () => onDetails(CONTRIBUTIONS_CARD_ID)
+          : undefined
+      }
+    >
+      <Loaded report={report}>{(put) => <PutInTile data={put} privacy={privacy} />}</Loaded>
+    </Tile>
+  );
+};
+
 /** What the money earned, and what went in. */
 export const Returns: React.FC<{
   data: OverviewResponse;
@@ -160,7 +196,6 @@ export const Returns: React.FC<{
   /** Opens More at one of its cards. */
   onDetails: (cardId: string) => void;
 }> = ({ data, contributions, realized, privacy, onDetails }) => {
-  const money = contributions.data;
   const view = useCurrency();
   return (
     <section
@@ -205,13 +240,7 @@ export const Returns: React.FC<{
           ]}
         />
       </Tile>
-      <Tile
-        label="Profit on what you sold"
-        range={realized}
-        onDetails={realized.data?.range.data_from ? () => onDetails(REALIZED_CARD_ID) : undefined}
-      >
-        <Loaded report={realized}>{(sold) => <SoldTile data={sold} privacy={privacy} />}</Loaded>
-      </Tile>
+      <Sold report={realized} privacy={privacy} onDetails={onDetails} />
       <Tile label="Return on your money (XIRR)" tip={<InfoTip term="XIRR" explanation={XIRR_TIP} />}>
         <Figure>
           <ReturnBadge kind="XIRR" ratePct={data.xirr_pct} annualised={data.xirr_annualised} compact />
@@ -236,17 +265,7 @@ export const Returns: React.FC<{
           ]}
         />
       </Tile>
-      <Tile
-        label="Money put in"
-        range={contributions}
-        onDetails={
-          money && (money.range.data_from || money.us_deposits_errors.length > 0)
-            ? () => onDetails(CONTRIBUTIONS_CARD_ID)
-            : undefined
-        }
-      >
-        <Loaded report={contributions}>{(put) => <PutInTile data={put} privacy={privacy} />}</Loaded>
-      </Tile>
+      <PutIn report={contributions} privacy={privacy} onDetails={onDetails} />
     </section>
   );
 };

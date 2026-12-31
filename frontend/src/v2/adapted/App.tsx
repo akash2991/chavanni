@@ -28,7 +28,7 @@ import {
 import { CurrencyContext } from "../lib/currency";
 import { KeepsCurrency } from "../components/money/CurrencySwitch";
 import { ASSET_BUCKETS, bucketLabel, isBucket } from "../lib/buckets";
-import { holdingsParams, holdingsViewIn, isStockBucket, stockBucketIn } from "../lib/holdingsView";
+import { bucketIn, holdingsParams, holdingsViewIn } from "../lib/holdingsView";
 import { OriginalScreenLink } from "../components/OriginalScreenLink";
 import { useSyncOutcome } from "../hooks/useSyncOutcome";
 import { useLoaded } from "../hooks/useLoaded";
@@ -314,6 +314,7 @@ function initialTab(): NavTab {
     return "settings";
   }
   if (typeof window !== "undefined" && movedTabInUrl()) return "files";
+  if (bucketIn(INITIAL_URL_STATE.hash) !== "all") return "holdings";
   const fromHash = INITIAL_URL_STATE.hash.replace("#", "").split("?")[0] as NavTab;
   if (NAV_TABS.includes(fromHash)) return fromHash;
   const fromPath =
@@ -344,7 +345,13 @@ export const App: React.FC = () => (
 );
 
 const AppRoot: React.FC = () => {
-  const [tab, setTab] = useState<NavTab>(initialTab);
+  const [tab, openTab] = useState<NavTab>(initialTab);
+  const [selectedBucket, setSelectedBucket] = useState<string>(() => bucketIn(INITIAL_URL_STATE.hash));
+  /** Summary is always about everything, so opening it takes the asset filter off. */
+  const setTab = useCallback((next: NavTab) => {
+    openTab(next);
+    if (next === "overview") setSelectedBucket("all");
+  }, []);
   const [reconcileView, setReconcileView] = useState<ReconcileView>(() =>
     reconcileViewIn(INITIAL_URL_STATE.hash)
   );
@@ -380,7 +387,6 @@ const AppRoot: React.FC = () => {
   );
   // The scope to apply after loading the PAN list: the URL's, or the one from before a reload.
   const pendingPanRef = useRef<string | null>(INITIAL_URL_STATE.panRef ?? savedPanScope());
-  const [selectedBucket, setSelectedBucket] = useState<string>(() => stockBucketIn(INITIAL_URL_STATE.hash) ?? "all");
   const [holdingsView, setHoldingsView] = useState(() => holdingsViewIn(INITIAL_URL_STATE.hash));
   const [selectedPeriod, setSelectedPeriod] = usePanelRange("net_worth");
   const [selectedFy, setSelectedFy] = useState("");
@@ -545,7 +551,8 @@ const AppRoot: React.FC = () => {
     selectedFy,
     setSelectedFy,
     setBannerError: setLedgerError,
-    buckets: tab === "tax" || tab === "health" ? NO_BUCKETS : ASSET_BUCKETS,
+    // Nor has Summary, which is always about all of them.
+    buckets: ["tax", "health", "overview"].includes(tab) ? NO_BUCKETS : ASSET_BUCKETS,
   });
   const handleSyncAll = useCallback(() => runSync(syncAll), [runSync, syncAll]);
   const tabReady = loadsItself || loadedTabs[dataTab];
@@ -778,7 +785,8 @@ const AppRoot: React.FC = () => {
     }
     if (tab === "files") params.push(`tab=${filesTab}`);
     if (tab === "holdings") params.push(...holdingsParams(selectedBucket, holdingsView));
-    const place = tab === "holdings" ? `${tab}/${holdingsView}` : tab;
+    // Each asset type has a page of its own.
+    const place = tab === "holdings" ? [tab, ...holdingsParams(selectedBucket, holdingsView)].join("/") : tab;
     if (tab === "settings") {
       if (settingsSubTabRequest) {
         params.push(`tab=${settingsSubTabRequest}`);
@@ -883,14 +891,14 @@ const AppRoot: React.FC = () => {
         }
       }
       const moved = movedTab(nextTab, hashQuery?.get("tab"), hashQuery?.get("view"));
-      if (NAV_TABS.includes(nextTab)) setTab(moved ? "files" : nextTab);
+      const bucket = bucketIn(hash);
+      const toHoldings = nextTab === "holdings" || bucket !== "all";
+      if (NAV_TABS.includes(nextTab)) setTab(moved ? "files" : toHoldings ? "holdings" : nextTab);
       if (moved || nextTab === "files") setFilesTab(moved ?? filesTabIn(hashQuery?.get("tab")));
       if (nextTab === "reconcile") setReconcileView(reconcileViewIn(hash));
-      if (nextTab === "holdings") {
+      if (toHoldings) {
         setHoldingsView(holdingsViewIn(hash));
-        const stocks = stockBucketIn(hash);
-        // Only the stock filters are in the address, so without one another filter may stay, but not theirs.
-        setSelectedBucket((now) => stocks ?? (isStockBucket(now) ? "all" : now));
+        setSelectedBucket(bucket);
       }
       if (nextTab === "settings") {
         const parts = settingsPathParts(hash);
@@ -1541,6 +1549,14 @@ const AppRoot: React.FC = () => {
   const ownerLabel =
     panById(pans, selectedPan)?.label ??
     bankScope.others.find((o) => o.id === bankScope.owner)?.label;
+  /** An asset type chosen on Summary opens its page. */
+  const chooseBucket = (bucket: string) => {
+    if (tab === "overview" && bucket !== "all") {
+      setHoldingsView("positions");
+      setTab("holdings");
+    }
+    setSelectedBucket(bucket);
+  };
   const navigateFromSummary: OverviewNavigate = (nextTab, extra) => {
     if (extra?.panId) setSelectedPan(extra.panId);
     if (extra?.instrumentId) setSelectedInstrumentId(extra.instrumentId);
@@ -1649,7 +1665,7 @@ const AppRoot: React.FC = () => {
       selectedPan={bankScope.owner}
       onSelectPan={(pan) => leavePanel(() => bankScope.selectOwner(pan))}
       selectedBucket={selectedBucket}
-      onSelectBucket={(bucket) => leavePanel(() => setSelectedBucket(bucket))}
+      onSelectBucket={(bucket) => leavePanel(() => chooseBucket(bucket))}
       sampleMode={dataMode === "sample"}
       // Not `reloadApp`: the browser must ask first if an import isn't finished.
       onReloadForUpdate={pageIsOld ? () => leavePanel(() => window.location.reload()) : undefined}
@@ -1672,7 +1688,7 @@ const AppRoot: React.FC = () => {
         setPaletteOpen(false);
         setShortcutsOpen(true);
       }}
-      onPrefetchBucket={prefetchBucket}
+      onPrefetchBucket={tab === "overview" ? undefined : prefetchBucket}
       onCancelPrefetchBucket={cancelBucketPrefetch}
       onPrefetchPanChoices={prefetchPanChoices}
       onCancelPrefetchPanChoices={cancelPanPrefetch}
@@ -1735,7 +1751,12 @@ const AppRoot: React.FC = () => {
             <div
               role="status"
               aria-live="polite"
-              className="mb-4 p-2.5 rounded-box border border-warning/60 bg-warning-soft text-sm text-ink flex items-center gap-2"
+              // Over the line with "Show original screen", so the page doesn't move down and up again.
+              className={
+                tab === "overview" || tab === "holdings"
+                  ? "absolute z-10 -mt-2 flex max-w-full items-center gap-2 rounded-box border border-warning/60 bg-warning-soft px-2.5 py-1 text-sm text-ink"
+                  : "mb-4 p-2.5 rounded-box border border-warning/60 bg-warning-soft text-sm text-ink flex items-center gap-2"
+              }
             >
               <Spinner className="size-3 text-accent" />
               <span>
@@ -1823,7 +1844,7 @@ const AppRoot: React.FC = () => {
             <SummaryV2
               data={overview}
               panId={pagePan}
-              onSelectBucket={setSelectedBucket}
+              onSelectBucket={chooseBucket}
               bucket={pageBucket}
               selectedPan={pagePan}
               hasAccounts={(meta?.accounts.length ?? 0) > 0}
@@ -1900,6 +1921,9 @@ const AppRoot: React.FC = () => {
               notice={holdingsNotice}
               view={holdingsView}
               onView={setHoldingsView}
+              onSelectBucket={chooseBucket}
+              pluginsRefresh={pluginsRefresh}
+              themeKey={themeKey}
             />
             </>
           )}

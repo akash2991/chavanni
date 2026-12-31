@@ -32,11 +32,11 @@ test("our Holdings works on a phone and a desktop, and gives way to the original
   await expectFiguresLineUp(page.getByRole("table", { name: "By investment type" }), ["Share", "Gain", "XIRR"]);
   await expectPrivacyHidesAmounts(page);
 
-  // Under the MFs filter, one band has a column for each type or fund house, and they filter the table.
+  // Under the MFs filter, a picture has a column for each type or fund house, and they filter the table.
   await choiceIn(choices(page, "Asset type filter"), "MFs").click();
   await expect(page.getByRole("heading", { name: "By investment type" })).toHaveCount(0);
-  const band = page.getByRole("region", { name: "Totals" });
-  await expect(band.getByRole("heading", { name: "All mutual funds" })).toBeVisible();
+  const band = page.getByRole("region", { name: "Mutual funds by type or fund house" });
+  await expect(page.getByRole("heading", { level: 1, name: "Mutual funds" })).toBeVisible();
   const types = band.getByRole("group", { name: /^By type/ });
   const index = types.getByRole("button", { name: /^Index/ });
   await index.focus();
@@ -60,8 +60,7 @@ test("our Holdings works on a phone and a desktop, and gives way to the original
   await expect(page.getByRole("heading", { name: "Mutual funds: HDFC (2)" })).toBeVisible();
   await addAxeFailures(page, "One fund house", failures);
   await page.reload();
-  // The address keeps only the stock filters, but the switch is remembered.
-  await choiceIn(choices(page, "Asset type filter"), "MFs").click();
+  // The address keeps the type, and the browser the switch.
   await expect(band.getByRole("group", { name: /^By fund house/ })).toBeVisible();
   expect(failures).toEqual([]);
   await expectPrivacyHidesAmounts(page);
@@ -71,7 +70,7 @@ test("our Holdings works on a phone and a desktop, and gives way to the original
   await page.getByRole("button", { name: "Show original screen" }).click();
   await expect(page.getByText("Current Value", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Show new screens" }).click();
-  await expect(page.getByRole("heading", { name: /^Mutual funds/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Mutual funds/ }).first()).toBeVisible();
 });
 
 test("the totals keep their whole figures beside an open holding", async ({ appServer, context, page }) => {
@@ -113,7 +112,7 @@ test("Tax covers every asset type when it is opened from a filtered Holdings, by
   await page.evaluate(() => (window.location.hash = "#holdings"));
   const filter = choices(page, "Asset type filter");
   await choiceIn(filter, "MFs").click();
-  await expect(page.getByRole("heading", { name: "All mutual funds" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Mutual funds" })).toBeVisible();
   await page.evaluate(() => (window.location.hash = "#tax"));
   await taxReady();
   await expect.poll(() => main.innerText()).toBe(whole);
