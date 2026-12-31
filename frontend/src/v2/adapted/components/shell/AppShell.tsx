@@ -12,7 +12,7 @@ import {
   Settings,
   Upload,
 } from "../../../../components/ui/icons";
-import { HandCoins, Landmark, ListTodo, Repeat, ShieldCheck } from "../../../components/icons";
+import { CreditCard, HandCoins, Landmark, ListTodo, Repeat, ShieldCheck } from "../../../components/icons";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ASSET_BUCKETS, METAL_BUCKETS, topBucket, type AssetBucket } from "../../../lib/buckets";
 import { panOptionLabel } from "../../../../lib/pan";
@@ -41,6 +41,7 @@ export type NavTab =
   | "bank"
   | "recurring"
   | "insurance"
+  | "cards"
   | "loans"
   | "missing"
   | "overlap"
@@ -129,6 +130,7 @@ const NAV_GROUPS: Array<{
     items: [
       { id: "recurring", label: "Recurring", shortLabel: "Recurring", icon: Repeat },
       { id: "insurance", label: "Insurance", shortLabel: "Insurance", icon: ShieldCheck },
+      { id: "cards", label: "Credit cards", shortLabel: "Cards", icon: CreditCard },
       { id: "loans", label: "Loans", shortLabel: "Loans", icon: HandCoins },
     ],
   },
@@ -376,7 +378,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   );
 
   const mobilePrimaryTabs: NavTab[] = ["overview", "holdings", "health", "tax", "inbox"];
-  const mobileMoreTabs: NavTab[] = ["overlap", "attention", "bank", "reconcile", "recurring", "insurance", "loans", "missing", "files", "settings"];
+  const mobileMoreTabs: NavTab[] = ["overlap", "attention", "bank", "reconcile", "recurring", "insurance", "cards", "loans", "missing", "files", "settings"];
 
   return (
     <div

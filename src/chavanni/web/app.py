@@ -50,6 +50,7 @@ from chavanni.web.routes import (
     attention,
     auth,
     bank,
+    cards,
     confidence,
     contributions,
     data_age,
@@ -525,6 +526,7 @@ def create_app(
     app.include_router(bank.router)
     app.include_router(recurring.router)
     app.include_router(insurance.router)
+    app.include_router(cards.router)
     app.include_router(family_rent.router)
     app.include_router(loans.router)
     app.include_router(friends.router)
