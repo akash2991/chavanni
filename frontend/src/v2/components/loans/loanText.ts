@@ -29,7 +29,7 @@ export const loanTitle = (loan: Loan, privacy: boolean) =>
 export function beganText(loan: Loan): string | null {
   if (loan.start_date) return formatDayMonth(loan.start_date);
   if (!loan.start_about) return null;
-  const isDay = loan.start_about.length > "2025-04".length;
+  const isDay = loan.start_about.length > "YYYY-MM".length;
   return `about ${isDay ? formatDayMonth(loan.start_about) : monthLabel(loan.start_about)}`;
 }
 

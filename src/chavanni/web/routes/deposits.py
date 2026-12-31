@@ -27,7 +27,7 @@ class NextDepositDto(BaseModel):
 
 
 class MaturingDto(BaseModel):
-    period: str = Field(description="`2027-03` for a month, `2027` for a calendar year.")
+    period: str = Field(description="A month such as 2027-03, or a calendar year such as 2027.")
     amount: str | None
     count: int
 
