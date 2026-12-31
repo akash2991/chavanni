@@ -65,7 +65,7 @@ const MoreCards: React.FC<MoreCardsProps> = ({
         privacy={privacy}
         onNavigate={onNavigate}
       />
-      <OverviewFreshness data={data} onNavigate={onNavigate} />
+      {priced && <OverviewFreshness data={data} onNavigate={onNavigate} />}
     </div>
   );
 };

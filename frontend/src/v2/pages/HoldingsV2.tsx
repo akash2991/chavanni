@@ -105,8 +105,8 @@ export const HoldingsV2: React.FC<Props> = ({
     ...(isCash ? [] : [{ value: "closed" as const, label: "Closed" }]),
     ...(isType ? [{ value: "performance" as const, label: "Performance" }] : []),
     ...money.map(([value, label]) => ({ value, label })),
-    ...(isCash && lots.length === 0 ? [] : [{ value: "lots" as const, label: `Open lots (${lots.length})` }]),
-    ...(isCash && eventTotal === 0 ? [] : [{ value: "events" as const, label: `Ledger events (${eventTotal})` }]),
+    ...((isType || isCash) && lots.length === 0 ? [] : [{ value: "lots" as const, label: `Open lots (${lots.length})` }]),
+    ...((isType || isCash) && eventTotal === 0 ? [] : [{ value: "events" as const, label: `Ledger events (${eventTotal})` }]),
   ];
   const subTab = !nothing && items.some((item) => item.value === view) ? view : "positions";
   // Kept here so the chosen filter is still set after a visit to another tab.

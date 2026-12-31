@@ -29,6 +29,9 @@ const WITHOUT_PRICES = new Set(["fixed", "epf", "ppf", "cash"]);
 
 export const hasPrices = (id: string | null): boolean => !WITHOUT_PRICES.has(id ?? "all");
 
+/** Types that get a new price most days. The others are worth what someone last entered. */
+export const hasDailyPrices = (id: string): boolean => hasPrices(id) && !["property", "esops", "pms"].includes(id);
+
 /** The second choice, shown while Metals is on. */
 export const METAL_BUCKETS: readonly AssetBucket[] = [
   { id: "metals", label: "All" },

@@ -213,9 +213,19 @@ describe("SummaryV2", () => {
   });
 
   it("offers no profit chart when nothing was ever sold", async () => {
+    answers["/api/cashflows"] = { ...(answers["/api/cashflows"] as object), range: YEAR };
     render(<SummaryV2 {...props()} />);
     await screen.findByRole("region", { name: /^Invested and taken out/ });
     await waitFor(() => expect(screen.queryByRole("button", { name: "Realized profit" })).toBeNull());
+  });
+
+  it("has no card or chart for money that never moved", async () => {
+    render(<SummaryV2 {...props()} />);
+    await waitFor(() => {
+      expect(screen.queryByRole("region", { name: "Sold and put in" })).toBeNull();
+      expect(screen.queryByRole("region", { name: /^Invested and taken out/ })).toBeNull();
+    });
+    expect(screen.queryByText(/under this filter/)).toBeNull();
   });
 
   it("asks only for one person's figures when one is chosen", async () => {
@@ -427,12 +437,14 @@ describe("SummaryV2", () => {
     const up = { instrument_id: 5, name: "Sample FD", market_value: "110.00", weight_pct: "100.0", unrealized_gain: "10.00", unrealized_gain_pct: "10.0" };
     const data = { ...DATA, market_cap_eligible_count: 0, top_gainers: [up], top_losers: [] } as unknown as SummaryV2Props["data"];
     const { unmount } = render(<SummaryV2 {...props({ data, bucket: "metals" })} />);
+    await screen.findByText("Biggest gains and losses and how old the prices are");
     fireEvent.click(more());
     await screen.findByText("Up the most");
     expect(screen.queryByText("Down the most")).toBeNull();
     unmount();
     render(<SummaryV2 {...props({ data, bucket: "fixed" })} />);
-    await screen.findByRole("heading", { name: /Realized/ });
+    // Nothing was sold or paid out either, so there is nothing more to open.
+    await waitFor(() => expect(screen.queryByRole("button", { name: "More" })).toBeNull());
     for (const title of ["Up the most", "Down the most", "Company size", "Top sectors"]) expect(screen.queryByText(title)).toBeNull();
   });
 

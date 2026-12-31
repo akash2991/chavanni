@@ -269,15 +269,28 @@ const Returns: React.FC<{ data: OverviewResponse; privacy: boolean }> = ({ data,
   );
 };
 
-/** What sales made and what went in, one above the other beside a chart. */
+/** Whether anything ever went in that is counted as SIP or lump sum, or whether that can't be told. */
+export const hasPutIn = ({ data, failed }: RangedReport<ContributionsResponse>) =>
+  failed !== null ||
+  (data !== null &&
+    (data.range.data_from !== null ||
+      data.us_deposits_errors.length > 0 ||
+      data.total.us_purchases_without_deposits.length > 0));
+
+/** What sales made and what went in, beside a chart. A type with neither has no card for it. */
 export const SoldAndPutIn: React.FC<{
   contributions: RangedReport<ContributionsResponse>;
   realized: RangedReport<RealizedProfitResponse>;
   privacy: boolean;
   onDetails: (cardId: string) => void;
-}> = ({ contributions, realized, privacy, onDetails }) => (
-  <section aria-label="Sold and put in" className="grid grid-cols-1 content-start gap-3 sm:grid-cols-2 lg:grid-cols-1">
-    <Sold report={realized} privacy={privacy} onDetails={onDetails} />
-    <PutIn report={contributions} privacy={privacy} onDetails={onDetails} />
-  </section>
-);
+}> = ({ contributions, realized, privacy, onDetails }) => {
+  const sold = realized.data?.range.data_from !== null;
+  const putIn = contributions.data === null || hasPutIn(contributions);
+  if (!sold && !putIn) return null;
+  return (
+    <section aria-label="Sold and put in" className="grid grid-cols-1 content-start gap-3 sm:grid-cols-2 lg:grid-cols-1">
+      {sold && <Sold report={realized} privacy={privacy} onDetails={onDetails} />}
+      {putIn && <PutIn report={contributions} privacy={privacy} onDetails={onDetails} />}
+    </section>
+  );
+};

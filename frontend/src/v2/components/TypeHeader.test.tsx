@@ -26,8 +26,8 @@ const DATA = {
 const report = (over: Partial<RangedReport<Overview>> = {}): RangedReport<Overview> => ({
   data: DATA, failed: null, retry: vi.fn(), loading: false, period: "1Y", setPeriod: vi.fn(), ...over,
 });
-const header = (overview: RangedReport<Overview>, privacy = false, holdings = HELD) => {
-  render(<TypeHeader bucket="funds" holdings={holdings} summary={null} overview={overview} privacy={privacy} />);
+const header = (overview: RangedReport<Overview>, privacy = false, holdings = HELD, bucket = "funds") => {
+  render(<TypeHeader bucket={bucket} holdings={holdings} summary={null} overview={overview} privacy={privacy} />);
   return screen.getByRole("group", { name: "Totals" });
 };
 
@@ -45,6 +45,13 @@ describe("TypeHeader", () => {
     expect(document.body.textContent).toContain("Index prices are missing.");
     expect(document.body.textContent).toContain("It covers 1 of 2 holdings");
     expect(document.body.textContent).toContain("It leaves out 1 holding.");
+  });
+
+  it("says that the change in a day isn't known only for a type that has prices", () => {
+    const unknown = report({ data: { ...DATA, day_change: null } });
+    expect(header(unknown).textContent).toContain("Change in a day isn't known");
+    cleanup();
+    expect(header(unknown, false, HELD, "ppf").textContent).not.toContain("Change in a day");
   });
 
   it("shows what the holdings say before the rest has come, and never a zero for it", () => {

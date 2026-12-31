@@ -4,7 +4,7 @@ import { Money, ReturnBadge } from "../../components/money/Money";
 import { Button, Card } from "../../components/ui";
 import { screenText } from "../../lib/privacy";
 import type { RangedReport } from "../hooks/useRangedReport";
-import { bucketLabel, FUNDS_BUCKET } from "../lib/buckets";
+import { bucketLabel, FUNDS_BUCKET, hasDailyPrices } from "../lib/buckets";
 import { rupeeText, useCurrency } from "../lib/currency";
 import { rateText } from "../lib/rateText";
 import { rowTotals, type Holding } from "./holdingFigures";
@@ -115,7 +115,7 @@ export const TypeHeader: React.FC<{
               label: "Fixed deposits with only a bank balance",
               note: "Invested and gain leave them out.",
             },
-            data && holdings.length > 0 && { label: "Change in a day", note: dayChangeNote(data) },
+            data && holdings.length > 0 && (data.day_change !== null || hasDailyPrices(bucket)) && { label: "Change in a day", note: dayChangeNote(data) },
             {
               label: "XIRR",
               note: `The yearly return on your money, sold holdings included.${data && data.xirr_excluded_count > 0 ? ` It leaves out ${several(data.xirr_excluded_count, "holding")}.` : ""}`,
@@ -133,7 +133,7 @@ export const TypeHeader: React.FC<{
           value: <Money value={totals.netWorth} {...money} />,
           note: holdings.length > 0 && later((d) =>
             d.day_change === null ? (
-              "Change in a day isn't known"
+              hasDailyPrices(bucket) && "Change in a day isn't known"
             ) : (
               <>
                 <ShortMoney reach value={d.day_change} privacy={privacy} signed showArrow pct={d.day_change_pct} wrapPct />{" "}

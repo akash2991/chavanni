@@ -208,6 +208,7 @@ export const Realized: React.FC<{
   const periods = [WHOLE, ...(data?.fys ?? [])];
   const period = periods.includes(chosenPeriod) ? chosenPeriod : WHOLE;
   const periodLabel = (p: string) => (!data ? p : p === WHOLE ? wholeLabel(data) : fyLabel(p, data));
+  const has = (key: string) => data?.classes.some((group) => group.key === key);
   const severalPeople = (total?.members.length ?? 0) > 1;
   const unknown = total?.row.lifetime.inr.unknown_count ?? 0;
   const cells = (row: Row) =>
@@ -321,9 +322,14 @@ export const Realized: React.FC<{
               </Button>
             </p>
             <p>
-              Switching to another fund counts as selling the old one. Transfers, gifts and fund mergers
-              don&apos;t count. Interest added to a deposit counts once it is withdrawn. What a property paid out counts on
-              the day its money came back, once it is closed.
+              {[
+                has("mutual_funds") && "Switching to another fund counts as selling the old one.",
+                `Transfers${has("mutual_funds") ? ", gifts and fund mergers" : " and gifts"} don't count.`,
+                has("fixed_deposits") && "Interest added to a deposit counts once it is withdrawn.",
+                has("property") && "What a property paid out counts on the day its money came back, once it is closed.",
+              ]
+                .filter(Boolean)
+                .join(" ")}
             </p>
             {data.stt_inr && (
               <p>
