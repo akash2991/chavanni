@@ -96,6 +96,7 @@ from chavanni.core.ledger.mutations import (
     ShortfallRequiredError,
     check_new_shortfalls,
     custom_valuation_price,
+    derive_trade_amount,
     edit_event,
     format_event_decimal,
     insert_manual_event,
@@ -2173,10 +2174,16 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
             validate_custom_amount_present(
                 event_type=ev_type, instrument_kind=kind, amount_text=body.amount
             )
-        if (costly_acq and not raw_amount_text) or (
-            kind == "custom"
-            and ev_type in ("TRANSFER_IN", "TRANSFER_OUT")
-            and not raw_amount_text
+        # Never use the request's default quantity or price as a cost.
+        derive_total = (
+            not raw_amount_text
+            and kind in ("equity", "etf", "mutual_fund", "sgb", "nps")
+            and ev_type in ("BUY", "SELL", "OPENING_LOT", "TRANSFER_IN", "TRANSFER_OUT", "SGB_ISSUE")
+            and {"quantity", "price"} <= body.model_fields_set
+            and body.cost_known is not False
+        )
+        if not raw_amount_text and (
+            derive_total or costly_acq or (kind == "custom" and ev_type in ("TRANSFER_IN", "TRANSFER_OUT"))
         ):
             amt_d = ZERO
         else:
@@ -2200,6 +2207,8 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
             px_d = custom_valuation_price(amt_d, qty_d)
         else:
             px_d = parse_event_decimal("price", body.price)
+        if derive_total:
+            amt_d = derive_trade_amount(qty_d, px_d)
         # When an RSU vest sends shares and per-share FMV without an explicit amount string,
         # derive the exact Decimal amount on the server so JS float drift never enters the ledger.
         if (

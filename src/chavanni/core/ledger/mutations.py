@@ -10,7 +10,7 @@ import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from decimal import Decimal, DecimalException, InvalidOperation, localcontext
+from decimal import ROUND_HALF_UP, Decimal, DecimalException, InvalidOperation, localcontext
 from typing import Any
 
 from chavanni.core.account_labels import account_label as format_account_label
@@ -1206,6 +1206,16 @@ def _limit_decimal_places(fld_name: str, value: Decimal, places: int) -> Decimal
     if value == ZERO:
         value = ZERO
     return check_event_decimal_bounds(fld_name, value)
+
+
+def derive_trade_amount(quantity: Decimal, price: Decimal) -> Decimal:
+    """Round a blank manual total once, after multiplying the two validated inputs."""
+    with localcontext() as ctx:
+        ctx.prec = 60
+        amount = (quantity * price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if amount == ZERO and quantity > ZERO and price > ZERO:
+        raise ValueError("The amount would round to zero. Increase the quantity or price.")
+    return check_event_decimal_bounds("amount", amount)
 
 
 def _derive_price(amt_d: Decimal, qty_d: Decimal) -> Decimal:

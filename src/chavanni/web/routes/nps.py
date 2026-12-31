@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime
-from decimal import Decimal, DecimalException, localcontext
+from decimal import Decimal, DecimalException
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
@@ -12,7 +12,7 @@ from chavanni.core.db.connect import write_tx
 from chavanni.core.ledger.engine import compute_holdings
 from chavanni.core.ledger.mutations import (
     ShortfallRequiredError,
-    check_event_decimal_bounds,
+    derive_trade_amount,
     parse_event_date,
     parse_event_decimal,
 )
@@ -308,10 +308,7 @@ def add_nps_contribution(body: NpsContributionRequest, request: Request, conn: D
         if amount_text:
             amount = parse_event_decimal("amount", amount_text)
         else:
-            with localcontext() as ctx:
-                ctx.prec = 60
-                amount = (qty * price).quantize(Decimal("0.01"))
-        amount = check_event_decimal_bounds("amount", amount)
+            amount = derive_trade_amount(qty, price)
     except (ValueError, DecimalException) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return _commit_nps_write(
