@@ -73,9 +73,11 @@ def _list(conn: sqlite3.Connection, pan: str | None, *, as_json: bool) -> int:
         print(f"{loan['loan']}: {what} on {loan['as_of']}{mark}")
     if not found["loans"]:
         print("No loans.")
+    left_out = sum(1 for loan in found["loans"] if loan["owed"] is None)
+    total = f"Net worth, without {left_out} not known" if left_out else "Net worth"
     for label, value in (
         ("Assets", found["total_assets"]), ("Loans", found["loans_owed"]),
-        ("Lent to family", found["lent_to_family"]), ("Net worth", net_worth),
+        ("Lent to family", found["lent_to_family"]), (total, net_worth),
     ):
         if value is not None and (label, value) != ("Lent to family", "0.00"):
             print(f"{label}: {value}")
