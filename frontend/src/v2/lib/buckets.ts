@@ -5,9 +5,11 @@ export interface AssetBucket {
   short?: string;
 }
 
+export const FUNDS_BUCKET = "funds";
+
 export const ASSET_BUCKETS: readonly AssetBucket[] = [
   { id: "all", label: "All" },
-  { id: "mutual_funds", label: "MFs" },
+  { id: FUNDS_BUCKET, label: "MFs" },
   { id: "india_stocks", label: "India stocks", short: "India" },
   { id: "us_stocks", label: "US stocks", short: "US" },
   { id: "rsus", label: "RSUs" },
@@ -21,6 +23,11 @@ export const ASSET_BUCKETS: readonly AssetBucket[] = [
   { id: "metals", label: "Metals" },
   { id: "property", label: "Property" },
 ];
+
+/** Types whose value only grows by interest, or is cash: none of them is ever up or down on a price. */
+const WITHOUT_PRICES = new Set(["fixed", "epf", "ppf", "cash"]);
+
+export const hasPrices = (id: string | null): boolean => !WITHOUT_PRICES.has(id ?? "all");
 
 /** The second choice, shown while Metals is on. */
 export const METAL_BUCKETS: readonly AssetBucket[] = [
@@ -38,8 +45,10 @@ export function bucketLabel(id: string): string {
   return [...ASSET_BUCKETS, ...METAL_BUCKETS].find((b) => b.id === id)?.label ?? id;
 }
 
-export function isBucket(id: string): boolean {
-  return [...ASSET_BUCKETS, ...METAL_BUCKETS].some((b) => b.id === id);
+/** The asset filter an address names, or null. The upstream app's `mutual_funds` has the gold and silver funds too. */
+export function linkedBucket(id: string | null): string | null {
+  const own = id === "mutual_funds" ? FUNDS_BUCKET : id;
+  return [...ASSET_BUCKETS, ...METAL_BUCKETS].find((b) => b.id === own)?.id ?? null;
 }
 
 /** Every filter there is, for `/api/summary-v2` to say which of them a type is under. */

@@ -9,7 +9,7 @@ import type { OverviewNavigate } from "../lib/navigate";
 import { AssetTypes } from "../components/AssetTypes";
 import { NetWorthChart } from "../components/Charts";
 import { Flows, useMore } from "../components/Flows";
-import { NetWorthCard, Returns } from "../components/Headline";
+import { NetWorthCard, SoldAndPutIn } from "../components/Headline";
 import { DataAgeProvider } from "../components/UpdatedOn";
 
 // Only an empty portfolio needs these.
@@ -49,7 +49,7 @@ export interface SummaryV2Props extends Omit<
   onDataChanged: () => Promise<void>;
 }
 
-/** Our Summary: net worth, returns, investment types and assets as cards and charts; the rest under More. */
+/** Our Summary: net worth with its returns and chart, what it is made of, then the money that moved; the rest under More. */
 export const SummaryV2: React.FC<SummaryV2Props> = (props) => {
   const { data, privacy, onNavigate, pluginsRefresh = null } = props;
   // Someone with only a bank account or a loan has a net worth to show.
@@ -110,7 +110,7 @@ const Filled: React.FC<SummaryV2Props> = ({
   const breakdown = useLoaded<SummaryV2Response>(`/api/summary-v2?${qs}`, data);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <UpdateNotice />
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <NetWorthCard data={data} panId={panId} privacy={privacy} />
@@ -120,18 +120,13 @@ const Filled: React.FC<SummaryV2Props> = ({
           themeKey={themeKey}
           privacy={privacy}
           onNavigate={onNavigate}
+          byYear={(control) => (
+            <Suspense fallback={<div className="h-80" />}>
+              <NetWorthByYear panId={panId} refreshToken={data} themeKey={themeKey} privacy={privacy} control={control} />
+            </Suspense>
+          )}
         />
       </div>
-      <Returns
-        data={data}
-        contributions={contributions}
-        realized={realized}
-        privacy={privacy}
-        onDetails={more.openAt}
-      />
-      <Suspense fallback={<div className="h-72" />}>
-        <NetWorthByYear panId={panId} refreshToken={data} themeKey={themeKey} privacy={privacy} />
-      </Suspense>
       {!panId && breakdown.failed && (
         <LoadError
           title="What each type and asset is made of couldn't be loaded"
@@ -154,6 +149,7 @@ const Filled: React.FC<SummaryV2Props> = ({
         privacy={privacy}
         pluginsRefresh={pluginsRefresh}
         onNavigate={onNavigate}
+        beside={<SoldAndPutIn contributions={contributions} realized={realized} privacy={privacy} onDetails={more.openAt} />}
       />
     </div>
   );

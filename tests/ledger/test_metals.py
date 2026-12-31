@@ -111,17 +111,20 @@ def test_holdings_that_only_sound_like_metal(inst: Instrument) -> None:
     assert inst.allocation_label("other") not in ("Gold", "Silver", "Gold & Silver")
 
 
-def test_metals_stay_under_their_own_filters_too() -> None:
-    ids = ("mutual_funds", "india_stocks", "us_stocks", "etfs", "fixed", "metals", "gold", "fixed_gold")
+def test_metals_are_in_no_other_type_but_a_dollar_etf() -> None:
+    ids = ("mutual_funds", "funds", "india_stocks", "us_stocks", "etfs", "fixed", "metals", "gold", "fixed_gold")
 
     def under(inst: Instrument) -> set[str]:
         return {b for b in ids if inst.matches_bucket(b)}
 
-    assert under(_inst("etf", "Sample Gold ETF")) == {"india_stocks", "etfs", "metals", "gold"}
+    assert under(_inst("etf", "Sample Gold ETF")) == {"etfs", "metals", "gold"}
     assert under(_inst("etf", "Sample Gold Trust", currency="USD")) == {
         "us_stocks", "etfs", "metals", "gold",
     }
+    # Only the filter of the original screens has every fund: they have none for metals.
     assert under(_inst("mutual_fund", "Sample Gold Fund")) == {"mutual_funds", "metals", "gold"}
+    assert under(_inst("mutual_fund", "Sample Golden Fund")) == {"mutual_funds", "funds"}
+    assert under(_inst("etf", "Sample Bank ETF")) == {"india_stocks", "etfs"}
     # The older id keeps its meaning: gold bonds and entered metal, but no funds.
     assert under(_inst("sgb", "SGB SEP 2028")) == {"fixed_gold", "metals", "gold"}
     assert under(_inst("custom", "Gold coins")) == {"fixed_gold", "metals", "gold"}

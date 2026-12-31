@@ -3,6 +3,7 @@ import type { components } from "../../api/schema";
 import { OverviewFreshness } from "../../components/overview/OverviewFreshness";
 import { OverviewPluginCards, type PluginsRefresh } from "../../components/overview/OverviewPluginCards";
 import { useRangedReport } from "../hooks/useRangedReport";
+import { hasPrices } from "../lib/buckets";
 import type { OverviewNavigate } from "../lib/navigate";
 import { Contributions } from "./Contributions";
 import { EquityMix } from "./EquityMix";
@@ -46,24 +47,17 @@ const MoreCards: React.FC<MoreCardsProps> = ({
     card.focus({ preventScroll: true });
   }, [goTo]);
   const lists = { privacy, onNavigate };
+  const priced = hasPrices(new URLSearchParams(scope).get("bucket"));
+  const up = priced ? data.top_gainers ?? [] : [];
+  const down = priced ? data.top_losers ?? [] : [];
   return (
     <div className="space-y-5">
       <Realized report={realized} privacy={privacy} onNavigate={onNavigate} />
       <Contributions report={contributions} privacy={privacy} />
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
         <EquityMix data={data} privacy={privacy} />
-        <HoldingList
-          title="Up the most"
-          empty="Nothing with a known cost is up."
-          holdings={data.top_gainers ?? []}
-          {...lists}
-        />
-        <HoldingList
-          title="Down the most"
-          empty="Nothing with a known cost is down."
-          holdings={data.top_losers ?? []}
-          {...lists}
-        />
+        {up.length > 0 && <HoldingList title="Up the most" holdings={up} {...lists} />}
+        {down.length > 0 && <HoldingList title="Down the most" holdings={down} {...lists} />}
       </div>
       <OverviewPluginCards
         cards={data.plugin_cards ?? []}

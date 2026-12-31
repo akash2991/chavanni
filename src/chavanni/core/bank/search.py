@@ -1,6 +1,6 @@
 """Find a payment from whatever a person copies out of a statement.
 
-A reference, a whole line, a name, an amount, a date, or a mix. Rows that fit all of it come newest
+A reference, a whole line, a name, an amount, a date, words from a note, or a mix. Rows that fit all of it come newest
 first, then rows that have it only inside a longer number; without either, the closest ones. Investment records that have no
 bank payment are searched the same way.
 """
@@ -224,7 +224,7 @@ def _judge(whole: str, terms: list[Term], r: Record) -> tuple[str, float, int] |
     return (CLOSEST, share, how_well) if share >= _MIN_SHARE and len(terms) > 1 else None
 
 
-def _txn_record(t: Txn, items: Iterable[rec.Item], labels: dict[str, str]) -> Record:
+def _txn_record(t: Txn, items: Iterable[rec.Item], labels: dict[str, str], note: str) -> Record:
     moves = [m for i in items for m in i.movements]
     in_line = {
         squeeze(w) for w in re.findall(r"[A-Za-z0-9]+", t.narration)
@@ -238,7 +238,7 @@ def _txn_record(t: Txn, items: Iterable[rec.Item], labels: dict[str, str]) -> Re
         text=" ".join(
             (
                 t.narration, t.reference, t.account.bank, t.account.owner_label, labels.get(t.category, ""),
-                *(f"{m.name} {m.provider}" for m in moves), t.provider.name if t.provider else "",
+                *(f"{m.name} {m.provider}" for m in moves), t.provider.name if t.provider else "", note,
             )
         ),
         line=squeeze(t.narration),
@@ -269,8 +269,10 @@ def search(snapshot: BankSnapshot, typed: str) -> list[Hit]:
     labels = {c.key: c.label for c in cat.CATEGORIES}
     by_txn = items_by_txn(snapshot)
     hits: list[Hit] = []
+    notes = snapshot.book.notes
     for t in snapshot.book.txns:
-        if fit := _judge(whole, terms, _txn_record(t, by_txn.get(t.id, ()), labels)):
+        note = notes[t.id].text if t.id in notes else ""
+        if fit := _judge(whole, terms, _txn_record(t, by_txn.get(t.id, ()), labels, note)):
             hits.append(Hit(*fit, t.posted, txn=t))
     owners = snapshot.book.family.labels
     for item in snapshot.reconciliation.items:
@@ -297,7 +299,7 @@ _LONGEST = 90
 
 
 def matched_text(text: str, typed: str) -> list[tuple[str, bool]]:
-    """The part of a bank's text that was typed, with a little around it: (piece, whether it fits)."""
+    """The part of a bank's text, or of a note, that was typed, with a little around it: (piece, whether it fits)."""
     terms = [t for t in read_terms(typed[:MAX_SEARCH_LENGTH]) if t.kind != "date"]
     pieces = {squeeze(typed), *(squeeze(t.raw) for t in terms)}
     spans: list[tuple[int, int]] = []

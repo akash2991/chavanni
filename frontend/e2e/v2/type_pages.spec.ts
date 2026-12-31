@@ -26,7 +26,7 @@ test("a type chosen on Summary opens its page, and Summary is always about every
   await choose(page.getByLabel("PAN scope"), "Aarav");
   await choiceIn(filter(page), "MFs").click();
   await expect(title(page, "Mutual funds")).toBeVisible();
-  await expect(page).toHaveURL(/#holdings\?.*bucket=mutual_funds/);
+  await expect(page).toHaveURL(/#holdings\?.*bucket=funds/);
   await tab(page, /^Performance/).click();
   await expect(page.getByRole("heading", { name: "Value over time" })).toBeVisible();
 
@@ -57,7 +57,7 @@ test("a type chosen on Summary opens its page, and Summary is always about every
 test("an old address of Summary with a type opens the type's page", async ({ appServer, page }) => {
   await page.goto(`${appServer.url}/#overview?bucket=mutual_funds`);
   await expect(title(page, "Mutual funds")).toBeVisible();
-  await expect(page).toHaveURL(/#holdings\?.*bucket=mutual_funds/);
+  await expect(page).toHaveURL(/#holdings\?.*bucket=funds/);
   await page.evaluate(() => (window.location.hash = "#overview?bucket=india_stocks"));
   await expect(title(page, "India stocks")).toBeVisible();
 });
@@ -68,9 +68,9 @@ test("the header has the same place, height and figures on every tab", async ({ 
   for (const width of [390, 1500]) {
     await page.setViewportSize({ width, height: 900 });
     let place: unknown = null;
-    for (const type of ["mutual_funds", "india_stocks"]) {
+    for (const type of ["funds", "india_stocks"]) {
       await page.goto(`${appServer.url}/#holdings?bucket=${type}`);
-      await expect(title(page, type === "mutual_funds" ? "Mutual funds" : "India stocks")).toBeVisible();
+      await expect(title(page, type === "funds" ? "Mutual funds" : "India stocks")).toBeVisible();
       await loaded(page);
       const figures = await totals(page).innerText();
       place ??= await totals(page).boundingBox();

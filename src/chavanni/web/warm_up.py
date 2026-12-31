@@ -32,7 +32,7 @@ log = logging.getLogger(__name__)
 _PERIOD = "1Y"
 _MAX_WAIT_SECONDS = 5.0
 # The filters the page asks for by itself, right after Summary (`PREFETCH_BUCKETS`).
-_FILTERS = ("mutual_funds", "india_stocks", "us_stocks")
+_FILTERS = ("funds", "india_stocks", "us_stocks")
 
 Step = Callable[[LedgerCache, sqlite3.Connection, Config], object]
 

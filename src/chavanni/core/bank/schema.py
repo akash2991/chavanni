@@ -278,6 +278,14 @@ _STEPS = (
         created_at TEXT NOT NULL
     ) STRICT;
     """,
+    # What a person wrote about a payment, beside the bank's own text (`notes.py`).
+    """
+    CREATE TABLE bank_notes (
+        txn_id INTEGER PRIMARY KEY REFERENCES bank_transactions(id),
+        note TEXT NOT NULL,
+        written_on TEXT NOT NULL
+    ) STRICT;
+    """,
 )
 BANK_SCHEMA_VERSION = len(_STEPS)
 # Reading works from here on without an upgrade: later steps only add tables and columns that may be missing.

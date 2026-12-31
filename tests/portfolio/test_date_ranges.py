@@ -101,6 +101,29 @@ def test_cash_flows_cut_the_first_month_and_go_back_to_the_first_one(world: Worl
     assert (len(twelve), twelve[-2]["inflow"]) == (12, "300.00")
 
 
+def test_money_in_less_switches_is_the_money_put_in(world: World) -> None:
+    old, new = (world.instrument("mutual_fund", f"Sample Fund {n}", f"INF000A0101{n}") for n in (1, 2))
+    world.buy(world.acc_a, old, "2023-05-02", "10", "1000")
+    for on, units, amount in (("2024-05-02", "4", "600"), ("2026-06-01", "2", "300")):
+        world.event(world.acc_a, old, "SWITCH_OUT", on, units, amount)
+        world.event(world.acc_a, new, "SWITCH_IN", on, units, amount)
+    client = world.client()
+
+    def get(path: str, period: str) -> dict:
+        return client.get(path, params={"period": period, "bucket": "funds"}).json()
+
+    for period, moved, put_in in (("ALL", "900.00", "1000.00"), ("1Y", "300.00", "0")):
+        flows = get("/api/cashflows", period)
+        assert flows["switched_between_funds"] == moved
+        came_in = sum(Decimal(m["inflow"]) for m in flows["months"])
+        assert came_in - Decimal(moved) == Decimal(put_in)
+        # The switches are money out of the other fund alike.
+        assert sum(Decimal(m["outflow"]) for m in flows["months"]) == Decimal(moved)
+    assert get("/api/contributions", "ALL")["total"]["split"]["total"] == "1000.00"
+    # The years are always all of them.
+    assert get("/api/overview", "1Y")["switched_between_funds"] == "900.00"
+
+
 def test_no_cash_flow_has_no_first_month(world: World) -> None:
     got = world.client().get("/api/cashflows", params={"period": "ALL"}).json()
     assert (got["months"], got["range"]["data_from"]) == ([], None)

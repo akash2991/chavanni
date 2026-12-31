@@ -1,4 +1,4 @@
-import React, { useId, useState } from "react";
+import React, { useState } from "react";
 import type { components } from "../../../api/schema";
 import { Button, Dialog, Field, Input } from "../../../components/ui";
 import { formatDayMonth, todayIst } from "../../../lib/istDate";
@@ -7,43 +7,13 @@ import { LoadError } from "../LoadError";
 import { Rupees } from "../bank/bankShared";
 import { HIDDEN, payeeText } from "../bank/bankText";
 import { DecisionNotice } from "../bank/DecisionNotice";
+import { PaymentNote } from "../bank/PaymentNote";
 import type { Decisions } from "../bank/useDecisions";
 import { FindPayments, MoreFound, PaymentLine } from "./paymentList";
 import { typedNumber } from "./saving";
 
 type Friend = components["schemas"]["BankFriendDto"];
 type Payments = components["schemas"]["FriendPaymentsResponse"];
-type Payment = Payments["linked"][number];
-
-/** Says who a payment was really for, when the bank names nobody or somebody else. */
-export const WhoFor: React.FC<{
-  payment: Payment;
-  /** Friends there are already, to choose from. */
-  names: string[];
-  privacy: boolean;
-  decisions: Decisions;
-}> = ({ payment, names, privacy, decisions }) => {
-  const [name, setName] = useState("");
-  const list = useId();
-  return (
-    <form
-      className="flex w-full items-end gap-2 sm:w-80"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void decisions.linkFriend(payment.txn_id, { name }, "Saved to that friend's loan.");
-      }}
-    >
-      <Field label={payment.direction === "out" ? "Lent to" : "Came back for the loan to"} className="flex-1">
-        <Input
-          required size="sm" maxLength={120} autoComplete="off" list={privacy ? undefined : list}
-          type={privacy ? "password" : "text"} value={name} onChange={(e) => setName(e.target.value)}
-        />
-      </Field>
-      {!privacy && <datalist id={list}>{names.map((n) => <option key={n} value={n} />)}</datalist>}
-      <Button size="sm" type="submit" loading={decisions.busy}>Save</Button>
-    </form>
-  );
-};
 
 interface DialogProps {
   friend: Friend;
@@ -55,7 +25,6 @@ interface DialogProps {
 /** The payments of a loan to a friend, and a search for those that name nobody or somebody else. */
 export const FriendPayments: React.FC<DialogProps & { names: string[] }> = ({ friend, names, privacy, decisions, onClose }) => {
   const [find, setFind] = useState("");
-  const [moving, setMoving] = useState<number | null>(null);
   const { data, failed, retry } = useLoaded<Payments>(
     `/api/friends/${friend.id}/payments?${new URLSearchParams({ find })}`,
     // The page loads the friend again after each answer and each Undo, and this list with it.
@@ -72,18 +41,22 @@ export const FriendPayments: React.FC<DialogProps & { names: string[] }> = ({ fr
               <ul>
                 {data.linked.map((p) => (
                   <PaymentLine key={p.txn_id} payment={p} privacy={privacy}>
-                    {p.said ? (
+                    {p.said && (
                       <>
                         <span className="text-ink-muted">You said so</span>
                         <Button size="sm" variant="link" disabled={decisions.busy} onClick={() => void decisions.linkFriend(p.txn_id, {}, "Taken off this loan.")}>
                           Not this loan
                         </Button>
                       </>
-                    ) : moving === p.txn_id ? (
-                      <WhoFor payment={p} names={names} privacy={privacy} decisions={decisions} />
-                    ) : (
-                      <Button size="sm" variant="link" onClick={() => setMoving(p.txn_id)}>For someone else…</Button>
                     )}
+                    <PaymentNote
+                      hideFriend
+                      payment={{ txnId: p.txn_id, direction: p.direction, about: p.about }}
+                      name={`${payeeText(p.payee, privacy)}, ${formatDayMonth(p.day)}`}
+                      friends={names}
+                      privacy={privacy}
+                      decisions={decisions}
+                    />
                   </PaymentLine>
                 ))}
               </ul>

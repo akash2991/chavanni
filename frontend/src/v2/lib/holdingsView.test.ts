@@ -3,22 +3,24 @@ import { bucketIn, holdingsParams, holdingsViewIn, viewFor } from "./holdingsVie
 
 describe("the address of Holdings", () => {
   it("names the asset type and view, and is read back", () => {
-    expect(holdingsParams("mutual_funds", "performance")).toEqual(["bucket=mutual_funds", "view=performance"]);
-    expect(bucketIn("#holdings?bucket=mutual_funds&view=performance")).toBe("mutual_funds");
-    expect(holdingsViewIn("#holdings?bucket=mutual_funds&view=performance")).toBe("performance");
+    expect(holdingsParams("funds", "performance")).toEqual(["bucket=funds", "view=performance"]);
+    expect(bucketIn("#holdings?bucket=funds&view=performance")).toBe("funds");
+    expect(holdingsViewIn("#holdings?bucket=funds&view=performance")).toBe("performance");
     expect(holdingsParams("all", "positions")).toEqual([]);
   });
 
   it("reads the type of an old address of Summary, and none from other pages or made-up types", () => {
     expect(bucketIn("#overview?bucket=us_stocks")).toBe("us_stocks");
     expect(bucketIn("#overview")).toBe("all");
+    // The upstream app's name for it, as in a link from an extension.
+    expect(bucketIn("#holdings?bucket=mutual_funds")).toBe("funds");
     expect(bucketIn("#attention?bucket=us_stocks")).toBe("all");
     expect(bucketIn("#holdings?bucket=nonsense")).toBe("all");
   });
 
   it("opens a type without the chosen view on its holdings, also in the address", () => {
     expect(viewFor("us_stocks", "dividends")).toBe("dividends");
-    expect(viewFor("mutual_funds", "dividends")).toBe("positions");
+    expect(viewFor("funds", "dividends")).toBe("positions");
     expect(viewFor("cash", "performance")).toBe("positions");
     expect(viewFor("all", "performance")).toBe("positions");
     expect(viewFor("nps", "lots")).toBe("lots");
@@ -26,6 +28,6 @@ describe("the address of Holdings", () => {
     expect(viewFor("cash", "closed")).toBe("positions");
     expect(viewFor("cash", "jar")).toBe("jar");
     expect(viewFor("all", "jar")).toBe("positions");
-    expect(holdingsParams("mutual_funds", "fees")).toEqual(["bucket=mutual_funds"]);
+    expect(holdingsParams("funds", "fees")).toEqual(["bucket=funds"]);
   });
 });

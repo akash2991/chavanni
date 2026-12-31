@@ -540,6 +540,7 @@ _FEED_CATEGORIES = (
 BucketFilter = Literal[
     "all",
     "mutual_funds",
+    "funds",
     "india_stocks",
     "us_stocks",
     "etfs",

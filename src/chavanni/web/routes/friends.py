@@ -34,7 +34,14 @@ from chavanni.web.loan_schemas import (
     FriendPaymentsRequest,
     FriendPaymentsResponse,
 )
-from chavanni.web.routes.bank import _decide, _need_snapshot, _text, _txn_or_404, friend_id
+from chavanni.web.routes.bank import (
+    _decide,
+    _need_snapshot,
+    _text,
+    _txn_or_404,
+    friend_id,
+    payment_about,
+)
 from chavanni.web.routes.common import DbDep, get_config
 from chavanni.web.schemas import SqliteId
 
@@ -48,6 +55,7 @@ def friend_payment_dto(book: BankBook, t: Txn) -> FriendPaymentDto:
         txn_id=t.id, day=t.posted.isoformat(), direction=t.direction, account=t.account.label,
         owner_label=masked(t.account.owner_label), payee=masked(t.party.name or t.party.upi_id or t.narration),
         amount=_text(t.amount), said=t.id in book.friend_rows and loan_friend(book, t) != rule_payee(t),
+        about=payment_about(book, t),
     )
 
 
@@ -63,7 +71,16 @@ def _saved_name(f: FriendBalance) -> str:
     return f.name if payee_key(f.name) == f.payee else f.payee
 
 
-def _name_given(book: BankBook, name: str) -> str:
+def loan_of(txns: list[Txn], name: str | None) -> store.Decisions:
+    """What to save when payments were for this friend's loan; None takes them off any."""
+    categories = {t.id: None if name is None else cat.LENT if t.debit else cat.LOAN_RETURNED for t in txns}
+    return store.Decisions(
+        choices=categories, friend_rows=dict.fromkeys(categories, name),
+        confirmed={store.payment_said(i): c for i, c in categories.items()},
+    )
+
+
+def name_given(book: BankBook, name: str) -> str:
     """A friend picked from the list comes back as it was shown, with long numbers masked."""
     shown = [f for f in friend_balances(book) if f.confirmed and masked(f.name) == name.strip()]
     try:
@@ -102,15 +119,8 @@ def set_friend_payments(body: FriendPaymentsRequest, request: Request, conn: DbD
     if body.friend_id is not None:
         name = _saved_name(_friend_or_404(book, body.friend_id))
     elif body.name is not None:
-        name = _name_given(book, body.name)
-    categories = {
-        t.id: None if name is None else cat.LENT if t.debit else cat.LOAN_RETURNED for t in txns
-    }
-    new = store.Decisions(
-        choices=categories, friend_rows=dict.fromkeys(categories, name),
-        confirmed={store.payment_said(i): c for i, c in categories.items()},
-    )
-    return _decide(request, conn, new, len(txns))
+        name = name_given(book, body.name)
+    return _decide(request, conn, loan_of(txns, name), len(txns))
 
 
 @router.post("/api/friends/{friend}/cash", response_model=BankDoneResponse)

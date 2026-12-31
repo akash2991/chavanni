@@ -49,8 +49,10 @@ from chavanni.core.bank.insurance_store import (
     set_insurer,
     set_policy_part,
 )
+from chavanni.core.bank.notes import NoteError, checked_note, load_notes, set_note
 from chavanni.core.bank.reconcile import Movement, load_movements
 from chavanni.core.bank.recurring import answer_fault
+from chavanni.core.bank.review import note_suggestion
 from chavanni.core.bank.schema import ensure_bank_schema, get_meta, now_text
 from chavanni.core.bank.store import (
     SMALL_AMOUNT_KEY,
@@ -72,10 +74,12 @@ from chavanni.core.bank.store import (
     set_rent_rule,
     set_small_amount,
 )
+from chavanni.core.bank.summary import load_snapshot
 from chavanni.core.clock import today_ist
 from chavanni.core.db.connect import write_tx
 from chavanni.core.ledger.engine import load_ledger
-from chavanni.core.loans.file import export_loans, load_loan
+from chavanni.core.loans.entries import text_in
+from chavanni.core.loans.file import export_loans, find_payment, load_loan
 from chavanni.core.loans.friends import export_friends, load_friend
 from chavanni.core.loans.properties import export_properties, load_property, parts_come_to_less
 from chavanni.core.loans.store import LoanError
@@ -96,6 +100,7 @@ RECURRING = "recurring"
 LOANS = "loans"
 PROPERTIES = "properties"
 FRIENDS = "friends"
+NOTES = "notes"
 FAMILY_RENT = "family_rent"
 RENT_RULES = "family_rent_rules"
 INSURANCE = "insurance"
@@ -118,6 +123,7 @@ LABELS = {
     PREMIUMS: "Premiums entered by hand", PARTS: "Premiums of separate policies",
     CLAIMS: "Claims on insurance", POLICIES: "What policy papers say",
     PROPERTIES: "Properties", LOANS: "Loans you owe", FRIENDS: "Loans to friends",
+    NOTES: "Notes on payments",
 }
 
 Entry = dict[str, Any]
@@ -360,6 +366,10 @@ def _choices(conn: sqlite3.Connection) -> Entry:
         ],
         LOANS: export_loans(conn, payments, people),
         FRIENDS: export_friends(conn, payments),
+        NOTES: [
+            {"payment": payments[i], "note": note.text, "written_on": note.written_on.isoformat()}
+            for i, note in load_notes(conn).items()
+        ],
     }
 
 
@@ -378,7 +388,7 @@ def read_choices(raw: bytes) -> Entry:
         raise ChoicesFileError("Another version of Chavanni wrote this file, in a form this one can't read.")
     later = (
         RECURRING, LOANS, PROPERTIES, FAMILY_RENT, RENT_RULES, INSURANCE, INSURERS, PREMIUMS, PARTS, CLAIMS,
-        POLICIES, SAID_PAYMENTS, SAID_PAYEES, FRIENDS,
+        POLICIES, SAID_PAYMENTS, SAID_PAYEES, FRIENDS, NOTES,
     )
     for name in later:
         data.setdefault(name, [])
@@ -446,6 +456,7 @@ def restore_choices(conn: sqlite3.Connection, data: Entry, *, apply: bool) -> Re
         _family_rent(conn, data, done, payments)
         _insurance(conn, data, done, payments)
         _policy_parts(conn, data, done, payments)
+        _notes(conn, data, done, payments)
         _premiums(conn, data, done)
         _claims(conn, data, done, payments)
         _papers(conn, data, done, payments)
@@ -734,6 +745,59 @@ def _policy_parts(conn: sqlite3.Connection, data: Entry, done: Restored, payment
             done.miss(PARTS, n, "the entry is damaged", _about(payment))
         elif done.note(PARTS, saved.get(txn_id), part):
             set_policy_part(conn, txn_id, part)
+
+
+def _notes(conn: sqlite3.Connection, data: Entry, done: Restored, payments: _Finder[int]) -> None:
+    saved = load_notes(conn)
+    for n, e in enumerate(data[NOTES], 1):
+        payment = _part(e, "payment")
+        txn_id, why = payments.find(payment)
+        if txn_id is None:
+            done.miss(NOTES, n, why, _about(payment))
+            continue
+        try:
+            note = checked_note(e["note"], date.fromisoformat(e["written_on"]))
+        except NoteError as exc:
+            done.miss(NOTES, n, str(exc).removesuffix("."), _about(payment))
+        except (KeyError, TypeError, ValueError, AttributeError):
+            done.miss(NOTES, n, "the entry is damaged", _about(payment))
+        else:
+            if done.note(NOTES, saved.get(txn_id), note):
+                set_note(conn, txn_id, note)
+
+
+def restore_notes(conn: sqlite3.Connection, entries: list[Entry], *, apply: bool) -> Restored:
+    """Notes from a file written by hand or by an agent, and what each leads to.
+
+    A payment is named by its date and amount, with more only when several fit. An empty note takes
+    the saved one away.
+    """
+    done = Restored()
+    with dry_run_unless(apply, conn):
+        payments, saved = payment_entries(conn), load_notes(conn)
+        given: dict[int, int] = {}
+        for n, e in enumerate(entries, 1):
+            try:
+                txn_id = find_payment(payments, e, None)
+                note = checked_note(text_in(e, "note"), today_ist(), saved.get(txn_id))
+            except (LoanError, NoteError) as exc:
+                done.miss(NOTES, n, str(exc).removesuffix("."))
+                continue
+            if txn_id in given:
+                done.miss(NOTES, n, f"entry {given[txn_id]} is about the same payment")
+                continue
+            given[txn_id] = n
+            if done.note(NOTES, saved.get(txn_id), note):
+                set_note(conn, txn_id, note)
+        if given:
+            book = load_snapshot(conn, load_ledger(conn)).book
+            for t in book.txns:
+                if t.id in given and (offer := note_suggestion(book, t)):
+                    done.notes.append(
+                        f"{LABELS[NOTES]}, entry {given[t.id]}: it reads as “{cat.BY_KEY[offer.category].label}”. "
+                        "Nothing is filed until you choose that in Bank."
+                    )
+    return done
 
 
 def _premiums(conn: sqlite3.Connection, data: Entry, done: Restored) -> None:

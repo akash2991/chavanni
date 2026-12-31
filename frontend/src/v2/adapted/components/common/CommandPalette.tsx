@@ -21,7 +21,7 @@ import {
   Users,
   X,
 } from "../../../../components/ui/icons";
-import { HandCoins, Landmark, Repeat, ShieldCheck } from "../../../components/icons";
+import { CreditCard, HandCoins, Landmark, Repeat, ShieldCheck } from "../../../components/icons";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { panOptionLabel } from "../../../../lib/pan";
 import { useFocusTrap } from "../../../../hooks/useFocusTrap";
@@ -181,6 +181,7 @@ const SHORTCUTS_LIST: Array<{ keys: string[]; label: string }> = [
   { keys: ["g", "b"], label: "Go to Bank" },
   { keys: ["g", "c"], label: "Go to Recurring" },
   { keys: ["g", "u"], label: "Go to Insurance" },
+  { keys: ["g", "k"], label: "Go to Credit cards" },
   { keys: ["g", "n"], label: "Go to Loans" },
   { keys: ["g", "l"], label: "Go to Look-through" },
   { keys: ["g", "s"], label: "Go to Settings" },
@@ -354,6 +355,15 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         shortcut: "g u",
         icon: ShieldCheck,
         onSelect: () => onNavigate("/insurance"),
+      },
+      {
+        id: "nav-cards",
+        section: "Navigate",
+        label: "Credit cards",
+        sub: "Card bills paid from the bank, by card and month",
+        shortcut: "g k",
+        icon: CreditCard,
+        onSelect: () => onNavigate("/cards"),
       },
       {
         id: "nav-loans",

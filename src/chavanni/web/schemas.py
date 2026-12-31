@@ -813,6 +813,13 @@ class ReturnsLeftOutDto(BaseModel):
     twr: bool = Field(description="Whether TWR leaves those instruments out too.")
 
 
+class LongStepDto(BaseModel):
+    instrument_id: int
+    name: str
+    known_on: str = Field(description="The last day before the period with a value for it.")
+    next_on: str | None = Field(description="The newest such day in the period. None when it has none.")
+
+
 class SplitDateShareDto(BaseModel):
     instrument_id: int
     name: str
@@ -1136,6 +1143,10 @@ class OverviewResponse(BaseModel):
             "(unknown purchase dates, summary fixed deposits, or unplaced provident fund balances)."
         ),
     )
+    switched_between_funds: str = Field(
+        default="0.00",
+        description="Moved from one fund to another, over all of `annual_cashflows`. It is in their inflow, and in the outflow of the fund it left.",
+    )
     cost_unknown_count: int = Field(
         default=0,
         description=(
@@ -1163,6 +1174,10 @@ class OverviewResponse(BaseModel):
             "Dollar cash at US brokers, in rupees. It is in net worth, invested, gain, XIRR and TWR. "
             "None without any. See `/api/us-wallet`."
         ),
+    )
+    us_wallet_cost_unknown: str | None = Field(
+        default=None,
+        description="The part of `us_wallet_value` without a known rupee cost, which only net worth counts.",
     )
     bank: BankInNetWorthDto | None = Field(
         default=None,
@@ -1196,6 +1211,13 @@ class OverviewResponse(BaseModel):
     twr_excluded_count: int = Field(
         default=0,
         description="Instruments TWR leaves out: those with a sale or transfer out that has no known price or value, a holding with no price, a sale with no matching earlier purchase, or no usable value in the period because a split isn't recorded or its recorded date needs checking.",
+    )
+    twr_long_steps: list[LongStepDto] = Field(
+        default_factory=list,
+        description=(
+            "Holdings valued only by what was entered, whose growth in TWR is over a longer time than "
+            "this period, as nothing was entered near its start."
+        ),
     )
     twr_split_date_shares: list[SplitDateShareDto] = Field(
         default_factory=list,
@@ -5551,6 +5573,10 @@ class FundContributionRowDto(BaseModel):
 class FundContributionsDto(BaseModel):
     rows: list[FundContributionRowDto]
     total: ContributionSplitDto
+    metal_total: str | None = Field(
+        description="The part of `total` in gold and silver funds, which Holdings has under Gold & silver. "
+        "Only for the bucket `all`."
+    )
 
 
 class UsDepositRowDto(BaseModel):
@@ -5674,7 +5700,7 @@ class RealizedFiguresDto(BaseModel):
     """`sale_value` + `income` - `cost` is `gain`. All four are null when only unknown sales are left."""
 
     gain: str | None
-    sale_value: str | None = Field(description="What sales and withdrawals brought in, after charges.")
+    sale_value: str | None = Field(description="What sales and withdrawals brought in, after the charges on record.")
     cost: str | None = Field(
         description="What the sold units cost, purchase charges included, or the money paid in that a withdrawal took."
     )
@@ -5685,6 +5711,9 @@ class RealizedFiguresDto(BaseModel):
     income_count: int = Field(description="Dividend and interest payments counted.")
     unknown_count: int = Field(
         description="Sales left out, wholly or in part, because their cost or price isn't known."
+    )
+    before_charges_count: int = Field(
+        description="Of `sale_count`, the sales of shares and ETFs whose file gives no charges for them or for the purchase, as `/api/trading-fees` counts it. Their gain is before those charges."
     )
 
 

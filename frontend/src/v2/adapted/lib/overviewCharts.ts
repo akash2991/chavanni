@@ -7,6 +7,10 @@ import { fmtCompact, fmtCompactInr } from "../../lib/compact";
 
 type OverviewResponse = components["schemas"]["OverviewResponse"];
 
+/** The newest period's name stands out, as it is the one people look for. */
+export const lastInInk = (tokens: ChartTokens, count: number) => (_name: unknown, at?: number) =>
+  at === count - 1 ? tokens.ink : tokens.inkMuted;
+
 export function buildHeroChartOption(
   series: OverviewResponse["twr_series"],
   perfMode: "twr" | "wealth",
@@ -47,6 +51,7 @@ export function buildHeroChartOption(
         xAxis: dateAxis(tokens),
         yAxis: {
           type: "value" as const,
+          splitNumber: 3,
           axisLabel: {
             color: tokens.inkMuted,
             fontSize: 11,
@@ -98,6 +103,7 @@ export function buildHeroChartOption(
       xAxis: dateAxis(tokens),
       yAxis: {
         type: "value" as const,
+        splitNumber: 3,
         axisLabel: { color: tokens.inkMuted, fontSize: 11, formatter: "{value}%" },
         splitLine: { lineStyle: { color: tokens.rule, type: "dashed" as const } },
       },
@@ -238,10 +244,11 @@ export function buildMonthlyCashflowOption(
       type: "category" as const,
       data: monthlyCfs.map((m) => (m.unclear ? `${m.label} *` : m.label)),
       axisLine: { lineStyle: { color: tokens.rule } },
-      axisLabel: { color: tokens.inkMuted, fontSize: 10 },
+      axisLabel: { color: lastInInk(tokens, monthlyCfs.length), fontSize: 10 },
     },
     yAxis: {
       type: "value" as const,
+      splitNumber: 3,
       axisLabel: {
         color: tokens.inkMuted,
         fontSize: 10,
@@ -342,6 +349,7 @@ export function buildAnnualCashflowOption(
     },
     yAxis: {
       type: "value" as const,
+      splitNumber: 3,
       axisLabel: {
         color: tokens.inkMuted,
         fontSize: 10,

@@ -1,14 +1,12 @@
 import React, { useState } from "react";
-import { Button, Card, cx, Field, Select } from "../../../components/ui";
-import { ChevronDown } from "../../../components/ui/icons";
+import { Button, Field, Select } from "../../../components/ui";
 import { formatDayMonth } from "../../../lib/istDate";
-import { useLoaded } from "../../hooks/useLoaded";
 import type { RangeChoice } from "../../hooks/useRangedReport";
-import { LoadError } from "../LoadError";
 import { PanelRange, rangeText } from "../PanelRange";
 import { Rupees } from "../bank/bankShared";
-import { type BankOverview, digitsHidden, HIDDEN, payeeText } from "../bank/bankText";
-import { type Explained, PaymentDetail, type PaymentActions } from "../bank/PaymentDetail";
+import { digitsHidden, HIDDEN, payeeText } from "../bank/bankText";
+import type { PaymentActions } from "../bank/PaymentDetail";
+import { BankPayment, PaymentList, PaymentRow } from "../bank/PaymentRows";
 import { ClaimForm } from "./ClaimForm";
 import { type Claim, type Insurance, type InsuranceRow, type InsuranceType, type Kind, KINDS, typeLabel, TYPES, whatText } from "./insuranceText";
 
@@ -19,14 +17,10 @@ const Opened: React.FC<{ row: InsuranceRow } & Common> = ({ row, privacy, token,
   const [recording, setRecording] = useState(false);
   const claim = claims.find((c) => c.id === row.claim_id);
   const person = people.find((p) => p.label === row.owner_label) ?? people[0];
-  const payment = useLoaded<Explained>(`/api/bank/transactions/${row.txn_id}`, token);
-  // Its categories and names; the period changes only its totals.
-  const overview = useLoaded<BankOverview>("/api/bank/overview?period=latest", token);
-  const failed = payment.failed ?? overview.failed;
   const { decisions } = actions;
   const about = `${whatText(row)}, ${formatDayMonth(row.day)}`;
   return (
-    <div className="space-y-3 border-t border-rule bg-surface-sunken px-4 py-3 text-sm sm:pl-8">
+    <>
       <div className="grid grid-cols-1 gap-2 sm:max-w-lg sm:grid-cols-2">
         {row.direction === "in" && row.claim_id === null && (
           <Field label="What it is">
@@ -78,15 +72,12 @@ const Opened: React.FC<{ row: InsuranceRow } & Common> = ({ row, privacy, token,
           <Button size="sm" onClick={() => setRecording(true)}>Record its claim</Button>
         </div>
       ))}
-      {failed && <LoadError title="The bank payment couldn't be loaded" message={failed} onRetry={() => { payment.retry(); overview.retry(); }} />}
-      {!failed && !(payment.data && overview.data) && <p role="status" className="text-ink-muted">Loading the bank payment…</p>}
-      {payment.data && overview.data && <PaymentDetail payment={payment.data} data={overview.data} privacy={privacy} {...actions} />}
-    </div>
+      <BankPayment txnId={row.txn_id!} token={token} privacy={privacy} {...actions} />
+    </>
   );
 };
 
 const Row: React.FC<{ row: InsuranceRow } & Common> = ({ row, ...common }) => {
-  const [open, setOpen] = useState(false);
   const { privacy } = common;
   const line = (
     <>
@@ -107,29 +98,13 @@ const Row: React.FC<{ row: InsuranceRow } & Common> = ({ row, ...common }) => {
     </>
   );
   if (row.txn_id === null) return <li className="flex items-start gap-2 border-t border-rule py-2 pl-9 pr-3 first:border-t-0">{line}</li>;
-  return (
-    <li className="border-t border-rule first:border-t-0">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="motion-colors flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-surface-hover focus-visible:outline-offset-[-2px]"
-      >
-        <ChevronDown aria-hidden className={cx("mt-1 size-3.5 shrink-0 text-ink-muted", !open && "-rotate-90")} />
-        {line}
-      </button>
-      {open && <Opened row={row} {...common} />}
-    </li>
-  );
+  return <PaymentRow line={line}><Opened row={row} {...common} /></PaymentRow>;
 };
-
-const FIRST = 25;
 
 /** Every payment to and from insurers in the chosen days. A row opens the bank payment it came from. */
 export const Payments: React.FC<
   { rows: InsuranceRow[]; sums: Insurance["sums"][number] | undefined; days: Insurance["range"]; range: RangeChoice; filtered: boolean } & Common
 > = ({ rows, sums, days, range, filtered, ...common }) => {
-  const [all, setAll] = useState(false);
   const { privacy } = common;
   return (
     <section className="space-y-2">
@@ -148,14 +123,7 @@ export const Payments: React.FC<
       {rows.length === 0 ? (
         <p className="text-sm text-ink-muted">{filtered ? "No payment fits these filters and dates." : "No insurance payment in these dates."}</p>
       ) : (
-        <Card className="overflow-hidden">
-          <ul>
-            {(all ? rows : rows.slice(0, FIRST)).map((r) => <Row key={r.txn_id ?? `hand-${r.premium_id}`} row={r} {...common} />)}
-          </ul>
-        </Card>
-      )}
-      {rows.length > FIRST && (
-        <Button size="sm" variant="ghost" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${rows.length}`}</Button>
+        <PaymentList rows={rows} row={(r) => <Row key={r.txn_id ?? `hand-${r.premium_id}`} row={r} {...common} />} />
       )}
     </section>
   );

@@ -5,6 +5,7 @@ import { Badge, Button } from "../../../components/ui";
 import { formatDayMonth } from "../../../lib/istDate";
 import { categoryText, digitsHidden, HIDDEN, payeeText, type BankOverview } from "./bankText";
 import { CategoryPicker } from "./CategoryPicker";
+import { PaymentNote } from "./PaymentNote";
 import { RentForTax } from "./RentForTax";
 import { SourceFile } from "./SourceFile";
 import type { Decisions } from "./useDecisions";
@@ -110,6 +111,16 @@ export const PaymentDetail: React.FC<
           />
           {t.family_rent && <RentForTax key={`rent-${t.id}`} payment={t} rent={t.family_rent} privacy={privacy} decisions={decisions} />}
         </div>
+      )}
+      {t && (
+        <PaymentNote
+          key={`note-${t.id}`}
+          payment={{ txnId: t.id, direction: t.direction, about: t.about }}
+          name={payeeText(r.payee, privacy)}
+          friends={data.friends}
+          privacy={privacy}
+          decisions={decisions}
+        />
       )}
       <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
         {t && <Fact name="Method">{r.method ?? "The bank doesn't say"}</Fact>}

@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from chavanni.core.bank.notes import MOST_LETTERS
 from chavanni.web.schemas import RangeDto, SqliteId
 
 Direction = Literal["in", "out"]
@@ -197,6 +198,7 @@ class BankFriendDto(BaseModel):
     returned_cash: str = Field(description="Only the person's word proves it. No balance or net worth has it.")
     cash: list[FriendCashDto]
     open_balance: str
+    settled: bool = Field(description="Money went both ways and all of it came back, or all but a few rupees.")
     returned_pct: str | None = Field(description="`returned` as a part of `lent`, 100 at most.")
     cash_pct: str | None = Field(description="The part of `returned_pct` that came back in cash.")
     last_day: str | None
@@ -239,6 +241,7 @@ class BankOverviewResponse(BaseModel):
     totals: BankFlowDto
     comparison: BankComparisonDto | None
     by_category: list[BankCategoryTotalDto]
+    friends: list[str] = Field(description="People with a loan from you, to choose from.")
     loans_to_confirm: int = Field(description="Payees who may be friends with a loan, as Loans suggests.")
     family: list[BankFamilyFlowDto]
     # Payments without a category in every month, for the person chosen.
@@ -269,6 +272,27 @@ class BankFamilyRentDto(BaseModel):
     receiver_label: str
 
 
+class BankSuggestionDto(BaseModel):
+    category: str
+    label: str
+    why: str
+
+
+class PaymentAboutDto(BaseModel):
+    """What the person said about a payment, or can say, that the bank's row doesn't."""
+
+    note: str | None
+    # The day the note was written; null without one.
+    written_on: str | None
+    # What the note says the payment is, when its category is another one. Only an offer.
+    suggestion: BankSuggestionDto | None
+    # Whose loan it is part of. Null when it isn't one, or the bank names nobody and the person didn't either.
+    friend: str | None
+    friend_said: bool
+    # Whether to ask whose it is: it is part of a loan to a friend, or its note says so.
+    asks_friend: bool
+
+
 class BankTransactionDto(BaseModel):
     id: int
     day: str
@@ -289,6 +313,7 @@ class BankTransactionDto(BaseModel):
     matched: bool | None
     # Null when it isn't a transfer between two family members.
     family_rent: BankFamilyRentDto | None
+    about: PaymentAboutDto
 
 
 class BankTransactionsResponse(BaseModel):
@@ -304,16 +329,12 @@ class BankReviewLineDto(BaseModel):
     account_id: int
     amount: str
     narration: str
+    about: PaymentAboutDto
 
 
 class BankAlsoDto(BaseModel):
     category: str
     count: int
-
-
-class BankSuggestionDto(BaseModel):
-    category: str
-    why: str
 
 
 class BankReviewGroupDto(BaseModel):
@@ -346,6 +367,16 @@ class BankDecisionRequest(BaseModel):
     member: Annotated[str, Field(max_length=200)] | None = None
     # Also for every other payment, past and future, one way with this payee.
     always: bool = False
+
+
+class PaymentNoteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    txn_id: SqliteId
+    # Empty takes it away.
+    note: Annotated[str, Field(max_length=MOST_LETTERS)]
+    # Who a loan's payment was really for; empty goes back to who the bank names. Null leaves it.
+    friend: Annotated[str, Field(max_length=120)] | None = None
 
 
 class BankUndoRequest(BaseModel):
@@ -668,7 +699,7 @@ class BankTextPieceDto(BaseModel):
 class BankFoundDto(BankExplainedDto):
     # part: only inside a longer number.
     how: Literal["exact", "all", "part", "closest"]
-    # The part of the bank's text that was typed; empty when it was found by something else.
+    # The part of the bank's text, or of the note, that was typed; empty when it was found by something else.
     matched_text: list[BankTextPieceDto]
 
 

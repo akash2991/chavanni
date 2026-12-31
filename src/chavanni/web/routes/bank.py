@@ -50,7 +50,7 @@ from chavanni.core.bank.periods import (
     months_covered,
     read_period,
 )
-from chavanni.core.bank.review import review_groups
+from chavanni.core.bank.review import Suggestion, note_suggestion, review_groups
 from chavanni.core.bank.schema import (
     bank_schema_version,
     ensure_bank_schema,
@@ -144,6 +144,7 @@ from chavanni.web.bank_schemas import (
     BankUndoRequest,
     Direction,
     FriendCashDto,
+    PaymentAboutDto,
 )
 from chavanni.web.routes.common import (
     DbDep,
@@ -237,6 +238,7 @@ def _friend_dto(f: FriendBalance) -> BankFriendDto:
             for c in f.cash
         ],
         open_balance=_text(f.open_balance),
+        settled=f.settled,
         returned_pct=f"{pct(f.returned):.1f}" if f.lent else None,
         cash_pct=f"{pct(f.returned) - pct(f.returned_bank):.1f}" if f.lent else None,
         last_day=f.last_day and f.last_day.isoformat(),
@@ -349,6 +351,7 @@ def get_bank_overview(
             )
             for c in category_lines(summary, both)
         ],
+        friends=[masked(f.name) for f in friend_balances(book) if f.confirmed],
         loans_to_confirm=sum(not f.confirmed for f in friend_dtos(book, owner)),
         family=_family_dtos(book, days, owner),
         review_count=sum(t.category == cat.NEEDS_REVIEW for t in mine),
@@ -511,6 +514,22 @@ def _family_rent_dto(book: BankBook, t: Txn) -> BankFamilyRentDto | None:
     )
 
 
+def _suggestion_dto(s: Suggestion | None) -> BankSuggestionDto | None:
+    return s and BankSuggestionDto(category=s.category, label=cat.BY_KEY[s.category].label, why=masked(s.why))
+
+
+def payment_about(book: BankBook, t: Txn) -> PaymentAboutDto:
+    note, offer = book.notes.get(t.id), note_suggestion(book, t)
+    loan, friend = t.category in cat.FRIEND_LOANS, loan_friend(book, t)
+    said = loan and friend != rule_payee(t)
+    name = book.friend_rows[t.id] if said else t.party.name or t.party.upi_id
+    return PaymentAboutDto(
+        note=note and masked(note.text), written_on=note and note.written_on.isoformat(),
+        suggestion=_suggestion_dto(offer), friend=masked(name) if loan and friend else None, friend_said=said,
+        asks_friend=loan or (offer is not None and offer.category in cat.FRIEND_LOANS),
+    )
+
+
 def _transaction_dto(
     book: BankBook, t: Txn, payees: Counter[tuple[str, str]], matches: dict[int, bool]
 ) -> BankTransactionDto:
@@ -521,7 +540,7 @@ def _transaction_dto(
         balance=_text(t.balance), category=t.category, source=t.source,
         reason=masked(t.reason), has_payee=bool(rule_payee(t)),
         payee_count=payees[(rule_payee(t), t.direction)], matched=matches.get(t.id),
-        family_rent=_family_rent_dto(book, t),
+        family_rent=_family_rent_dto(book, t), about=payment_about(book, t),
     )
 
 
@@ -596,13 +615,12 @@ def get_bank_review(
                     BankReviewLineDto(
                         id=t.id, day=t.posted.isoformat(), account_id=t.account.id,
                         amount=_text(t.amount), narration=masked(t.narration),
+                        about=payment_about(snapshot.book, t),
                     )
                     for t in g.txns
                 ],
                 also=[BankAlsoDto(category=c, count=n) for c, n in g.also.most_common()],
-                suggestion=g.suggestion and BankSuggestionDto(
-                    category=g.suggestion.category, why=masked(g.suggestion.why)
-                ),
+                suggestion=_suggestion_dto(g.suggestion),
             )
             for g in groups[:limit]
         ],
@@ -624,7 +642,7 @@ def find_bank_transaction(
     return BankFindResponse(
         results=[
             BankFoundDto(
-                how=h.how, matched_text=_matched(h.txn, body.text) if h.txn else [],
+                how=h.how, matched_text=_matched(snapshot.book, h.txn, body.text) if h.txn else [],
                 **dict(_explained(h, explainer, payees, matches)),
             )
             for h in hits[:body.limit]
@@ -638,8 +656,10 @@ def find_bank_transaction(
     )
 
 
-def _matched(t: Txn, typed: str) -> list[BankTextPieceDto]:
-    pieces = matched_text(redact_text(t.narration), typed) or matched_text(redact_text(t.reference), typed)
+def _matched(book: BankBook, t: Txn, typed: str) -> list[BankTextPieceDto]:
+    note = masked(book.notes[t.id].text) if t.id in book.notes else ""
+    texts = (redact_text(t.narration), redact_text(t.reference), note)
+    pieces = next((found for text in texts if (found := matched_text(text, typed))), [])
     return [BankTextPieceDto(text=text, hit=hit) for text, hit in pieces]
 
 

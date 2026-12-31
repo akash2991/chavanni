@@ -3,7 +3,7 @@ import type { components } from "../../api/schema";
 import { Figure } from "./FigureCard";
 import { ShortMoney } from "./money/ShortMoney";
 import { rangeText } from "./PanelRange";
-import { RealizedMoney } from "./RealizedMoney";
+import { beforeCharges, RealizedMoney } from "./RealizedMoney";
 import { SplitParts } from "./SplitParts";
 
 type ContributionsResponse = components["schemas"]["ContributionsResponse"];
@@ -20,14 +20,15 @@ export const SoldTile: React.FC<{ data: RealizedProfitResponse; privacy: boolean
       </p>
     );
   }
-  const unknown = row.lifetime.inr.unknown_count;
+  const { unknown_count: unknown, before_charges_count, sale_count } = row.lifetime.inr;
+  const charges = beforeCharges(before_charges_count, sale_count);
   return (
     <>
       <Figure>
         <RealizedMoney period={row.lifetime} currency={row.native_currency} privacy={privacy} short />
       </Figure>
       <p className="text-sm text-ink-muted">{rangeText(data.range)}</p>
-      <p className="text-sm text-ink-muted">Sales, dividends and interest, before tax</p>
+      <p className="text-sm text-ink-muted">Sales, dividends and interest, before tax{charges && ` and ${charges}`}</p>
       {unknown > 0 && (
         <p className="text-sm text-warning">
           {unknown === 1 ? "1 entry is" : `${unknown} entries are`} left out, in full or in part: a cost,

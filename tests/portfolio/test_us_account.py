@@ -69,6 +69,13 @@ def test_a_transfer_trades_and_a_dividend(world: UsWorld) -> None:
         (D("318.25"), D("29118.90"), D("-360.10")),
         (D("325.75"), D("29793.90"), D("-375.10")),
     ]
+    # Holdings has the gain on the $325.75 still there, and beside it that on the dollars spent. The
+    # two together are what the cash's own flows made, which its XIRR is worked out from.
+    group = next(g for g in world.client().get("/api/holdings-v2").json()["groups"] if g["id"] == "cash")
+    (cash,) = [h for h in compute_holdings(world.ledger()) if h.us_wallet]
+    made = sum(a for _, a in portfolio_cashflows(world.ledger(), bucket="cash", current_value=cash.market_value))
+    assert group["spent_dollars_gain"] == "-375.10"
+    assert cash.unrealized_gain + D(group["spent_dollars_gain"]) == made == D("-851.50")
     # The trades aren't flows: one transfer in, and what it is worth now.
     assert flows(world, "52717.50") == [
         ("2026-06-01", D("-46200")), (TODAY.isoformat(), D("52717.50")),
@@ -169,6 +176,7 @@ def test_no_rate_for_a_trade_leaves_the_cost_unknown(world: UsWorld) -> None:
     t = world.totals()
     assert t.us_wallet_cost_unknown == t.us_wallet_value == D("36000")
     assert "rupee cost of some cash at US brokers isn't known" in world.overview().lead_sentence
+    assert world.overview().us_wallet_cost_unknown == "36000.00"
 
 
 @pytest.mark.parametrize("seed", range(6))

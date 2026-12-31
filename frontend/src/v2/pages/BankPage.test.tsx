@@ -43,16 +43,18 @@ const overview = (more: object = {}) => ({
     { category: "needs_review", direction: "out", group: "spending", amount: "4500.00", count: 1, share: "100.0", change: "-600.00" },
     { category: "investments", direction: "out", group: "investments", amount: "3000.00", count: 1, share: null, change: "3000.00" },
   ],
+  friends: ["Meera Iyer"],
   loans_to_confirm: 0,
   family: [],
   review_count: 2,
   ...more,
 });
+const ABOUT = { note: null, written_on: null, suggestion: null, friend: null, friend_said: false, asks_friend: false };
 const ROW = {
   id: 5, day: "2025-04-03", account_id: 1, owner_label: "Asha", payee: "KIRAN RAO",
   narration: "UPI-KIRAN RAO-••0001", direction: "out", amount: "4500.00", balance: "10.00",
   category: "needs_review", source: "auto", reason: "Not recognised", has_payee: true,
-  payee_count: 3, matched: null,
+  payee_count: 3, matched: null, about: ABOUT,
 };
 const EXPLAINED = {
   day: "2025-05-06", direction: "out", amount: "5000.00", owner_label: "Asha",
@@ -97,8 +99,8 @@ const REVIEW = {
     {
       payee: "KIRAN RAO", has_payee: true, direction: "out", amount: "7000.00",
       payments: [
-        { id: 6, day: "2025-04-09", account_id: 1, amount: "2000.00", narration: "UPI-KIRAN RAO" },
-        { id: 5, day: "2025-04-03", account_id: 1, amount: "5000.00", narration: "UPI-KIRAN RAO-DINNER" },
+        { id: 6, day: "2025-04-09", account_id: 1, amount: "2000.00", narration: "UPI-KIRAN RAO", about: ABOUT },
+        { id: 5, day: "2025-04-03", account_id: 1, amount: "5000.00", narration: "UPI-KIRAN RAO-DINNER", about: ABOUT },
       ],
       also: [{ category: "food", count: 1 }],
       suggestion: { category: "food", why: "The note on a payment says “dinner”." },
@@ -124,6 +126,7 @@ const ANSWERS: Record<string, object> = {
   "/api/bank/transactions/": EXPLAINED,
   "/api/bank/transactions?": { rows: [ROW], total: 1, amount_in: "0.00", amount_out: "4500.00" },
   "/api/bank/decisions": { changed: 2, undo: "token-1" },
+  "/api/bank/notes": { changed: 1, undo: "token-3" },
   "/api/bank/undo": { changed: 1, undo: null },
   "/api/bank/find": FOUND,
 };
@@ -304,6 +307,68 @@ describe("BankPage", () => {
     fireEvent.click(await screen.findByRole("button", { name: /KIRAN RAO/ }));
     expect(await screen.findByText("Paid for this investment")).toBeTruthy();
     expect(screen.getByText(/bank\.xlsx, row 7/)).toBeTruthy();
+  });
+
+  describe("a note on a payment", () => {
+    const noted = (about: object, more: object = {}) => {
+      const row = { ...ROW, ...more, about: { ...ABOUT, ...about } };
+      return {
+        "/api/bank/transactions/": { ...EXPLAINED, transaction: row },
+        "/api/bank/transactions?": { rows: [row], total: 1, amount_in: "0.00", amount_out: "4500.00" },
+      };
+    };
+    const written = { note: "Goa trip, booked by Ravi", written_on: "2026-07-03", suggestion: { category: "travel", label: "Travel", why: "Your note says “trip”." } };
+    const open = async () => {
+      await openTab("Transactions");
+      fireEvent.click(await screen.findByRole("button", { name: /^KIRAN RAO/ }));
+    };
+
+    it("is added where the payment is shown", async () => {
+      const mock = serve();
+      show();
+      await open();
+      fireEvent.click(await screen.findByRole("button", { name: "Add the note on FUND HOUSE" }));
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+      expect(screen.queryByLabelText("Lent to")).toBeNull();
+      fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Goa trip" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(await screen.findByText("Note saved.")).toBeTruthy();
+      expect(sent(mock, "/api/bank/notes")).toEqual([{ txn_id: 5, note: "Goa trip", friend: null }]);
+      expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+    });
+
+    it("shows its day, and files nothing until its suggestion is taken", async () => {
+      const mock = serve(noted(written));
+      show();
+      await openTab("Transactions");
+      expect((await screen.findByRole("button", { name: /^KIRAN RAO/ })).textContent).toContain("Note: Goa trip, booked by Ravi");
+      await open();
+      expect((await screen.findByText(/^Note, 3 Jul 2026/)).closest("p")!.textContent).toBe("Note, 3 Jul 2026: Goa trip, booked by Ravi");
+      expect(sent(mock, "/api/bank/decisions")).toEqual([]);
+      fireEvent.click(screen.getByRole("button", { name: "Use Travel for FUND HOUSE" }));
+      await waitFor(() => expect(sent(mock, "/api/bank/decisions")).toEqual([{ txn_ids: [5], category: "travel", always: false }]));
+    });
+
+    it("asks in the same form whose loan it was", async () => {
+      const mock = serve(noted({ asks_friend: true, friend: "KIRAN RAO" }, { category: "lent" }));
+      show();
+      await open();
+      fireEvent.click(await screen.findByRole("button", { name: "Add the note on FUND HOUSE" }));
+      const form = screen.getByRole("form", { name: "Note on FUND HOUSE" });
+      expect(form.textContent).toContain("The bank says KIRAN RAO.");
+      fireEvent.change(within(form).getByLabelText("Lent to"), { target: { value: "Meera Iyer" } });
+      fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(sent(mock, "/api/bank/notes")).toEqual([{ txn_id: 5, note: "", friend: "Meera Iyer" }]));
+    });
+
+    it("is hidden in privacy mode", async () => {
+      serve(noted(written));
+      const { container } = show(true);
+      await openTab("Transactions");
+      fireEvent.click(await screen.findByRole("button", { name: /^Name hidden/ }));
+      expect((await screen.findByText("Note:")).closest("p")!.textContent).toBe("Note: Hidden in privacy mode");
+      expect(said(container)).not.toMatch(/Goa|trip/);
+    });
   });
 
   it("says which months an account is missing", async () => {
