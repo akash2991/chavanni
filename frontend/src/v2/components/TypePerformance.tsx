@@ -59,7 +59,7 @@ const Filled: React.FC<Props & { data: Overview }> = ({
       )}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div aria-busy={overview.loading} className={`min-w-0 only:col-span-full ${overview.loading ? "opacity-60" : ""}`}>
-          <NetWorthChart ofType data={data} range={overview} themeKey={themeKey} privacy={privacy} onNavigate={onNavigate} />
+          <NetWorthChart ofType data={data} bucket={bucket} range={overview} themeKey={themeKey} privacy={privacy} onNavigate={onNavigate} />
         </div>
         <SoldAndPutIn contributions={contributions} realized={realized} privacy={privacy} onDetails={more.openAt} />
       </div>

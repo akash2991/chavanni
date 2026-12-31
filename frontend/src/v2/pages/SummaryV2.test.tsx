@@ -433,6 +433,19 @@ describe("SummaryV2", () => {
     expect(screen.queryByText("Worth knowing")).toBeNull();
   });
 
+  it("compares with no index the types held for safety, whatever chart was last chosen", async () => {
+    const { unmount } = render(<SummaryV2 {...props()} />);
+    fireEvent.click(screen.getByRole("button", { name: "vs Nifty 50" }));
+    await screen.findByRole("region", { name: "Growth compared with Nifty 50" });
+    unmount();
+    const { container, unmount: leave } = render(<SummaryV2 {...props({ bucket: "property" })} />);
+    await screen.findByRole("region", { name: "Net worth over time" });
+    expect(container.textContent).not.toMatch(/Nifty|S&P/);
+    leave();
+    render(<SummaryV2 {...props()} />);
+    await screen.findByRole("region", { name: "Growth compared with Nifty 50" });
+  });
+
   it("leaves out what can't apply to the type", async () => {
     const up = { instrument_id: 5, name: "Sample FD", market_value: "110.00", weight_pct: "100.0", unrealized_gain: "10.00", unrealized_gain_pct: "10.0" };
     const data = { ...DATA, market_cap_eligible_count: 0, top_gainers: [up], top_losers: [] } as unknown as SummaryV2Props["data"];

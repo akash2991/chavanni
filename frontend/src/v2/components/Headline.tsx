@@ -7,6 +7,7 @@ import { useLoaded } from "../hooks/useLoaded";
 import type { RangeChoice, RangedReport } from "../hooks/useRangedReport";
 import { formatDayMonth } from "../../lib/istDate";
 import { screenText } from "../../lib/privacy";
+import { hasIndex } from "../lib/buckets";
 import { rupeeText, useCurrency } from "../lib/currency";
 import { lazyPage } from "../lib/lazyPage";
 import { CONTRIBUTIONS_CARD_ID, REALIZED_CARD_ID } from "./cards";
@@ -21,8 +22,9 @@ type OverviewResponse = components["schemas"]["OverviewResponse"];
 type ContributionsResponse = components["schemas"]["ContributionsResponse"];
 type RealizedProfitResponse = components["schemas"]["RealizedProfitResponse"];
 
-export const XIRR_TIP =
-  "Annualised return on your money, weighted by the dates and amounts of each cashflow.\n\nIf invested in Nifty 50 puts the same amounts on the same dates into Nifty 50 TRI (dividends reinvested) and compares the result with the value counted in XIRR.";
+const XIRR_TIP = "Annualised return on your money, weighted by the dates and amounts of each cashflow.";
+export const NIFTY_TIP =
+  "If invested in Nifty 50 puts the same amounts on the same dates into Nifty 50 TRI (dividends reinvested) and compares the result with the value counted in XIRR.";
 
 const Tile: React.FC<{
   label: string;
@@ -103,9 +105,10 @@ const changeTone = (change: string | null) =>
 /** Net worth, its change in a day, and what the money earned. */
 export const NetWorthCard: React.FC<{
   data: OverviewResponse;
+  bucket: string;
   panId: string;
   privacy: boolean;
-}> = ({ data, panId, privacy }) => {
+}> = ({ data, bucket, panId, privacy }) => {
   const view = useCurrency();
   const sinceOld = useLoaded<components["schemas"]["NetWorthNotesResponse"]>(
     data.bank?.old_value ? `/api/net-worth-notes${panId ? `?pan_id=${encodeURIComponent(panId)}` : ""}` : null,
@@ -159,7 +162,7 @@ export const NetWorthCard: React.FC<{
       {data.pending_bonus_note && (
         <p className="text-sm text-warning">{screenText(data.pending_bonus_note, privacy)}</p>
       )}
-      <Returns data={data} privacy={privacy} />
+      <Returns data={data} bucket={bucket} privacy={privacy} />
     </FigureCard>
   );
 };
@@ -199,7 +202,7 @@ const PutIn: React.FC<TileProps<ContributionsResponse>> = ({ report, privacy, on
 };
 
 /** What the money earned: under net worth, in its card. */
-const Returns: React.FC<{ data: OverviewResponse; privacy: boolean }> = ({ data, privacy }) => {
+const Returns: React.FC<{ data: OverviewResponse; bucket: string; privacy: boolean }> = ({ data, bucket, privacy }) => {
   const view = useCurrency();
   return (
     <section aria-label="Returns" className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2 lg:grid-cols-1">
@@ -241,7 +244,7 @@ const Returns: React.FC<{ data: OverviewResponse; privacy: boolean }> = ({ data,
           ]}
         />
       </Part>
-      <Part label="Return on your money (XIRR)" tip={<InfoTip term="XIRR" explanation={XIRR_TIP} />}>
+      <Part label="Return on your money (XIRR)" tip={<InfoTip term="XIRR" explanation={hasIndex(bucket) ? `${XIRR_TIP}\n\n${NIFTY_TIP}` : XIRR_TIP} />}>
         <Figure>
           <ReturnBadge kind="XIRR" ratePct={data.xirr_pct} annualised={data.xirr_annualised} compact />
         </Figure>
@@ -252,7 +255,7 @@ const Returns: React.FC<{ data: OverviewResponse; privacy: boolean }> = ({ data,
               ? "Per year, counting when each amount went in"
               : "Since the first purchase, counting when each amount went in"}
         </p>
-        <IfInNifty compared={data.benchmark_equivalent} privacy={privacy} />
+        {hasIndex(bucket) && <IfInNifty compared={data.benchmark_equivalent} privacy={privacy} />}
         <OneMark
           subject="XIRR"
           figures={[{ of: "XIRR", quality: data.xirr_quality }]}

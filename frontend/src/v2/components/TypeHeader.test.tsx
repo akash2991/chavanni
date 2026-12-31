@@ -71,6 +71,17 @@ describe("TypeHeader", () => {
     expect(header(unknown, false, HELD, "ppf").textContent).not.toContain("Change in a day");
   });
 
+  it("compares with the Nifty 50 only the types held for growth", () => {
+    for (const bucket of ["fixed", "epf", "ppf", "property"]) {
+      expect(header(report(), false, HELD, bucket).textContent).not.toContain("Nifty");
+      fireEvent.click(screen.getByRole("button", { name: /^Explain/ }));
+      expect(document.body.textContent).toContain("The yearly return on your money");
+      expect(document.body.textContent).not.toContain("Nifty");
+      cleanup();
+    }
+    expect(header(report(), false, HELD, "metals").textContent).toContain("If invested in Nifty 50");
+  });
+
   it("shows what the holdings say before the rest has come, and never a zero for it", () => {
     const text = header(report({ data: null, loading: true })).textContent!;
     expect(text).toContain("Value₹10,000");
