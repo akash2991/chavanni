@@ -260,3 +260,30 @@ def test_a_rebuild_keeps_it(world: World, client: TestClient, tmp_path: Path) ->
     assert restore_choices(same.conn, read_choices(json.dumps(old).encode()), apply=True).unmatched == []
     for w in (again, same):
         w.conn.close()
+
+
+@pytest.mark.parametrize(
+    ("back", "settled", "said"),
+    [
+        ("90000", True, "Nothing is left to return."), ("89998", True, "₹2.00 less, so it counts as settled"),
+        ("90009.99", True, "₹9.99 more, so it counts as settled"), ("89990", False, "₹10.00 is still to come back"),
+        ("90010", False, "You owe ₹10.00"), (None, False, "₹90,000.00 is still to come back"),
+    ],
+)
+def test_a_few_rupees_dont_keep_a_loan_open(world: World, back: str | None, settled: bool, said: str) -> None:
+    rows = [("2025-04-03", upi("KIRAN RAO", "500000000001"), "", "90000", "")]
+    if back:
+        rows.append(("2025-07-01", upi("KIRAN RAO", "500000000002"), "", "", back))
+    world.bank(rows)
+    call_loans(world)
+    friend = by_name(world)["KIRAN RAO"]
+    assert (friend.settled, friend.open_balance) == (settled, D(90000) - D(back or 0))
+    with client_for(world.cfg, world.conn) as c:
+        assert page(c)["KIRAN RAO"]["settled"] is settled
+        assert said in c.get(f"/api/bank/transactions/{friend.txn_ids[0]}").json()["detail"]
+
+
+def test_a_small_loan_is_open_until_something_comes_back(world: World) -> None:
+    world.bank([("2025-04-03", upi("KIRAN RAO", "500000000001"), "", "8", "")])
+    call_loans(world)
+    assert not by_name(world)["KIRAN RAO"].settled

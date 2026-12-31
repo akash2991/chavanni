@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from chavanni.web.bank_schemas import BankFriendDto, Direction
+from chavanni.web.bank_schemas import BankFriendDto, Direction, PaymentAboutDto
 from chavanni.web.schemas import LoansInNetWorthDto, SqliteId
 
 Amount = Annotated[Decimal, Field(ge=0, le=Decimal("1e13"), decimal_places=2)]
@@ -188,6 +188,7 @@ class FriendPaymentDto(BaseModel):
     payee: str
     amount: str
     said: bool = Field(description="The person said who it was for; the bank names somebody else, or nobody.")
+    about: PaymentAboutDto
 
 
 class FriendPaymentsResponse(BaseModel):

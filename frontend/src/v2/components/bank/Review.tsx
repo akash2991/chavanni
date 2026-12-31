@@ -7,6 +7,7 @@ import { useLoaded } from "../../hooks/useLoaded";
 import { formatDayMonth } from "../../../lib/istDate";
 import { accountText, count, payeeText, type BankOverview } from "./bankText";
 import { CategoryPicker } from "./CategoryPicker";
+import { PaymentNote } from "./PaymentNote";
 import { REVIEW_TITLE_ID } from "./ToDo";
 import type { Decisions } from "./useDecisions";
 
@@ -28,6 +29,17 @@ const GroupRow: React.FC<{
   const accounts = new Map(data.accounts.map((a) => [a.id, accountText(a, privacy)]));
   const others = g.also.reduce((sum, a) => sum + a.count, 0);
   const ids = g.payments.map((p) => p.id);
+  const note = (p: Group["payments"][number]) => (
+    <PaymentNote
+      payment={{ txnId: p.id, direction: g.direction, about: p.about }}
+      name={`${name}, ${formatDayMonth(p.day)}`}
+      friends={data.friends}
+      privacy={privacy}
+      hideOffer={g.suggestion !== null}
+      decisions={decisions}
+      onFiled={onFiled}
+    />
+  );
   return (
     <li className="space-y-2 border-t border-rule px-4 py-3 first:border-t-0">
       <div className="flex items-start justify-between gap-3">
@@ -48,15 +60,17 @@ const GroupRow: React.FC<{
         <ul className="space-y-1.5 border-l-2 border-rule-strong pl-3 text-sm">
           {g.payments.map((p) => (
             <li key={p.id} className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 {formatDayMonth(p.day)} · {accounts.get(p.account_id)}
                 {!privacy && <div className="text-xs text-ink-muted break-words [overflow-wrap:anywhere]">{p.narration}</div>}
+                {g.payments.length > 1 && note(p)}
               </div>
               <span className="shrink-0"><Rupees value={p.amount} privacy={privacy} /></span>
             </li>
           ))}
         </ul>
       )}
+      {g.payments.length === 1 && note(g.payments[0])}
       {g.suggestion && (
         <p className="text-sm">
           Suggestion: <strong>{labels.get(g.suggestion.category) ?? g.suggestion.category}</strong>.{" "}

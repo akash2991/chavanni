@@ -4,9 +4,10 @@ import { Badge, Button, Card } from "../../../components/ui";
 import { formatDayMonth } from "../../../lib/istDate";
 import type { components } from "../../../api/schema";
 import { count, payeeText, type BankOverview } from "./bankText";
-import { FriendCash, FriendPayments, WhoFor } from "../loans/FriendLoan";
+import { FriendCash, FriendPayments } from "../loans/FriendLoan";
 import { PaidBar } from "../loans/PaidBar";
 import { PaymentLine } from "../loans/paymentList";
+import { PaymentNote } from "./PaymentNote";
 import type { Decisions } from "./useDecisions";
 
 type Friend = components["schemas"]["BankFriendDto"];
@@ -15,13 +16,19 @@ type Task = "payments" | "cash";
 type FamilyFlow = BankOverview["family"][number];
 type Missing = FamilyFlow["missing"][number];
 
+/** What the amount left is. The server says when a few rupees don't matter; they are still shown. */
+const leftName = ({ settled, open_balance }: Friend) => {
+  const open = Number(open_balance);
+  if (settled) return open > 0 ? "Settled, short by" : open < 0 ? "Settled, over by" : "Settled";
+  return open < 0 ? "You owe them" : "They owe you";
+};
+
 const FriendRow: React.FC<{
   friend: Friend;
   privacy: boolean;
   decisions: Decisions;
   onTask: (task: Task) => void;
 }> = ({ friend: f, privacy, decisions, onTask }) => {
-  const open = Number(f.open_balance);
   const txnId = f.txn_id;
   const name = payeeText(f.name, privacy);
   const cash = f.cash.length > 0;
@@ -40,7 +47,7 @@ const FriendRow: React.FC<{
         paidName={cash ? "Back by bank" : "Got back"}
         paid={f.returned_bank}
         cash={cash ? { amount: f.returned_cash, pct: f.cash_pct } : undefined}
-        leftName={open > 0 ? "They owe you" : open < 0 ? "You owe them" : "Settled"}
+        leftName={leftName(f)}
         left={f.open_balance.replace("-", "")}
         pct={f.returned_pct && (Number(f.returned_pct) - Number(f.cash_pct)).toFixed(1)}
         privacy={privacy}
@@ -81,7 +88,7 @@ export const Friends: React.FC<{ friends: Friend[]; unnamed: Unnamed[]; privacy:
   const chosen = friends.find((f) => f.id === task?.id && f.confirmed);
   const names = friends.filter((f) => f.confirmed).map((f) => f.name);
   const dialog = { privacy, decisions, onClose: () => setTask(null) };
-  const settled = friends.filter((f) => f.confirmed && Number(f.open_balance) === 0);
+  const settled = friends.filter((f) => f.confirmed && f.settled);
   const open = friends.filter((f) => !settled.includes(f));
   const rows = (list: Friend[]) => (
     <ul>
@@ -101,7 +108,16 @@ export const Friends: React.FC<{ friends: Friend[]; unnamed: Unnamed[]; privacy:
           <ul>
             {unnamed.map((p) => (
               <PaymentLine key={p.txn_id} payment={p} privacy={privacy}>
-                <WhoFor payment={p} names={names} privacy={privacy} decisions={decisions} />
+                <PaymentNote
+                  asking
+                  // After a save the server's answer is what the form starts from.
+                  key={p.about.note}
+                  payment={{ txnId: p.txn_id, direction: p.direction, about: p.about }}
+                  name={`${payeeText(p.payee, privacy)}, ${formatDayMonth(p.day)}`}
+                  friends={names}
+                  privacy={privacy}
+                  decisions={decisions}
+                />
               </PaymentLine>
             ))}
           </ul>

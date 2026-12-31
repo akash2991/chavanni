@@ -109,10 +109,13 @@ def _property(conn: sqlite3.Connection, name: str) -> int:
     return int(found[0][0])
 
 
-def find_payment(payments: Payments, entry: Entry, direction: str = "out") -> int:
+def find_payment(payments: Payments, entry: Entry, direction: str | None = "out") -> int:
+    """The one payment an entry means. Without a `direction`, either way unless the entry says which."""
     day, amount = day_of(entry, "date"), number_of(entry, "amount")
     balance = number_of(entry, "balance") if entry.get("balance") else None
-    wanted = {n: entry[n] for n in _NAMES if entry.get(n)} | {"date": day.isoformat(), "direction": direction}
+    wanted = {n: entry[n] for n in _NAMES if entry.get(n)} | {"date": day.isoformat()}
+    if direction is not None:
+        wanted["direction"] = direction
     fits = [
         (txn_id, p)
         for txn_id, p in payments

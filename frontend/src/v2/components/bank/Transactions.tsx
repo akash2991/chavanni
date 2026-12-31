@@ -57,6 +57,7 @@ const Row: React.FC<
             {row.matched !== null && (row.matched ? " · Matched with its investment" : " · No investment matched")}
             {doubt && " · Not sure"}
           </span>
+          {row.about.note && !privacy && !open && <span className="block truncate text-sm">Note: {row.about.note}</span>}
         </span>
         <span className="shrink-0 font-semibold tabular-nums">
           {row.direction === "in" ? "+ " : "− "}

@@ -1987,6 +1987,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bank/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Payment Note
+         * @description Save a note beside the bank's own text. It files nothing: what it suggests comes with the payment.
+         */
+        post: operations["set_payment_note_api_bank_notes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/confidence": {
         parameters: {
             query?: never;
@@ -5664,6 +5684,11 @@ export interface components {
             /** Open Balance */
             open_balance: string;
             /**
+             * Settled
+             * @description Money went both ways and all of it came back, or all but a few rupees.
+             */
+            settled: boolean;
+            /**
              * Returned Pct
              * @description `returned` as a part of `lent`, 100 at most.
              */
@@ -6066,6 +6091,11 @@ export interface components {
             /** By Category */
             by_category: components["schemas"]["BankCategoryTotalDto"][];
             /**
+             * Friends
+             * @description People with a loan from you, to choose from.
+             */
+            friends: string[];
+            /**
              * Loans To Confirm
              * @description Payees who may be friends with a loan, as Loans suggests.
              */
@@ -6259,6 +6289,7 @@ export interface components {
             amount: string;
             /** Narration */
             narration: string;
+            about: components["schemas"]["PaymentAboutDto"];
         };
         /** BankReviewResponse */
         BankReviewResponse: {
@@ -6358,6 +6389,8 @@ export interface components {
         BankSuggestionDto: {
             /** Category */
             category: string;
+            /** Label */
+            label: string;
             /** Why */
             why: string;
         };
@@ -6417,6 +6450,7 @@ export interface components {
             /** Matched */
             matched: boolean | null;
             family_rent: components["schemas"]["BankFamilyRentDto"] | null;
+            about: components["schemas"]["PaymentAboutDto"];
         };
         /** BankTransactionsResponse */
         BankTransactionsResponse: {
@@ -9957,6 +9991,7 @@ export interface components {
              * @description The person said who it was for; the bank names somebody else, or nobody.
              */
             said: boolean;
+            about: components["schemas"]["PaymentAboutDto"];
         };
         /**
          * FriendPaymentsRequest
@@ -14293,6 +14328,32 @@ export interface components {
              * @default true
              */
             matches_current_host: boolean;
+        };
+        /**
+         * PaymentAboutDto
+         * @description What the person said about a payment, or can say, that the bank's row doesn't.
+         */
+        PaymentAboutDto: {
+            /** Note */
+            note: string | null;
+            /** Written On */
+            written_on: string | null;
+            suggestion: components["schemas"]["BankSuggestionDto"] | null;
+            /** Friend */
+            friend: string | null;
+            /** Friend Said */
+            friend_said: boolean;
+            /** Asks Friend */
+            asks_friend: boolean;
+        };
+        /** PaymentNoteRequest */
+        PaymentNoteRequest: {
+            /** Txn Id */
+            txn_id: number;
+            /** Note */
+            note: string;
+            /** Friend */
+            friend?: string | null;
         };
         /**
          * PendingBonusDto
@@ -22860,6 +22921,39 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankDoneResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_payment_note_api_bank_notes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentNoteRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

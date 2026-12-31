@@ -100,7 +100,7 @@ describe("LoansPage", () => {
     show(answer({
       loans: [], loans_total: null,
       from_bank: [one, { ...one, name: "Old Bank", borrowed: null, settled: false, paid_pct: null }],
-      friends: [{ name: "Kiran Rao", lent: "15000.00", returned: "9000.00", returned_pct: "60.0", open_balance: "6000.00", last_day: "2026-07-01", confirmed: true, why: "", txn_id: 9, id: "f1", returned_bank: "9000.00", returned_cash: "0.00", cash: [], cash_pct: "0.0" }],
+      friends: [{ name: "Kiran Rao", lent: "15000.00", returned: "9000.00", returned_pct: "60.0", open_balance: "6000.00", settled: false, last_day: "2026-07-01", confirmed: true, why: "", txn_id: 9, id: "f1", returned_bank: "9000.00", returned_cash: "0.00", cash: [], cash_pct: "0.0" }],
     }));
     expect((await screen.findByRole("group", { name: "Sample Lender" })).textContent).toMatch(/Paid back.*Still owed₹0/);
     expect(screen.getByRole("group", { name: "Old Bank" }).textContent).toMatch(/Still owed—Borrowed —/);
@@ -110,7 +110,7 @@ describe("LoansPage", () => {
 
   const friend = {
     id: "f1", name: "Kiran Rao", lent: "600000.00", returned: "600000.00", returned_bank: "100000.00", returned_cash: "500000.00",
-    cash: [{ id: 3, amount: "500000.00", paid_on: null, note: "At home" }], open_balance: "0.00", returned_pct: "100.0",
+    cash: [{ id: 3, amount: "500000.00", paid_on: null, note: "At home" }], open_balance: "0.00", settled: true, returned_pct: "100.0",
     cash_pct: "83.3", last_day: "2026-07-01", confirmed: true, why: "", txn_id: 9,
   };
   const sent = (get: ReturnType<typeof show>) => {
@@ -130,14 +130,22 @@ describe("LoansPage", () => {
     await waitFor(() => expect(sent(get)).toMatchObject({ url: "/api/friends/f1/cash", body: { amount: "1000", paid_on: null, note: "" } }));
   });
 
+  it("counts a loan as settled when the server does, and still shows the few rupees", async () => {
+    show(answer({ friends: [{ ...friend, open_balance: "-2.00" }, { ...friend, id: "f2", name: "Meera Iyer", open_balance: "-20.00", settled: false }] }));
+    const settled = (await screen.findByText("Returned in full (1)")).closest("details")!;
+    expect(settled.textContent).toMatch(/Kiran Rao.*Settled, over by₹2/);
+    expect(document.body.textContent).toMatch(/Meera Iyer.*You owe them₹20/);
+  });
+
   it("asks who a payment that names nobody was for", async () => {
     const get = show(answer({
       loans: [], loans_total: null,
-      unnamed: [{ txn_id: 12, day: "2026-05-03", direction: "out", account: "Sample Bank ••1111", owner_label: "Asha", payee: "TPT", amount: "350000.00", said: false }],
+      unnamed: [{ txn_id: 12, day: "2026-05-03", direction: "out", account: "Sample Bank ••1111", owner_label: "Asha", payee: "TPT", amount: "350000.00", said: false, about: { note: null, written_on: null, suggestion: null, friend: null, friend_said: false, asks_friend: true } }],
     }));
     fireEvent.change(await screen.findByLabelText("Lent to"), { target: { value: "Meera Iyer" } });
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "For her shop" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(sent(get)).toMatchObject({ url: "/api/friends/payments", body: { txn_ids: [12], name: "Meera Iyer" } }));
+    await waitFor(() => expect(sent(get)).toMatchObject({ url: "/api/bank/notes", body: { txn_id: 12, note: "For her shop", friend: "Meera Iyer" } }));
   });
 
   it("asks for one person's part and says what it is part of", async () => {
