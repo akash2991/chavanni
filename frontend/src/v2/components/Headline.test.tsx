@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
 import type { RangedReport } from "../hooks/useRangedReport";
 import { NO_DATA, YEAR } from "../testRange";
@@ -98,6 +98,11 @@ const headline = (
 );
 const tile = (name: string) => screen.getByRole("group", { name }).textContent;
 
+// Two tiles draw their figures from a file that comes after the page.
+beforeAll(async () => {
+  await import("./ReturnTiles");
+  await new Promise((done) => setTimeout(done));
+});
 afterEach(cleanup);
 
 const doubt = (...reasons: [string, string][]) => ({
