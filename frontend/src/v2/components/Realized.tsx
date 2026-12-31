@@ -312,7 +312,8 @@ export const Realized: React.FC<{
             </p>
             <p>
               Switching to another fund counts as selling the old one. Transfers, gifts and fund mergers
-              don&apos;t count. Interest added to a deposit counts once it is withdrawn.
+              don&apos;t count. Interest added to a deposit counts once it is withdrawn. What a property paid out counts on
+              the day its money came back, once it is closed.
             </p>
             {data.stt_inr && (
               <p>

@@ -8,8 +8,10 @@ from pathlib import Path
 
 import pytest
 
+from chavanni.core.analytics.date_range import DateRange
 from chavanni.core.analytics.realized import realized_profit
 from chavanni.core.clock import current_fy_label
+from chavanni.core.db.connect import write_tx
 from chavanni.core.ledger.engine import compute_holdings, load_ledger, replay_lots
 from chavanni.core.tax.gains import realized_gains
 from tests.support.corporate_action_world import PAN_A, PAN_B
@@ -185,10 +187,20 @@ def test_switch_is_a_sale_but_moves_are_not(world: World) -> None:
 def test_dividends_and_interest_count_once_they_are_paid_out(world: World) -> None:
     """A property that paid interest and gave back less than it took made nothing, not a loss."""
     plot = world.instrument("custom", "Sample Plot", "")
+    with write_tx(world.conn):
+        world.conn.execute(
+            "UPDATE instruments SET metadata = ? WHERE id = ?", ('{"asset_type": "property"}', plot)
+        )
     world.buy(world.acc_a, plot, "2024-01-02", "1", "2000")
     world.event(world.acc_a, plot, "INTEREST", "2025-01-02", "0", "900")
     world.sell(world.acc_a, plot, "2026-01-02", "1", "1100")
     assert (world.lifetime().gain, world.lifetime().income) == (D("0.00"), D("900.00"))
+    # Nor in any one year, though it was paid in another year than the sale.
+    report = world.report()
+    assert report.fys == ["2025-26"]
+    last_year = world.report(days=DateRange("1Y", date(2025, 6, 1), AS_OF))
+    assert last_year.total.row.lifetime.inr.gain == D("0.00")
+    assert [s.sold_on for h in report.holdings for s in h.sales] == [date(2026, 1, 2), date(2025, 1, 2)]
 
     fund = world.instrument("mutual_fund", "Sample Flexi Cap Fund", "INF000A01012")
     world.buy(world.acc_b, fund, "2024-01-02", "10", "1000")

@@ -1,11 +1,15 @@
 """Realized profit and loss: the money that came back from investments, less what it cost.
 
 The only place that works it out: Realized profit and loss and the closed investments both read it,
-so that realized + unrealized is always value + money back - money put in. It counts
+so that realized + unrealized of an investment is its value + money back - money put in. It counts
 
 - sales, less their charges and what the units cost;
 - withdrawals from a deposit or provident fund, less the part of the money paid in that they took;
 - dividends and paid-out interest. Interest added to a deposit counts once it is withdrawn.
+
+What a property investment paid out counts, once it is closed, on the day its money came back: until
+then it may be a part of that money. In a year of its own it would show as a profit, and the year of
+the exit as a loss, on an investment that made neither.
 
 This is what a person made, not what is taxed. It reads the sales that the ledger replay already
 matched to purchases, first in, first out, and applies no holding period, 31-Jan-2018 value,
@@ -83,6 +87,8 @@ class RealizedSale:
     owner_pan: str | None
     sold_on: date
     units: Decimal
+    # The day it counts on: `sold_on`, except for what a closed property paid out before.
+    counted_on: date
     inr: SaleFigures
     # The same sale in the holding's own currency; None for a rupee holding.
     native: SaleFigures | None
@@ -90,7 +96,7 @@ class RealizedSale:
 
     @property
     def fy(self) -> str:
-        return indian_fy(self.sold_on)
+        return indian_fy(self.counted_on)
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,6 +188,7 @@ class _Found:
     instrument_id: int
     owner_pan: str | None
     sold_on: date
+    counted_on: date
     figures: SaleFigures = field(default_factory=SaleFigures)
     stt: Decimal = ZERO
 
@@ -201,7 +208,7 @@ def _sales_in(ledger: Ledger, rep: ReplayResult, wanted: Callable[[int, int], bo
     def sale(event_id: int, event_type: str, instrument_id: int, account_id: int, day: date) -> _Found:
         if event_id not in found:
             found[event_id] = _Found(
-                event_type, instrument_id, ledger.accounts[account_id].owner_pan, day
+                event_type, instrument_id, ledger.accounts[account_id].owner_pan, day, day
             )
         return found[event_id]
 
@@ -252,7 +259,28 @@ def _sales_in(ledger: Ledger, rep: ReplayResult, wanted: Callable[[int, int], bo
         # Rounded once per sale, so that every sum adds up to the sales listed under it.
         s.figures.sale_value = to_paisa(s.figures.sale_value)
         s.figures.cost = to_paisa(s.figures.cost)
+    _count_property_payments_at_the_end(ledger, rep, found)
     return found
+
+
+def _count_property_payments_at_the_end(
+    ledger: Ledger, rep: ReplayResult, found: dict[int, _Found]
+) -> None:
+    held = {
+        (ledger.accounts[lot.account_id].owner_pan, lot.instrument_id)
+        for lot in rep.open_lots
+        if lot.remaining_units > ZERO
+    }
+    by_property: dict[tuple[str | None, int], list[_Found]] = defaultdict(list)
+    for s in found.values():
+        key = (s.owner_pan, s.instrument_id)
+        if key not in held and instrument_group(ledger.instruments[s.instrument_id], None) == "property":
+            by_property[key].append(s)
+    for rows in by_property.values():
+        sold = [s.sold_on for s in rows if s.event_type not in INCOME_EVENT_TYPES]
+        for s in rows:
+            if sold and s.event_type in INCOME_EVENT_TYPES:
+                s.counted_on = max(s.sold_on, *sold)
 
 
 def _totals(figures: Iterable[SaleFigures]) -> Totals:
@@ -369,9 +397,9 @@ def realized_profit(
         )
 
     found = _sales_in(ledger, replay, wanted)
-    data_from = min((s.sold_on for s in found.values()), default=None)
+    data_from = min((s.counted_on for s in found.values()), default=None)
     if days is not None:
-        found = {event_id: s for event_id, s in found.items() if days.has(s.sold_on)}
+        found = {event_id: s for event_id, s in found.items() if days.has(s.counted_on)}
     native = (
         _sales_in(native_ledger, native_replay, foreign_and_wanted)
         if native_ledger is not None and native_replay is not None
@@ -384,6 +412,7 @@ def realized_profit(
             instrument_id=s.instrument_id,
             owner_pan=s.owner_pan,
             sold_on=s.sold_on,
+            counted_on=s.counted_on,
             units=s.figures.known_units + s.figures.unknown_units,
             inr=s.figures,
             native=native[event_id].figures if event_id in native else None,
