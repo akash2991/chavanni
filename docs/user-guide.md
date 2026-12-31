@@ -93,7 +93,7 @@ Upload them together, in any order. The files name no account, so each new uploa
 Choose **Stock** and enter the bond's Indian ISIN. **Event type** then also offers:
 
 - **Interest:** enter what you received.
-- **Principal repayment:** for a bond that pays back part of its principal by cutting the face value of each unit, such as from ₹1,000 to ₹500. Enter the first day it traded at the lower face value, the principal you received, and the face value of one unit before and after. Your units and purchase dates stay the same, and the cost of each purchase falls in the same proportion. If two people or two demat accounts hold the bond, add what each one received.
+- **Principal repayment:** for a bond that pays back part of its principal by cutting the face value of each unit, such as from ₹1,000 to ₹500. Enter the first day it traded at the lower face value, the principal you received, and the face value of one unit before and after. Your units and purchase dates stay the same, and the cost of each purchase falls in the same proportion. If two people or two demat accounts hold the bond, add what each one received. For units transferred in after a repayment, enter only the cost left after it.
 
 If the issuer took back some of your units instead, or repaid the bond in full, add a **Sell**. Chavanni lists repayments and sales of bonds under **Tax → Realized gains** with their cost and gain, but you need to work out the tax yourself.
 

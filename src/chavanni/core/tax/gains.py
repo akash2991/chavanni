@@ -45,10 +45,11 @@ from chavanni.core.ledger.models import (
     Ledger,
     LedgerEvent,
     PricePoint,
+    RepaidPrincipal,
     ReplayResult,
     require_rupee_ledger,
 )
-from chavanni.core.ledger.principal_repayment import PRINCIPAL_REPAYMENT
+from chavanni.core.ledger.principal_repayment import PRINCIPAL_REPAYMENT, is_underpaid
 from chavanni.core.ledger.quality import (
     COST_UNKNOWN,
     CUSTOM_ASSET_TAX_UNSUPPORTED,
@@ -1341,6 +1342,10 @@ PRINCIPAL_REPAYMENT_TAX_NOTE = (
     "Part of the principal was repaid and no units were sold. The app has no tax rule for this; "
     "work it out by hand."
 )
+PRINCIPAL_UNDERPAID_NOTE = (
+    " The money recorded is less than the principal repaid on these units, so the gain is unknown. "
+    "Add what each account received."
+)
 
 
 def _custom_by_hand_note(inst: Instrument) -> str:
@@ -2061,23 +2066,28 @@ def realized_gains(
             and ledger.accounts[ev.account_id].owner_pan == pan
         ):
             repayment_events[(ev.instrument_id, ev.trade_date)].append(ev)
-    for (instrument_id, repaid_on), paid in repayment_events.items():
+    repaid_parts: dict[tuple[int, date], list[RepaidPrincipal]] = defaultdict(list)
+    for part in rep.repaid_principal:
+        if fy_start <= part.on <= fy_end and ledger.accounts[part.account_id].owner_pan == pan:
+            repaid_parts[(part.instrument_id, part.on)].append(part)
+    for instrument_id, repaid_on in sorted({*repayment_events, *repaid_parts}):
         inst = ledger.instruments[instrument_id]
-        parts = [
-            part
-            for part in rep.repaid_principal
-            if part.instrument_id == instrument_id
-            and part.on == repaid_on
-            and ledger.accounts[part.account_id].owner_pan == pan
-        ]
+        paid = repayment_events[(instrument_id, repaid_on)]
+        parts = repaid_parts[(instrument_id, repaid_on)]
+        underpaid = any(
+            cut.on == repaid_on and is_underpaid(cut, parts, [ev.amount for ev in paid])
+            for cut in ledger.face_value_cuts.get(instrument_id, ())
+        )
+        note = PRINCIPAL_REPAYMENT_TAX_NOTE + (PRINCIPAL_UNDERPAID_NOTE if underpaid else "")
         cost_known = bool(parts) and all(part.cost_known for part in parts)
         repaid_cost = to_paisa(sum((part.cost for part in parts), ZERO)) if cost_known else None
-        received = to_paisa(sum((ev.amount for ev in paid), ZERO))
+        received = to_paisa(sum((ev.amount for ev in paid), ZERO)) if paid else None
         incomplete.append(
             _incomplete_row(
-                sell_event_id=paid[0].id,
+                # Negative: no row of the person's own to open.
+                sell_event_id=paid[0].id if paid else -1 - len(incomplete),
                 lot_id=None,
-                acc=ledger.accounts[paid[0].account_id],
+                acc=ledger.accounts[paid[0].account_id if paid else parts[0].account_id],
                 inst=inst,
                 cls=scheme_class_on(ledger, instrument_id, repaid_on),
                 sell_date=repaid_on,
@@ -2092,7 +2102,7 @@ def realized_gains(
                 section=None,
                 possibly_112a=False,
                 reasons=(CUSTOM_ASSET_TAX_UNSUPPORTED,),
-                note=PRINCIPAL_REPAYMENT_TAX_NOTE,
+                note=note,
                 rule_ids=("custom_asset_tax_by_hand",),
                 cost_source="actual" if cost_known else "unknown",
                 assumptions=(
@@ -2100,8 +2110,12 @@ def realized_gains(
                 ),
                 rule_evidence="unverified",
                 unsupported=True,
-                unsupported_note=PRINCIPAL_REPAYMENT_TAX_NOTE,
-                gain=received - repaid_cost if repaid_cost is not None else None,
+                unsupported_note=note,
+                gain=(
+                    received - repaid_cost
+                    if received is not None and repaid_cost is not None and not underpaid
+                    else None
+                ),
                 principal_repayment=True,
             )
         )

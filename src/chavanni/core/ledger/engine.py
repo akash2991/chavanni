@@ -3527,7 +3527,7 @@ def _apply_corporate_action(
 
 
 def _apply_face_value_cut(
-    lots: Iterable[OpenLot], cut: FaceValueCut, account_id: int, instrument_id: int
+    lots: Iterable[OpenLot], cut: FaceValueCut, account_id: int, instrument_id: int, *, held: bool
 ) -> RepaidPrincipal | None:
     """Take the repaid part out of each lot's cost; its units and purchase date stay as they are."""
     units = cost = ZERO
@@ -3536,15 +3536,18 @@ def _apply_face_value_cut(
         if lot.remaining_units <= ZERO or lot.acq_date >= cut.on:
             continue
         units += lot.remaining_units
-        paid_before = lot.paid_cost_with_fees
-        lot.remaining_cost = lot.remaining_cost * cut.after / cut.before
-        lot.remaining_fees = lot.remaining_fees * cut.after / cut.before
+        # Whole paise, so that this and the sales that follow add up to the cost paid.
+        cost_out, fees_out = _allocate_cost_and_fees(
+            lot.remaining_cost, lot.remaining_fees, cut.before - cut.after, cut.before
+        )
+        lot.remaining_cost -= cost_out
+        lot.remaining_fees -= fees_out
         lot.unit_cost = lot.remaining_cost / lot.remaining_units
-        cost += paid_before - lot.paid_cost_with_fees
+        cost += cost_out + fees_out
         cost_known = cost_known and lot.cost_known
     if units <= ZERO:
         return None
-    return RepaidPrincipal(account_id, instrument_id, cut.on, units, cost, cost_known)
+    return RepaidPrincipal(account_id, instrument_id, cut.on, units, cost, cost_known, held)
 
 
 def _event_keys_map(
@@ -6873,9 +6876,14 @@ def _replay_core(
         ]
 
         def _record_cut(
-            lots: Iterable[OpenLot], cut: FaceValueCut, aid: int, iid: int = instrument_id
+            lots: Iterable[OpenLot],
+            cut: FaceValueCut,
+            aid: int,
+            *,
+            held: bool,
+            iid: int = instrument_id,
         ) -> None:
-            repaid = _apply_face_value_cut(lots, cut, aid, iid)
+            repaid = _apply_face_value_cut(lots, cut, aid, iid, held=held)
             if repaid is not None:
                 repaid_principal.append(repaid)
 
@@ -7217,7 +7225,7 @@ def _replay_core(
             for cut in due_cuts:
                 if cut.on == day:
                     for aid in all_account_ids:
-                        _record_cut(lots_by_acc[aid], cut, aid)
+                        _record_cut(lots_by_acc[aid], cut, aid, held=True)
             while produced_idx < len(group_produced) and group_produced[produced_idx][0] <= day:
                 arrived_on, incoming_lot, _aid, _sid = group_produced[produced_idx]
                 produced_idx += 1
@@ -7519,7 +7527,7 @@ def _replay_core(
                             for cut in due_cuts:
                                 # The units were between two accounts when the face value fell.
                                 if out_ev.trade_date < cut.on <= day:
-                                    _record_cut(source_lots, cut, aid)
+                                    _record_cut(source_lots, cut, aid, held=False)
                             new_lots.extend(source_lots)
                         if instrument_kind == "nps":
                             if len(sources) > 1:
@@ -7593,7 +7601,7 @@ def _replay_core(
                         # The cost entered is what was paid, before any principal came back.
                         for cut in due_cuts:
                             if cut.on <= day:
-                                _record_cut(new_lots, cut, aid)
+                                _record_cut(new_lots, cut, aid, held=False)
                     if (ledger.instrument_links or ledger.memo.get("_instrument_links")) or any(
                         lot.fmv_2018_source_instrument_id is not None for lot in new_lots
                     ):

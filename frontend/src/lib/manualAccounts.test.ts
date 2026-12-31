@@ -56,7 +56,8 @@ describe("event types offered in the manual entry form", () => {
         expect.arrayContaining(bondOnly)
       );
     }
-    for (const isin of ["INE467B01029", "INF109K01Z14", "US0378331005", "INE583D0717", "", null]) {
+    const notBonds = ["INE467B01029", "INE999A03011", "INE999A13010", "INE999A0701X", "INF109K01Z14"];
+    for (const isin of [...notBonds, "US0378331005", "INE583D0717", "", null]) {
       expect(eventTypesForKind("equity", isin)).not.toContain("INTEREST");
       expect(eventTypesForKind("equity", isin)).not.toContain("PRINCIPAL_REPAYMENT");
       expect(eventTypesForKind("custom", isin)).not.toContain("PRINCIPAL_REPAYMENT");

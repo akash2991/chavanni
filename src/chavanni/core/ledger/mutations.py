@@ -885,6 +885,12 @@ def validate_foreign_dividend_fields(
     return out
 
 
+_BOND_ISIN_NEEDED = (
+    "A principal repayment is only for a bond or debenture with its Indian ISIN. "
+    "Enter the ISIN of the bond."
+)
+
+
 def validate_principal_repayment(
     *,
     event_type: str,
@@ -903,10 +909,7 @@ def validate_principal_repayment(
             raise ValueError("Face values apply only to a principal repayment.")
         return {}
     if not can_repay_principal(instrument_kind, isin):
-        raise ValueError(
-            "A principal repayment is only for a bond or debenture with its Indian ISIN. "
-            "Enter the ISIN of the bond."
-        )
+        raise ValueError(_BOND_ISIN_NEEDED)
     if amount <= ZERO:
         raise ValueError("Enter the principal you received, more than zero.")
     if fees != ZERO:
@@ -941,23 +944,28 @@ def check_principal_repayment(
     ).fetchone()
     ledger = load_ledger(conn, instrument_ids=[int(row["instrument_id"])])
     saved = ledger.source_events[event_id]
+    instrument = ledger.instruments[saved.instrument_id]
+    if not can_repay_principal(instrument.kind, instrument.isin):
+        raise ValueError(_BOND_ISIN_NEEDED)
     cut = face_value_cut(saved.trade_date, saved.raw_detail)
     if cut is None:
         raise ValueError("Enter the face value per unit before and after the repayment.")
-    for other in ledger.source_events.values():
-        if (
-            other.id != event_id
-            and other.event_type == PRINCIPAL_REPAYMENT
-            and other.instrument_id == saved.instrument_id
-            and other.account_id == saved.account_id
-            and other.trade_date == saved.trade_date
-        ):
+    others = [
+        other
+        for other in ledger.source_events.values()
+        if other.id != event_id
+        and other.event_type == PRINCIPAL_REPAYMENT
+        and other.instrument_id == saved.instrument_id
+    ]
+    for other in others:
+        if other.account_id == saved.account_id and other.trade_date == saved.trade_date:
             raise ValueError(
                 f"This account already has a principal repayment on {cut.on.isoformat()}. "
                 "Edit that entry instead."
             )
-    for other_cut in ledger.face_value_cuts.get(saved.instrument_id, ()):
-        if other_cut == cut:
+    for other in others:
+        other_cut = face_value_cut(other.trade_date, other.raw_detail)
+        if other_cut is None or other_cut == cut:
             continue
         if other_cut.on == cut.on:
             clash = True
@@ -981,7 +989,8 @@ def check_principal_repayment(
     ):
         raise ValueError(
             f"No units of this bond were held before {cut.on.isoformat()}. Add the purchase first. "
-            "If the units came from a statement, edit that entry and enter the purchase date."
+            "If the units came from a statement, edit that entry and enter the purchase date. If they "
+            "were transferred in later, enter only the cost left after the repayment."
         )
 
 

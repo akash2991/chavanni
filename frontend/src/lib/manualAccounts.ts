@@ -54,14 +54,9 @@ const EVENT_TYPES_BY_KIND: Record<string, string[]> = {
   nps: ["BUY"],
 };
 
-/** An Indian ISIN that isn't a share's, a trust's or a fund's; the server checks the same. */
+/** The ISIN of a company's bond or debenture; the server checks the same. */
 function isBondIsin(isin?: string | null): boolean {
-  const code = (isin ?? "").trim().toUpperCase();
-  return (
-    /^IN[0-9A-Z]{9}[0-9]$/.test(code) &&
-    !code.startsWith("INF") &&
-    !/^IN[E89].{4}(01|20|23|25)/.test(code)
-  );
+  return /^IN[E89][0-9A-Z]{4}[0C][789][0-9A-Z]{2}[0-9]$/.test((isin ?? "").trim().toUpperCase());
 }
 
 /** What a bond held as a stock or a custom asset can have besides its kind's own entries. */

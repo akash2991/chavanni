@@ -641,12 +641,20 @@ def run_corporate_action_proposer(
         bse_isin_rows = [r for r in bse_rows if str(r["event_category"]) == "isin_change" and r["new_isin"]]
         bse_ratio_rows = [r for r in bse_rows if str(r["event_category"]) == "price_ratio"]
 
+        # Repaying part of a bond's principal lowers its price without a split.
+        principal_repaid = any(
+            abs((cut.on - ex_d).days) <= SAME_ACTION_DAYS
+            for cut in ledger.face_value_cuts.get(canon_id, ())
+        )
+
         if bse_isin_rows and not nse_covered_isin_change:
             r = bse_isin_rows[0]
             new_isin = clean_isin(str(r["new_isin"]))
             if valid_isin_format(new_isin) and new_isin != canon_isin:
                 prv = Decimal(str(r["prev_close"])) if r["prev_close"] else None
                 cls = Decimal(str(r["close_price"])) if r["close_price"] else None
+                if principal_repaid:
+                    prv = cls = None
                 ratio = match_price_ratio(prv, cls, corroborated_new_isin=True)
                 ev = [_row_evidence(r)]
                 if ratio is not None:
@@ -770,15 +778,7 @@ def run_corporate_action_proposer(
                                 },
                             )
                         )
-        elif (
-            bse_ratio_rows
-            and not nse_covered_split_or_bonus
-            # Repaying part of a bond's principal lowers its price without a split.
-            and not any(
-                abs((cut.on - ex_d).days) <= SAME_ACTION_DAYS
-                for cut in ledger.face_value_cuts.get(canon_id, ())
-            )
-        ):
+        elif bse_ratio_rows and not nse_covered_split_or_bonus and not principal_repaid:
             r = bse_ratio_rows[0]
             prv = Decimal(str(r["prev_close"])) if r["prev_close"] else None
             cls = Decimal(str(r["close_price"])) if r["close_price"] else None

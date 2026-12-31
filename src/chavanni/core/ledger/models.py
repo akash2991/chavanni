@@ -600,6 +600,9 @@ class RepaidPrincipal:
     units: Decimal
     cost: Decimal  # paid cost with fees of the part repaid
     cost_known: bool
+    # False when the units weren't in any account that day: they were between two accounts, or came
+    # with a later opening balance.
+    held: bool = True
 
 
 @dataclass(frozen=True, slots=True)

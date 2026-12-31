@@ -19,7 +19,7 @@ from chavanni.core.analytics.returns import returns_left_out, twr_and_series
 from chavanni.core.config import Config
 from chavanni.core.extensions.corporate_action_proposer import run_corporate_action_proposer
 from chavanni.core.ingest.models import IngestionError
-from chavanni.core.ingest.pipeline import reverse_import
+from chavanni.core.ingest.pipeline import preview_import, reverse_import
 from chavanni.core.ledger.engine import (
     compute_holdings,
     compute_reconcile,
@@ -250,6 +250,14 @@ def test_a_price_that_halves_with_the_face_value_is_no_split(book: Book) -> None
     run = run_corporate_action_proposer(book.conn, as_of=date(2026, 12, 20))
     assert run["proposals_submitted"] == 0
 
+    book.conn.execute(
+        "UPDATE corporate_action_feed SET event_category = 'isin_change', new_isin = 'INE999A07020'"
+    )
+    book.conn.commit()
+    run_corporate_action_proposer(book.conn, as_of=date(2026, 12, 20))
+    [saved] = book.conn.execute("SELECT * FROM review_items").fetchall()
+    assert "ISIN_CHANGE" in str(tuple(saved)) and "SPLIT" not in str(tuple(saved))
+
 
 def test_units_between_two_own_accounts_when_the_face_value_falls(book: Book) -> None:
     book.buy("2023-05-10", "10", "950", account_institution="Broker A")
@@ -293,7 +301,8 @@ def test_every_holder_needs_their_own_repayment_and_the_cost_falls_once(book: Bo
     assert book.lots() == halved
     assert book.left_out(ME) == ()
     assert book.left_out(SPOUSE) == (PRINCIPAL_REPAYMENT_UNMATCHED,)
-    assert book.by_hand("2025-26", SPOUSE) == []
+    # The cost fell for them too, so the money they had back is unknown rather than nil.
+    assert book.by_hand("2025-26", SPOUSE) == [(D("2000.00"), None, None)]
 
     theirs = book.repay("2025-06-02", "2000", "1000", "500", pan=SPOUSE)
     assert book.lots() == halved
@@ -307,8 +316,13 @@ def test_every_holder_needs_their_own_repayment_and_the_cost_falls_once(book: Bo
 def test_one_persons_accounts_make_one_tax_row(book: Book) -> None:
     book.buy("2023-05-10", "10", "1000", account_institution="Broker A")
     book.buy("2023-05-10", "4", "900", account_institution="Broker B")
+    book.price("2026-12-18", "500")
     book.repay("2025-06-02", "5000", "1000", "500", account_institution="Broker A")
+    # Broker B's four units had 2,000 back as well, so 5,000 is not all the money.
+    assert book.by_hand("2025-26") == [(D("6800.00"), D("5000.00"), None)]
+    assert book.left_out(ME) == (PRINCIPAL_REPAYMENT_UNMATCHED,)
     book.repay("2025-06-02", "2000", "1000", "500", account_institution="Broker B")
+    assert book.left_out(ME) == ()
     assert book.by_hand("2025-26") == [(D("6800.00"), D("7000.00"), D("200.00"))]
 
 
@@ -325,6 +339,9 @@ def test_a_repayment_without_its_purchase_keeps_the_money_and_shows_no_cost(book
     [
         ("5000", "1000", "500", {"isin": SHARE, "name": "HDFC Bank"}, "bond or debenture"),
         ("5000", "1000", "500", {"isin": None, "kind": "custom"}, "bond or debenture"),
+        ("5000", "1000", "500", {"isin": "INE999A03011", "name": "Preference"}, "bond or debenture"),
+        ("5000", "1000", "500", {"isin": "INE999A13010", "name": "Warrant"}, "bond or debenture"),
+        ("5000", "1000", "500", {"isin": "INE999A0701X", "name": "Bad code"}, "bond or debenture"),
         ("5000", "1000", "0", {}, "record a sale of the units instead"),
         ("5000", "500", "500", {}, "must be lower than"),
         ("5000", "", "500", {}, "before and after"),
@@ -340,6 +357,39 @@ def test_what_a_repayment_must_say(
     seen = book.conn.execute("SELECT count(*) FROM ledger_events").fetchone()[0]
     assert message in book.refused("2025-06-02", amount, before, after, **fields)
     assert book.conn.execute("SELECT count(*) FROM ledger_events").fetchone()[0] == seen
+
+
+def test_the_holding_itself_needs_the_bonds_isin(book: Book) -> None:
+    book.buy("2023-05-10", "10", "1000", isin=None, kind="custom", name="Loan to a friend")
+    [loan] = book.ledger.instruments
+    refusal = book.refused("2025-06-02", "5000", "1000", "500", kind="custom", existing_instrument_id=loan)
+    assert "bond or debenture" in refusal
+    assert book.lots() == [("2023-05-10", D("10"), D("10000.00"), D("0.00"))]
+
+
+def test_repayments_and_the_last_sale_add_up_to_the_cost_paid(book: Book) -> None:
+    book.buy("2023-05-10", "1", "950.01")
+    book.repay("2025-06-02", "500", "1000", "500")
+    book.trade("SELL", "2025-08-01", "1", "500")
+    rows = book.by_hand("2025-26")
+    assert sum((row[0] for row in rows), D("0")) == D("950.01")
+
+
+def test_money_for_units_outside_the_accounts_that_day_is_no_gain(book: Book) -> None:
+    book.buy("2023-05-10", "10", "1000", isin=SHARE, name="HDFC Bank")
+    book.conn.execute(
+        "INSERT INTO prices (instrument_id, as_of, source, price, currency) "
+        "SELECT id, '2025-05-30', 'nse', '1000', 'INR' FROM instruments WHERE isin = ?",
+        (SHARE,),
+    )
+    book.buy("2023-05-10", "10", "1000", account_institution="Broker A")
+    book.trade("TRANSFER_OUT", "2025-06-01", "10", "0", account_institution="Broker A")
+    book.trade("TRANSFER_IN", "2025-06-03", "10", "0", account_institution="Broker B")
+    book.price("2025-05-30", "1000")
+    book.price("2025-06-02", "500")
+    book.repay("2025-06-02", "5000", "1000", "500", account_institution="Broker B")
+    assert returns_left_out(book.ledger).reasons == {}
+    assert twr_and_series(book.ledger, date(2023, 5, 1), date(2025, 6, 10)).twr_pct == D("0.0")
 
 
 def test_face_values_belong_to_a_repayment_only(book: Book) -> None:
@@ -423,6 +473,11 @@ def test_csv_and_archive_carry_the_face_values(book: Book, tmp_path: Path) -> No
     assert restored.by_hand("2025-26") == book.by_hand("2025-26")
     conn.close()
 
+    # A corrected file doesn't change the saved row, and says so.
+    again = (CSV + CSV_BUY + _csv_repayment("2025-06-02", "1000", "400")).encode()
+    [_buy, repaid] = preview_import(book.conn, again, "bond-2.csv").diff_events
+    assert repaid.status == "duplicate" and "face values in this file differ" in repaid.reason
+
 
 @pytest.mark.parametrize(
     ("rows", "message"),
@@ -439,6 +494,25 @@ def test_csv_with_unusable_repayments_saves_nothing(book: Book, rows: str, messa
     with pytest.raises(IngestionError, match=message):
         import_file(book.conn, book.cfg, {"raw": (CSV + CSV_BUY + rows).encode(), "name": "b.csv"})
     assert book.conn.execute("SELECT count(*) FROM ledger_events").fetchone()[0] == 0
+
+
+def test_a_restored_ledger_with_two_answers_for_one_day_cuts_the_cost_once(book: Book) -> None:
+    book.buy("2023-05-10", "10", "1000")
+    book.buy("2023-05-10", "10", "1000", pan=SPOUSE)
+    book.repay("2025-06-02", "5000", "1000", "500")
+    # Saving refuses this, so write the second row as a restore would.
+    book.conn.execute(
+        """
+        INSERT INTO ledger_events (account_id, instrument_id, event_type, trade_date, quantity,
+            price, amount, fees, source_kind, dedup_key, detail, created_at)
+        SELECT (SELECT id FROM accounts WHERE owner_pan = ?), instrument_id, event_type,
+            trade_date, quantity, price, '4000', fees, source_kind, 'second', ?, created_at
+        FROM ledger_events WHERE event_type = 'PRINCIPAL_REPAYMENT'
+        """,
+        (SPOUSE, '{"face_value_before": "1000", "face_value_after": "600"}'),
+    )
+    book.conn.commit()
+    assert [cost for _on, _units, cost, _fees in book.lots()] == [D("6000.00"), D("6000.00")]
 
 
 def test_undoing_an_import_keeps_a_corrected_repayment(book: Book) -> None:
