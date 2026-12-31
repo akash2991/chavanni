@@ -62,11 +62,13 @@ from chavanni.core.ledger.corporate_actions import (
     instruments_same_stored_kind,
 )
 from chavanni.core.ledger.corporate_actions import SUPPORTED_KINDS as SUPPORTED_ACTION_KINDS
+from chavanni.core.ledger.models import normalize_currency
 from chavanni.core.ledger.principal_repayment import (
     FACE_VALUE_AFTER_KEY,
     FACE_VALUE_BEFORE_KEY,
     PRINCIPAL_REPAYMENT,
 )
+from chavanni.core.ledger.same_security import stored_kinds_can_be_one_security
 from chavanni.core.ledger.user_actions import (
     ACTION_KINDS,
     action_checksum,
@@ -1027,11 +1029,16 @@ def _convert_table(
                 raise IngestionError(
                     f"{file} line {index}: a link must not move rows; moved_rows must be empty."
                 )
-            old_isin = row["old_isin"].strip().upper()
+            old_isin = row["old_isin"].strip().upper() or None
             new_isin = row["new_isin"].strip().upper()
-            if not old_isin or not new_isin or old_isin == new_isin:
+            changed_on = d("changed_on", nullable=True)
+            same_security = old_isin is None and changed_on is None and row["action_id"] == ""
+            if not new_isin or old_isin == new_isin or (
+                not same_security and (old_isin is None or changed_on is None)
+            ):
                 raise IngestionError(
-                    f"{file} line {index}: a link must name two different old and new ISINs."
+                    f"{file} line {index}: a link must name two different old and new ISINs and "
+                    "its date, or be a same-security link without an old ISIN, date and action."
                 )
             rec = {
                 "id": i("id"),
@@ -1040,7 +1047,7 @@ def _convert_table(
                 "action_id": i("action_id", nullable=True),
                 "old_isin": old_isin,
                 "new_isin": new_isin,
-                "changed_on": d("changed_on"),
+                "changed_on": changed_on,
                 "source": row["source"],
                 "created_at": _need_timestamp(file, index, "created_at", row["created_at"]),
                 "undone_at": _need_timestamp(file, index, "undone_at", row["undone_at"], nullable=True),
@@ -1955,23 +1962,29 @@ def _validate_archive_references(tables: dict[str, list[dict[str, Any]]]) -> Non
             raise IngestionError(
                 "The ledger archive is damaged: an instrument link names an unknown or the same instrument."
             )
-        try:
-            changed_on_d = date.fromisoformat(str(row["changed_on"]))
-        except ValueError as exc:
-            raise IngestionError(
-                "The ledger archive is damaged: an instrument link has a bad changed_on date."
-            ) from exc
+        same_security = row["changed_on"] is None
+        changed_on_d = date.min if same_security else date.fromisoformat(str(row["changed_on"]))
         if changed_on_d > today:
             raise IngestionError(
                 "The ledger archive is damaged: an instrument link date is in the future."
             )
-        if row["undone_at"] is None and not instruments_same_stored_kind(
-            instrument_by_id[old_id], instrument_by_id[new_id]
+        old_kind, new_kind = (str(instrument_by_id[i]["kind"]) for i in (old_id, new_id))
+        if row["undone_at"] is None and not (
+            stored_kinds_can_be_one_security(old_kind, new_kind, row["new_isin"])
+            if same_security
+            else instruments_same_stored_kind(instrument_by_id[old_id], instrument_by_id[new_id])
         ):
             raise IngestionError(
                 "The ledger archive is damaged: an instrument link joins different kinds of instrument."
             )
-        if row["undone_at"] is None and row["action_id"] is None:
+        old_ccy, new_ccy = (
+            normalize_currency(instrument_by_id[i]["currency"]) for i in (old_id, new_id)
+        )
+        if row["undone_at"] is None and same_security and old_ccy != new_ccy:
+            raise IngestionError(
+                "The ledger archive is damaged: a same-security link joins two currencies."
+            )
+        if row["undone_at"] is None and row["action_id"] is None and not same_security:
             raise IngestionError(
                 "The ledger archive is damaged: an active instrument link must name its ISIN change action."
             )
@@ -2013,8 +2026,10 @@ def _validate_archive_references(tables: dict[str, list[dict[str, Any]]]) -> Non
                 active_link_actions.add(int(row["action_id"]))
         old_row = instrument_by_id[old_id]
         new_row = instrument_by_id[new_id]
-        if (
-            str(old_row["isin"] or "").strip().upper() != row["old_isin"]
+        # An undone same-security link says nothing about either ISIN any more: an import can fill
+        # in or clear one after the undo.
+        if not (same_security and row["undone_at"] is not None) and (
+            str(old_row["isin"] or "").strip().upper() != (row["old_isin"] or "")
             or str(new_row["isin"] or "").strip().upper() != row["new_isin"]
         ):
             raise IngestionError(

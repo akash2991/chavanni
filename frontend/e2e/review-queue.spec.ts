@@ -396,3 +396,66 @@ test("a long field of a proposed edit wraps on a 360px phone, in every theme", a
     await disposeServer(phone);
   }
 });
+
+const SAVE_TWO_BONDS_TWICE = `
+from casparser.enums import FileType
+from chavanni.core.config import Config
+from chavanni.core.db.connect import connect_rw, write_tx
+from tests.support.statement_import_helpers import PAN, demat_cas_model, import_file, zerodha_file
+
+cfg = Config.load()
+conn = connect_rw(cfg.db_path)
+with write_tx(conn):
+    conn.execute("INSERT INTO pans (pan, label, is_primary, created_at, pan_id) "
+                 "VALUES (?, 'Person A', 1, '2026-01-01', 'pan_a')", (PAN,))
+broker = zerodha_file([
+    ("SGBAUG28V-GB", "", "2020-08-20", "buy", "5", "5400", "T1"),
+    ("710GS2029-GS", "", "2022-05-02", "buy", "100", "101", "T2"),
+])
+demat = demat_cas_model("2026-06-30", [{
+    "client_id": "1208160012345678", "type": "CDSL Demat Account",
+    "bonds": [("IN0020200161", "SGB 2.50% AUG 2028 SR-V", 5, 9000),
+              ("IN0020220011", "7.10% GS 2029", 100, 101.2)],
+}], file_type=FileType.CDSL)
+import_file(conn, cfg, {"raw": broker, "name": "tradebook.csv"})
+import_file(conn, cfg, {"raw": b"%PDF-1.4 made up", "name": "cas.pdf", "cas": demat})
+with write_tx(conn):
+    # Approving fetches prices for holdings that have none, and the test must stay offline.
+    conn.execute("INSERT INTO prices (instrument_id, as_of, source, price) "
+                 "SELECT id, '2026-12-30', 'nse_bhavcopy', '9000' FROM instruments WHERE kind != 'custom'")
+conn.close()
+`;
+
+test("the owner links a bond saved without an ISIN to the one that has it, and undoes it", async ({
+  page,
+}) => {
+  const bonds = await startServer({ dataset: "empty" });
+  try {
+    bonds.runPython(["-c", SAVE_TWO_BONDS_TWICE]);
+    await signInWithCreateSession(bonds, page.context());
+    await page.goto(`${bonds.url}/#holdings`);
+    const row = (name: string) => page.locator("tr", { hasText: name }).first();
+    await row("SGBAUG28V-GB").click();
+    const link = page.getByRole("region", { name: "Same security" });
+    await link.getByRole("button", { name: "Link to a holding with an ISIN" }).click();
+    await link.getByLabel("Same security as").selectOption("IN0020200161");
+    await runAxeLightAndDark(page, "Same security form");
+    await link.getByRole("button", { name: "Review in Inbox" }).click();
+
+    await expect(page).toHaveURL(/#inbox\?tab=review$/);
+    await expect(page.getByRole("heading", { name: /SGBAUG28V-GB is the same/ })).toBeVisible();
+    await page.getByRole("button", { name: /^Approve/ }).click();
+    await expect(page.getByText(/^Approved/).first()).toBeVisible();
+
+    await page.goto(`${bonds.url}/#holdings`);
+    await expect(row("SGB 2.50% AUG 2028")).toContainText("27,000");
+    await expect(page.locator("tr", { hasText: "SGBAUG28V-GB" })).toHaveCount(0);
+    await row("SGB 2.50% AUG 2028").click();
+    await page.getByRole("button", { name: "Undo the link to SGBAUG28V-GB" }).click();
+    await expect(row("SGBAUG28V-GB")).toContainText("27,000");
+    await expect(row("SGB 2.50% AUG 2028")).not.toContainText("27,000");
+    bonds.assertNoOutside("while linking two holdings");
+  } finally {
+    await disposeServer(bonds);
+  }
+});

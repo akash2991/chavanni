@@ -3106,6 +3106,12 @@ def create_mcp_server(
 
         A split that also changes the ISIN is two entries: `SPLIT`, then `ISIN_CHANGE`.
 
+        A bond or share that a broker file saved without an ISIN is not an `ISIN_CHANGE`. When it
+        is the same security as a holding that has one, propose only
+        `{"op": "same_security", "instrument_id": 12, "same_as_isin": "IN0020150101"}`, where
+        `instrument_id` is the holding without an ISIN. Say in `evidence` why they are the same,
+        and never rely on the name alone.
+
         `evidence`: one object or a list, each with `source` and optional `url` and `quote`.
         `choices`: when the terms are uncertain, 1 to 10 alternatives for the owner to pick from,
         each with `label`, `operations` and optional `id` and `evidence`.

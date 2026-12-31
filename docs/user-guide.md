@@ -131,6 +131,8 @@ If an entry, edit, or delete would leave a sale larger than the recorded holding
 
 **Corporate actions** are recorded on a holding: bonus, split/consolidation, demerger, merger (shares only), and ISIN change. **NPS** has a dedicated panel on Holdings; see [NPS](nps.md).
 
+**Same security, shown twice:** a broker file without ISINs saves a bond or share as its own holding, so a statement that has the ISIN adds a second one. Open the holding without an ISIN, choose **Same security → Link to a holding with an ISIN**, pick the other one, and check the units and cost before and after in **Inbox → To review**. Approving shows them as one holding and changes no transaction. You can undo it from the Inbox or from the holding's details. If both already have the same trade in the same account, delete one copy first.
+
 ## Quality and Reconcile
 
 - **Quality** collects everything that makes a figure estimated, unknown, or incomplete: missing or stale prices, unknown cost or purchase date, statement mismatches, unverified demat/folio links, damaged or stale statements, feed problems, and backup issues. Each item states how many items and how much value are affected and links to the fix.

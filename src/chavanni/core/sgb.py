@@ -148,6 +148,14 @@ def tranche_for_isin(isin: str | None) -> SgbTranche | None:
     return load_sgb_table().get(clean)
 
 
+def tranche_for_symbol(symbol: str | None) -> SgbTranche | None:
+    """The tranche with this NSE symbol, also written with its series (SGBFEB24-GB)."""
+    clean = (symbol or "").strip().upper().partition("-")[0]
+    if not clean:
+        return None
+    return next((t for t in load_sgb_table().values() if t.nse_symbol == clean), None)
+
+
 def _metadata_sgb_values(metadata: Mapping[str, object] | None) -> dict[str, object]:
     """Read user-entered SGB details from instrument metadata (unknown ISINs only)."""
 

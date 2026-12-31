@@ -68,6 +68,7 @@ _FINGERPRINT_TABLES = (
     "statement_snapshots",
     "statement_account_lists",
     "corporate_actions",
+    "instrument_links",
     "scheme_classification",
     "nav_2018_01_31",
     "mf_portfolio_holdings",

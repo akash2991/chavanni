@@ -569,7 +569,7 @@ def _action_root_id(conn: sqlite3.Connection, action_id: int) -> int:
     return current
 
 
-def _link_delete_blockers(
+def link_delete_blockers(
     conn: sqlite3.Connection, link: sqlite3.Row | Mapping[str, Any]
 ) -> list[sqlite3.Row]:
     """Live actions entered after the link that involve a company in its linked group."""
@@ -579,9 +579,6 @@ def _link_delete_blockers(
         set(instrument_group_ids(conn, old_id)) | set(instrument_group_ids(conn, new_id))
     )
     link_action_id = link["action_id"]
-    if link_action_id is None or not group:
-        return []
-    link_root = _action_root_id(conn, int(link_action_id))
     marks = ",".join("?" for _ in group)
     rows = conn.execute(
         f"""
@@ -593,10 +590,23 @@ def _link_delete_blockers(
         """,
         (*group, *group),
     ).fetchall()
-    return [row for row in rows if _action_root_id(conn, int(row["id"])) > link_root]
+    if link_action_id is not None:
+        link_root = _action_root_id(conn, int(link_action_id))
+        return [row for row in rows if _action_root_id(conn, int(row["id"])) > link_root]
+    # A same-security link has no action of its own to compare with.
+    return [
+        row
+        for row in rows
+        if conn.execute(
+            "SELECT created_at > ? FROM corporate_actions WHERE id = ?",
+            (link["created_at"], _action_root_id(conn, int(row["id"]))),
+        ).fetchone()[0]
+    ]
 
 
-def _link_delete_refusal(blockers: list[sqlite3.Row]) -> str:
+def link_delete_refusal(
+    blockers: list[sqlite3.Row], *, link_words: str = "delete this ISIN link"
+) -> str:
     parts: list[str] = []
     for row in blockers:
         draft = draft_of_row(row)
@@ -610,11 +620,11 @@ def _link_delete_refusal(blockers: list[sqlite3.Row]) -> str:
         parts.append(f"{desc} (#{int(row['id'])})")
     if len(parts) == 1:
         return (
-            f"Cannot delete this ISIN link while {parts[0]} involves its companies. "
+            f"Cannot {link_words} while {parts[0]} involves its companies. "
             "Delete that action first; it can be entered again after the link is gone."
         )
     return (
-        "Cannot delete this ISIN link while these actions involve its companies: "
+        f"Cannot {link_words} while these actions involve its companies: "
         f"{'; '.join(parts)}. Delete those actions first; they can be entered again after "
         "the link is gone."
     )
@@ -922,7 +932,10 @@ def _check_isin_link(
         )
     old_isin = clean_isin(source["isin"])
     if not old_isin:
-        raise CorporateActionError("This instrument has no ISIN to change.")
+        raise CorporateActionError(
+            "This instrument has no ISIN to change. If another holding is the same security and "
+            "has its ISIN, link the two with Same security in this holding's details."
+        )
     new_isin = clean_isin(draft.new_isin)
     target_by_id: sqlite3.Row | None = None
     if draft.new_instrument_id is not None:
@@ -1019,7 +1032,7 @@ def _check_isin_link(
     return source, None, old_isin, new_isin
 
 
-def _undo_link(conn: sqlite3.Connection, link: sqlite3.Row, now: str) -> None:
+def undo_link(conn: sqlite3.Connection, link: sqlite3.Row, now: str) -> None:
     """Undo a link. Nothing was moved, so marking it undone restores the exact earlier state."""
     conn.execute(
         "UPDATE instrument_links SET undone_at = ? WHERE id = ? AND undone_at IS NULL",
@@ -1268,6 +1281,61 @@ def _validate_draft_units(
     _check_units_limit(replay_with_actions(ledger, source_iid, saved), rep)
 
 
+def check_no_action_twice(conn: sqlite3.Connection, source_id: int, target_id: int) -> None:
+    """Refuse to link two instruments when an action saved on both would then apply twice."""
+    # Two live actions of the same kind, source, date and target on the linked shares would both
+    # apply after the link. Two different old companies merging into one company on a day stay
+    # distinct (different sources), and two demergers of one share into different companies stay
+    # distinct (different targets).
+    group = list(dict.fromkeys(
+        (*instrument_group_ids(conn, source_id), *instrument_group_ids(conn, target_id))
+    ))
+    group_set = set(group)
+    survivor_after = canonical_instrument_id(conn, int(target_id))
+    old_rows = conn.execute(
+        f"SELECT id, instrument_id, action_kind, ex_date, new_instrument_id FROM corporate_actions "
+        f"WHERE instrument_id IN ({','.join('?' for _ in group)}) AND retired_at IS NULL",
+        group,
+    ).fetchall()
+    target_rows = conn.execute(
+        "SELECT id, instrument_id, action_kind, ex_date, new_instrument_id FROM corporate_actions "
+        "WHERE new_instrument_id IN (" + ",".join("?" for _ in group) + ") AND retired_at IS NULL",
+        group,
+    ).fetchall()
+    rows_by_id = {int(r["id"]): r for r in [*old_rows, *target_rows]}
+
+    def _after_link(iid: object) -> int | None:
+        if iid is None:
+            return None
+        value = int(iid)
+        if value in group_set:
+            return survivor_after
+        return canonical_instrument_id(conn, value)
+
+    other_counts: dict[tuple[str, str, int | None, int | None], int] = defaultdict(int)
+    for r in rows_by_id.values():
+        kind_text = str(r["action_kind"])
+        if kind_text == "ISIN_CHANGE":
+            continue
+        ex_text = str(r["ex_date"])
+        new_id = r["new_instrument_id"]
+        other_counts[
+            (kind_text, ex_text, _after_link(r["instrument_id"]), _after_link(new_id))
+        ] += 1
+    for ex_text in {key[1] for key in other_counts if key[0] == "DEMERGER"}:
+        _check_demerger_cost_total(conn, group, date.fromisoformat(ex_text))
+    for (kind_text, ex_text, source_key, target_key), count in other_counts.items():
+        if count > 1 or (
+            kind_text == "DEMERGER"
+            and target_key is None
+            and any(key[:3] == (kind_text, ex_text, source_key) and key[3] for key in other_counts)
+        ):
+            raise CorporateActionConflict(
+                f"Both shares have a {KIND_WORDS.get(kind_text, kind_text)} on {ex_text}; "
+                "remove one before linking them."
+            )
+
+
 def _create_isin_action(conn: sqlite3.Connection, draft: ActionDraft) -> int:
     source, target, old_isin, new_isin = _check_isin_link(conn, draft)
     source_id = int(source["id"])
@@ -1361,57 +1429,7 @@ def _create_isin_action(conn: sqlite3.Connection, draft: ActionDraft) -> int:
     )
     if _live_clash(conn, final, ignoring_id=None):
         raise _clash_error(final)
-    # Two live actions of the same kind, source, date and target on the linked shares would both
-    # apply after the link. Two different old companies merging into one company on a day stay
-    # distinct (different sources), and two demergers of one share into different companies stay
-    # distinct (different targets).
-    group = list(dict.fromkeys(
-        (*instrument_group_ids(conn, source_id), *instrument_group_ids(conn, target_id))
-    ))
-    group_set = set(group)
-    survivor_after = canonical_instrument_id(conn, int(target_id))
-    old_rows = conn.execute(
-        f"SELECT id, instrument_id, action_kind, ex_date, new_instrument_id FROM corporate_actions "
-        f"WHERE instrument_id IN ({','.join('?' for _ in group)}) AND retired_at IS NULL",
-        group,
-    ).fetchall()
-    target_rows = conn.execute(
-        "SELECT id, instrument_id, action_kind, ex_date, new_instrument_id FROM corporate_actions "
-        "WHERE new_instrument_id IN (" + ",".join("?" for _ in group) + ") AND retired_at IS NULL",
-        group,
-    ).fetchall()
-    rows_by_id = {int(r["id"]): r for r in [*old_rows, *target_rows]}
-
-    def _after_link(iid: object) -> int | None:
-        if iid is None:
-            return None
-        value = int(iid)
-        if value in group_set:
-            return survivor_after
-        return canonical_instrument_id(conn, value)
-
-    other_counts: dict[tuple[str, str, int | None, int | None], int] = defaultdict(int)
-    for r in rows_by_id.values():
-        kind_text = str(r["action_kind"])
-        if kind_text == "ISIN_CHANGE":
-            continue
-        ex_text = str(r["ex_date"])
-        new_id = r["new_instrument_id"]
-        other_counts[
-            (kind_text, ex_text, _after_link(r["instrument_id"]), _after_link(new_id))
-        ] += 1
-    for ex_text in {key[1] for key in other_counts if key[0] == "DEMERGER"}:
-        _check_demerger_cost_total(conn, group, date.fromisoformat(ex_text))
-    for (kind_text, ex_text, source_key, target_key), count in other_counts.items():
-        if count > 1 or (
-            kind_text == "DEMERGER"
-            and target_key is None
-            and any(key[:3] == (kind_text, ex_text, source_key) and key[3] for key in other_counts)
-        ):
-            raise CorporateActionConflict(
-                f"Both shares have a {KIND_WORDS.get(kind_text, kind_text)} on {ex_text}; "
-                "remove one before linking them."
-            )
+    check_no_action_twice(conn, source_id, target_id)
     action_id = _insert(conn, final, replaces_id=None, source=MANUAL_SOURCE)
     conn.execute(
         """
@@ -1609,10 +1627,10 @@ def delete_action(conn: sqlite3.Connection, action_id: int) -> None:
                 (action_id,),
             ).fetchone()
             if link is not None:
-                blockers = _link_delete_blockers(conn, link)
+                blockers = link_delete_blockers(conn, link)
                 if blockers:
-                    raise CorporateActionError(_link_delete_refusal(blockers))
-                _undo_link(conn, link, now)
+                    raise CorporateActionError(link_delete_refusal(blockers))
+                undo_link(conn, link, now)
         conn.execute(
             "UPDATE corporate_actions SET retired_at = ?, retired_reason = 'deleted' WHERE id = ?",
             (now, action_id),

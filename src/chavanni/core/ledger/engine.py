@@ -41,7 +41,13 @@ from chavanni.core.ledger.cash import CASH_LEDGER_KINDS, FIXED_DEPOSIT_KIND, is_
 from chavanni.core.ledger.exit_loads import load_fund_exit_loads
 from chavanni.core.ledger.expense_ratios import load_fund_expense_ratios
 from chavanni.core.ledger.fmv_2018 import listed_fmv_for_isin
-from chavanni.core.ledger.isin_history import link_resolution
+from chavanni.core.ledger.isin_history import (
+    SAME_SECURITY_DATE,
+    active_link_rows,
+    dated_links,
+    instrument_on_date,
+    link_resolution,
+)
 from chavanni.core.ledger.models import (
     CONVERTED_DETAIL_MONEY_KEYS,
     EMPLOYEE_COST_EMPLOYER_VALUE,
@@ -1425,6 +1431,18 @@ def load_ledger(
         listed = listed_fmv_for_isin(row["isin"])
         if listed is not None:
             fmv_by_stored[stored] = listed
+    # A value typed on a holding that had no ISIN belongs to the ISIN its security had that day,
+    # unless that one has its own saved value.
+    all_links = dated_links(
+        (r["old_instrument_id"], r["new_instrument_id"], r["changed_on"])
+        for r in active_link_rows(conn)
+    )
+    undated_ids = {old_id for old_id, _new_id, day in all_links if day == date.min}
+    # In the order the values were entered, as for the holding's own value above.
+    for old_id in [stored for stored in per_stored_nav if stored in undated_ids]:
+        named = instrument_on_date(all_links, old_id, FMV_REFERENCE_DATE)
+        if named not in per_stored_nav:
+            per_stored_nav[named] = fmv_by_stored[named] = per_stored_nav[old_id]
 
     snapshots: list[StatementSnapshot] = []
     if loaded_ids:
@@ -1636,7 +1654,11 @@ def load_ledger(
         settlement_matches=settled.matches,
         link_resolution=resolution,
         instrument_links=tuple(
-            (int(r["old_instrument_id"]), int(r["new_instrument_id"]), str(r["changed_on"]))
+            (
+                int(r["old_instrument_id"]),
+                int(r["new_instrument_id"]),
+                str(r["changed_on"] or SAME_SECURITY_DATE),
+            )
             for r in resolution_links
         ),
         instrument_isins={
@@ -1782,6 +1804,9 @@ def isin_for_sale(
         _stored_instrument_of_event(ledger, sell_event_id) if sell_event_id is not None else None
     )
     current = stored if stored is not None else int(instrument_id)
+    if any(old == current and day == SAME_SECURITY_DATE for old, _new, day in links):
+        # Its file gave no ISIN, so this is the one its security had that day.
+        current = instrument_on_date(dated_links(links), current, sell_date)
     # Follow active links forward up to the sale date.
     seen: set[int] = set()
     while current not in seen:
@@ -2498,35 +2523,7 @@ def _isin_instrument_on_reference(ledger: Ledger, stored_iid: int) -> int:
     links = ledger.instrument_links or ledger.memo.get("_instrument_links")
     if not links:
         return int(stored_iid)
-    parsed: list[tuple[int, int, date]] = []
-    for old_id, new_id, changed_on in links:
-        try:
-            changed = (
-                changed_on
-                if isinstance(changed_on, date)
-                else date.fromisoformat(str(changed_on))
-            )
-        except ValueError:
-            continue
-        parsed.append((int(old_id), int(new_id), changed))
-    current = int(stored_iid)
-    for _ in range(len(parsed) + 2):
-        moved = False
-        for old_id, new_id, changed in parsed:
-            if new_id == current and changed > FMV_REFERENCE_DATE:
-                current = old_id
-                moved = True
-                break
-        if moved:
-            continue
-        for old_id, new_id, changed in parsed:
-            if old_id == current and changed <= FMV_REFERENCE_DATE:
-                current = new_id
-                moved = True
-                break
-        if not moved:
-            break
-    return current
+    return instrument_on_date(dated_links(links), stored_iid, FMV_REFERENCE_DATE)
 
 
 def _lot_fmv_total(
