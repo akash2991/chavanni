@@ -539,6 +539,7 @@ class TwrPointDto(BaseModel):
         description="None when no return can be linked in the period (nothing counted was held)."
     )
     benchmark_pct: str | None
+    second_benchmark_pct: str | None = None
     bank_value: str | None = Field(
         default=None,
         description="The bank's part of `portfolio_value`. None before any statement begins.",
@@ -1051,6 +1052,10 @@ class OverviewResponse(BaseModel):
     twr_pct: str | None
     twr_annualised: bool
     benchmark_twr_pct: str | None
+    second_benchmark_twr_pct: str | None = None
+    second_benchmark_label: str | None = Field(
+        default=None, description="The other index, where two are compared."
+    )
     benchmark_label: str | None = Field(
         default=None,
         description="What to call the benchmark figures: the total return index, or the price index "

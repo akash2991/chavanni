@@ -40,6 +40,7 @@ from chavanni.core.feeds.mf_portfolios import (
 )
 from chavanni.core.feeds.nps import sync_nps_nav
 from chavanni.core.feeds.nse_bhavcopy import sync_nse_bhavcopy
+from chavanni.core.feeds.sp500 import sync_sp500_benchmark
 from chavanni.core.file_lock import lock_file, unlock_file
 from chavanni.core.installation import installation_id
 from chavanni.core.log_redaction import redact_text
@@ -306,6 +307,7 @@ PART_LABELS: dict[str, str] = {
     "nps": "NPS NAVs",
     "sync_bhavcopy": "NSE prices",
     "sync_benchmark": "Nifty 50",
+    "sync_sp500": "S&P 500",
     "sync_mf_portfolios": "Fund holdings",
     "sync_equity_metadata": "Sectors and market caps",
     "sync_historical_nav": "Older NAVs",
@@ -542,6 +544,9 @@ def _sync_all(conn: sqlite3.Connection, config: Config) -> dict[str, object]:
         except Exception as exc:
             out["sync_us_prices"] = _error_summary(exc)
 
+    # After the exchange rates, which its rupee figures need.
+    out["sync_sp500"] = _sp500_part(conn)
+
     if _fund_costs_due(conn) and not _sample_data_showing(config):
         try:
             out["sync_fund_costs"] = _call_part(
@@ -556,16 +561,30 @@ def _sync_all(conn: sqlite3.Connection, config: Config) -> dict[str, object]:
     return out
 
 
+def _sp500_part(conn: sqlite3.Connection) -> dict[str, object]:
+    """The S&P 500 in rupees moves with the exchange rate and the US close, so it follows both.
+    A failure is noted and doesn't undo what the job itself saved."""
+    try:
+        return sync_sp500_benchmark(conn)
+    except Exception as exc:
+        return _error_summary(exc)
+
+
+def _run_sync_benchmark(conn: sqlite3.Connection, _cfg: Config) -> dict[str, object]:
+    # Saved one after the other, so a failure of the second leaves the first in place.
+    return {**sync_nifty_benchmark(conn), "sync_sp500": sync_sp500_benchmark(conn)}
+
+
 def _run_sync_fx_rates(conn: sqlite3.Connection, _cfg: Config) -> dict[str, object]:
     from chavanni.core.feeds.sbi_fx import sync_sbi_fx_rates
 
-    return sync_sbi_fx_rates(conn)
+    return {**sync_sbi_fx_rates(conn), "sync_sp500": _sp500_part(conn)}
 
 
 def _run_sync_us_prices(conn: sqlite3.Connection, _cfg: Config) -> dict[str, object]:
     from chavanni.core.feeds.historical_equity import sync_us_equity_prices
 
-    return sync_us_equity_prices(conn)
+    return {**sync_us_equity_prices(conn), "sync_sp500": _sp500_part(conn)}
 
 
 def _run_sync_corporate_actions(conn: sqlite3.Connection, _cfg: Config) -> dict[str, object]:
@@ -724,7 +743,7 @@ JOBS: dict[str, Callable[[sqlite3.Connection, Config], dict]] = {
     "run-plugins": _run_plugins,
     "sync-equity-metadata": lambda conn, _cfg: sync_equity_metadata(conn),
     "sync-mf-portfolios": lambda conn, _cfg: sync_mf_portfolios(conn),
-    "sync-benchmark": lambda conn, _cfg: sync_nifty_benchmark(conn),
+    "sync-benchmark": _run_sync_benchmark,
     "sync-fund-costs": _run_sync_fund_costs,
     "sync-all": _sync_all,
     "backup": backup_database,

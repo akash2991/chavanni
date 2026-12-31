@@ -11,7 +11,7 @@ from decimal import Decimal
 from itertools import pairwise
 
 from chavanni.core import sample_examples as more
-from chavanni.core.benchmark import TRI_SOURCE
+from chavanni.core.benchmark import SP500_SOURCE, TRI_SOURCE
 from chavanni.core.clock import indian_fy, today_ist
 from chavanni.core.config import Config
 from chavanni.core.db.connect import write_tx
@@ -133,6 +133,7 @@ def seed_demo_data(conn: sqlite3.Connection) -> dict[str, int]:
             ("NPS_E2", "nps", None, None, "DEMOE002", "NPS", "Northstar Pension Trust NPS Scheme E - Tier II", "Northstar Pension Trust", "NPS", "Tier II", None, None, None, None, None, Decimal("52.10")),
             # Benchmark
             ("NIFTY50", "benchmark", None, None, "NIFTY50", "NSE", "Nifty 50 TRI Proxy", None, "Index", "Benchmark", None, None, None, None, None, Decimal("24650.00")),
+            ("SP500", "benchmark", None, None, "SP500", "INDEX", "S&P 500 TRI in rupees", None, "Index", "Benchmark", None, None, None, None, None, Decimal("1518000.00")),
         ]
 
         inst_ids: dict[str, int] = {}
@@ -240,15 +241,16 @@ def seed_demo_data(conn: sqlite3.Connection) -> dict[str, int]:
                 Decimal("0.01")
             )
 
-        # Synced Nifty prices are on another scale, so none may stay beside the demo's.
-        conn.execute("DELETE FROM prices WHERE instrument_id = ?", (inst_ids["NIFTY50"],))
+        # Synced index prices are on another scale, so none may stay beside the demo's.
+        for index in ("NIFTY50", "SP500"):
+            conn.execute("DELETE FROM prices WHERE instrument_id = ?", (inst_ids[index],))
 
         def _insert_price(key: str, d: date, px: Decimal, prev_factor: Decimal) -> None:
             prev = (px * prev_factor).quantize(Decimal("0.01"))
             src = (
                 "protean_nps_nav"
                 if key in nps_keys
-                else ("amfi_nav" if key in mf_keys else (TRI_SOURCE if key == "NIFTY50" else "nse_bhavcopy"))
+                else ("amfi_nav" if key in mf_keys else {"NIFTY50": TRI_SOURCE, "SP500": SP500_SOURCE}.get(key, "nse_bhavcopy"))
             )
             conn.execute(
                 """
@@ -278,19 +280,20 @@ def seed_demo_data(conn: sqlite3.Connection) -> dict[str, int]:
                 continue
             _insert_price(key, today, cur_px, Decimal("0.992"))
 
-        # Extend Nifty 50 TRI back before the earliest demo cashflow (2017-06-15) so the
+        # Extend both indexes back before the earliest demo cashflow (2017-06-15) so the
         # cashflow-matched "If invested in Nifty 50" comparison works out of the box in demo mode.
         demo_bench_start = date(2017, 5, 1)
         if demo_bench_start < start_month:
-            join_px = monthly_price("NIFTY50", 0)
-            early_px = (join_px * Decimal("0.55")).quantize(Decimal("0.01"))
-            span = (start_month - demo_bench_start).days
-            cur_d = demo_bench_start
-            while cur_d < start_month:
-                frac = Decimal((cur_d - demo_bench_start).days) / Decimal(span)
-                px = (early_px + (join_px - early_px) * frac).quantize(Decimal("0.01"))
-                _insert_price("NIFTY50", cur_d, px, Decimal("0.996"))
-                cur_d += timedelta(days=10)
+            for index in ("NIFTY50", "SP500"):
+                join_px = monthly_price(index, 0)
+                early_px = (join_px * Decimal("0.55")).quantize(Decimal("0.01"))
+                span = (start_month - demo_bench_start).days
+                cur_d = demo_bench_start
+                while cur_d < start_month:
+                    frac = Decimal((cur_d - demo_bench_start).days) / Decimal(span)
+                    px = (early_px + (join_px - early_px) * frac).quantize(Decimal("0.01"))
+                    _insert_price(index, cur_d, px, Decimal("0.996"))
+                    cur_d += timedelta(days=10)
 
         # Import file records for Freshness chips & Reconcile
         floor = conn.execute("SELECT COALESCE(MAX(id), 0) FROM ledger_events").fetchone()[0]

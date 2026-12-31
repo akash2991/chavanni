@@ -133,7 +133,7 @@ FEED_LABELS: dict[str, str] = {
     "sync-nav": "AMFI NAV",
     "sync-bhavcopy": "NSE Bhavcopy",
     "sync-corporate-actions": "Corporate actions (NSE & BSE)",
-    "sync-benchmark": "Nifty 50",
+    "sync-benchmark": "Nifty 50 and S&P 500",
     "sync-fx-rates": "SBI Exchange Rates",
     "sync-us-prices": "US Share Prices",
     "sync-fund-costs": "Fund expense ratios",
