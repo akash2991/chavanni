@@ -14,7 +14,7 @@ import { latestRate, rateText } from "../lib/rateText";
 import { formatDayMonth } from "../../lib/istDate";
 import { takesTyping } from "../../lib/keyboard";
 import { eventTypeLabel, instrumentKindLabel } from "../../lib/labels";
-import { bucketLabel, FUNDS_BUCKET } from "../lib/buckets";
+import { bucketLabel, FUNDS_BUCKET, hasPrices } from "../lib/buckets";
 import { accountNameWithOwner } from "../../lib/pan";
 import { unmatchedSectionTitle } from "../../lib/unmatched";
 import { COLUMN_NAMES, columnsOf, sortValue, type ColumnId } from "./holdingColumns";
@@ -165,7 +165,7 @@ export const Positions: React.FC<{
   privacy,
   summary,
   ownerByAccount,
-  filter,
+  filter: chosenFilter,
   onFilter,
   fundType,
   onFundType,
@@ -173,6 +173,8 @@ export const Positions: React.FC<{
   onSelectInstrument,
 }) => {
   const view = useCurrency();
+  // One chosen on another type stays chosen there.
+  const filter = hasPrices(bucket) ? chosenFilter : "all";
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<Sort>({ id: "value", desc: true });
   const [openIds, setOpenIds] = useState<ReadonlySet<number>>(new Set());
@@ -336,7 +338,7 @@ export const Positions: React.FC<{
             }
           />
         </div>
-        <SegmentedControl label="Show holdings" value={filter} onValueChange={onFilter} items={filters} />
+        {hasPrices(bucket) && <SegmentedControl label="Show holdings" value={filter} onValueChange={onFilter} items={filters} />}
         <div className="md:hidden">
           <Select
             label="Sort holdings by"

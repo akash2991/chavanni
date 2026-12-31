@@ -14,9 +14,7 @@ export const SoldTile: React.FC<{ data: RealizedProfitResponse; privacy: boolean
   if (!row) {
     return (
       <p className="text-sm text-ink-muted">
-        {data.range.data_from === null
-          ? "Nothing sold or paid out yet under this filter."
-          : `Nothing sold or paid out: ${rangeText(data.range)}`}
+        Nothing sold or paid out: {rangeText(data.range)}
       </p>
     );
   }
@@ -75,9 +73,8 @@ export const PutInTile: React.FC<{ data: ContributionsResponse; privacy: boolean
       )}
       {!split && data.us_deposits_errors.length === 0 && (
         <p className="text-sm text-ink-muted">
-          No mutual fund purchases or US bank deposits
-          {data.range.data_from === null ? " under this filter" : `: ${rangeText(data.range)}`}. Other
-          purchases aren&apos;t counted here.
+          No mutual fund purchases or US bank deposits: {rangeText(data.range)}. Other purchases aren&apos;t
+          counted here.
         </p>
       )}
       {withoutDeposits.length > 0 && (

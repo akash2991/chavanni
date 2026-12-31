@@ -8,7 +8,7 @@ import type { OverviewNavigate } from "../lib/navigate";
 import { AssetTypes } from "./AssetTypes";
 import { NetWorthChart } from "./Charts";
 import { Flows, useMore } from "./Flows";
-import { SoldAndPutIn } from "./Headline";
+import { hasPutIn, SoldAndPutIn } from "./Headline";
 import { LoadError } from "./LoadError";
 
 type Overview = components["schemas"]["OverviewResponse"];
@@ -54,7 +54,7 @@ const Filled: React.FC<Props & { data: Overview }> = ({
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <div aria-busy={overview.loading} className={overview.loading ? "min-w-0 opacity-60" : "min-w-0"}>
+        <div aria-busy={overview.loading} className={`min-w-0 only:col-span-full ${overview.loading ? "opacity-60" : ""}`}>
           <NetWorthChart ofType data={data} range={overview} themeKey={themeKey} privacy={privacy} onNavigate={onNavigate} />
         </div>
         <SoldAndPutIn contributions={contributions} realized={realized} privacy={privacy} onDetails={more.openAt} />
@@ -73,6 +73,7 @@ const Filled: React.FC<Props & { data: Overview }> = ({
         data={data}
         scope={scope.toString()}
         more={more}
+        putIn={hasPutIn(contributions)}
         themeKey={themeKey}
         privacy={privacy}
         pluginsRefresh={pluginsRefresh}

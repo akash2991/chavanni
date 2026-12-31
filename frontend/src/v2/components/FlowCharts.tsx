@@ -110,6 +110,8 @@ export const CashflowChart: React.FC<{
         notes: data?.notes,
         switched: data?.switched_between_funds,
       };
+  // Months of nothing but ₹0 would draw an empty frame.
+  const moved = periods.some((p) => p.unclear || Number(p.inflow) || Number(p.outflow));
   const amounts = [
     ...(shown === "net" ? [] : ([["In", "inflow"], ["Out", "outflow"]] as const)),
     ["Net", "net"] as const,
@@ -125,9 +127,9 @@ export const CashflowChart: React.FC<{
         themeKey={`${themeKey}-cf-${privacy}`}
         buildOption={option}
         headerExtra={controls}
-        emptyMessage={byYear || data ? "No money has gone in or out under this filter." : "Loading…"}
+        emptyMessage={byYear || data ? "No money went in or out in this period." : "Loading…"}
         tableHeaders={[byYear ? "Financial year" : "Month", ...amounts.map(([name]) => `${name} (${symbol})`)]}
-        tableRows={periods.map((p) => [
+        tableRows={(moved ? periods : []).map((p) => [
           p.unclear ? `${p.label} (unclear)` : p.label,
           ...amounts.map(([, amount]) => tableRupees(p[amount], privacy, view)),
         ])}

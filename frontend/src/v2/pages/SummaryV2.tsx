@@ -9,7 +9,7 @@ import type { OverviewNavigate } from "../lib/navigate";
 import { AssetTypes } from "../components/AssetTypes";
 import { NetWorthChart } from "../components/Charts";
 import { Flows, useMore } from "../components/Flows";
-import { NetWorthCard, SoldAndPutIn } from "../components/Headline";
+import { hasPutIn, NetWorthCard, SoldAndPutIn } from "../components/Headline";
 import { DataAgeProvider } from "../components/UpdatedOn";
 
 // Only an empty portfolio needs these.
@@ -145,6 +145,7 @@ const Filled: React.FC<SummaryV2Props> = ({
         data={data}
         scope={scope.toString()}
         more={more}
+        putIn={hasPutIn(contributions)}
         themeKey={themeKey}
         privacy={privacy}
         pluginsRefresh={pluginsRefresh}

@@ -209,7 +209,8 @@ describe("Net worth and returns", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("—");
     expect(tile("Gain on what you hold")).toContain("—");
     expect(tile("Gain on what you hold")).toContain("No cost");
-    expect(tile("Realized profit and loss")).toContain("Nothing sold or paid out yet");
+    // Nothing was ever sold, so there is no card to say so.
+    expect(screen.queryByRole("group", { name: "Realized profit and loss" })).toBeNull();
     expect(tile("Money put in")).toContain("—The total isn't known");
     expect(container.textContent).not.toMatch(/₹0/);
   });
