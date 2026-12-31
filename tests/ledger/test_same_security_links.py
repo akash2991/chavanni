@@ -35,9 +35,11 @@ from chavanni.core.ledger.engine import (
     load_ledger,
     replay_lots,
 )
-from chavanni.core.ledger.listing import set_indian_listed
+from chavanni.core.ledger.fmv_2018 import listed_fmv_for_isin
+from chavanni.core.ledger.listing import set_company_share_batch, set_indian_listed
 from chavanni.core.ledger.same_security import (
     create_same_security_link,
+    describe_same_security,
     same_security_links,
     same_security_options,
     same_security_warnings,
@@ -55,6 +57,7 @@ from chavanni.core.review_queue import (
     reject_review_item,
     undo_review_item,
 )
+from chavanni.core.tax.foreign import is_foreign_company_share
 from chavanni.core.tax.gains import realized_gains
 from tests.support.app import client_for, fresh_db, mcp_call
 from tests.support.statement_import_helpers import (
@@ -482,6 +485,21 @@ def test_two_different_2018_values_are_flagged(db) -> None:
     assert "300 for Alpha and 310 for Z. 310 will be used for both" in warning
 
 
+@pytest.mark.parametrize(("kind", "flagged"), [("equity", True), ("mutual_fund", False)])
+def test_the_exchange_list_is_compared_only_where_tax_uses_it(db, kind, flagged) -> None:
+    _cfg, conn = db
+    listed_isin = "INE040A01026"
+    assert listed_fmv_for_isin(listed_isin) is not None
+    same = {"kind": kind, "ticker": "ALPHA"}
+    src, isin = _pair(conn, same, {**same, "isin": listed_isin, "name": "Z"})
+    with write_tx(conn):
+        conn.execute(
+            "INSERT INTO nav_2018_01_31 (instrument_id, fmv, source) VALUES (?, '1', 'user')", (src,)
+        )
+    warnings = same_security_warnings(conn, src, isin)
+    assert any("31-Jan-2018 values differ" in w for w in warnings) is flagged
+
+
 def test_values_entered_on_two_linked_holdings_do_not_depend_on_the_link_order(db) -> None:
     _cfg, conn = db
     acc = _account(conn)
@@ -558,6 +576,51 @@ def test_opposite_answers_about_an_indian_listing_are_refused(db, source_says, t
         create_same_security_link(conn, src, isin)
     set_indian_listed(conn, src, True if target_says is None else target_says)
     create_same_security_link(conn, src, isin)
+
+
+@pytest.mark.parametrize("source_says", [True, False])
+@pytest.mark.parametrize("target_answered", [False, True])
+def test_a_company_share_answer_the_other_holding_lacks_is_refused(
+    db, source_says, target_answered
+) -> None:
+    _cfg, conn = db
+    share = {"currency": "USD", "ticker": "ACME"}
+    src, isin = _pair(conn, share, {**share, "name": "Z", "isin": "US0378331005"})
+    dst = _id_of(conn, "Z")
+    set_company_share_batch(conn, [(src, source_says)])
+    if target_answered:
+        set_company_share_batch(conn, [(dst, not source_says)])
+    with pytest.raises(CorporateActionError, match="give both the same answer"):
+        create_same_security_link(conn, src, isin)
+    set_company_share_batch(conn, [(dst, source_says)])
+    create_same_security_link(conn, src, isin)
+    ledger = load_ledger(conn, as_of=TODAY)
+    assert is_foreign_company_share(ledger, ledger.instruments[dst]) is source_says
+
+
+def test_a_replaced_isin_is_checked_and_shown_as_the_one_that_replaced_it(db) -> None:
+    _cfg, conn = db
+    acc = _account(conn)
+    old = _instrument(conn, name="Old", isin="INE000A01029", ticker="OLDCO")
+    new = _instrument(conn, name="New", isin=SHARE_ISIN, ticker="ALPHA")
+    src = _instrument(conn, name="No ISIN", ticker="ALPHA")
+    _event(conn, acc, old, "BUY", "2022-01-10", "3", "300")
+    _event(conn, acc, src, "BUY", "2023-01-10", "1", "100")
+    set_indian_listed(conn, new, False)
+    _action(conn, old, "ISIN_CHANGE", "2024-01-10", "1", "1", new_instrument_id=new)
+    set_indian_listed(conn, src, True)
+    with pytest.raises(CorporateActionError, match=rf"New \({SHARE_ISIN}\) is not"):
+        create_same_security_link(conn, src, "INE000A01029")
+    set_indian_listed(conn, src, False)
+    assert same_security_warnings(conn, src, "INE000A01029") == []
+    assert describe_same_security(conn, src, "INE000A01029") == (
+        f"No ISIN is the same security as New ({SHARE_ISIN})"
+    )
+    create_same_security_link(conn, src, "INE000A01029")
+    (link,) = conn.execute(
+        "SELECT new_instrument_id, new_isin FROM instrument_links WHERE changed_on IS NULL"
+    ).fetchall()
+    assert tuple(link) == (new, SHARE_ISIN)
 
 
 # ---------------------------------------------------------------------------------------
@@ -658,11 +721,15 @@ def _restore(tmp_path: Path, archive: bytes, name: str):
 
 
 def _edit_links(archive: bytes, **values: str) -> bytes:
+    return _edit_rows(archive, "instrument_links.csv", **values)
+
+
+def _edit_rows(archive: bytes, filename: str, **values: str) -> bytes:
     src, out = zipfile.ZipFile(io.BytesIO(archive)), io.BytesIO()
     with zipfile.ZipFile(out, "w") as zf:
         for info in src.infolist():
             data = src.read(info.filename)
-            if info.filename == "instrument_links.csv":
+            if info.filename == filename:
                 rows = list(csv.DictReader(io.StringIO(data.decode("utf-8-sig"))))
                 buf = io.StringIO()
                 writer = csv.DictWriter(buf, fieldnames=list(rows[0]))
@@ -700,6 +767,15 @@ def test_an_archive_link_with_half_of_an_isin_change_is_refused(db, tmp_path, va
     create_same_security_link(conn, src, isin)
     with pytest.raises(IngestionError, match="instrument_links.csv line"):
         _restore(tmp_path, _edit_links(export_ledger_archive(conn), **values), "copy")
+
+
+def test_an_archive_link_between_two_provident_funds_is_refused(db, tmp_path) -> None:
+    _cfg, conn = db
+    src, isin = _pair(conn, {"ticker": "ALPHA"}, {"isin": SHARE_ISIN, "ticker": "ALPHA"})
+    create_same_security_link(conn, src, isin)
+    archive = _edit_rows(export_ledger_archive(conn), "instruments.csv", kind="epf")
+    with pytest.raises(IngestionError, match="joins different kinds"):
+        _restore(tmp_path, archive, "copy")
 
 
 def test_an_archive_link_between_two_currencies_is_refused(db, tmp_path) -> None:

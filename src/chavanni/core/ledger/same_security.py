@@ -38,9 +38,9 @@ from chavanni.core.ledger.isin_history import (
     instrument_group_ids,
     link_closes_share_action_circle,
     link_resolution,
+    resolve_isin_row,
     statement_blocks_link,
     stored_instrument_on_date,
-    stored_instrument_row_by_isin,
     would_close_link_circle,
 )
 from chavanni.core.ledger.listing import _json_obj, _normalize_ticker
@@ -52,6 +52,7 @@ from chavanni.core.tax.fund_class import (
     LISTING_STATUS_INDIAN,
     LISTING_STATUS_NOT_APPLICABLE,
     LISTING_STATUS_NOT_INDIAN,
+    company_share_answer,
     indian_listed_answer,
     listing_status,
 )
@@ -98,8 +99,10 @@ def stored_kinds_can_be_one_security(
     A broker file without ISINs saves a bond as a share, and a depository statement saves it as
     `custom`. Only an ISIN that says bond makes up for that.
     """
+    if source_kind not in LINKABLE_KINDS:
+        return False
     if tranche_for_isin(target_isin) is not None:
-        return source_kind in LINKABLE_KINDS
+        return True
     return instruments_same_stored_kind({"kind": source_kind}, {"kind": target_kind}) or (
         source_kind == "equity" and target_kind == "custom" and is_debt_security_isin(target_isin)
     )
@@ -155,6 +158,19 @@ def _pair_refusal(conn: sqlite3.Connection, source: sqlite3.Row, target: sqlite3
             f"you marked {source['name']} as {said}, and {named} is not. Tax is worked out "
             "differently for the two, so correct the wrong answer in its details first."
         )
+    # Only the target's answer is read after linking, so one it doesn't share would be lost.
+    company = company_share_answer(_json_obj(source["metadata"]))
+    if company is not None and source["kind"] == "equity" and ccy != "INR":
+        target_company = company_share_answer(_json_obj(target["metadata"]))
+        if target_company is None and target["kind"] in ("etf", "mutual_fund"):
+            target_company = False
+        if target_company is not company:
+            said = "a company share" if company else "an ETF or fund"
+            return (
+                f"you marked {source['name']} as {said}, and {named} is not marked the same way. "
+                "Tax is worked out differently for the two, so give both the same answer in their "
+                "details first."
+            )
     source_id, target_id = int(source["id"]), int(target["id"])
     if would_close_link_circle(conn, source_id, target_id) or link_closes_share_action_circle(
         conn, source_id, target_id
@@ -251,7 +267,8 @@ def _load_pair(
     source = conn.execute("SELECT * FROM instruments WHERE id = ?", (instrument_id,)).fetchone()
     if source is None:
         raise CorporateActionNotFound(f"Instrument #{instrument_id} is not in your portfolio.")
-    target = stored_instrument_row_by_isin(conn, isin)
+    # An ISIN that was later replaced stands for the holding that carries its answers now.
+    target = resolve_isin_row(conn, isin)
     if target is None:
         raise CorporateActionNotFound(f"No holding with ISIN {isin} is in your portfolio.")
     return source, target
@@ -345,8 +362,8 @@ def _fmv_warning(conn: sqlite3.Connection, source: sqlite3.Row, target: sqlite3.
         return None
     current = next((Decimal(r["fmv"]) for r in saved if r["instrument_id"] != source_id), None)
     if current is None:
-        isin = conn.execute("SELECT isin FROM instruments WHERE id = ?", (named,)).fetchone()[0]
-        listed = listed_fmv_for_isin(isin)
+        row = conn.execute("SELECT kind, isin FROM instruments WHERE id = ?", (named,)).fetchone()
+        listed = listed_fmv_for_isin(row["isin"]) if row["kind"] in ("equity", "etf") else None
         current = listed[0] if listed is not None else None
     if current is None or current == typed:
         return None
@@ -361,9 +378,10 @@ def same_security_warnings(conn: sqlite3.Connection, instrument_id: int, isin: s
     """What the user should check before approving a link that isn't refused."""
     source, target = _load_pair(conn, instrument_id, isin)
     source_id, target_id = int(source["id"]), int(target["id"])
+    target_isin = clean_isin(target["isin"])
     warnings: list[str] = []
     symbol, other = _symbol(source), _symbol(target)
-    tranche = tranche_for_isin(isin)
+    tranche = tranche_for_isin(target_isin)
     if tranche is not None:
         if tranche_for_symbol(source["ticker"]) is None:
             has = f"has the symbol {symbol}" if symbol else "has no symbol"
@@ -396,7 +414,7 @@ def same_security_warnings(conn: sqlite3.Connection, instrument_id: int, isin: s
     ).fetchone():
         warnings.append(
             f"Values you typed for {source['name']} will also set the price of the units held "
-            f"under {isin}. Check the value below."
+            f"under {target_isin}. Check the value below."
         )
     if fmv_warning := _fmv_warning(conn, source, target):
         warnings.append(fmv_warning)
@@ -408,7 +426,7 @@ def describe_same_security(conn: sqlite3.Connection, instrument_id: int, isin: s
         source, target = _load_pair(conn, instrument_id, isin)
     except CorporateActionNotFound:
         return f"Instrument #{instrument_id} is the same security as {isin}"
-    return f"{source['name']} is the same security as {target['name']} ({isin})"
+    return f"{source['name']} is the same security as {target['name']} ({clean_isin(target['isin'])})"
 
 
 def same_security_options(conn: sqlite3.Connection, instrument_id: int) -> list[SameSecurityOption]:
