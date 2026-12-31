@@ -18,6 +18,7 @@ from decimal import Decimal
 from chavanni.core.bank import categories as cat
 from chavanni.core.bank.friend_store import FriendCash, load_friend_cash, load_friend_rows
 from chavanni.core.bank.narration import Party, payee_key, read_party, references
+from chavanni.core.bank.notes import Note, load_notes
 from chavanni.core.bank.pairing import pair_best
 from chavanni.core.bank.people import FamilyNames, load_family
 from chavanni.core.bank.providers import Provider, provider_in
@@ -101,6 +102,11 @@ class Txn:
         return indian_fy(self.day)
 
 
+# A loan that went both ways is settled when less than this is left either way: people round, and send a
+# rupee less to stay under a bank's limit.
+FRIEND_SETTLED_WITHIN = Decimal(10)
+
+
 @dataclass(slots=True)
 class FriendBalance:
     payee: str
@@ -130,6 +136,10 @@ class FriendBalance:
         """What they still owe; negative when you owe them."""
         return self.lent - self.returned
 
+    @property
+    def settled(self) -> bool:
+        return bool(self.lent and self.returned) and abs(self.open_balance) < FRIEND_SETTLED_WITHIN
+
 
 @dataclass(slots=True)
 class BankBook:
@@ -146,6 +156,8 @@ class BankBook:
     # Who the person said a payment was for, and what came back in cash.
     friend_rows: dict[int, str] = field(default_factory=dict)
     friend_cash: list[FriendCash] = field(default_factory=list)
+    # What the person wrote about a payment.
+    notes: dict[int, Note] = field(default_factory=dict)
 
     def by_id(self) -> dict[int, Txn]:
         return {t.id: t for t in self.txns}
@@ -175,6 +187,7 @@ def load_book(conn: sqlite3.Connection) -> BankBook:
         rent_rules=load_rent_rules(conn),
         friend_rows=load_friend_rows(conn),
         friend_cash=load_friend_cash(conn),
+        notes=load_notes(conn),
     )
     for r in conn.execute(
         "SELECT id, account_id, txn_date, value_date, narration, reference, debit, credit, balance "

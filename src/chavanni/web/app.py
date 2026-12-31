@@ -72,6 +72,7 @@ from chavanni.web.routes import (
     nps,
     originals,
     panels,
+    payment_notes,
     portfolio,
     realized,
     reconcile,
@@ -530,6 +531,7 @@ def create_app(
     app.include_router(family_rent.router)
     app.include_router(loans.router)
     app.include_router(friends.router)
+    app.include_router(payment_notes.router)
     app.include_router(confidence.router)
     app.include_router(missing_files.router)
     app.include_router(source_files.router)

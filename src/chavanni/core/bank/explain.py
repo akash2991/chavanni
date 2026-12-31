@@ -217,6 +217,8 @@ class Explainer:
                 open_now = f.open_balance
                 state = (
                     "Nothing is left to return." if not open_now
+                    else f"That is {format_inr(abs(open_now), 2)} {'less' if open_now > 0 else 'more'}, so it counts as settled."
+                    if f.settled
                     else f"{format_inr(open_now, 2)} is still to come back." if open_now > 0
                     else f"You owe {format_inr(-open_now, 2)}."
                 )
