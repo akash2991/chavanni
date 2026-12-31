@@ -1,5 +1,5 @@
 import { Search } from "../ui/icons";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { components } from "../../api/schema";
 import { ApiError, apiFetch, type Shortfall } from "../../lib/api";
 import { todayIst } from "../../lib/istDate";
@@ -75,7 +75,7 @@ function emptyForm(pan: string): ManualFormState {
     quantity: "1",
     price: "",
     amount: "",
-    fees: "0",
+    fees: "",
     foreign_tax_withheld: "",
     dividend_tax_date: "",
     dividend_tax_country: "",
@@ -177,6 +177,7 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
           isin: prefill.isin,
           ticker: prefill.ticker,
           price: prefill.price,
+          fees: "",
           foreign_tax_withheld: "",
           dividend_tax_date: "",
           dividend_tax_country: "",
@@ -251,15 +252,6 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
     };
   }, [open, searchQuery, mForm.kind, mForm.currency]);
 
-  const computedAmount = useMemo(() => {
-    const q = Number(mForm.quantity || "0");
-    const p = Number(mForm.price || "0");
-    if (Number.isFinite(q) && Number.isFinite(p) && q > 0 && p > 0) {
-      return q * p;
-    }
-    return null;
-  }, [mForm.quantity, mForm.price]);
-
   // They say nothing once the entry is for something else.
   const original = prefill?.duplicate;
   const isLikeOriginal = (["account_id", "event_type", "kind", "name"] as const).every(
@@ -284,20 +276,6 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
       mForm.amount,
       mForm.price
     );
-    let amt: string;
-    if (plan.mode === "units") {
-      const q = Number(mForm.quantity || "1");
-      const p = Number(mForm.price || "0");
-      // Custom assets name their amount explicitly; a blank amount is refused by the API with a
-      // plain message instead of being filled in from a price.
-      amt =
-        mForm.kind === "custom"
-          ? mForm.amount
-          : mForm.amount ||
-            (Number.isFinite(q) && Number.isFinite(p) ? (q * p).toFixed(2) : "0.00");
-    } else {
-      amt = mForm.amount;
-    }
     const cleanCurrency = (mForm.currency || "INR").toUpperCase();
     const isRsuVest = mForm.event_type === "RSU_VEST";
     const payload: ManualPayload = isRsuVest
@@ -310,7 +288,7 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
           name: mForm.name,
           vested_shares: mForm.quantity.trim(),
           price: mForm.price.trim(),
-          fees: mForm.fees,
+          fees: "0",
         }
       : {
           pan: mForm.pan,
@@ -321,8 +299,8 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
           name: mForm.name,
           quantity,
           price,
-          amount: amt,
-          fees: mForm.fees,
+          ...(plan.amountRequired || mForm.amount.trim() ? { amount: mForm.amount } : {}),
+          fees: plan.mode === "units" ? mForm.fees.trim() || "0" : "0",
         };
     if (
       (isRsuVest || (mForm.event_type === "BUY" && cleanCurrency !== "INR")) &&
@@ -422,6 +400,7 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
         quantity: "1",
         price: "",
         amount: "",
+        fees: "",
         foreign_tax_withheld: "",
         dividend_tax_date: "",
         dividend_tax_country: "",
@@ -458,6 +437,7 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
         isin: "",
         price: "",
         amount: "",
+        fees: "",
         employee_amount: "",
         employer_amount: "",
         taxable_corpus: "",
@@ -572,6 +552,7 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
                     ticker: item.ticker || "",
                     price: item.latest_price || "",
                     amount: "",
+                    fees: "",
                     event_type:
                       item.kind === prev.kind
                         ? prev.event_type
@@ -626,7 +607,6 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
           setMForm={setMForm}
           customPanMode={customPanMode}
           setCustomPanMode={setCustomPanMode}
-          computedAmount={computedAmount}
           privacy={privacy}
           searchSlot={searchSlot}
           onKindChange={changeKind}

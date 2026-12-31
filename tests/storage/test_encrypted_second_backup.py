@@ -632,13 +632,14 @@ def test_a_damaged_encrypted_copy_is_not_shown_as_the_last_good_one(
     first = home.backup()
     today += timedelta(days=1)
     second = home.backup()
+    # On the 1st, the new month's copy is as new as the daily one.
+    for monthly in (folder / "monthly").iterdir():
+        monthly.unlink()
     assert home.status()["file"] == second["file"] != first["file"]
 
     newest = folder / "daily" / second["file"]
     content = newest.read_bytes()
     newest.write_bytes(content[:-1] + bytes([content[-1] ^ 1]))
-    for monthly in (folder / "monthly").iterdir():
-        monthly.unlink()
     assert home.status()["file"] == first["file"]
 
 

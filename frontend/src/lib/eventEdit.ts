@@ -144,7 +144,7 @@ function canonicalDecimal(text: string): string {
 }
 
 /** Validate one numeric field with exactly the API's plain-decimal rules. */
-function checkPlainDecimal(text: string, field: string): NumberCheck {
+export function checkPlainDecimal(text: string, field: string): NumberCheck {
   const trimmed = text.trim();
   if (!trimmed) {
     return { ok: false, error: `The ${field} must be a number, e.g. 120000.50.` };
@@ -374,6 +374,18 @@ const times = (a: Dec, b: Dec): Dec => ({
   digits: a.digits * b.digits,
   scale: a.scale + b.scale,
 });
+
+/** Display only. The server works out the saved total from the two original strings. */
+export function manualTotalPreview(quantity: string, price: string, currency: string): string | null {
+  const q = checkPlainDecimal(quantity, "quantity");
+  const p = checkPlainDecimal(price, "price");
+  if (!q.ok || !p.ok || !q.value || !p.value) return null;
+  const { digits, scale } = times(toDec(quantity), toDec(price));
+  const divisor = pow10(scale);
+  const cents = (digits * 100n + divisor / 2n) / divisor;
+  const whole = (cents / 100n).toLocaleString(currency === "INR" ? "en-IN" : "en-US");
+  return whole + "." + String(cents % 100n).padStart(2, "0");
+}
 
 function minus(a: Dec, b: Dec): Dec {
   const scale = Math.max(a.scale, b.scale);
