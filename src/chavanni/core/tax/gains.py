@@ -48,6 +48,7 @@ from chavanni.core.ledger.models import (
     ReplayResult,
     require_rupee_ledger,
 )
+from chavanni.core.ledger.principal_repayment import PRINCIPAL_REPAYMENT
 from chavanni.core.ledger.quality import (
     COST_UNKNOWN,
     CUSTOM_ASSET_TAX_UNSUPPORTED,
@@ -372,6 +373,8 @@ class IncompleteGainRow:
     employer_value_request: str | None = None
     # What to import or enter for sales of this share that are known to be missing.
     missing_sales_request: str | None = None
+    # Principal repaid on units that are still held, not a sale of them.
+    principal_repayment: bool = False
     # The share is recorded in a foreign currency.
     foreign: bool = False
 
@@ -1334,6 +1337,12 @@ def _sale_fees(
     return to_paisa(allocated)
 
 
+PRINCIPAL_REPAYMENT_TAX_NOTE = (
+    "Part of the principal was repaid and no units were sold. The app has no tax rule for this; "
+    "work it out by hand."
+)
+
+
 def _custom_by_hand_note(inst: Instrument) -> str:
     """Why an asset with no tax rule is left to be worked out by hand."""
     if (
@@ -2022,7 +2031,7 @@ def realized_gains(
         inst,
         cls,
         sell_date: date,
-        units: Decimal,
+        units: Decimal | None,
         **kwargs,
     ) -> IncompleteGainRow:
         return IncompleteGainRow(
@@ -2040,6 +2049,61 @@ def realized_gains(
             units=units,
             foreign=is_foreign_currency(inst),
             **kwargs,
+        )
+
+    # Principal repaid on a bond gives money back without selling units, and no checked rule says how
+    # it is taxed. One row per repayment, also when it was paid into several accounts.
+    repayment_events: dict[tuple[int, date], list[LedgerEvent]] = defaultdict(list)
+    for ev in ledger.events:
+        if (
+            ev.event_type == PRINCIPAL_REPAYMENT
+            and fy_start <= ev.trade_date <= fy_end
+            and ledger.accounts[ev.account_id].owner_pan == pan
+        ):
+            repayment_events[(ev.instrument_id, ev.trade_date)].append(ev)
+    for (instrument_id, repaid_on), paid in repayment_events.items():
+        inst = ledger.instruments[instrument_id]
+        parts = [
+            part
+            for part in rep.repaid_principal
+            if part.instrument_id == instrument_id
+            and part.on == repaid_on
+            and ledger.accounts[part.account_id].owner_pan == pan
+        ]
+        cost_known = bool(parts) and all(part.cost_known for part in parts)
+        repaid_cost = to_paisa(sum((part.cost for part in parts), ZERO)) if cost_known else None
+        received = to_paisa(sum((ev.amount for ev in paid), ZERO))
+        incomplete.append(
+            _incomplete_row(
+                sell_event_id=paid[0].id,
+                lot_id=None,
+                acc=ledger.accounts[paid[0].account_id],
+                inst=inst,
+                cls=scheme_class_on(ledger, instrument_id, repaid_on),
+                sell_date=repaid_on,
+                units=sum((part.units for part in parts), ZERO) if parts else None,
+                acq_date=None,
+                holding_days=None,
+                actual_cost=repaid_cost,
+                sale_consideration=received,
+                transfer_expenses=ZERO,
+                stt=ZERO,
+                term=None,
+                section=None,
+                possibly_112a=False,
+                reasons=(CUSTOM_ASSET_TAX_UNSUPPORTED,),
+                note=PRINCIPAL_REPAYMENT_TAX_NOTE,
+                rule_ids=("custom_asset_tax_by_hand",),
+                cost_source="actual" if cost_known else "unknown",
+                assumptions=(
+                    "The repayment is left out of every total, the estimated tax and Schedule 112A.",
+                ),
+                rule_evidence="unverified",
+                unsupported=True,
+                unsupported_note=PRINCIPAL_REPAYMENT_TAX_NOTE,
+                gain=received - repaid_cost if repaid_cost is not None else None,
+                principal_repayment=True,
+            )
         )
 
     for m in rep.closed_matches:

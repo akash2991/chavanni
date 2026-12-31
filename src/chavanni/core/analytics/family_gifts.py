@@ -668,6 +668,10 @@ def _certain_gift_pairs(ledger: Ledger, replay: ReplayResult) -> dict[int, int]:
             events[debit_id].trade_date,
             events[credit_id].trade_date,
         )
+        and not any(
+            events[debit_id].trade_date < cut.on <= events[credit_id].trade_date
+            for cut in ledger.face_value_cuts.get(events[debit_id].instrument_id, ())
+        )
     }
 
 

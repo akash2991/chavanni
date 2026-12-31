@@ -62,6 +62,11 @@ from chavanni.core.ledger.corporate_actions import (
     instruments_same_stored_kind,
 )
 from chavanni.core.ledger.corporate_actions import SUPPORTED_KINDS as SUPPORTED_ACTION_KINDS
+from chavanni.core.ledger.principal_repayment import (
+    FACE_VALUE_AFTER_KEY,
+    FACE_VALUE_BEFORE_KEY,
+    PRINCIPAL_REPAYMENT,
+)
 from chavanni.core.ledger.user_actions import (
     ACTION_KINDS,
     action_checksum,
@@ -1728,7 +1733,10 @@ def _validate_archive_references(tables: dict[str, list[dict[str, Any]]]) -> Non
             and int(ev["id"]) not in reversed_event_ids
         ):
             from chavanni.core.ledger.models import validate_event_currency_and_detail
-            from chavanni.core.ledger.mutations import validate_foreign_dividend_fields
+            from chavanni.core.ledger.mutations import (
+                validate_foreign_dividend_fields,
+                validate_principal_repayment,
+            )
 
             inst_row = instrument_rows[int(ev["instrument_id"])]
             try:
@@ -1749,6 +1757,17 @@ def _validate_archive_references(tables: dict[str, list[dict[str, Any]]]) -> Non
                         dividend_tax_date=detail_obj.get("dividend_tax_date"),
                         dividend_tax_country=detail_obj.get("dividend_tax_country"),
                         allow_future_date=True,
+                    )
+                if ev.get("event_type") == PRINCIPAL_REPAYMENT:
+                    face_values = detail_obj if isinstance(detail_obj, dict) else {}
+                    validate_principal_repayment(
+                        event_type=PRINCIPAL_REPAYMENT,
+                        instrument_kind=str(inst_row.get("kind") or ""),
+                        isin=inst_row.get("isin"),
+                        amount=Decimal(str(ev.get("amount") or "0")),
+                        fees=Decimal(str(ev.get("fees") or "0")),
+                        face_value_before=face_values.get(FACE_VALUE_BEFORE_KEY),
+                        face_value_after=face_values.get(FACE_VALUE_AFTER_KEY),
                     )
             except (ValueError, InvalidOperation) as exc:
                 raise IngestionError(f"The ledger archive is damaged: {exc}") from exc

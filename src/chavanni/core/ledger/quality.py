@@ -65,6 +65,7 @@ NPS_SCHEME_CHANGE = "nps_scheme_change"
 PROVIDENT_INVESTED_UNKNOWN = "provident_invested_unknown"
 # More than one matching of transfers between family members fits, so a return would be a guess.
 GIFT_MATCH_AMBIGUOUS = "gift_match_ambiguous"
+PRINCIPAL_REPAYMENT_UNMATCHED = "principal_repayment_unmatched"
 # The app has no tax rule for the asset sold; each sale is left out, to be worked out by hand.
 CUSTOM_ASSET_TAX_UNSUPPORTED = "custom_asset_tax_unsupported"
 # A foreign-currency dividend or interest payment left out of Indian tax totals.
@@ -337,6 +338,7 @@ RETURN_LEFT_OUT_LABELS = {
     FD_BALANCE_ESTIMATED: "a fixed-deposit balance may be out of date",
     FD_SNAPSHOT_ONLY: "a fixed deposit has reported balances without transaction history",
     GIFT_MATCH_AMBIGUOUS: "a transfer between family members could not be matched clearly",
+    PRINCIPAL_REPAYMENT_UNMATCHED: "a bond's principal repayment and the units held don't match up",
 }
 # Reasons that also leave an instrument out of TWR: the units left without a value, or with no
 # purchase behind them. An unknown cost is not one: TWR values those units at market.
@@ -353,6 +355,7 @@ TWR_LEFT_OUT_REASONS = frozenset(
         FD_BALANCE_ESTIMATED,
         FD_SNAPSHOT_ONLY,
         GIFT_MATCH_AMBIGUOUS,
+        PRINCIPAL_REPAYMENT_UNMATCHED,
     }
 )
 
@@ -1039,6 +1042,16 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
         "/holdings",
         "Open holding",
     ),
+    PRINCIPAL_REPAYMENT_UNMATCHED: ReasonSpec(
+        PRINCIPAL_REPAYMENT_UNMATCHED,
+        "Principal repayment doesn't match the units held",
+        "Part of this bond's principal was repaid. Either this person held it then and the money "
+        "they got isn't recorded, or the money is recorded without the purchase of the units it "
+        "was paid on. Add whichever is missing in Holdings.",
+        INCOMPLETE,
+        "/holdings",
+        "Open holding",
+    ),
     BONUS_STRIPPING: ReasonSpec(
         BONUS_STRIPPING,
         "Bonus stripping",
@@ -1109,6 +1122,7 @@ REASON_ORDER: tuple[str, ...] = (
     EPF_SPLIT_UNKNOWN,
     PROVIDENT_INVESTED_UNKNOWN,
     GIFT_MATCH_AMBIGUOUS,
+    PRINCIPAL_REPAYMENT_UNMATCHED,
     BONUS_STRIPPING,
     NO_DISCLOSURE,
     DISCLOSURE_STALE,

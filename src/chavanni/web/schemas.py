@@ -548,6 +548,9 @@ class RecentEventDto(BaseModel):
     instrument_kind: str | None = Field(
         default=None, description="Instrument kind, so edit forms know when to show EPF amounts."
     )
+    instrument_isin: str | None = Field(
+        default=None, description="Instrument ISIN, so edit forms know a bond from a share."
+    )
     account_id: int | None = Field(
         default=None, description="The account the row is in, so a copy of it lands in the same one."
     )
@@ -572,6 +575,14 @@ class RecentEventDto(BaseModel):
     dividend_tax_country: str | None = Field(
         default=None,
         description="Country that withheld tax on a DIVIDEND (e.g. 'US'), when recorded.",
+    )
+    face_value_before: str | None = Field(
+        default=None,
+        description="Face value per unit before a PRINCIPAL_REPAYMENT, when recorded.",
+    )
+    face_value_after: str | None = Field(
+        default=None,
+        description="Face value per unit after a PRINCIPAL_REPAYMENT, when recorded.",
     )
     rsu_vest_key: str | None = Field(
         default=None,
@@ -2189,6 +2200,10 @@ class IncompleteGainRowDto(BaseModel):
         exclude_if=lambda value: value is None,
         description="Gain when both cost and sale amount are known (a custom asset sale left out for tax).",
     )
+    principal_repayment: bool = Field(
+        default=False,
+        description="Principal repaid on a bond whose units are still held, not a sale of them.",
+    )
     figures_note: str | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
@@ -3577,6 +3592,14 @@ class ManualEventRequest(BaseModel):
         default=None,
         description="Optional country that withheld tax on a DIVIDEND (e.g. 'US').",
     )
+    face_value_before: str | None = Field(
+        default=None,
+        description="Face value per unit before a PRINCIPAL_REPAYMENT, which needs both face values.",
+    )
+    face_value_after: str | None = Field(
+        default=None,
+        description="Face value per unit left after a PRINCIPAL_REPAYMENT.",
+    )
     rsu_vest_key: str | None = Field(
         default=None,
         description="Optional stable source key for an RSU_VEST (auto-generated for manual vests when omitted).",
@@ -4659,6 +4682,12 @@ class EventUpdateRequest(BaseModel):
     dividend_tax_country: str | None = Field(
         default=None,
         description="Country that withheld tax on a DIVIDEND (e.g. 'US'); empty string clears it.",
+    )
+    face_value_before: str | None = Field(
+        default=None, description="Face value per unit before a PRINCIPAL_REPAYMENT."
+    )
+    face_value_after: str | None = Field(
+        default=None, description="Face value per unit left after a PRINCIPAL_REPAYMENT."
     )
     vested_shares: str | None = Field(
         default=None,

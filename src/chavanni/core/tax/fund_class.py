@@ -821,6 +821,11 @@ def is_indian_share_or_etf_isin(isin: str | None) -> bool:
     return code.startswith(_COMPANY_PREFIXES) and code[7:9] in _SHARE_TAX_TYPES
 
 
+def is_indian_bond_isin(isin: str | None) -> bool:
+    """True when `isin` is a valid Indian ISIN of a bond, debenture or other non-share security."""
+    return is_indian_isin(isin) and not is_indian_share_or_etf_isin(isin)
+
+
 def listing_status(
     kind: str | None,
     isin: str | None,

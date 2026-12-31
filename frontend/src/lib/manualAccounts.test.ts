@@ -47,6 +47,27 @@ describe("accounts offered in the manual entry form", () => {
 
 
 describe("event types offered in the manual entry form", () => {
+  it("offers interest and principal repayments for a bond's ISIN, not for a share or a fund", () => {
+    const bondOnly = ["INTEREST", "PRINCIPAL_REPAYMENT"];
+    for (const isin of ["INE583D07174", " ine583d07174 "]) {
+      expect(eventTypesForKind("equity", isin)).toEqual(expect.arrayContaining(bondOnly));
+      expect(eventTypesForKind("custom", isin)).toEqual(expect.arrayContaining(bondOnly));
+      expect(editEventTypesForKind("equity", "BUY", false, isin)).toEqual(
+        expect.arrayContaining(bondOnly)
+      );
+    }
+    for (const isin of ["INE467B01029", "INF109K01Z14", "US0378331005", "INE583D0717", "", null]) {
+      expect(eventTypesForKind("equity", isin)).not.toContain("INTEREST");
+      expect(eventTypesForKind("equity", isin)).not.toContain("PRINCIPAL_REPAYMENT");
+      expect(eventTypesForKind("custom", isin)).not.toContain("PRINCIPAL_REPAYMENT");
+    }
+    expect(eventTypesForKind("mutual_fund", "INE583D07174")).not.toContain("PRINCIPAL_REPAYMENT");
+    expect(eventTypeForKind("equity", "PRINCIPAL_REPAYMENT", "INE583D07174")).toBe(
+      "PRINCIPAL_REPAYMENT"
+    );
+    expect(eventTypeForKind("equity", "PRINCIPAL_REPAYMENT", "INE467B01029")).toBe("BUY");
+  });
+
   it("offers only accepted types for each kind, including withdrawals, stated values and transfers", () => {
     expect(eventTypesForKind("epf")).toEqual([
       "CONTRIBUTION",
@@ -63,6 +84,7 @@ describe("event types offered in the manual entry form", () => {
       "SELL",
       "OPENING_LOT",
       "DIVIDEND",
+      "INTEREST",
       "VALUATION",
     ]);
     expect(editEventTypesForKind("equity", "BUY")).toEqual([
@@ -137,6 +159,7 @@ describe("event types offered in the manual entry form", () => {
       "SELL",
       "OPENING_LOT",
       "DIVIDEND",
+      "INTEREST",
       "VALUATION",
       "TRANSFER_IN",
       "TRANSFER_OUT",

@@ -51,6 +51,7 @@ from chavanni.core.ledger.mutations import (
     validate_epf_opening_balance,
     validate_event_values,
 )
+from chavanni.core.ledger.principal_repayment import PRINCIPAL_REPAYMENT
 from chavanni.core.log_redaction import redact_text_keep_example
 
 STATEMENT_V1_FORMAT = "statement-v1"
@@ -82,6 +83,7 @@ ALLOWED_EVENT_TYPES: frozenset[str] = frozenset(
         "TRANSFER_IN",
         "TRANSFER_OUT",
         "RSU_VEST",
+        PRINCIPAL_REPAYMENT,
     }
 )
 
@@ -135,6 +137,8 @@ EVENT_FIELD_SPECS: tuple[FieldSpec, ...] = (
     FieldSpec("foreign_tax_withheld", "decimal_string", "Foreign tax withheld on a DIVIDEND in the row's currency (<= amount). DIVIDEND only."),
     FieldSpec("dividend_tax_date", "date", "Date foreign tax was withheld or paid on a DIVIDEND (YYYY-MM-DD). DIVIDEND only."),
     FieldSpec("dividend_tax_country", "string", "Country that withheld tax on a DIVIDEND (e.g. 'US'). DIVIDEND only.", max_length=64),
+    FieldSpec("face_value_before", "decimal_string", "Face value per unit before part of the principal was repaid. PRINCIPAL_REPAYMENT of an Indian bond or debenture only."),
+    FieldSpec("face_value_after", "decimal_string", "Face value per unit left after part of the principal was repaid. PRINCIPAL_REPAYMENT only; record a full repayment as a SELL."),
     FieldSpec("rsu_vest_key", "string", "Stable source key identifying an RSU_VEST lot (e.g. grant:vest_date). RSU_VEST only.", max_length=120),
     FieldSpec("linked_vest_key", "string", "Stable rsu_vest_key targeted by a sell-to-cover SELL. SELL only.", max_length=120),
     FieldSpec("vested_shares", "decimal_string", "Gross shares vested before tax withholding (quantity = vested_shares - withheld_shares). RSU_VEST only."),
@@ -924,7 +928,10 @@ def build_parsed_statement(
                     raise ValueError("Include only one snapshot for this FD on each as-of date.")
                 fd_summary_dates.add(key)
                 detail["fd_summary_terms"] = summary_terms(row, as_of=t_date)
-            from chavanni.core.ledger.mutations import validate_foreign_dividend_fields
+            from chavanni.core.ledger.mutations import (
+                validate_foreign_dividend_fields,
+                validate_principal_repayment,
+            )
             from chavanni.core.rsu import (
                 RSU_ALL_DETAIL_KEYS,
                 rsu_linked_vest_key,
@@ -939,6 +946,17 @@ def build_parsed_statement(
                     foreign_tax_withheld=row.get("foreign_tax_withheld"),
                     dividend_tax_date=row.get("dividend_tax_date"),
                     dividend_tax_country=row.get("dividend_tax_country"),
+                )
+            )
+            detail.update(
+                validate_principal_repayment(
+                    event_type=ev_type,
+                    instrument_kind=inst_kind,
+                    isin=row.get("isin"),
+                    amount=amount,
+                    fees=fees,
+                    face_value_before=row.get("face_value_before"),
+                    face_value_after=row.get("face_value_after"),
                 )
             )
             rsu_inputs = {k: row.get(k) for k in RSU_ALL_DETAIL_KEYS if row.get(k) not in (None, "")}

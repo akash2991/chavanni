@@ -19,7 +19,7 @@ export function duplicateDisabledReason(
   accounts: AccountDto[]
 ): string | undefined {
   if (kind === "nps") return "Add NPS contributions under NPS in Holdings";
-  if (!KINDS.includes(kind) || !TYPES.includes(ev.event_type) || !eventTypesForKind(kind).includes(ev.event_type)) {
+  if (!KINDS.includes(kind) || !TYPES.includes(ev.event_type) || !eventTypesForKind(kind, isin).includes(ev.event_type)) {
     return "This kind of transaction can't be duplicated";
   }
   const account = { pan: ev.owner_pan ?? "", kind, isin: isin ?? "", account_id: String(ev.account_id ?? "") };

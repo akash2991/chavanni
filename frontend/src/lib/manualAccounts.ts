@@ -46,7 +46,7 @@ const EVENT_TYPES_BY_KIND: Record<string, string[]> = {
   equity: ["BUY", "SELL", "OPENING_LOT", "DIVIDEND", "TRANSFER_IN", "TRANSFER_OUT", "RSU_VEST"],
   etf: ["BUY", "SELL", "OPENING_LOT", "DIVIDEND", "TRANSFER_IN", "TRANSFER_OUT"],
   mutual_fund: ["BUY", "SELL", "OPENING_LOT", "DIVIDEND", "TRANSFER_IN", "TRANSFER_OUT"],
-  custom: ["BUY", "SELL", "OPENING_LOT", "DIVIDEND", "VALUATION"],
+  custom: ["BUY", "SELL", "OPENING_LOT", "DIVIDEND", "INTEREST", "VALUATION"],
   sgb: ["SGB_ISSUE", "BUY", "SELL", "OPENING_LOT", "INTEREST", "TRANSFER_IN", "TRANSFER_OUT"],
   epf: ["CONTRIBUTION", "INTEREST", "VALUATION", "OPENING_LOT", "WITHDRAWAL"],
   ppf: ["CONTRIBUTION", "INTEREST", "VALUATION", "OPENING_LOT", "WITHDRAWAL"],
@@ -54,15 +54,33 @@ const EVENT_TYPES_BY_KIND: Record<string, string[]> = {
   nps: ["BUY"],
 };
 
+/** An Indian ISIN that isn't a share's, a trust's or a fund's; the server checks the same. */
+function isBondIsin(isin?: string | null): boolean {
+  const code = (isin ?? "").trim().toUpperCase();
+  return (
+    /^IN[0-9A-Z]{9}[0-9]$/.test(code) &&
+    !code.startsWith("INF") &&
+    !/^IN[E89].{4}(01|20|23|25)/.test(code)
+  );
+}
+
+/** What a bond held as a stock or a custom asset can have besides its kind's own entries. */
+function bondEventTypes(kind: string, isin?: string | null): string[] {
+  return (kind === "equity" || kind === "custom") && isBondIsin(isin)
+    ? ["INTEREST", "PRINCIPAL_REPAYMENT"]
+    : [];
+}
+
 /** The event types the entry form offers for one asset kind (all accepted by the server). */
-export function eventTypesForKind(kind: string): string[] {
-  return EVENT_TYPES_BY_KIND[kind] ?? EVENT_TYPES_BY_KIND.equity;
+export function eventTypesForKind(kind: string, isin?: string | null): string[] {
+  const types = EVENT_TYPES_BY_KIND[kind] ?? EVENT_TYPES_BY_KIND.equity;
+  return [...new Set([...types, ...bondEventTypes(kind, isin)])];
 }
 
 /** The event type for a kind: keep the current one when it fits, otherwise use that kind's default. */
-export function eventTypeForKind(kind: string, current: string): string {
+export function eventTypeForKind(kind: string, current: string, isin?: string | null): string {
   if (kind === "sgb") return "SGB_ISSUE";
-  const allowed = eventTypesForKind(kind);
+  const allowed = eventTypesForKind(kind, isin);
   if (allowed.includes(current)) return current;
   if (isBalanceAsset(kind)) return "CONTRIBUTION";
   return "BUY";
@@ -116,13 +134,14 @@ const EDIT_EVENT_TYPES = [
 export function editEventTypesForKind(
   kind: string | null | undefined,
   current: string,
-  statementBalance = false
+  statementBalance = false,
+  isin?: string | null
 ): string[] {
   if (statementBalance) return ["OPENING_LOT"];
   const k = (kind ?? "").toLowerCase();
   let types: string[];
   if (k in EVENT_TYPES_BY_KIND) {
-    types = [...EVENT_TYPES_BY_KIND[k]];
+    types = eventTypesForKind(k, isin);
     for (const extra of EXTRA_EDIT_EVENT_TYPES_BY_KIND[k] ?? []) {
       if (!types.includes(extra)) types.push(extra);
     }

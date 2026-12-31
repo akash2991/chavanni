@@ -95,6 +95,7 @@ from chavanni.core.ledger.mutations import (
     QUANTITY_REQUIRED_EVENT_TYPES,
     ShortfallRequiredError,
     check_new_shortfalls,
+    check_principal_repayment,
     custom_valuation_price,
     derive_trade_amount,
     edit_event,
@@ -110,6 +111,7 @@ from chavanni.core.ledger.mutations import (
     validate_epf_opening_balance,
     validate_event_values,
 )
+from chavanni.core.ledger.principal_repayment import PRINCIPAL_REPAYMENT
 from chavanni.core.ledger.quality import (
     UNITS_MISMATCH,
     event_quality,
@@ -252,6 +254,7 @@ _ALLOWED_MANUAL_EVENTS = frozenset(
         "SWITCH_IN_MERGER",
         "SEGREGATION",
         "VALUATION",
+        PRINCIPAL_REPAYMENT,
     }
 )
 
@@ -1314,6 +1317,8 @@ def patch_event(
             "foreign_tax_withheld",
             "dividend_tax_date",
             "dividend_tax_country",
+            "face_value_before",
+            "face_value_after",
             "vested_shares",
             "withheld_shares",
             "salary_tax_withheld",
@@ -1402,6 +1407,8 @@ def patch_event(
             foreign_tax_withheld=body.foreign_tax_withheld,
             dividend_tax_date=body.dividend_tax_date,
             dividend_tax_country=body.dividend_tax_country,
+            face_value_before=body.face_value_before,
+            face_value_after=body.face_value_after,
             vested_shares=body.vested_shares,
             withheld_shares=body.withheld_shares,
             salary_tax_withheld=body.salary_tax_withheld,
@@ -1827,6 +1834,8 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
             "foreign_tax_withheld",
             "dividend_tax_date",
             "dividend_tax_country",
+            "face_value_before",
+            "face_value_after",
             "rsu_vest_key",
             "linked_vest_key",
             "vested_shares",
@@ -2342,7 +2351,10 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
             ):
                 # Entering 0 in the amount field says nothing was paid: a known zero cost.
                 epf_detail["cost_known"] = True
-        from chavanni.core.ledger.mutations import validate_foreign_dividend_fields
+        from chavanni.core.ledger.mutations import (
+            validate_foreign_dividend_fields,
+            validate_principal_repayment,
+        )
 
         epf_detail.update(
             validate_foreign_dividend_fields(
@@ -2351,6 +2363,17 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
                 foreign_tax_withheld=body.foreign_tax_withheld,
                 dividend_tax_date=body.dividend_tax_date,
                 dividend_tax_country=body.dividend_tax_country,
+            )
+        )
+        epf_detail.update(
+            validate_principal_repayment(
+                event_type=ev_type,
+                instrument_kind=kind,
+                isin=isin_value,
+                amount=amt_d,
+                fees=fees_d,
+                face_value_before=body.face_value_before,
+                face_value_after=body.face_value_after,
             )
         )
         rsu_payload = {
@@ -2694,6 +2717,8 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
                     detail=cover_detail,
                 )
                 event_ids.append(cover_id)
+            if ev_type == PRINCIPAL_REPAYMENT:
+                check_principal_repayment(conn, event_ids[0])
             if before_unmatched is not None:
                 check_new_shortfalls(conn, [inst_id], before_unmatched)
     except ShortfallRequiredError as exc:

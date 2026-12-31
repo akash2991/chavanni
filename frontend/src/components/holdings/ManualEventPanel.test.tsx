@@ -116,7 +116,7 @@ describe("ManualEventPanel", () => {
       "WITHDRAWAL",
     ]);
     fireEvent.change(kind, { target: { value: "custom" } });
-    expect(options()).toEqual(["BUY", "SELL", "OPENING_LOT", "DIVIDEND", "VALUATION"]);
+    expect(options()).toEqual(["BUY", "SELL", "OPENING_LOT", "DIVIDEND", "INTEREST", "VALUATION"]);
     expect(eventType.value).toBe("BUY");
   });
 
@@ -444,6 +444,48 @@ describe("ManualEventPanel form layout and conditional fields", () => {
     });
     expect(payload.isin).toBeUndefined();
     expect(payload.ticker).toBeUndefined();
+  });
+
+  it("saves a bond's principal repayment with the face values on either side of it", async () => {
+    const onAdd = renderPanel(vi.fn(async () => ({ account_label: "Manual · NCD-1" })));
+    const eventType = screen.getByLabelText("Event type") as HTMLSelectElement;
+    const options = () => Array.from(eventType.options).map((o) => o.value);
+    expect(options()).not.toContain("PRINCIPAL_REPAYMENT");
+    fireEvent.change(screen.getByLabelText("Instrument name"), {
+      target: { value: "Made Up Capital NCD" },
+    });
+    fireEvent.change(screen.getByLabelText("ISIN (optional)"), {
+      target: { value: "INE583D07174" },
+    });
+    expect(options()).toEqual(expect.arrayContaining(["INTEREST", "PRINCIPAL_REPAYMENT"]));
+    fireEvent.change(eventType, { target: { value: "PRINCIPAL_REPAYMENT" } });
+    expect(screen.queryByLabelText("Quantity")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Principal received (₹)"), {
+      target: { value: "5000" },
+    });
+    fireEvent.change(screen.getByLabelText("Face value before (₹)"), {
+      target: { value: "1000" },
+    });
+    fireEvent.change(screen.getByLabelText("Face value after (₹)"), { target: { value: "500" } });
+
+    // A share's ISIN doesn't turn the entry into something else behind the user's back.
+    fireEvent.change(screen.getByLabelText("ISIN (optional)"), {
+      target: { value: "INE467B01029" },
+    });
+    expect(eventType.value).toBe("PRINCIPAL_REPAYMENT");
+    fireEvent.change(screen.getByLabelText("ISIN (optional)"), {
+      target: { value: "INE583D07174" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save transaction" }));
+    await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(1));
+    expect((onAdd.mock.calls[0] as unknown as [Record<string, unknown>])[0]).toMatchObject({
+      isin: "INE583D07174",
+      event_type: "PRINCIPAL_REPAYMENT",
+      amount: "5000",
+      face_value_before: "1000",
+      face_value_after: "500",
+    });
   });
 
   it("sends price equal to amount for an EPF opening balance", async () => {
