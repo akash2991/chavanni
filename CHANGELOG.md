@@ -21,6 +21,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **Overview Cashflows by financial year:** the **Cashflows** card on **Overview** now lets you switch between **12M** and **By FY** (Indian Apr–Mar financial years, defaulting to the last 5 FYs with a **5Y** / **All** toggle when there are more) and between **In / Out** and **Net**, marking unclear periods with their backend reason notes and surfacing scope-level notes for unplaced items, by [Jatin Rungta](https://github.com/urdarinda) (#573).
 
 ### Changed
+- **Market caps for smaller companies:** Look-through and the Summary's market-cap mix now use AMFI's half-yearly list for shares that NSE's index lists leave out, so less of your equity shows as **Unclassified**. Takes effect at the next sync. Suggested by [bhatprshntpm](https://github.com/bhatprshntpm) (#592).
 - **Inbox → To review** shows every request in the same order, without boxes inside boxes. Its buttons stay in one place, holdings and transactions in it are links, and on a phone it opens over the list. By [Vijay Singh](https://github.com/vijayksingh) (#498).
 - **Summary, Quality and Look-through:** headline KPIs, movers, legends and coverage cards now use compact Indian formatting (`L` / `Cr`, whole rupees below ₹1 L) with exact rupee hover tooltips, and Look-through margin notes use the same compact format, while Net worth, 1D change, tables, detail panels and Tax remain exact, by [Ishpreet S](https://github.com/raro123) (#521).
 
