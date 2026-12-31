@@ -229,6 +229,7 @@ class OverviewData:
     monthly_cashflows: list[MonthlyCashflowData]
     annual_cashflows: list[AnnualCashflowData]
     cashflow_notes: list[str]
+    switched_between_funds: str
     cost_unknown_count: int
     cost_unknown_value: str | None
     fd_snapshot_value: str | None
@@ -1211,6 +1212,7 @@ def compute_overview(
         monthly_cashflows=flows.months,
         annual_cashflows=flows.years,
         cashflow_notes=flows.notes,
+        switched_between_funds=flows.switched_ever,
         us_cashflow_basis=flows.us_basis,
         us_cashflow_errors=flows.us_errors,
         cost_unknown_count=totals.cost_unknown_count,

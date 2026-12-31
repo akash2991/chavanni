@@ -39,10 +39,10 @@ const MONTHS = [{ month_key: "x", label: "Nov 26", inflow: "10.00", outflow: "4.
 
 const show = (years = YEARS, privacy = false, failed: string | null = null) => {
   const report = {
-    data: failed ? null : { range: YEAR, months: MONTHS, net: "6.00", us_cashflow_basis: null, us_cashflow_errors: [], notes: [] },
+    data: failed ? null : { range: YEAR, months: MONTHS, net: "6.00", switched_between_funds: "3.00", us_cashflow_basis: null, us_cashflow_errors: [], notes: [] },
     failed, retry: vi.fn(), loading: false, period: "1Y", setPeriod: vi.fn(),
   };
-  const overview = { range: YEAR, annual_cashflows: years, cashflow_notes: ["1 row has no date."] } as unknown as Overview;
+  const overview = { range: YEAR, annual_cashflows: years, cashflow_notes: ["1 row has no date."], switched_between_funds: "90000.00" } as unknown as Overview;
   return render(<CashflowChart report={report} overview={overview} privacy={privacy} themeKey="t" />);
 };
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
@@ -61,6 +61,13 @@ describe("money put in and taken out", () => {
     expect(drawn.title).toBe("Invested and taken out, by month");
     expect(drawn.tableRows).toEqual([["Nov 26", "10", "4", "6"]]);
     expect(screen.getByRole("group", { name: /^Date range/ })).toBeTruthy();
+  });
+
+  it("names what only moved between funds, in the period and over every year", () => {
+    const { container } = show();
+    expect(container.textContent).toContain("₹3 of the money in was moved from another fund");
+    press("By year");
+    expect(container.textContent).toContain("Over all years, ₹90,000 of the money in was moved");
   });
 
   it("shows the server's last five financial years, then all, and marks the running one", () => {

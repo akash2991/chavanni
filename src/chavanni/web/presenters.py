@@ -1085,6 +1085,7 @@ def overview_response(data, ledger: Ledger, *, replay=None) -> OverviewResponse:
             for y in data.annual_cashflows
         ],
         cashflow_notes=list(data.cashflow_notes),
+        switched_between_funds=data.switched_between_funds,
         cost_unknown_count=data.cost_unknown_count,
         cost_unknown_value=data.cost_unknown_value,
         fd_snapshot_value=data.fd_snapshot_value,

@@ -1143,6 +1143,10 @@ class OverviewResponse(BaseModel):
             "(unknown purchase dates, summary fixed deposits, or unplaced provident fund balances)."
         ),
     )
+    switched_between_funds: str = Field(
+        default="0.00",
+        description="Moved from one fund to another, over all of `annual_cashflows`. It is in their inflow, and in the outflow of the fund it left.",
+    )
     cost_unknown_count: int = Field(
         default=0,
         description=(

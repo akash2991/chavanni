@@ -6801,6 +6801,11 @@ export interface components {
              */
             net: string | null;
             /**
+             * Switched Between Funds
+             * @description Moved from one fund to another in the period: in the inflow, and in the outflow of the fund it left.
+             */
+            switched_between_funds: string;
+            /**
              * Us Cashflow Basis
              * @description As in `/api/overview`.
              */
@@ -13871,6 +13876,12 @@ export interface components {
              * @description Scope-level notes for cashflow items whose financial year cannot be placed (unknown purchase dates, summary fixed deposits, or unplaced provident fund balances).
              */
             cashflow_notes?: string[];
+            /**
+             * Switched Between Funds
+             * @description Moved from one fund to another, over all of `annual_cashflows`. It is in their inflow, and in the outflow of the fund it left.
+             * @default 0.00
+             */
+            switched_between_funds: string;
             /**
              * Cost Unknown Count
              * @description Priced holdings with an unknown cost (holdings with no price count in unpriced_count instead, whatever their cost). Invested, gain and XIRR leave them out; net worth includes their market value.

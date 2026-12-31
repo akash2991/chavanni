@@ -117,7 +117,7 @@ describe("US holdings on the new Summary", () => {
     const { container } = render(
       <CashflowChart
         report={{
-          data: { range: YEAR, months: [], net: null, us_cashflow_basis: basis, us_cashflow_errors: errors, notes: [] },
+          data: { range: YEAR, months: [], net: null, switched_between_funds: "0.00", us_cashflow_basis: basis, us_cashflow_errors: errors, notes: [] },
           failed: null, retry: vi.fn(), loading: false, period: "1Y", setPeriod: vi.fn(),
         }}
         overview={data}
