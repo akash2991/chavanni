@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { NpsContributionForm } from "./NpsContributionForm";
 import NpsPanel from "./NpsPanel";
 
 const mockApiJson = vi.fn();
@@ -35,5 +36,44 @@ describe("NpsPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByText(/0 schemes/);
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("NpsContributionForm", () => {
+  function renderForm() {
+    const onError = vi.fn();
+    const onSaved = vi.fn(async () => {});
+    render(
+      <NpsContributionForm
+        accounts={[{
+          id: 1, owner_pan: "ABCDE1234F", institution: "NPS", tier: "I",
+          pran_masked: "******0041", locked: true, label: "NPS Tier I",
+        }]}
+        onSaved={onSaved}
+        onError={onError}
+      />
+    );
+    fireEvent.change(screen.getByLabelText("Scheme code"), { target: { value: "SM001003" } });
+    fireEvent.change(screen.getByLabelText("Pension fund manager"), { target: { value: "Example" } });
+    fireEvent.change(screen.getByLabelText("Units"), { target: { value: "1.005" } });
+    fireEvent.change(screen.getByLabelText("NAV per unit"), { target: { value: "1" } });
+    return { onError, onSaved, save: screen.getByRole("button", { name: "Record NPS contribution" }) };
+  }
+
+  it.each(["Units", "NAV per unit"])("rejects non-numeric %s before sending", (field) => {
+    const { onError, save } = renderForm();
+    fireEvent.change(screen.getByLabelText(field), { target: { value: "abc" } });
+    fireEvent.click(save);
+    expect(onError).toHaveBeenCalled();
+    expect(mockApiJson).not.toHaveBeenCalled();
+  });
+
+  it.each(["", "1.00"])("only sends a total when entered (%s)", async (amount) => {
+    const { onSaved, save } = renderForm();
+    fireEvent.change(screen.getByLabelText(/Total amount/), { target: { value: amount } });
+    fireEvent.click(save);
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    const body = JSON.parse(mockApiJson.mock.calls[0][1].body);
+    expect(body.amount).toBe(amount || undefined);
   });
 });
