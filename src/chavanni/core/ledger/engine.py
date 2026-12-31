@@ -9557,7 +9557,7 @@ def _custom_candidates(
 def _property_is_shared(ledger: Ledger, instrument_id: int) -> bool:
     """Whether a property's units are its owners' shares of one whole, such as 0.6 and 0.4."""
     inst = ledger.instruments.get(instrument_id)
-    if inst is None or inst.asset_type != PROPERTY or inst.isin:
+    if inst is None or inst.kind == FIXED_DEPOSIT_KIND or inst.asset_type != PROPERTY or inst.isin:
         return False
     key = ("property_is_shared", instrument_id)
     cached = ledger.memo.get(key)
@@ -9579,7 +9579,8 @@ def property_not_valued(
 ) -> bool:
     """Whether a property has only the price paid for it, which says nothing about a gain or loss."""
     inst = ledger.instruments.get(instrument_id)
-    if inst is None or inst.asset_type != PROPERTY:
+    # A deposit marked as one is worth its balance, which is known.
+    if inst is None or inst.kind == FIXED_DEPOSIT_KIND or inst.asset_type != PROPERTY:
         return False
     day = on or ledger.as_of
     stated: list[bool] = []

@@ -181,3 +181,42 @@ def test_dollar_cash_is_not_a_fixed_deposit(client: TestClient) -> None:
     # A US filter with idle cash in it would show the shares' return too low.
     assert _under(client, "us_stocks") == set()
     assert _under(client, "all") == {"Sample USD cash", "Sample Bank FD"}
+
+
+def test_a_deposit_can_be_marked_as_a_property_and_keeps_its_figures(client: TestClient) -> None:
+    entry = {"price": "1", "institution": "Sample Builders"}
+    _add(client, "fixed_deposit", "Sample Assured Return", event_type="CONTRIBUTION", **entry)
+    (held,) = client.get("/api/holdings").json()
+    summary = client.get("/api/overview").json()
+    assert _under(client, "fixed") == {"Sample Assured Return"}
+
+    assert _type(client, held["instrument_id"], asset_type="property").json()["asset_type"] == "property"
+    assert (_under(client, "property"), _under(client, "fixed")) == ({"Sample Assured Return"}, set())
+    (after,) = client.get("/api/holdings").json()
+    for field in ("market_value", "cost_basis", "unrealized_gain", "xirr_pct", "units"):
+        assert after[field] == held[field]
+    now = client.get("/api/overview").json()
+    assert now["net_worth"] == summary["net_worth"]
+    assert [r["label"] for r in now["investment_rows"]] == ["Property"]
+    assert [r["label"] for r in now["asset_rows"]] == ["Property"]
+
+    # Nothing else fits a deposit, and it can go back.
+    assert _type(client, held["instrument_id"], asset_type="pms").status_code == 400
+    assert _type(client, held["instrument_id"], asset_type=None).status_code == 200
+    assert _under(client, "fixed") == {"Sample Assured Return"}
+
+
+def test_a_closed_deposit_marked_as_a_property_is_closed_under_property(client: TestClient) -> None:
+    for kind, day, amount in (
+        ("CONTRIBUTION", "2025-04-01", "100000"), ("INTEREST", "2025-10-01", "6000"), ("WITHDRAWAL", "2025-10-01", "106000"),
+    ):
+        r = _add(
+            client, "fixed_deposit", "Sample Assured Return", event_type=kind, trade_date=day, price="1",
+            amount=amount, institution="Sample Builders",
+        )
+        assert r.status_code == 200, r.text
+    (row,) = client.get("/api/closed-investments").json()["rows"]
+    _type(client, row["instrument_id"], asset_type="property")
+    (moved,) = client.get("/api/closed-investments?bucket=property").json()["rows"]
+    assert (moved["group"], moved["profit"]) == ("property", row["profit"]) == ("property", "6000.00")
+    assert client.get("/api/closed-investments?bucket=fixed").json()["rows"] == []

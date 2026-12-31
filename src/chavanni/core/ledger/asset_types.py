@@ -1,11 +1,13 @@
 """What a custom asset is, when its owner says so: a property, an ESOP, a PMS or cash in
-hand. Kept in its metadata."""
+hand. Kept in its metadata. A deposit can be a property too: money lent to a builder at a fixed return."""
 
 from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
+
+from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND
 
 ASSET_TYPE_KEY = "asset_type"
 # Who runs a PMS account, as its owner names them.
@@ -18,10 +20,16 @@ CASH = "cash"
 ASSET_TYPE_LABELS = {PROPERTY: "Property", ESOP: "ESOPs", PMS: "PMS", CASH: "Cash in hand"}
 
 
+def _choices(kind: str) -> Collection[str]:
+    if kind == "custom":
+        return ASSET_TYPE_LABELS
+    return (PROPERTY,) if kind == FIXED_DEPOSIT_KIND else ()
+
+
 def asset_type_of(kind: str, metadata: object) -> str | None:
     """None too for saved metadata that isn't an object."""
     saved = metadata.get(ASSET_TYPE_KEY) if isinstance(metadata, Mapping) else None
-    return saved if kind == "custom" and isinstance(saved, str) and saved in ASSET_TYPE_LABELS else None
+    return saved if isinstance(saved, str) and saved in _choices(kind) else None
 
 
 def manager_of(kind: str, metadata: Mapping[str, object]) -> str | None:
@@ -39,8 +47,12 @@ def clean_asset_type(raw: str | None, kind: str) -> str | None:
         return None
     if text not in ASSET_TYPE_LABELS:
         raise ValueError(f"Unknown asset type '{raw}'. Use one of: {', '.join(ASSET_TYPE_LABELS)}.")
-    if kind != "custom":
-        raise ValueError("An asset type is only for custom assets.")
+    if text not in _choices(kind):
+        raise ValueError(
+            "A fixed deposit can only be marked as a property."
+            if kind == FIXED_DEPOSIT_KIND
+            else "An asset type is only for custom assets."
+        )
     return text
 
 
@@ -75,9 +87,9 @@ def save_asset_type(conn: sqlite3.Connection, instrument_id: int, asset_type: st
 def change_asset_type(
     conn: sqlite3.Connection, instrument_id: int, asset_type: str | None, manager: str | None = None
 ) -> None:
-    """Say what a saved custom asset is, whatever it was before. None makes it a plain custom asset."""
+    """Say what a saved custom asset or deposit is, whatever it was before. None makes it a plain one."""
     kind, metadata = _saved(conn, instrument_id)
-    if kind != "custom":
+    if not _choices(kind):
         raise ValueError("An asset type is only for custom assets.")
     chosen = clean_asset_type(asset_type, kind)
     name = " ".join((manager or "").split())
