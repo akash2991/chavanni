@@ -102,7 +102,7 @@ A split that also changes the ISIN is two entries, `SPLIT` and `ISIN_CHANGE`. `e
 
 #### Transaction-change fields
 
-`propose_transaction_changes` and `POST /api/ext/propose/transaction-changes` take the same body: `changes`, and optional `evidence`, `retry_key` and `title`. Each entry in `changes` has `op` (`transaction_edit` or `transaction_delete`), `event_id` from `list_events`, `expected`, an optional `reason` and, for an edit, `changes`.
+`propose_transaction_changes` and `POST /api/ext/propose/transaction-changes` take the same body: `changes`, and optional `evidence`, `retry_key` and `title`. Each entry in `changes` has `op` (`transaction_edit` or `transaction_delete`), `event_id` (the row's `id` from `list_events` or `GET /api/ext/events`), `expected`, an optional `reason` and, for an edit, `changes`.
 
 - **`expected`** is the row as it is stored now. It needs `event_type`, `trade_date`, and `quantity`, `price`, `amount` and `fees` copied from `exact_quantity`, `exact_price`, `exact_amount` and `exact_fees`. It may also have `cost_known`, `acquired_on`, `employee_amount`, `employer_amount`, `voluntary_amount` and `taxable_corpus`.
 - **`changes`** takes any of these 20 fields. Changing a trade's quantity, price or amount can recalculate its price or amount.
@@ -119,7 +119,7 @@ A split that also changes the ISIN is two entries, `SPLIT` and `ISIN_CHANGE`. `e
 
 ### stdio vs HTTP
 
-- **stdio (`chavanni mcp`):** runs as your user and defaults to `read, submit, propose` (pass `--read-only` to restrict to `read`). It has no token or PAN restriction and sees the whole household.
+- **stdio (`chavanni mcp`):** runs as your user and defaults to `read, submit, propose` (pass `--read-only` to restrict to `read`, which also leaves the three write tools out of the tool list). It has no token or PAN restriction and sees the whole household.
 - **HTTP (`/mcp` on `chavanni web`, or `chavanni mcp --http`):** requires `Authorization: Bearer chv_...`. Tokens can expire, be paused/resumed, be scoped to selected PANs, and be restricted by permission preset. Expired and revoked tokens return `401`; paused tokens return `403`.
 - `chavanni mcp --http` binds `127.0.0.1` by default and speaks plain HTTP. Binding it elsewhere sends Bearer tokens and portfolio data unencrypted and prints a warning; put a TLS proxy in front or serve `/mcp` through `chavanni web` behind Caddy.
 
