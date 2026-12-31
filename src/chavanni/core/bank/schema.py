@@ -261,6 +261,23 @@ _STEPS = (
         PRIMARY KEY (day, owner_id, area, level)
     ) STRICT;
     """,
+    # Money lent to friends: who a payment was really for, and what came back in cash (`friend_store.py`).
+    # `paid_on` is NULL when the day isn't known.
+    """
+    CREATE TABLE bank_friend_rows (
+        txn_id INTEGER PRIMARY KEY REFERENCES bank_transactions(id),
+        friend TEXT NOT NULL,
+        chosen_at TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE bank_friend_cash (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        friend TEXT NOT NULL,
+        amount TEXT NOT NULL,
+        paid_on TEXT,
+        note TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    ) STRICT;
+    """,
 )
 BANK_SCHEMA_VERSION = len(_STEPS)
 # Reading works from here on without an upgrade: later steps only add tables and columns that may be missing.

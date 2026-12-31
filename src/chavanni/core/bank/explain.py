@@ -114,7 +114,7 @@ class Explainer:
             return self._family(t)
         if t.category == cat.REVERSED:
             return self._reversed(t)
-        if t.category in (cat.LENT, cat.LOAN_RETURNED):
+        if t.category in cat.FRIEND_LOANS:
             return self._loan(t)
         if t.category == cat.LOAN_REPAYMENT:
             return Answer(True, self.labels[t.category], f"{t.reason}. How much of it is interest isn't known from the bank.")
@@ -220,12 +220,14 @@ class Explainer:
                     else f"{format_inr(open_now, 2)} is still to come back." if open_now > 0
                     else f"You owe {format_inr(-open_now, 2)}."
                 )
+                said = f" You said it is part of the loan to {f.name}." if t.id in self.snapshot.book.friend_rows else ""
+                cash = f", {format_inr(f.returned_cash, 2)} of it in cash as you said" if f.cash else ""
                 return Answer(
                     True, title,
-                    f"{t.reason}. In all, {format_inr(f.lent, 2)} was lent and "
-                    f"{format_inr(f.returned, 2)} came back. {state}",
+                    f"{t.reason}.{said} In all, {format_inr(f.lent, 2)} was lent and "
+                    f"{format_inr(f.returned, 2)} came back{cash}. {state}",
                 )
-        return Answer(True, title, t.reason + ".")
+        return Answer(True, title, f"{t.reason}. The bank doesn't name anyone. Say who it was for in Loans.")
 
     def _unmatched(self, t: Txn, item: rec.Item) -> Answer:
         todo = [Todo(LINK, "Link it to an investment, or see what is open, in Reconcile.")]

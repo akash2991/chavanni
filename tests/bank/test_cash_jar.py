@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -10,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from chavanni.cli.main import main
+from chavanni.core.bank.friend_store import FriendCash, set_friend_cash
 from chavanni.core.bank.schema import bank_tables_readable
 from chavanni.core.bank.store import set_choice
 from chavanni.core.cash_jar.jar import Jar, load_jar
@@ -185,6 +188,30 @@ def test_a_record_split_in_parts_adds_up_to_the_record_after_it_changes(world: W
     assert found.lines[1].problems == ["The record was changed after it was linked. This is what it says now."]
     house("150000")
     assert [x.amount for x in jar(world).lines] == [None, None, D("9000")]
+
+
+def test_cash_a_friend_gave_back_is_read_from_the_loan(world: World) -> None:
+    def said(*cash: FriendCash) -> None:
+        set_friend_cash(world.conn, "Kiran Rao", cash)
+
+    loan = FriendCash(D("50000.00"), None, "", "Kiran Rao")
+    said(loan, FriendCash(D("7000.00"), date(2025, 6, 1), "", "Kiran Rao"))
+    entry = {
+        "id": "kiran", "record": {"friend_cash": {"friend": "KIRAN RAO", "amount": "50000", "date": None}},
+        "person": "Ravi", "only_said": True,
+    }
+    assert load(world, [entry], []) == 0
+    line = jar(world).lines[0]
+    assert (line.what, line.amount, line.day, line.owner_label, line.problems) == (
+        "Kiran Rao, loan returned", D("50000"), None, "Ravi", []
+    )
+    # The day is found out later, in Loans.
+    said(replace(loan, paid_on=date(2025, 7, 1)))
+    line = jar(world).lines[0]
+    assert (line.amount, line.day) == (D("50000"), date(2025, 7, 1))
+    said(replace(loan, amount=D("40000.00")))
+    line = jar(world).lines[0]
+    assert (line.amount, line.problems) == (None, ["The cash this friend gave back was changed or deleted in Loans."])
 
 
 @pytest.mark.parametrize(

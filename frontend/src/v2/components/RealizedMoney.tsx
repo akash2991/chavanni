@@ -5,11 +5,11 @@ import { ShortMoney } from "./money/ShortMoney";
 
 type Period = components["schemas"]["RealizedPeriodDto"];
 
-/** One realized figure, in dollars first when every sale behind it was in dollars. */
+/** One realized figure, in dollars first when everything behind it was in dollars. */
 export const RealizedMoney: React.FC<{
   period: Period;
   currency: string | null;
-  figure?: "gain" | "sale_value" | "cost";
+  figure?: "gain" | "sale_value" | "income" | "cost";
   privacy: boolean;
   /** For a headline. The tables keep the exact amount. */
   short?: boolean;

@@ -174,7 +174,7 @@ describe("SummaryV2", () => {
     };
     answers["/api/realized-profit"] = sold;
     const { rerender } = render(<SummaryV2 {...props()} />);
-    const chart = await screen.findByRole("region", { name: "Profit on what you sold, by year" });
+    const chart = await screen.findByRole("region", { name: "Realized profit and loss, by year" });
     await waitFor(() => expect(chart.textContent).toBe("FY 2024-25 −300 | FY 2026-27 1,200"));
     expect(screen.getByText(/\* Some sales are left out/)).toBeTruthy();
     rerender(<SummaryV2 {...props({ privacy: true })} />);

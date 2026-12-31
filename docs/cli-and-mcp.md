@@ -24,10 +24,10 @@ Data commands default to real data and print `Data source: real data (...)`; pas
 | `chavanni source-files repair [--from <folder>] [--apply]` | Save originals that older imports didn't keep, found in the folder by content, and the row number of each bank row. The file of saved US broker deposits is found by its name and must have every one of them in it. Says what it would do unless `--apply` is given; a row that differs from its file is left alone. |
 | `chavanni source-files dates [--apply]` | How old your data is: the last day each statement or export covers, oldest first. `--apply` first keeps the days stated in saved originals that older imports left out. |
 | `chavanni source-files set-date <file> <YYYY-MM-DD>` | Say up to which day an imported file goes, when neither the file nor its name says it. The file is recognised by its content. No figure changes. |
-| `chavanni bank-choices export <file> [--overwrite]` | Save what you decided about bank payments (categories, payee rules, investment links, loan answers, family names, HUF PANs, what repeats, insurance types, premiums of separate policies, premiums entered by hand, which answers were your own, claims and what policy papers say, rent within the family) and your loans and the properties you loaded from a file to one JSON file. It has payees and amounts in plain text. |
+| `chavanni bank-choices export <file> [--overwrite]` | Save what you decided about bank payments (categories, payee rules, investment links, loan answers, family names, HUF PANs, what repeats, insurance types, premiums of separate policies, premiums entered by hand, which answers were your own, claims and what policy papers say, rent within the family, who a loan to a friend was for and what came back in cash) and your loans and the properties you loaded from a file to one JSON file. It has payees and amounts in plain text. |
 | `chavanni bank-choices restore <file> [--apply]` | Put them back after a rebuild. Payments are found by bank, last four digits, date, amount, balance and reference. Says what it would do unless `--apply` is given; names every entry that fits nothing, and then exits with 1. |
 | `chavanni loans list [--person <person>] [--json]` | What is owed on each loan, and net worth before and after loans. Read-only. |
-| `chavanni loans load <file> [--apply]` | Add or change properties, and loans with balances and repayments, from a JSON file ([format](#loans-file)). Says what it would save unless `--apply` is given; names what didn't fit, and then exits with 1. |
+| `chavanni loans load <file> [--apply]` | Add or change properties, loans with balances and repayments, and what the bank can't say about money lent to friends, from a JSON file ([format](#loans-file)). Says what it would save unless `--apply` is given; names what didn't fit, and then exits with 1. |
 | `chavanni cash list` | Cash in and out by date, the cash in hand after each entry, and what has no known source or use. Read-only. |
 | `chavanni cash load <file> [--apply]` | Read all cash entries from a JSON file ([format](#cash-file)). They replace the saved ones. Says what it would add, change or remove until you add `--apply`; with one mistake in it, nothing is saved. |
 | `chavanni cash export <file> [--overwrite]` | Write them to such a file, to change or to keep before a rebuild. |
@@ -126,11 +126,19 @@ Over HTTPS the cookie is `__Host-chavanni_session`. The session skips the review
       "borrowers": [{ "person": "Asha", "share": "100" }],
       "payments": [{ "date": "2026-07-05", "amount": "20000" }]
     }
+  ],
+  "friends": [
+    {
+      "name": "Kiran Rao",
+      "lent": [{ "date": "2026-04-03", "amount": "60000", "bank": "HDFC Bank", "last4": "1111" }],
+      "returned": [{ "date": "2026-07-01", "amount": "10000" }],
+      "cash": [{ "amount": "50000", "date": null, "note": "Handed over at home" }]
+    }
   ]
 }
 ```
 
-A file can have either list, or both. People are named by their label or id from `chavanni pans`.
+A file can have any of the three lists. People are named by their label or id from `chavanni pans`.
 
 **Properties**
 
@@ -147,6 +155,14 @@ A file can have either list, or both. People are named by their label or id from
 - `property` is the name of a property in this file, or one you already added in Chavanni. Name a `family_lender` when a member of the family lent the money: the loan then cancels out in the family's net worth.
 - `payees` link every payment a borrower makes to that payee: the payee as **Bank** names it, or `EMI` and the loan's number when the bank prints only that. `payments` link single ones; add `bank`, `last4` or `balance` when more than one has that date and amount. `not_payments` leaves payments out.
 - A loan is known by its lender, kind and start date. Loading it again replaces its other fields, and adds balances, payees and payments to those saved. One saved without an `amount` is replaced even if the new `start_date` differs, so its statement never adds a second.
+
+**Loans to friends**
+
+- `name` is the friend. Spell it as the bank does, in any capitals, so that the payments the bank already names them on count in the same loan.
+- `lent` and `returned` list bank payments that are part of the loan, whoever the bank names on them. They also get the category **Lent to a friend** or **Loan returned**. Those that the bank names the friend on needn't be listed if they have that category already. Add `bank`, `last4` or `balance` when more than one has that date and amount.
+- `cash` is everything that came back in cash. `date` is `null` if you don't know the day; `note` is optional. The list replaces the cash saved for that friend, so a corrected amount never counts twice; leave `cash` out to keep what is saved.
+- If one payment isn't found, nothing of that friend's entry is saved, as a part would show a wrong balance.
+
 
 ### Cash file
 
@@ -172,7 +188,7 @@ All cash that came in and went out, for [Cash in and out](user-guide.md#summary-
 ```
 
 - `in_hand` is the cash someone has on a day. It is saved as **Cash in hand**, as when you enter it in the app. What the entries can't explain up to that day is the unknown.
-- An entry with a `record` takes its amount, date and person from it each time, and says so when the record was changed or deleted. A record is a bank `payment`, a `transaction`, a `property`'s `part` or `cost`, or a `loan` you took. Without one, give `what`, `amount` and `person`, and the `date` if you know it.
+- An entry with a `record` takes its amount, date and person from it each time, and says so when the record was changed or deleted. A record is a bank `payment`, a `transaction`, a `property`'s `part` or `cost`, a `loan` you took, or `friend_cash`: what a friend gave back in cash, as `{ "friend": "Kiran Rao", "amount": "50000", "date": null }`. Without one, give `what`, `amount` and `person`, and the `date` if you know it.
 - `part` counts only so much of a record, and `"rest"` what its other entries leave. `less` lists what was taken off before the cash changed hands, each with `what` and `amount`.
 - `only_said` marks that only your word says it was cash. `unsure` says why the `day`, `amount`, `purpose` or `cash` isn't confirmed.
 - `group` puts entries in one stream. `not_tracked` keeps a bank payment out of the jar, with the reason in `note`.

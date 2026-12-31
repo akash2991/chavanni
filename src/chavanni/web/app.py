@@ -59,6 +59,7 @@ from chavanni.web.routes import (
     ext,
     extensions,
     family_rent,
+    friends,
     fx,
     health,
     holdings_v2,
@@ -528,6 +529,7 @@ def create_app(
     app.include_router(insurance.router)
     app.include_router(family_rent.router)
     app.include_router(loans.router)
+    app.include_router(friends.router)
     app.include_router(confidence.router)
     app.include_router(missing_files.router)
     app.include_router(source_files.router)

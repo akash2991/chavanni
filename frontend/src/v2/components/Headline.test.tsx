@@ -28,7 +28,7 @@ const NO_MONEY: Contributions = {
   us_deposits_errors: [],
 };
 const period = (gain: string, unknown_count = 0) => ({
-  inr: { gain, sale_value: "100.00", cost: "50.00", sale_count: 1, unknown_count },
+  inr: { gain, sale_value: "100.00", cost: "50.00", income: "0.00", sale_count: 1, income_count: 0, unknown_count },
   native: null,
 });
 const row = {
@@ -164,10 +164,10 @@ describe("Net worth and returns", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("₹2.50 L₹2,50,000");
     expect(tile("Gain on what you hold")).toContain("▲ +₹50,000 (+25.0%)");
     expect(tile("Gain on what you hold")).toContain("₹2,00,000 paid");
-    expect(tile("Profit on what you sold")).toContain("▲ +₹12,500");
-    expect(tile("Profit on what you sold")).toContain("28 Dec 2025 to 28 Dec 2026");
-    expect(screen.getByRole("group", { name: "Date range: Profit on what you sold" })).toBeTruthy();
-    expect(tile("Profit on what you sold")).toContain("2 sales are left out");
+    expect(tile("Realized profit and loss")).toContain("▲ +₹12,500");
+    expect(tile("Realized profit and loss")).toContain("28 Dec 2025 to 28 Dec 2026");
+    expect(screen.getByRole("group", { name: "Date range: Realized profit and loss" })).toBeTruthy();
+    expect(tile("Realized profit and loss")).toContain("2 entries are left out");
     expect(tile("Return on your money (XIRR)")).toContain("+11.2% p.a.");
     expect(tile("Money put in")).toContain("₹20,000");
     expect(tile("Money put in")).toContain("SIP₹15,000 75.0%Lump sum₹5,000 25.0%");
@@ -176,7 +176,7 @@ describe("Net worth and returns", () => {
 
   it("asks for the card behind a figure", () => {
     render(headline(report(MONEY), report(SOLD)));
-    fireEvent.click(screen.getByRole("button", { name: "Profit on what you sold: details" }));
+    fireEvent.click(screen.getByRole("button", { name: "Realized profit and loss: details" }));
     expect(onDetails).toHaveBeenCalledWith(REALIZED_CARD_ID);
   });
 
@@ -204,7 +204,7 @@ describe("Net worth and returns", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("—");
     expect(tile("Gain on what you hold")).toContain("—");
     expect(tile("Gain on what you hold")).toContain("No cost");
-    expect(tile("Profit on what you sold")).toContain("Nothing sold yet");
+    expect(tile("Realized profit and loss")).toContain("Nothing sold or paid out yet");
     expect(tile("Money put in")).toContain("—The total isn't known");
     expect(container.textContent).not.toMatch(/₹0/);
   });

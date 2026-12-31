@@ -1,7 +1,6 @@
 """The records in the app that a cash entry can point to, and what each says now.
 
-To add a kind of record, such as cash a friend gave back, write a class like the four here and list it
-in `KINDS`. An entry keeps only what finds the record; its amount, day and person are read each time.
+To add a kind of record, write a class like those here and list it in `KINDS`. An entry keeps only what finds the record; its amount, day and person are read each time.
 """
 
 from __future__ import annotations
@@ -15,8 +14,10 @@ from functools import cached_property
 from typing import Any, Protocol
 
 from chavanni.core.bank import categories as cat
-from chavanni.core.bank.book import BankBook, Txn
+from chavanni.core.bank.book import BankBook, Txn, loan_friend
 from chavanni.core.bank.choices_file import payment_entries
+from chavanni.core.bank.friend_store import FriendCash, cash_of, load_friend_cash
+from chavanni.core.bank.narration import payee_key
 from chavanni.core.cash_jar.store import IN, OUT, CashJarError, Reference
 from chavanni.core.clock import today_ist
 from chavanni.core.ledger.cash import DEPOSIT_TDS_KEY
@@ -85,6 +86,10 @@ class Sources:
     @cached_property
     def loans(self) -> dict[int, Loan]:
         return {loan.id: loan for loan in load_loans(self.conn, today_ist())}
+
+    @cached_property
+    def friend_cash(self) -> list[FriendCash]:
+        return load_friend_cash(self.conn)
 
     def label(self, owner_id: str | None) -> str:
         return next((p.label for p in self.ledger.pans.values() if p.pan_id == owner_id), "")
@@ -295,7 +300,50 @@ class _BorrowedLoan:
         )
 
 
-KINDS: Mapping[str, RecordKind] = {k.key: k for k in (_Payment(), _Transaction(), _Property(), _BorrowedLoan())}
+class _FriendCash:
+    """What a friend gave back in cash, as said with the loan. It has no id that lasts, so its amount finds it."""
+
+    key = "friend_cash"
+
+    def _said(self, of: Sources, friend: str, amount: str, day: str | None) -> list[FriendCash]:
+        # A day that is filled in later is still the same cash.
+        return [
+            c for c in cash_of(of.friend_cash, friend)
+            if f"{c.amount:.2f}" == amount and (day is None or (c.paid_on and c.paid_on.isoformat()) == day)
+        ]
+
+    def find(self, of: Sources, direction: str, named: Reference) -> Reference:
+        if direction != IN:
+            raise CashJarError("what a friend gave back can only be cash in.")
+        e = named[self.key]
+        friend, amount = text_of(e, "friend"), f"{number_of(e, 'amount'):.2f}"
+        day = None if e.get("date") is None else day_of(e, "date").isoformat()
+        _one(self._said(of, friend, amount, day), "such cash from this friend")
+        return {self.key: {"friend": friend, "amount": amount, "date": day}}
+
+    def name(self, of: Sources, kept: Reference) -> Reference:
+        self.read(of, IN, kept)
+        return kept
+
+    def read(self, of: Sources, _direction: str, kept: Reference) -> Found:
+        e = kept[self.key]
+        said = self._said(of, e["friend"], e["amount"], e["date"])
+        if len(said) != 1:
+            raise GoneError("The cash this friend gave back was changed or deleted in Loans.")
+        lent_by = {
+            t.account.owner_id for t in of.txns.values()
+            if of.book and t.category == cat.LENT and loan_friend(of.book, t) == payee_key(e["friend"])
+        }
+        owner = lent_by.pop() if len(lent_by) == 1 else None
+        return Found(
+            amount=said[0].amount, day=said[0].paid_on, name=f"{said[0].friend}, loan returned", proof=APP,
+            owner_id=owner, owner_label=of.label(owner),
+        )
+
+
+KINDS: Mapping[str, RecordKind] = {
+    k.key: k for k in (_Payment(), _Transaction(), _Property(), _BorrowedLoan(), _FriendCash())
+}
 
 
 def is_payment(reference: Reference | None) -> bool:

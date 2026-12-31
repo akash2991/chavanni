@@ -5671,12 +5671,18 @@ class UsWalletStatementResponse(BaseModel):
 
 
 class RealizedFiguresDto(BaseModel):
-    """`sale_value` less `cost` is `gain`. All three are null when only unknown sales are left."""
+    """`sale_value` + `income` - `cost` is `gain`. All four are null when only unknown sales are left."""
 
     gain: str | None
-    sale_value: str | None = Field(description="What the sales brought in, after their charges.")
-    cost: str | None = Field(description="What the sold units cost, purchase charges included.")
-    sale_count: int = Field(description="Sales counted, wholly or in part.")
+    sale_value: str | None = Field(description="What sales and withdrawals brought in, after charges.")
+    cost: str | None = Field(
+        description="What the sold units cost, purchase charges included, or the money paid in that a withdrawal took."
+    )
+    income: str | None = Field(
+        description="Dividends and paid-out interest, after charges and foreign tax withheld."
+    )
+    sale_count: int = Field(description="Sales and withdrawals counted, wholly or in part.")
+    income_count: int = Field(description="Dividend and interest payments counted.")
     unknown_count: int = Field(
         description="Sales left out, wholly or in part, because their cost or price isn't known."
     )
@@ -5689,10 +5695,10 @@ class RealizedPeriodDto(BaseModel):
 
 class RealizedRowDto(BaseModel):
     native_currency: str | None = Field(
-        description="Set when every sale in the row is in this one foreign currency."
+        description="Set when everything in the row is in this one foreign currency."
     )
     lifetime: RealizedPeriodDto
-    by_fy: dict[str, RealizedPeriodDto] = Field(description="Only the years with a sale.")
+    by_fy: dict[str, RealizedPeriodDto] = Field(description="Only the years with a sale or payment.")
 
 
 class RealizedMemberDto(BaseModel):
@@ -5730,13 +5736,13 @@ class RealizedHoldingDto(BaseModel):
 
 
 class RealizedProfitResponse(BaseModel):
-    """Profit made on sales, before tax. Not the taxable gain: see `/api/gains` for that."""
+    """Profit made on sales, withdrawals, dividends and interest, before tax. Not the taxable gain: see `/api/gains` for that."""
 
     range: RangeDto
     partial_fy: str | None = Field(
         description="The financial year in `fys` that `range.start` cuts into, so only its later sales count."
     )
-    fys: list[str] = Field(description="Indian financial years with a sale, newest first.")
+    fys: list[str] = Field(description="Indian financial years with a sale or payment, newest first.")
     current_fy: str = Field(description="Today's financial year. In `fys` only once it has a sale.")
     classes: list[RealizedGroupDto]
     total: RealizedGroupDto | None

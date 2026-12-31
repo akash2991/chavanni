@@ -9,6 +9,8 @@ const figures = (gain: string | null, sale_value: string | null, cost: string | 
   gain,
   sale_value,
   cost,
+  income: gain === null ? null : "0.00",
+  income_count: 0,
   sale_count: gain === null ? 0 : 1,
   unknown_count: unknown,
 });
@@ -92,15 +94,15 @@ describe("Realized", () => {
     render(card());
     const table = await screen.findByRole("table", { name: "Realized profit and loss" });
     expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
-      "Sold", "Lifetime", "FY 2025-26", "FY 2024-25",
+      "Asset type", "Lifetime", "FY 2025-26", "FY 2024-25",
     ]);
     expect(cellsOf(table, /^US stocks/)).toEqual([
-      "US stocks & ETFs", "▲ +$29.00", "▲ +$29.00", "No sales",
+      "US stocks & ETFs", "▲ +$29.00", "▲ +$29.00", "None",
     ]);
     expect(cellsOf(table, /^Mutual funds/)).toEqual([
-      "Mutual funds", "▼ −₹551 unknown", "No sales", "▼ −₹551 unknown",
+      "Mutual funds", "▼ −₹551 unknown", "None", "▼ −₹551 unknown",
     ]);
-    expect(screen.getByText(/1 sale is left out/)).toBeTruthy();
+    expect(screen.getByText(/1 entry is left out/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Cost" }));
     expect(cellsOf(table, /^Total/)[1]).toContain("₹8,140");
     fireEvent.click(screen.getByRole("button", { name: "see Tax" }));
@@ -113,7 +115,7 @@ describe("Realized", () => {
     await screen.findByRole("table");
     expect([...container.querySelectorAll("dl > div")].map((d) => d.textContent)).toEqual([
       "Lifetime▲ +₹2,913",
-      "This year (FY 2026-27)No sales",
+      "This year (FY 2026-27)None",
       "Mutual funds, lifetime▼ −₹55",
       "US stocks & ETFs, lifetime▲ +$29.00",
     ]);
@@ -125,7 +127,7 @@ describe("Realized", () => {
     const table = await screen.findByRole("table", { name: "Realized profit and loss" });
     expect(screen.getByText("28 Dec 2025 to 28 Dec 2026")).toBeTruthy();
     expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
-      "Sold", "Whole period", "FY 2025-26, from 28 Dec 2025", "FY 2024-25",
+      "Asset type", "Whole period", "FY 2025-26, from 28 Dec 2025", "FY 2024-25",
     ]);
     expect(screen.queryByText("Lifetime")).toBeNull();
   });
@@ -142,21 +144,43 @@ describe("Realized", () => {
   it("opens to each sale, with the reason for what is unknown", async () => {
     answer();
     render(card());
-    fireEvent.click(await screen.findByRole("button", { name: "Sales by holding" }));
-    const table = screen.getByRole("table", { name: "Sales by holding" });
+    fireEvent.click(await screen.findByRole("button", { name: "By holding" }));
+    const table = screen.getByRole("table", { name: "By holding" });
     expect(table.textContent).not.toContain("No earlier purchase");
-    fireEvent.click(within(table).getByRole("button", { name: /Show sales of Sample Flexi Cap Fund/ }));
+    fireEvent.click(within(table).getByRole("button", { name: /Show entries of Sample Flexi Cap Fund/ }));
     const cells = cellsOf(table, /Switch out/);
     expect(cells[0]).toContain("10 units");
     expect(cells[0]).toContain("4 units left out. No earlier purchase on record.");
-    expect(cells.slice(1)).toEqual(["▼ −₹55", "₹45", "₹100"]);
+    expect(cells.slice(1)).toEqual(["▼ −₹55", "₹45", "₹0", "₹100"]);
+  });
+
+  it("counts interest, and lists it without units", async () => {
+    const money = { inr: { ...figures("0.00", "0.00", "0.00"), income: "900.00", gain: "900.00", sale_count: 0, income_count: 1 }, native: null };
+    const plot = row(money, { "2025-26": money });
+    answer({
+      ...DATA,
+      classes: [{ key: "property", label: "Property", row: plot, members: [] }],
+      holdings: [
+        {
+          instrument_id: 3, name: "Sample Plot", pan_id: "p1", owner_label: "Asha", row: plot,
+          sales: [{ event_id: 7, event_type: "INTEREST", sold_on: "2025-06-10", fy: "2025-26", units: "0", unknown_units: null, unknown_reason: null, ...money }],
+        },
+      ],
+    });
+    render(card());
+    fireEvent.click(await screen.findByRole("button", { name: "Dividends & interest" }));
+    expect(cellsOf(screen.getByRole("table", { name: "Realized profit and loss" }), /^Property/)[1]).toBe("₹900");
+    fireEvent.click(screen.getByRole("button", { name: "By holding" }));
+    const table = screen.getByRole("table", { name: "By holding" });
+    fireEvent.click(within(table).getByRole("button", { name: /Show entries of Sample Plot/ }));
+    expect(cellsOf(table, /· Interest/)).toEqual(["10 Jun 2025 · Interest", "▲ +₹900", "₹0", "₹900", "₹0"]);
   });
 
   it("hides every amount in privacy mode", async () => {
     answer({ ...DATA, stt_inr: "12.00" });
     const { container } = render(card({ privacy: true }));
-    fireEvent.click(await screen.findByRole("button", { name: "Sales by holding" }));
-    fireEvent.click(screen.getByRole("button", { name: /Show sales of Sample US ETF/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "By holding" }));
+    fireEvent.click(screen.getByRole("button", { name: /Show entries of Sample US ETF/ }));
     expect(container.textContent).not.toMatch(/[₹$]\s?\d/);
   });
 
