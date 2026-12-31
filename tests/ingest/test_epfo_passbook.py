@@ -24,10 +24,12 @@ from tests.support.epfo_pdf_builder import (
     NEW_JOB,
     OLD_JOB,
     UAN,
+    Entry,
     build_passbook,
     contribution,
     debit,
     transfer_in,
+    transferred_interest,
 )
 
 PAN = "ABCDE1234F"
@@ -125,6 +127,21 @@ def test_wrapped_employer_and_second_page() -> None:
     stmt = read(build_passbook(2024, rows, employer=("A VERY LONG MADE UP COMPANY NAME", "PRIVATE LIMITED"), rows_on_first_page=7))
     assert [e.amount for e in stmt.events] == [D(150 + i) for i in range(12)]
     assert stmt.events[0].detail[PASSBOOK_KEY]["employer"] == "A VERY LONG MADE UP COMPANY NAME PRIVATE LIMITED"
+
+
+def test_a_long_description_stays_with_its_own_row() -> None:
+    """Its first line is nearer to the figures of the one-line row above than to its own."""
+    one_line = Entry("Jan-2025", "01-02-2025", "CR", ("Cont. for Due-Month 022025",), 1800, 550, 1250, 15000)
+    stmt = read(build_passbook(
+        2024,
+        [one_line, transferred_interest("Feb-2025", "01-03-2025", 189, 58), one_line,
+         transfer_in("Feb-2025", "01-03-2025", 3000, 900)],
+        member=NEW_JOB,
+    ))
+    assert [(e.event_type, e.amount) for e in stmt.events] == [
+        ("CONTRIBUTION", D(2350)), ("TRANSFER_IN", D(247)), ("CONTRIBUTION", D(2350)), ("TRANSFER_IN", D(3900)),
+    ]
+    assert {e.detail[PASSBOOK_KEY].get("source_label") for e in stmt.events} == {None, "AAAAA…0011"}
 
 
 @pytest.mark.parametrize("order", list(itertools.permutations(FILES)))

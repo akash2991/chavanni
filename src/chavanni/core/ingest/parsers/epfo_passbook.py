@@ -152,6 +152,22 @@ def _two(m: re.Match[str], first: int) -> tuple[Decimal, Decimal]:
     return _money(m[first]), _money(m[first + 1])
 
 
+def _descriptions(lines: list[Line], left: float, right: float) -> list[list[Line]]:
+    """Each row's description, top to bottom. Its lines are 9 points apart, and rows 15."""
+    blocks: list[list[Line]] = []
+    for line in sorted(lines, key=lambda ln: (ln.page, -ln.y)):
+        inside = [c for c in line.cells if c.x0 >= left and c.x1 <= right]
+        row = bool(_ROW_RE.match(line.text))
+        if not inside or (len(inside) < len(line.cells) and not row):
+            continue
+        last = blocks[-1][-1] if blocks else None
+        if last and last.page == line.page and last.y - line.y < 12:
+            blocks[-1].append(line)
+        else:
+            blocks.append([line])
+    return blocks
+
+
 def _rows(lines: list[Line]) -> list[_Row]:
     """The table's rows. A row's description can wrap onto lines above and below its figures."""
     mains: list[tuple[Line, re.Match[str]]] = []
@@ -165,12 +181,17 @@ def _rows(lines: list[Line]) -> list[_Row]:
     column = min(c.x1 for line, _ in mains for c in line.cells if c.text in ("CR", "DR"))
     figures = min(line.cells[-5].x0 for line, _ in mains)
     wrapped: dict[int, list[Line]] = defaultdict(list)
-    for line in lines:
-        if any(c.x0 < column or c.x1 > figures for c in line.cells):
-            continue
-        near = [(abs(main.y - line.y), i) for i, (main, _) in enumerate(mains) if main.page == line.page]
-        if near and min(near)[0] < 40:
-            wrapped[min(near)[1]].append(line)
+    for block in _descriptions(lines, column, figures):
+        # A description is centred on its row's figures. Its own first line can be nearer to the
+        # row above, so a row inside the whole description wins over the nearest one.
+        middle = (block[0].y + block[-1].y) / 2
+        near = [
+            (not block[-1].y - 1 <= main.y <= block[0].y + 1, abs(main.y - middle), i)
+            for i, (main, _) in enumerate(mains) if main.page == block[0].page
+        ]
+        if near and min(near)[1] < 40:
+            i = min(near)[2]
+            wrapped[i].extend(line for line in block if line is not mains[i][0])
     out = []
     for i, (main, m) in enumerate(mains):
         parts = [(ln.y, ln.text) for ln in wrapped[i]] + [(main.y, m[4] or "")]

@@ -41,6 +41,11 @@ def transfer_in(wage_month: str, day: str, employee: int, employer: int, old_mem
     return Entry(wage_month, day, "CR", text, employee, employer)
 
 
+def transferred_interest(wage_month: str, day: str, employee: int, employer: int, old_member: str = OLD_JOB) -> Entry:
+    text = ("TRANSFER IN - INTEREST", "AMOUNT ONLY (Old Member", "Id-", f":{old_member}", ")")
+    return Entry(wage_month, day, "CR", text, employee, employer)
+
+
 def debit(wage_month: str, day: str, employee: int, employer: int, text: str) -> Entry:
     return Entry(wage_month, day, "DR", (text,), employee, employer)
 
