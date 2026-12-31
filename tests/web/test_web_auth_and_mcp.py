@@ -188,6 +188,7 @@ def test_mcp_readonly_tools(tmp_path: Path) -> None:
         assert bucket_prop["enum"] == [
             "all",
             "mutual_funds",
+            "funds",
             "india_stocks",
             "us_stocks",
             "etfs",

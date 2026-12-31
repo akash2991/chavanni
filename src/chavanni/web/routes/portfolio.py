@@ -60,6 +60,7 @@ from chavanni.core.ledger.engine import (
     compute_holdings,
     compute_reconcile,
     compute_unmatched_sales,
+    foreign_holding_breakdowns,
     has_scope_events,
     held_instrument_ids,
     indian_fy,
@@ -172,6 +173,7 @@ from chavanni.web.presenters import (
     _unmatched_sale_dto,
     _validate_note_key,
     freshness_chip_dtos,
+    holdings_totals_dto,
     overview_response,
 )
 from chavanni.web.routes.common import (
@@ -612,8 +614,6 @@ def get_holdings(
     key = ("holdings", pan, bucket, tuple(sorted(staleness.items())))
 
     def build() -> list[HoldingDto]:
-        from chavanni.core.ledger.engine import foreign_holding_breakdowns
-
         rep = ledger_cache.replay(ledger)
         rows = _scope_holdings(ledger_cache, ledger, pan, bucket)
         native_rep = ledger_cache.replay(native_ledger) if native_ledger is not None else None
@@ -665,7 +665,7 @@ def get_holdings_summary(
     ledger_cache = get_ledger_cache(request)
     require_full_session(request, conn, cfg)
     pan = _scope_pan(conn, pan_id)
-    ledger = ledger_cache.get()
+    ledger, native_ledger = ledger_cache.get_with_native()
     staleness = _staleness_limits(conn, cfg)
 
     def key_check():
@@ -713,7 +713,12 @@ def get_holdings_summary(
             + mismatches
             + us_wallet_reasons(ledger, pan=pan or None, bucket=bucket)
         )
+        native = foreign_holding_breakdowns(
+            ledger, native_ledger, rows, pan=pan, bucket=bucket,
+            native_replay=ledger_cache.replay(native_ledger) if native_ledger is not None else None,
+        )
         return HoldingsSummaryResponse(
+            totals=holdings_totals_dto(rows, native),
             ledger_event_count=len(_events_in_scope(ledger, pan, bucket)),
             invested_quality=_quality_dto(
                 figure_quality(
@@ -1016,8 +1021,6 @@ def get_holding_detail(
             and h.units > ZERO
             and native_ledger is not None
         ):
-            from chavanni.core.ledger.engine import foreign_holding_breakdowns
-
             native_rep = ledger_cache.replay(native_ledger)
             foreign_bd = foreign_holding_breakdowns(
                 ledger,

@@ -14,6 +14,7 @@ from fractions import Fraction
 from itertools import accumulate
 
 from chavanni.core.analytics.family_gifts import FamilyGiftMatch, match_family_gifts
+from chavanni.core.analytics.holdings_total import rupee_sum
 from chavanni.core.bank.money import bank_in_scope, bank_total
 from chavanni.core.benchmark import (
     NIFTY50,
@@ -2986,9 +2987,8 @@ def _portfolio_totals_impl(
 ) -> PortfolioTotals:
     valued = [h for h in holdings_list if h.market_value is not None]
     unpriced_h = [h for h in holdings_list if h.market_value is None]
-    holdings_value: Decimal | None = sum((h.market_value for h in valued), ZERO)
-    if holdings_list and not valued:
-        holdings_value = None
+    added = rupee_sum(holdings_list)
+    holdings_value = added.value
     bank_value = bank_total(bank_in_scope(ledger, pan=pan, bucket=bucket))
     total_assets = (
         holdings_value if bank_value is None else (holdings_value or ZERO) + bank_value
@@ -3002,45 +3002,6 @@ def _portfolio_totals_impl(
     snapshots = [h.market_value for h in valued if h.balance_only and not h.is_cash]
     wallets = [h.market_value for h in valued if h.us_wallet]
     wallets_without_cost = [h.market_value for h in valued if h.us_wallet and h.cost_basis is None]
-    # Invested and gain cover exactly the priced holdings whose cost is known: an unpriced
-    # holding's cost is left out too, never subtracted from the gain as a made-up loss. A property
-    # without a value of its own counts in invested only.
-    eligible = [h for h in valued if h.cost_basis is not None]
-    invested: Decimal | None = (
-        sum((h.cost_basis for h in eligible if h.cost_basis is not None), ZERO)
-        if eligible or not holdings_list
-        else None
-    )
-    gain: Decimal | None = None
-    if (
-        holdings_value is not None
-        and invested is not None
-        and any(h.unrealized_gain is not None for h in eligible)
-    ):
-        # Unrealized gain follows the tax cost (which includes a bonus-stripping adjustment),
-        # while invested stays what the person paid.
-        gain = sum(
-            (
-                h.unrealized_gain
-                for h in eligible
-                if h.unrealized_gain is not None
-            ),
-            ZERO,
-        )
-    tax_invested = sum(
-        (
-            h.tax_cost_basis if h.tax_cost_basis is not None else h.cost_basis
-            for h in eligible
-            if h.unrealized_gain is not None
-        ),
-        ZERO,
-    )
-    gain_pct = (
-        (gain / tax_invested * HUNDRED)
-        if gain is not None and tax_invested and tax_invested > ZERO
-        else None
-    )
-
     # XIRR needs the value and the flows of the same instruments: both leave out `left_out`.
     left_out = returns_left_out(ledger, replay, pan=pan, bucket=bucket)
     left_out_ids = left_out.xirr_ids | wallets_left_out(holdings_list)
@@ -3072,9 +3033,9 @@ def _portfolio_totals_impl(
     bench_eq = benchmark_equivalent(ledger, external_cfs, xirr_value, cutoff=ledger.as_of)
     return PortfolioTotals(
         net_worth=net_worth,
-        invested=invested,
-        gain=gain,
-        gain_pct=gain_pct,
+        invested=added.invested,
+        gain=added.gain,
+        gain_pct=added.gain_pct,
         cost_unknown_count=len(cost_unknown_h),
         cost_unknown_value=sum((h.market_value or ZERO for h in cost_unknown_h), ZERO),
         unpriced_count=len(unpriced_h),
@@ -3090,14 +3051,7 @@ def _portfolio_totals_impl(
         bank_value=bank_value,
         total_assets=total_assets,
         loans=loans,
-        gain_cost=(
-            None
-            if gain is None
-            else sum(
-                (h.cost_basis for h in eligible if h.unrealized_gain is not None and h.cost_basis is not None),
-                ZERO,
-            )
-        ),
+        gain_cost=added.gain_cost,
         bonus_stripping_adjustment=sum(
             (h.bonus_stripping_adjustment for h in holdings_list), ZERO
         ),

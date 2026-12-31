@@ -25,8 +25,9 @@ import { FundTypeCard, FundTypeChoice } from "./FundTypes";
 import {
   ALL_FUNDS,
   FUNDS_GROUP,
-  rowTotals,
+  RUPEES,
   shownFigure,
+  totalsFor,
   type FundType,
   type Group,
   type Holding,
@@ -41,7 +42,7 @@ type HoldingsV2Response = components["schemas"]["HoldingsV2Response"];
 type HoldingsSummary = components["schemas"]["HoldingsSummaryResponse"];
 type UnmatchedSale = components["schemas"]["UnmatchedSaleDto"];
 
-const LEFT_OVER: Omit<Group, "rows"> = { id: "other", label: "Other assets", prices_as_of: null, xirr: null, spent_dollars_gain: null };
+const LEFT_OVER: Omit<Group, "rows"> = { id: "other", label: "Other assets", prices_as_of: null, xirr: null, spent_dollars_gain: null, totals: null, principal: null, interest: null };
 
 /** Every holding once, in the server's groups. One it hasn't grouped yet still shows, at the end. */
 function groupRows(
@@ -190,11 +191,9 @@ export const Positions: React.FC<{
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const totals = useMemo(() => rowTotals(holdings, view), [holdings, view]);
-  const rupeeValue = useMemo(
-    () => rowTotals(holdings, { choice: "INR", usdRate: null }).netWorth,
-    [holdings]
-  );
+  const added = split.data?.totals ?? summary?.totals;
+  const totals = useMemo(() => totalsFor(holdings, view, added), [holdings, view, added]);
+  const rupeeValue = useMemo(() => totalsFor(holdings, RUPEES, added).netWorth, [holdings, added]);
   const pageRate = useMemo(() => latestRate(holdings)?.fx_rate ?? null, [holdings]);
   const allGroups = useMemo(
     () => (split.data ? groupRows(holdings, split.data.groups, split.data.fund_types) : []),
@@ -291,6 +290,7 @@ export const Positions: React.FC<{
       {holdings.length > 0 && onlyFunds && (
         <FundBand
           holdings={holdings}
+          totalValue={rupeeValue}
           choice={byColumn}
           loading={!split.data && !split.failed}
           onBy={(by) => {
