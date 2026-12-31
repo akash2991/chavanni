@@ -41,7 +41,7 @@ const Details: React.FC<{
           )}
         </dd>
         <dt className="text-ink-muted">Person</dt>
-        <dd>{hidden(entry.owner_label, privacy)}</dd>
+        <dd>{hidden(entry.owner_label, privacy) || "— (its record has several owners, or none)"}</dd>
         {entry.less.map((less) => (
           <React.Fragment key={less.what}>
             <dt className="text-ink-muted">Less</dt>
@@ -93,7 +93,7 @@ export const EntryRow: React.FC<{
           </span>
           <span className="flex flex-wrap items-center gap-x-2 text-ink-muted">
             {entry.day ? formatDayMonth(entry.day) : <Badge>No date</Badge>}
-            <span>{hidden(entry.owner_label, privacy)}</span>
+            {entry.owner_label && <span>{hidden(entry.owner_label, privacy)}</span>}
             <span>{KNOWN[entry.known]}</span>
             {unsure.length > 0 && (
               <Badge tone="warning">{unsure.map((u) => UNSURE[u.about]).join(", ")} not confirmed</Badge>

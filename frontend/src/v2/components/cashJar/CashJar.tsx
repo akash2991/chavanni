@@ -163,6 +163,7 @@ const JarOf: React.FC<{ panId: string; token: unknown; privacy: boolean; onNavig
             <Select
               label="Years"
               size="sm"
+              className="w-36"
               value={days}
               onValueChange={(next) => {
                 setDays(next);
@@ -200,7 +201,7 @@ const JarOf: React.FC<{ panId: string; token: unknown; privacy: boolean; onNavig
             {chosen ? (
               <Button size="sm" onClick={() => setChosen(null)}>Show all</Button>
             ) : (
-              <span className="text-sm text-ink-muted">Amount, and cash in hand after it</span>
+              <span className="text-sm text-ink-muted">Amount, and running balance</span>
             )}
           </div>
           <ul>
