@@ -30,21 +30,31 @@ from chavanni.core.ledger.corporate_actions import (
     undo_link,
 )
 from chavanni.core.ledger.disclosure_rows import is_debt_security_isin
+from chavanni.core.ledger.fmv_2018 import listed_fmv_for_isin
 from chavanni.core.ledger.isin_history import (
+    active_link_rows,
     canonical_instrument_id,
     clean_isin,
     instrument_group_ids,
     link_closes_share_action_circle,
+    link_resolution,
     statement_blocks_link,
     stored_instrument_on_date,
     stored_instrument_row_by_isin,
     would_close_link_circle,
 )
-from chavanni.core.ledger.listing import _normalize_ticker
+from chavanni.core.ledger.listing import _json_obj, _normalize_ticker
 from chavanni.core.ledger.models import normalize_currency
 from chavanni.core.ledger.settlement import DEPOSITORY_TXN_KEY
 from chavanni.core.number_format import plain_decimal
 from chavanni.core.sgb import tranche_for_isin, tranche_for_symbol
+from chavanni.core.tax.fund_class import (
+    LISTING_STATUS_INDIAN,
+    LISTING_STATUS_NOT_APPLICABLE,
+    LISTING_STATUS_NOT_INDIAN,
+    indian_listed_answer,
+    listing_status,
+)
 
 LINKABLE_KINDS = frozenset({"equity", "etf", "mutual_fund", "sgb", "custom"})
 # Two brokers' records of one trade can differ by a day or two and by rounding.
@@ -99,6 +109,16 @@ def _symbol(row: sqlite3.Row) -> str:
     return _normalize_ticker(row["ticker"])
 
 
+def _listing(row: sqlite3.Row) -> str:
+    return listing_status(
+        row["kind"],
+        row["isin"],
+        metadata=_json_obj(row["metadata"]),
+        amfi_code=row["amfi_code"],
+        currency=row["currency"],
+    )
+
+
 def _pair_refusal(conn: sqlite3.Connection, source: sqlite3.Row, target: sqlite3.Row) -> str | None:
     """Why these two instruments can't be one security, from what is saved about them."""
     isin = clean_isin(target["isin"])
@@ -125,6 +145,16 @@ def _pair_refusal(conn: sqlite3.Connection, source: sqlite3.Row, target: sqlite3
         return f"{source['name']} and {named} are different kinds of holding."
     if source["amfi_code"] and target["amfi_code"] and source["amfi_code"] != target["amfi_code"]:
         return f"{source['name']} and {named} have different AMFI codes."
+    answer = indian_listed_answer(_json_obj(source["metadata"]))
+    if answer is not None and _listing(target) not in (
+        LISTING_STATUS_NOT_APPLICABLE,
+        LISTING_STATUS_INDIAN if answer else LISTING_STATUS_NOT_INDIAN,
+    ):
+        said = "listed in India" if answer else "not listed in India"
+        return (
+            f"you marked {source['name']} as {said}, and {named} is not. Tax is worked out "
+            "differently for the two, so correct the wrong answer in its details first."
+        )
     source_id, target_id = int(source["id"]), int(target["id"])
     if would_close_link_circle(conn, source_id, target_id) or link_closes_share_action_circle(
         conn, source_id, target_id
@@ -286,13 +316,45 @@ def undo_same_security_link(conn: sqlite3.Connection, link_id: int) -> None:
         undo_link(conn, link, clock.now_utc().isoformat())
 
 
-def _typed_fmv(conn: sqlite3.Connection, instrument_id: int) -> Decimal | None:
-    row = conn.execute(
-        "SELECT fmv FROM nav_2018_01_31 WHERE instrument_id = ? "
-        "ORDER BY source = 'user' DESC, rowid LIMIT 1",
-        (instrument_id,),
-    ).fetchone()
-    return Decimal(row["fmv"]) if row is not None else None
+def _fmv_warning(conn: sqlite3.Connection, source: sqlite3.Row, target: sqlite3.Row) -> str | None:
+    """Warn when the source's 31-Jan-2018 value differs from the one the target uses now.
+
+    `load_ledger()` prefers the value saved for the ISIN of that day, then the first one entered
+    for a holding without an ISIN that is linked to it.
+    """
+    source_id, target_id = int(source["id"]), int(target["id"])
+    named = stored_instrument_on_date(conn, target_id, _FMV_DATE)
+    group = instrument_group_ids(conn, target_id)
+    linked = [
+        int(row["old_instrument_id"])
+        for row in active_link_rows(conn)
+        if row["changed_on"] is None and int(row["old_instrument_id"]) in group
+    ]
+    ids = [
+        named,
+        source_id,
+        *(i for i in linked if stored_instrument_on_date(conn, i, _FMV_DATE) == named),
+    ]
+    saved = conn.execute(
+        f"SELECT instrument_id, fmv FROM nav_2018_01_31 WHERE instrument_id IN "
+        f"({','.join('?' for _ in ids)}) ORDER BY instrument_id != ?, source != 'user', rowid",
+        (*ids, named),
+    ).fetchall()
+    typed = next((Decimal(r["fmv"]) for r in saved if r["instrument_id"] == source_id), None)
+    if typed is None:
+        return None
+    current = next((Decimal(r["fmv"]) for r in saved if r["instrument_id"] != source_id), None)
+    if current is None:
+        isin = conn.execute("SELECT isin FROM instruments WHERE id = ?", (named,)).fetchone()[0]
+        listed = listed_fmv_for_isin(isin)
+        current = listed[0] if listed is not None else None
+    if current is None or current == typed:
+        return None
+    return (
+        f"Their 31-Jan-2018 values differ: {plain_decimal(typed)} for {source['name']} and "
+        f"{plain_decimal(current)} for {target['name']}. {plain_decimal(Decimal(saved[0]['fmv']))} "
+        "will be used for both. You can change it in the holding's details."
+    )
 
 
 def same_security_warnings(conn: sqlite3.Connection, instrument_id: int, isin: str) -> list[str]:
@@ -336,13 +398,8 @@ def same_security_warnings(conn: sqlite3.Connection, instrument_id: int, isin: s
             f"Values you typed for {source['name']} will also set the price of the units held "
             f"under {isin}. Check the value below."
         )
-    typed = _typed_fmv(conn, source_id)
-    kept = _typed_fmv(conn, stored_instrument_on_date(conn, target_id, _FMV_DATE))
-    if typed is not None and kept is not None and typed != kept:
-        warnings.append(
-            f"The two have different 31-Jan-2018 values. {plain_decimal(kept)} will be used, not "
-            f"{plain_decimal(typed)}."
-        )
+    if fmv_warning := _fmv_warning(conn, source, target):
+        warnings.append(fmv_warning)
     return warnings
 
 
@@ -360,20 +417,26 @@ def same_security_options(conn: sqlite3.Connection, instrument_id: int) -> list[
     if source is None or clean_isin(source["isin"]) or source["kind"] not in LINKABLE_KINDS:
         return []
     symbol = _symbol(source)
+    resolution = link_resolution(conn)
+    # An ISIN change leaves its rows with the old instrument, so ask which holding they belong to.
+    recorded = {
+        resolution.survivor(int(row[0]))
+        for row in conn.execute(
+            "SELECT instrument_id FROM ledger_events UNION "
+            "SELECT instrument_id FROM statement_snapshots"
+        )
+    }
     out: list[SameSecurityOption] = []
     for target in conn.execute(
         """
-        SELECT * FROM instruments i
+        SELECT * FROM instruments
         WHERE coalesce(trim(isin), '') != '' AND id NOT IN (
             SELECT old_instrument_id FROM instrument_links WHERE undone_at IS NULL
-        ) AND (
-            EXISTS (SELECT 1 FROM ledger_events WHERE instrument_id = i.id)
-            OR EXISTS (SELECT 1 FROM statement_snapshots WHERE instrument_id = i.id)
         )
         ORDER BY lower(name), id
         """
     ).fetchall():
-        if _pair_refusal(conn, source, target) is None:
+        if int(target["id"]) in recorded and _pair_refusal(conn, source, target) is None:
             isin = str(clean_isin(target["isin"]))
             tranche = tranche_for_symbol(source["ticker"])
             out.append(

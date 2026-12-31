@@ -1048,9 +1048,14 @@ def validate_change_set_payload(
                 raise ChangeSetValidationError(
                     f"{cpath}.operations: corporate_action_notice cannot appear inside choices."
                 )
-            if len(choice_ops) > 1 and is_same_security_change_set(choice_ops):
+            if is_same_security_change_set([*norm_ops, *choice_ops]) and (
+                len(choice_ops) > 1
+                or [(op.get("op"), op.get("instrument_id")) for op in norm_ops]
+                != [(op.get("op"), op.get("instrument_id")) for op in choice_ops]
+            ):
                 raise ChangeSetValidationError(
-                    f"{cpath}.operations: a same_security operation must be the only one."
+                    f"{cpath}.operations: every choice of a same_security proposal must be one "
+                    "same_security operation for the same instrument_id."
                 )
             choice_ev = validate_evidence(raw_choice.get("evidence"), path=f"{cpath}.evidence")
             options.append(

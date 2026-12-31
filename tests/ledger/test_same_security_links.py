@@ -35,6 +35,7 @@ from chavanni.core.ledger.engine import (
     load_ledger,
     replay_lots,
 )
+from chavanni.core.ledger.listing import set_indian_listed
 from chavanni.core.ledger.same_security import (
     create_same_security_link,
     same_security_links,
@@ -478,7 +479,85 @@ def test_two_different_2018_values_are_flagged(db) -> None:
             [(src, "300"), (_id_of(conn, "Z"), "310")],
         )
     (warning,) = same_security_warnings(conn, src, isin)
-    assert "310 will be used, not 300" in warning
+    assert "300 for Alpha and 310 for Z. 310 will be used for both" in warning
+
+
+def test_values_entered_on_two_linked_holdings_do_not_depend_on_the_link_order(db) -> None:
+    _cfg, conn = db
+    acc = _account(conn)
+    dst = _instrument(conn, name="Z", isin=SHARE_ISIN, ticker="ALPHA")
+    _event(conn, acc, dst, "BUY", "2023-01-10", "3", "330")
+    first, second = (_instrument(conn, name=n, ticker="ALPHA") for n in ("One", "Two"))
+    for inst, fmv in ((first, "300"), (second, "400")):
+        _event(conn, acc, inst, "BUY", "2016-01-10", "10", "1000" if inst == first else "1100")
+        with write_tx(conn):
+            conn.execute(
+                "INSERT INTO nav_2018_01_31 (instrument_id, fmv, source) VALUES (?, ?, 'user')",
+                (inst, fmv),
+            )
+
+    _event(conn, acc, dst, "SELL", "2024-06-10", "20", "10000")
+
+    def values() -> set[Decimal | None]:
+        rows = realized_gains(load_ledger(conn, as_of=TODAY), "2024-25", PAN).rows
+        assert len(rows) == 2
+        return {row.fmv_2018_total for row in rows}
+
+    link = create_same_security_link(conn, first, SHARE_ISIN)
+    (warning,) = same_security_warnings(conn, second, SHARE_ISIN)
+    assert "400 for Two and 300 for Z. 300 will be used for both" in warning
+    create_same_security_link(conn, second, SHARE_ISIN)
+    assert values() == {D("3000.00")}
+    undo_same_security_link(conn, link)
+    (warning,) = same_security_warnings(conn, first, SHARE_ISIN)
+    assert "300 for One and 400 for Z. 300 will be used for both" in warning
+    create_same_security_link(conn, first, SHARE_ISIN)
+    assert values() == {D("3000.00")}
+
+
+@pytest.mark.parametrize("link_first", [True, False])
+def test_a_split_that_changed_the_isin_leaves_later_units_as_the_file_gave_them(
+    db, link_first
+) -> None:
+    _cfg, conn = db
+    acc = _account(conn)
+    old = _instrument(conn, name="Old", isin="INE000A01029", ticker="ALPHA")
+    new = _instrument(conn, name="New", isin=SHARE_ISIN, ticker="ALPHA")
+    src = _instrument(conn, name="No ISIN", ticker="ALPHA")
+    _event(conn, acc, old, "BUY", "2022-01-10", "10", "1000")
+    _event(conn, acc, src, "OPENING_LOT", "2025-01-10", "3", "300")
+    if link_first:
+        create_same_security_link(conn, src, "INE000A01029")
+    _action(conn, old, "SPLIT", "2024-01-10", "2", "1")
+    _action(conn, old, "ISIN_CHANGE", "2024-01-10", "1", "1", new_instrument_id=new)
+    if not link_first:
+        create_same_security_link(conn, src, SHARE_ISIN)
+    (holding,) = compute_holdings(load_ledger(conn, as_of=TODAY))
+    assert (holding.instrument_id, holding.units) == (new, D("23"))
+
+
+def test_the_new_isin_is_offered_when_every_row_names_the_old_one(db) -> None:
+    _cfg, conn = db
+    acc = _account(conn)
+    old = _instrument(conn, name="Old", isin="INE000A01029", ticker="ALPHA")
+    src = _instrument(conn, name="No ISIN", ticker="ALPHA")
+    _event(conn, acc, old, "BUY", "2022-01-10", "3", "300")
+    _event(conn, acc, src, "BUY", "2023-01-10", "1", "100")
+    _action(conn, old, "ISIN_CHANGE", "2024-01-10", "1", "1", new_isin=SHARE_ISIN)
+    assert [o.isin for o in same_security_options(conn, src)] == [SHARE_ISIN]
+
+
+@pytest.mark.parametrize(("source_says", "target_says"), [(False, None), (True, False)])
+def test_opposite_answers_about_an_indian_listing_are_refused(db, source_says, target_says) -> None:
+    _cfg, conn = db
+    src, isin = _pair(conn, {"ticker": "ALPHA"}, {"isin": SHARE_ISIN, "ticker": "ALPHA", "name": "Z"})
+    set_indian_listed(conn, src, source_says)
+    if target_says is not None:
+        set_indian_listed(conn, _id_of(conn, "Z"), target_says)
+    with pytest.raises(CorporateActionError, match="Tax is worked out differently"):
+        create_same_security_link(conn, src, isin)
+    set_indian_listed(conn, src, True if target_says is None else target_says)
+    create_same_security_link(conn, src, isin)
 
 
 # ---------------------------------------------------------------------------------------
@@ -537,6 +616,36 @@ def test_an_import_that_gave_the_isin_is_undone_only_after_the_link(db) -> None:
     assert _held(conn)["ALPHA"] == (None, D("10"), D("1000"))
 
 
+def test_a_linked_isin_is_not_released_to_another_currency(db) -> None:
+    cfg, conn = db
+    us_isin = "US0000000001"
+    header = "account,pan,kind,isin,ticker,name,currency,event_type,trade_date,quantity,price,amount,fees"
+    files = [
+        f"{header}\nA1,{PAN},equity,{isin},ACME,{name},{ccy},BUY,2024-01-1{day},1,10,10,0\n".encode()
+        for day, (isin, name, ccy) in enumerate(
+            [("", "Acme no ISIN", "INR"), (us_isin, "Acme", "INR"), (us_isin, "Acme", "USD")]
+        )
+    ]
+
+    def add(raw: bytes) -> int:
+        asked = preview_import(conn, raw, "file.csv")
+        pans = {u.account_key: PAN for u in asked.unconfirmed_accounts}
+        ready = preview_import(conn, raw, "file.csv", pan_confirmations=pans)
+        return commit_import(
+            conn, cfg, ready, raw, pan_confirmations=pans, confirm_foreign_isin_rupees=True
+        ).import_file_id
+
+    added = [add(raw) for raw in files[:2]]
+    link = create_same_security_link(conn, _id_of(conn, "Acme no ISIN"), us_isin)
+    for file_id in added:
+        reverse_import(conn, file_id)
+    with pytest.raises(IngestionError, match="active same-security links"):
+        add(files[2])
+    undo_same_security_link(conn, link)
+    add(files[2])
+    export_ledger_archive(conn)
+
+
 # ---------------------------------------------------------------------------------------
 # Ledger export and restore
 # ---------------------------------------------------------------------------------------
@@ -593,6 +702,18 @@ def test_an_archive_link_with_half_of_an_isin_change_is_refused(db, tmp_path, va
         _restore(tmp_path, _edit_links(export_ledger_archive(conn), **values), "copy")
 
 
+def test_an_archive_link_between_two_currencies_is_refused(db, tmp_path) -> None:
+    _cfg, conn = db
+    src, isin = _pair(conn, {"ticker": "ALPHA"}, {"isin": SHARE_ISIN, "ticker": "ALPHA"})
+    dollars = _instrument(conn, name="Acme", isin="US0000000001", currency="USD")
+    create_same_security_link(conn, src, isin)
+    archive = _edit_links(
+        export_ledger_archive(conn), new_instrument_id=str(dollars), new_isin="US0000000001"
+    )
+    with pytest.raises(IngestionError, match="joins two currencies"):
+        _restore(tmp_path, archive, "copy")
+
+
 # ---------------------------------------------------------------------------------------
 # Proposals: the holding's page, REST and MCP
 # ---------------------------------------------------------------------------------------
@@ -618,6 +739,11 @@ def test_a_link_is_proposed_alone_and_only_with_an_isin(db) -> None:
     ):
         with pytest.raises(ChangeSetValidationError, match=words):
             validate_change_set_payload(operations=operations)
+    for first, other in ((ok, split), (split, ok), (ok, _op(2, SHARE_ISIN))):
+        with pytest.raises(ChangeSetValidationError, match="every choice of a same_security"):
+            validate_change_set_payload(
+                operations=[first], choices=[{"label": "Other", "operations": [other]}]
+            )
 
 
 def test_the_owners_pick_wins_over_an_agents_and_can_be_proposed_again(db) -> None:
@@ -625,8 +751,13 @@ def test_the_owners_pick_wins_over_an_agents_and_can_be_proposed_again(db) -> No
     src, isin = _pair(conn, {"ticker": "ALPHA"}, {"isin": SHARE_ISIN, "ticker": "ALPHA", "name": "Z"})
     other = _instrument(conn, name="Other", isin="INE000A01029")
     _event(conn, 1, other, "BUY", "2022-02-10", "1", "10")
+    guess = _op(src, "INE000A01029")
     enqueue_change_set(
-        conn, operations=[_op(src, "INE000A01029")], producer="mcp", producer_label="Agent"
+        conn,
+        operations=[guess],
+        choices=[{"id": "option-2", "label": "Other", "operations": [guess]}],
+        producer="mcp",
+        producer_label="Agent",
     )
     item = propose_same_security(conn, src, isin)
     assert [i["id"] for i in list_review_items(conn)["items"]] == [item], "one item per holding"

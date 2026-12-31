@@ -62,6 +62,7 @@ from chavanni.core.ledger.corporate_actions import (
     instruments_same_stored_kind,
 )
 from chavanni.core.ledger.corporate_actions import SUPPORTED_KINDS as SUPPORTED_ACTION_KINDS
+from chavanni.core.ledger.models import normalize_currency
 from chavanni.core.ledger.principal_repayment import (
     FACE_VALUE_AFTER_KEY,
     FACE_VALUE_BEFORE_KEY,
@@ -1975,6 +1976,13 @@ def _validate_archive_references(tables: dict[str, list[dict[str, Any]]]) -> Non
         ):
             raise IngestionError(
                 "The ledger archive is damaged: an instrument link joins different kinds of instrument."
+            )
+        old_ccy, new_ccy = (
+            normalize_currency(instrument_by_id[i]["currency"]) for i in (old_id, new_id)
+        )
+        if row["undone_at"] is None and same_security and old_ccy != new_ccy:
+            raise IngestionError(
+                "The ledger archive is damaged: a same-security link joins two currencies."
             )
         if row["undone_at"] is None and row["action_id"] is None and not same_security:
             raise IngestionError(

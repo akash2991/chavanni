@@ -1437,11 +1437,12 @@ def load_ledger(
         (r["old_instrument_id"], r["new_instrument_id"], r["changed_on"])
         for r in active_link_rows(conn)
     )
-    for old_id, _new_id, day in all_links:
-        if day == date.min and old_id in per_stored_nav:
-            named = instrument_on_date(all_links, old_id, FMV_REFERENCE_DATE)
-            if named not in per_stored_nav:
-                per_stored_nav[named] = fmv_by_stored[named] = per_stored_nav[old_id]
+    undated_ids = {old_id for old_id, _new_id, day in all_links if day == date.min}
+    # In the order the values were entered, as for the holding's own value above.
+    for old_id in [stored for stored in per_stored_nav if stored in undated_ids]:
+        named = instrument_on_date(all_links, old_id, FMV_REFERENCE_DATE)
+        if named not in per_stored_nav:
+            per_stored_nav[named] = fmv_by_stored[named] = per_stored_nav[old_id]
 
     snapshots: list[StatementSnapshot] = []
     if loaded_ids:

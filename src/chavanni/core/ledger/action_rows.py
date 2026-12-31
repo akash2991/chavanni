@@ -18,6 +18,7 @@ from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import ROUND_FLOOR, Decimal, localcontext
 
+from chavanni.core.ledger.isin_history import SAME_SECURITY_DATE
 from chavanni.core.ledger.models import ZERO, Account, CorporateAction, Ledger, LedgerEvent
 from chavanni.core.ledger.moves import (
     OWN_TRANSFER_MATCH_DAYS,
@@ -95,6 +96,8 @@ def _replaced_shares(ledger: Ledger) -> list[_Replaced]:
     links = [
         (int(old), int(new), date.fromisoformat(str(day)[:10]))
         for old, new, day in ledger.instrument_links or ledger.memo.get("_instrument_links") or ()
+        # A holding saved without an ISIN is not a replaced share: its rows name no old ISIN.
+        if day != SAME_SECURITY_DATE
     ]
     out: list[_Replaced] = []
     for iid, actions in ledger.corporate_actions.items():

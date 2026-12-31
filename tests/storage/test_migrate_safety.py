@@ -1121,7 +1121,7 @@ def test_upgrade_that_allows_undated_links_keeps_saved_isin_changes(tmp_path: Pa
     conn.execute("PRAGMA user_version = 19")
     conn.execute(
         "INSERT INTO instruments (id, kind, isin, name) VALUES (1, 'equity', 'INE000A01011', 'Old'), "
-        "(2, 'equity', 'INE000A01029', 'New'), (3, 'equity', NULL, 'No ISIN')"
+        "(2, 'equity', 'INE000A01029', 'New'), (3, 'equity', NULL, 'No ISIN'), (4, 'equity', NULL, 'Other')"
     )
     conn.execute(
         "INSERT INTO corporate_actions (id, instrument_id, action_kind, ex_date, ratio_num, ratio_den, "
@@ -1149,7 +1149,7 @@ def test_upgrade_that_allows_undated_links_keeps_saved_isin_changes(tmp_path: Pa
         )
         with write_tx(conn):
             conn.execute(undated, (3, None, None))
-        for values in ((1, None, None), (2, 7, None), (2, None, "INE000A01011")):
+        for values in ((1, None, None), (4, 7, None), (4, None, "INE000A01011")):
             with pytest.raises(sqlite3.IntegrityError), write_tx(conn):
                 conn.execute(undated, values)
     finally:

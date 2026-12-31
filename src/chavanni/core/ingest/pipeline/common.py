@@ -219,6 +219,12 @@ def _instrument_live_record_kinds(conn: sqlite3.Connection, instrument_id: int) 
     ).fetchone()
     if action is not None:
         kinds.append("corporate actions")
+    if conn.execute(
+        f"SELECT 1 FROM instrument_links WHERE undone_at IS NULL AND changed_on IS NULL "
+        f"AND new_instrument_id IN ({placeholders}) LIMIT 1",
+        tuple(group),
+    ).fetchone():
+        kinds.append("same-security links")
     return kinds
 
 

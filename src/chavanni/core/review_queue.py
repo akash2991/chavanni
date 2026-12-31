@@ -9,6 +9,7 @@ import sqlite3
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from itertools import count
 from pathlib import Path
 from typing import Any
 
@@ -1286,7 +1287,12 @@ def enqueue_change_set(
             for opt in options:
                 fp = str(opt.get("ops_fingerprint") or "")
                 if fp not in existing_by_fp:
-                    new_id = f"option-{len(existing_options) + 1}"
+                    # An app can name its own choices, so the next number may be taken.
+                    taken = {str(o.get("id")) for o in existing_options}
+                    new_id = next(
+                        name for n in count(len(existing_options) + 1)
+                        if (name := f"option-{n}") not in taken
+                    )
                     new_opt = {
                         "id": new_id,
                         "label": str(opt["label"])[:200],
