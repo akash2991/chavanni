@@ -50,6 +50,7 @@ from chavanni.core.tax.residency import set_tax_residency
 from chavanni.mcp.server import restrict_ledger
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
+from tests.support.app import client_for
 from tests.support.app import fresh_db as _fresh_db
 
 PAN_A = "ABCDE1234F"
@@ -1928,6 +1929,33 @@ def test_an_unrecorded_sale_is_missing_from_its_own_tax_year(plan: _StockPlan) -
 
     plan.gains_and_losses(("01/14/2026", 60))
     assert len(plan.gains().rows) == 1 and plan.pack().complete
+
+
+def test_an_unrecorded_sale_and_an_unrecorded_bond_repayment_count_apart(plan: _StockPlan) -> None:
+    plan.benefit_history(VESTS, [("01/14/2026", 60)])
+    client = client_for(plan.cfg, plan.conn)
+    bond = {
+        "kind": "equity",
+        "isin": "INE999A07012",
+        "name": "Test NCD 2028",
+        "account_institution": "Zerodha",
+    }
+    repaid = {"amount": "5000", "face_value_before": "1000", "face_value_after": "500"}
+    bought = {"quantity": "10", "price": "1000", "amount": "10000"}
+    for pan, event_type, on, fields in (
+        (PAN_A, "BUY", "2024-05-10", bought),
+        ("FGHIJ5678K", "BUY", "2024-05-10", bought),
+        ("FGHIJ5678K", "PRINCIPAL_REPAYMENT", "2025-06-02", repaid),
+    ):
+        r = client.post(
+            "/api/manual-events",
+            json={**bond, "pan": pan, "event_type": event_type, "trade_date": on, **fields},
+            headers={"Origin": "https://localhost"},
+        )
+        assert r.status_code == 200, r.text
+    rep = plan.gains("2025-26")
+    assert [row.principal_repayment for row in rep.incomplete_rows] == [True, False]
+    assert rep.excluded_sales_count == 2
 
 
 # 35 of each 100 vested were sold for tax, and the file lists only the later sale of the other 65.

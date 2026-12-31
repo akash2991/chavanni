@@ -2056,70 +2056,6 @@ def realized_gains(
             **kwargs,
         )
 
-    # Principal repaid on a bond gives money back without selling units, and no checked rule says how
-    # it is taxed. One row per repayment, also when it was paid into several accounts.
-    repayment_events: dict[tuple[int, date], list[LedgerEvent]] = defaultdict(list)
-    for ev in ledger.events:
-        if (
-            ev.event_type == PRINCIPAL_REPAYMENT
-            and fy_start <= ev.trade_date <= fy_end
-            and ledger.accounts[ev.account_id].owner_pan == pan
-        ):
-            repayment_events[(ev.instrument_id, ev.trade_date)].append(ev)
-    repaid_parts: dict[tuple[int, date], list[RepaidPrincipal]] = defaultdict(list)
-    for part in rep.repaid_principal:
-        if fy_start <= part.on <= fy_end and ledger.accounts[part.account_id].owner_pan == pan:
-            repaid_parts[(part.instrument_id, part.on)].append(part)
-    for instrument_id, repaid_on in sorted({*repayment_events, *repaid_parts}):
-        inst = ledger.instruments[instrument_id]
-        paid = repayment_events[(instrument_id, repaid_on)]
-        parts = repaid_parts[(instrument_id, repaid_on)]
-        underpaid = any(
-            cut.on == repaid_on and is_underpaid(cut, parts, [ev.amount for ev in paid])
-            for cut in ledger.face_value_cuts.get(instrument_id, ())
-        )
-        note = PRINCIPAL_REPAYMENT_TAX_NOTE + (PRINCIPAL_UNDERPAID_NOTE if underpaid else "")
-        cost_known = bool(parts) and all(part.cost_known for part in parts)
-        repaid_cost = to_paisa(sum((part.cost for part in parts), ZERO)) if cost_known else None
-        received = to_paisa(sum((ev.amount for ev in paid), ZERO)) if paid else None
-        incomplete.append(
-            _incomplete_row(
-                # Negative: no row of the person's own to open.
-                sell_event_id=paid[0].id if paid else -1 - len(incomplete),
-                lot_id=None,
-                acc=ledger.accounts[paid[0].account_id if paid else parts[0].account_id],
-                inst=inst,
-                cls=scheme_class_on(ledger, instrument_id, repaid_on),
-                sell_date=repaid_on,
-                units=sum((part.units for part in parts), ZERO) if parts else None,
-                acq_date=None,
-                holding_days=None,
-                actual_cost=repaid_cost,
-                sale_consideration=received,
-                transfer_expenses=ZERO,
-                stt=ZERO,
-                term=None,
-                section=None,
-                possibly_112a=False,
-                reasons=(CUSTOM_ASSET_TAX_UNSUPPORTED,),
-                note=note,
-                rule_ids=("custom_asset_tax_by_hand",),
-                cost_source="actual" if cost_known else "unknown",
-                assumptions=(
-                    "The repayment is left out of every total, the estimated tax and Schedule 112A.",
-                ),
-                rule_evidence="unverified",
-                unsupported=True,
-                unsupported_note=note,
-                gain=(
-                    received - repaid_cost
-                    if received is not None and repaid_cost is not None and not underpaid
-                    else None
-                ),
-                principal_repayment=True,
-            )
-        )
-
     for m in rep.closed_matches:
         if m.owner_pan != pan:
             continue
@@ -2733,6 +2669,71 @@ def realized_gains(
                 if worked_out_as_foreign(ledger.instruments[ud.instrument_id], ud.date)
             ),
         ]
+
+    # Principal repaid on a bond gives money back without selling units, and no checked rule says how
+    # it is taxed. One row per repayment, also when it was paid into several accounts.
+    repayment_events: dict[tuple[int, date], list[LedgerEvent]] = defaultdict(list)
+    for ev in ledger.events:
+        if (
+            ev.event_type == PRINCIPAL_REPAYMENT
+            and fy_start <= ev.trade_date <= min(fy_end, rep.as_of or ledger.as_of)
+            and ledger.accounts[ev.account_id].owner_pan == pan
+        ):
+            repayment_events[(ev.instrument_id, ev.trade_date)].append(ev)
+    repaid_parts: dict[tuple[int, date], list[RepaidPrincipal]] = defaultdict(list)
+    for part in rep.repaid_principal:
+        if fy_start <= part.on <= fy_end and ledger.accounts[part.account_id].owner_pan == pan:
+            repaid_parts[(part.instrument_id, part.on)].append(part)
+    for instrument_id, repaid_on in sorted({*repayment_events, *repaid_parts}):
+        inst = ledger.instruments[instrument_id]
+        paid = repayment_events[(instrument_id, repaid_on)]
+        parts = repaid_parts[(instrument_id, repaid_on)]
+        underpaid = any(
+            cut.on == repaid_on and is_underpaid(cut, parts, [ev.amount for ev in paid])
+            for cut in ledger.face_value_cuts.get(instrument_id, ())
+        )
+        note = PRINCIPAL_REPAYMENT_TAX_NOTE + (PRINCIPAL_UNDERPAID_NOTE if underpaid else "")
+        cost_known = bool(parts) and all(part.cost_known for part in parts)
+        repaid_cost = to_paisa(sum((part.cost for part in parts), ZERO)) if cost_known else None
+        received = to_paisa(sum((ev.amount for ev in paid), ZERO)) if paid else None
+        incomplete.append(
+            _incomplete_row(
+                # No row of the person's own stands behind an unpaid one. Unrecorded foreign sales,
+                # added above, use the negative ids before this.
+                sell_event_id=paid[0].id if paid else -1 - len(incomplete),
+                lot_id=None,
+                acc=ledger.accounts[paid[0].account_id if paid else parts[0].account_id],
+                inst=inst,
+                cls=scheme_class_on(ledger, instrument_id, repaid_on),
+                sell_date=repaid_on,
+                units=sum((part.units for part in parts), ZERO) if parts else None,
+                acq_date=None,
+                holding_days=None,
+                actual_cost=repaid_cost,
+                sale_consideration=received,
+                transfer_expenses=ZERO,
+                stt=ZERO,
+                term=None,
+                section=None,
+                possibly_112a=False,
+                reasons=(CUSTOM_ASSET_TAX_UNSUPPORTED,),
+                note=note,
+                rule_ids=("custom_asset_tax_by_hand",),
+                cost_source="actual" if cost_known else "unknown",
+                assumptions=(
+                    "The repayment is left out of every total, the estimated tax and Schedule 112A.",
+                ),
+                rule_evidence="unverified",
+                unsupported=True,
+                unsupported_note=note,
+                gain=(
+                    received - repaid_cost
+                    if received is not None and repaid_cost is not None and not underpaid
+                    else None
+                ),
+                principal_repayment=True,
+            )
+        )
 
     # Taxable disposals with no matching purchase on or before their date (issue #15): list the
     # unmatched units as incomplete, never invent a cost or count them as a zero-cost sale.
