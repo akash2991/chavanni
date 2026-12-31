@@ -84,6 +84,8 @@ class Loan:
     # Oldest first.
     balances: tuple[tuple[date, Decimal], ...] = ()
     payments: tuple[LoanPayment, ...] = ()
+    # The bank payments that the borrowed money came in by. They prove it, and change nothing that is owed.
+    received: tuple[LoanPayment, ...] = ()
     # Days for which every payment is known: those the paying accounts' statements cover.
     known: tuple[tuple[date, date], ...] = ()
 
@@ -220,11 +222,19 @@ def _with_payments(conn: sqlite3.Connection, loans: list[Loan], as_of: date) -> 
             continue
         paid[loan_id].append(LoanPayment(txn_id, date.fromisoformat(day), Decimal(debit)))
         accounts[loan_id].add(account_id)
+    received: dict[int, list[LoanPayment]] = defaultdict(list)
+    for loan_id, txn_id, day, credit in conn.execute(
+        "SELECT p.loan_id, t.id, t.txn_date, t.credit FROM loan_payments p JOIN bank_transactions t ON t.id = p.txn_id "
+        "WHERE p.linked = 1 AND t.credit != '0.00' AND t.txn_date <= ? ORDER BY t.txn_date, t.id",
+        (as_of.isoformat(),),
+    ):
+        received[loan_id].append(LoanPayment(txn_id, date.fromisoformat(day), Decimal(credit)))
     coverage = load_coverage(conn)
     return tuple(
         replace(
             loan,
             payments=tuple(paid[loan.id]),
+            received=tuple(received[loan.id]),
             known=_joined((c.start, c.end) for c in coverage if c.account_id in accounts[loan.id]),
         )
         for loan in loans

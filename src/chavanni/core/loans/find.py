@@ -1,4 +1,4 @@
-"""Bank payments that may have repaid a loan, for the person to confirm. Nothing is linked by itself."""
+"""Bank payments that may be part of a loan, for the person to confirm. Nothing is linked by itself."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from collections.abc import Collection
 from decimal import Decimal, InvalidOperation
 
 from chavanni.core.bank.book import BankBook, Txn, loan_friend, unnamed_loans
-from chavanni.core.bank.categories import FAMILY, FRIEND_LOANS, REVERSED
+from chavanni.core.bank.categories import BORROWED, FAMILY, FRIEND_LOANS, REVERSED
 from chavanni.core.loans.owed import LoanTerms
 
 _LOAN_WORDS = re.compile(r"\b(?:EMI|LOAN)\b", re.IGNORECASE)
@@ -30,6 +30,8 @@ def possible_payments(
         said = t.narration.upper()
         if wanted:
             return _says(t, wanted)
+        if t.credit:
+            return t.category == BORROWED or t.amount == terms.amount
         if terms.lender_id is not None:
             return t.other_owner == terms.lender_id
         return bool(
@@ -41,7 +43,8 @@ def possible_payments(
     return [
         t
         for t in reversed(book.txns)
-        if t.debit and t.posted >= terms.start and t.id not in taken and t.category != REVERSED and fits(t)
+        # Borrowed money can come in before the day the loan is said to begin.
+        if (t.credit or t.posted >= terms.start) and t.id not in taken and t.category != REVERSED and fits(t)
     ]
 
 

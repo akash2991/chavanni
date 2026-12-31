@@ -33,7 +33,7 @@ export const BankLoanCard: React.FC<{ loan: components["schemas"]["BankLoanDto"]
           {loan.owner_label} · {formatDayMonth(loan.first_day)} to {formatDayMonth(loan.last_day)}
         </p>
         <PaidBar
-          paidName={`Paid back, ${count(loan.count - (loan.borrowed === null ? 0 : 1), "payment")}`}
+          paidName={`Paid back, ${count(loan.repaid_count, "payment")}`}
           paid={loan.repaid}
           left={loan.settled ? "0.00" : null}
           pct={loan.settled ? "100" : null}

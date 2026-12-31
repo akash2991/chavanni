@@ -84,6 +84,12 @@ export const LoanCard: React.FC<{
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
           <Fact name={`Borrowed ${formatDayMonth(loan.start_date)}`}>
             <Money value={loan.amount} privacy={privacy} />
+            {loan.received && (
+              <span className="block text-ink-muted">
+                {loan.received === loan.amount ? "" : <><Money value={loan.received} privacy={privacy} /> </>}
+                in the bank, {count(loan.received_count, "payment")}
+              </span>
+            )}
           </Fact>
           <Fact name="Interest">{loan.rate === null ? "—" : `${Number(loan.rate)}% a year`}</Fact>
           <Fact name="EMI">

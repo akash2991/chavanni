@@ -82,7 +82,7 @@ def _bank_loan_dto(one: BankLoan) -> BankLoanDto:
         name=masked(one.name), owner_label=masked(one.owner_label), borrowed=_s(one.borrowed),
         repaid=_s(one.repaid) or "0.00", settled=one.settled,
         paid_pct=None if one.borrowed is None else _paid_pct(one.repaid, max(ZERO, one.borrowed - one.repaid)),
-        count=len(one.txns), first_day=one.first.isoformat(), last_day=one.last.isoformat(),
+        repaid_count=one.repaid_count, first_day=one.first.isoformat(), last_day=one.last.isoformat(),
     )
 
 
@@ -113,6 +113,8 @@ def _loan_dto(part: LoanPart, ledger: Ledger, labels: dict[str, str]) -> LoanDto
         estimated=owed is not None and owed.estimated, explanation=explain(loan, owed),
         paid_pct=_paid_pct(paid, owed.amount) if owed else None, paid=_s(paid) or "0.00",
         paid_count=len(loan.payments),
+        received=_s(sum((p.amount for p in loan.received), ZERO)) if loan.received else None,
+        received_count=len(loan.received),
         last_paid_on=loan.payments[-1].day.isoformat() if loan.payments else None,
     )
 
@@ -157,7 +159,7 @@ def get_loans(
     listed = counted if pan else [LoanPart(loan, *loan.part(None)) for loan in ledger.loans]
     totals = portfolio_totals(ledger, compute_holdings(ledger, replay, pan=pan), pan=pan, replay=replay)
     snapshot = bank_snapshot(cache, conn)
-    linked = {p.txn_id for loan in ledger.loans for p in loan.payments}
+    linked = _in_a_loan(ledger)
     return LoansResponse(
         as_of=ledger.as_of.isoformat(),
         total_assets=_s(totals.total_assets),
@@ -266,6 +268,11 @@ def set_loan_balance(
     return LoanSavedResponse(id=loan_id)
 
 
+def _in_a_loan(ledger: Ledger) -> set[int]:
+    """Every bank payment that a saved loan has, borrowed or paid back."""
+    return {p.txn_id for loan in ledger.loans for p in (*loan.received, *loan.payments)}
+
+
 def _need_loan(ledger: Ledger, loan_id: int) -> Loan:
     found = next((loan for loan in ledger.loans if loan.id == loan_id), None)
     if found is None:
@@ -274,13 +281,14 @@ def _need_loan(ledger: Ledger, loan_id: int) -> Loan:
 
 
 def _payment_dtos(txns: list[Txn], singles: Collection[int] = ()) -> list[LoanPaymentDto]:
-    payees = Counter(loan_payee(t.narration) for t in txns)
+    payees = Counter(loan_payee(t.narration) for t in txns if t.debit)
     return [
         LoanPaymentDto(
             txn_id=t.id, day=t.posted.isoformat(), account=t.account.label,
             owner_label=masked(t.account.owner_label),
             payee=masked(t.party.name or t.party.upi_id or t.narration), amount=_s(t.amount) or "0.00",
-            can_always=bool(payee), payee_count=payees[payee], by_payee=t.id not in singles,
+            direction=t.direction, can_always=bool(payee and t.debit), payee_count=payees[payee],
+            by_payee=t.id not in singles,
         )
         for t in txns
         for payee in (loan_payee(t.narration),)
@@ -292,7 +300,7 @@ def get_loan_payments(
     loan_id: SqliteId, request: Request, conn: DbDep,
     find: Annotated[str, Query(max_length=100)] = "",
 ) -> LoanPaymentsResponse:
-    """The payments that repaid a loan, and others that may have."""
+    """The payments a loan came in by and was repaid with, and others that may be part of it."""
     require_full_session(request, conn, get_config(request))
     cache = get_ledger_cache(request)
     ledger = cache.get(today_ist())
@@ -301,15 +309,14 @@ def get_loan_payments(
     if snapshot is None:
         return LoanPaymentsResponse(has_bank=False, linked=[], found=[], found_count=0)
     by_id = snapshot.book.by_id()
-    taken = {p.txn_id for other in ledger.loans for p in other.payments}
     singles = {
         int(r[0])
         for r in conn.execute("SELECT txn_id FROM loan_payments WHERE loan_id = ? AND linked", (loan_id,))
     }
-    found = possible_payments(snapshot.book, loan.terms, taken, find)
+    found = possible_payments(snapshot.book, loan.terms, _in_a_loan(ledger), find)
     return LoanPaymentsResponse(
         has_bank=True,
-        linked=_payment_dtos([by_id[p.txn_id] for p in reversed(loan.payments) if p.txn_id in by_id], singles),
+        linked=_payment_dtos([by_id[p.txn_id] for p in reversed((*loan.received, *loan.payments)) if p.txn_id in by_id], singles),
         found=_payment_dtos(found)[:_MOST_FOUND],
         found_count=len(found),
     )
@@ -319,7 +326,7 @@ def get_loan_payments(
 def link_loan_payments(
     loan_id: SqliteId, body: LoanPaymentsRequest, request: Request, conn: DbDep
 ) -> LoanSavedResponse:
-    """Say which bank payments repaid the loan, or that they didn't."""
+    """Say which bank payments are part of the loan, or that they aren't."""
     require_full_session(request, conn, get_config(request))
     snapshot = bank_snapshot(get_ledger_cache(request), conn)
     by_id = snapshot.book.by_id() if snapshot is not None else {}
@@ -327,6 +334,8 @@ def link_loan_payments(
         raise HTTPException(status_code=404, detail="This payment isn't here any more.")
     with _explained():
         if body.always:
+            if any(by_id[i].credit for i in body.txn_ids):
+                raise store.LoanError("Only payments you made can be linked by payee.")
             payees = {loan_payee(by_id[i].narration) for i in body.txn_ids}
             if len(payees) != 1:
                 raise store.LoanError("These payments aren't all with one payee.")

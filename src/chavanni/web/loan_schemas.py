@@ -112,6 +112,8 @@ class LoanDto(BaseModel):
     paid_pct: str | None = Field(description="`paid` as a part of `paid` and `owed` together.")
     paid: str = Field(description="All linked bank payments, interest included.")
     paid_count: int
+    received: str | None = Field(description="Linked bank payments the borrowed money came in by. Null without one.")
+    received_count: int
     last_paid_on: str | None
 
 
@@ -124,7 +126,7 @@ class BankLoanDto(BaseModel):
     repaid: str
     settled: bool = Field(description="All that was borrowed was paid back. Otherwise what is owed isn't known.")
     paid_pct: str | None
-    count: int
+    repaid_count: int
     first_day: str
     last_day: str
 
@@ -237,6 +239,7 @@ class LoanPaymentDto(BaseModel):
     owner_label: str
     payee: str
     amount: str
+    direction: Direction = Field(description="in: money that was borrowed. out: a payment that repaid it.")
     can_always: bool = Field(description="The bank says who was paid, so all to this payee can be linked.")
     payee_count: int = Field(description="Payments in this list to the same payee.")
     by_payee: bool = Field(default=False, description="Linked because every payment to this payee is.")
