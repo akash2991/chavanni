@@ -306,6 +306,42 @@ describe("ManualEventPanel form layout and conditional fields", () => {
     return onAddManualEvent;
   };
 
+  it.each([
+    ["1.005", "1"],
+    ["999999999999999", "999999999999"],
+  ])("leaves the blank total for %s × %s to the server", async (quantity, price) => {
+    const save = renderPanel();
+    fireEvent.change(screen.getByLabelText("Instrument name"), { target: { value: "Example" } });
+    fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: quantity } });
+    fireEvent.change(screen.getByLabelText("Price / NAV"), { target: { value: price } });
+    fireEvent.click(screen.getByRole("button", { name: "Save transaction" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0][0]).toMatchObject({ quantity, price, fees: "0" });
+    expect(save.mock.calls[0][0].amount).toBeUndefined();
+  });
+
+  it("previews half a paisa exactly and clears brokerage on a currency change", () => {
+    renderPanel();
+    fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "0.29" } });
+    fireEvent.change(screen.getByLabelText("Price / NAV"), { target: { value: "0.5" } });
+    expect(screen.getByText("₹0.15")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Fees \/ brokerage/), { target: { value: "5" } });
+    fireEvent.change(screen.getByLabelText("Currency"), { target: { value: "USD" } });
+    expect((screen.getByLabelText(/Fees \/ brokerage/) as HTMLInputElement).value).toBe("");
+  });
+
+  it("keeps an entered total and brokerage on a sale", async () => {
+    const save = renderPanel();
+    fireEvent.change(screen.getByLabelText("Event type"), { target: { value: "SELL" } });
+    fireEvent.change(screen.getByLabelText("Instrument name"), { target: { value: "Example" } });
+    fireEvent.change(screen.getByLabelText("Price / NAV"), { target: { value: "1.005" } });
+    fireEvent.change(screen.getByLabelText("Total amount (₹)"), { target: { value: "1.00" } });
+    fireEvent.change(screen.getByLabelText(/Fees \/ brokerage/), { target: { value: "0.02" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save transaction" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0][0]).toMatchObject({ amount: "1.00", fees: "0.02" });
+  });
+
   it("puts asset kind and event type above catalog search", () => {
     renderPanel();
     const kind = screen.getByLabelText("Asset kind");
@@ -452,7 +488,9 @@ describe("ManualEventPanel form layout and conditional fields", () => {
     fireEvent.change(screen.getByLabelText("Total amount (₹)"), {
       target: { value: "600" },
     });
+    fireEvent.change(screen.getByLabelText(/Fees \/ brokerage/), { target: { value: "5" } });
     fireEvent.change(screen.getByLabelText("Event type"), { target: { value: "DIVIDEND" } });
+    expect(screen.queryByLabelText(/Fees \/ brokerage/)).toBeNull();
     expect(screen.queryByLabelText("Quantity")).toBeNull();
     expect(screen.queryByLabelText("Price / NAV")).toBeNull();
     expect((screen.getByLabelText("Dividend amount (₹)") as HTMLInputElement).value).toBe("");
@@ -466,6 +504,7 @@ describe("ManualEventPanel form layout and conditional fields", () => {
       quantity: "1",
       price: "1",
       amount: "250",
+      fees: "0",
     });
 
     fireEvent.change(screen.getByLabelText("Asset kind"), { target: { value: "epf" } });

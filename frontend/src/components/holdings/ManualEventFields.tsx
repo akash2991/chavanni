@@ -1,6 +1,6 @@
 import React from "react";
 import type { components } from "../../api/schema";
-import { beforeEpfTaxableStart } from "../../lib/eventEdit";
+import { beforeEpfTaxableStart, manualTotalPreview } from "../../lib/eventEdit";
 import {
   chosenAccountId,
   eventTypesForKind,
@@ -74,7 +74,6 @@ export const ManualEventFields: React.FC<{
   lockedCurrency?: boolean;
   customPanMode: boolean;
   setCustomPanMode: React.Dispatch<React.SetStateAction<boolean>>;
-  computedAmount: number | null;
   privacy: boolean;
   searchSlot?: React.ReactNode;
   onKindChange: (nextKind: string) => void;
@@ -93,7 +92,6 @@ export const ManualEventFields: React.FC<{
   lockedCurrency = false,
   customPanMode,
   setCustomPanMode,
-  computedAmount,
   privacy,
   searchSlot,
   onKindChange,
@@ -109,6 +107,9 @@ export const ManualEventFields: React.FC<{
   const plan = manualFieldPlan(mForm.kind, mForm.event_type, currency);
 
   const isRsuVest = mForm.event_type === "RSU_VEST";
+  const computedAmount = plan.showComputedTotal && !isRsuVest && !mForm.amount.trim()
+    ? manualTotalPreview(mForm.quantity, mForm.price, currency)
+    : null;
 
   const tradeDate = (
     <Field
@@ -137,6 +138,7 @@ export const ManualEventFields: React.FC<{
       ...prev,
       event_type: nextEvent,
       amount: "",
+      fees: "",
       foreign_tax_withheld: nextEvent === "DIVIDEND" ? prev.foreign_tax_withheld : "",
       dividend_tax_date: nextEvent === "DIVIDEND" ? prev.dividend_tax_date : "",
       dividend_tax_country: nextEvent === "DIVIDEND" ? prev.dividend_tax_country : "",
@@ -202,6 +204,7 @@ export const ManualEventFields: React.FC<{
                   ...prev,
                   currency: e.target.value,
                   price: "",
+                  fees: "",
                   amount: "",
                 }))
               }
@@ -401,6 +404,14 @@ export const ManualEventFields: React.FC<{
                 />
               </Field>
             </div>
+            <Field label={`Fees / brokerage (${sym})`} optional>
+              <Input
+                inputMode="decimal"
+                value={mForm.fees}
+                onChange={(e) => setMForm({ ...mForm, fees: e.target.value })}
+                placeholder="0.00"
+              />
+            </Field>
           </>
         )}
 
@@ -649,16 +660,13 @@ export const ManualEventFields: React.FC<{
           </p>
         )}
 
-        {plan.showComputedTotal && !isRsuVest && !mForm.amount && computedAmount !== null && (
+        {computedAmount !== null && (
           <div className="text-xs text-ink-muted">
             Computed total:{" "}
             <span className="font-semibold font-mono-figure text-ink">
               {privacy
                 ? `${sym} •••••`
-                : `${sym}${computedAmount.toLocaleString(isInr ? "en-IN" : "en-US", {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}`}
+                : `${sym}${computedAmount}`}
             </span>
           </div>
         )}
