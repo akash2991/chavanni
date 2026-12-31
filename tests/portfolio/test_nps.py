@@ -149,6 +149,19 @@ def _nps_zip(rows: list[str], extra: dict[str, bytes] | None = None, name: str =
 # ----------------------------------------------------------------------------------------------
 
 
+def test_nps_blank_total_rounds_half_up_before_checking_the_split(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    with _client(cfg) as client:
+        _add_account(client).raise_for_status()
+        result = _contribute(client, qty="1.005", price="1", amount=" ", employee="1.01")
+        assert result.status_code == 200, result.text
+        with connect_rw(cfg.db_path) as conn:
+            row = conn.execute(
+                "SELECT amount FROM ledger_events WHERE id = ?", (result.json()["event_id"],)
+            ).fetchone()
+            assert Decimal(row["amount"]) == Decimal("1.01")
+
+
 def test_tier_i_and_tier_ii_accounts_contributions_valuation_allocation_and_privacy(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
     client = _client(cfg)

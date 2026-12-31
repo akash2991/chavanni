@@ -119,6 +119,10 @@ def _event_rows(conn: sqlite3.Connection) -> int:
         ({"quantity": "१२३"}, "ASCII"),
         ({"price": "1,000"}, "without commas"),
         ({"amount": "NaN"}, "finite"),
+        ({"amount": "0"}, "match quantity"),
+        ({"event_type": "DIVIDEND", "amount": ""}, "amount"),
+        ({"quantity": "999999999999999", "price": "999999999999", "amount": ""}, "15 digits"),
+        ({"quantity": "0.001", "price": "1", "amount": None}, "round to zero"),
         ({"quantity": "10", "price": "100", "amount": "900"}, "match quantity"),
         ({"event_type": "OPENING_LOT", "quantity": "0"}, "greater than zero"),
     ],
@@ -130,6 +134,37 @@ def test_manual_add_rejects_impossible_entries(env, overrides: dict[str, object]
     assert r.status_code == 400, (overrides, r.status_code, r.text)
     assert needle.lower() in r.json()["detail"].lower(), (overrides, r.json()["detail"])
     assert _event_rows(conn) == before
+
+
+@pytest.mark.parametrize(
+    ("event_type", "amount", "expected"),
+    [
+        ("BUY", None, "1.01"),
+        ("SELL", " ", "1.01"),
+        ("BUY", "1.00", "1.00"),
+        ("TRANSFER_IN", "", "1.01"),
+        ("OPENING_LOT", "0", "0"),
+    ],
+)
+def test_manual_trade_derives_only_a_blank_total(
+    env, event_type: str, amount: str | None, expected: str
+) -> None:
+    _cfg, conn, client = env
+    if event_type == "SELL":
+        _add_manual(client, trade_date="2026-01-09")
+    event_id = _add_manual(
+        client, event_type=event_type, quantity="1.005", price="1", amount=amount, fees="0.02"
+    )
+    row = conn.execute("SELECT amount, fees FROM ledger_events WHERE id = ?", (event_id,)).fetchone()
+    assert Decimal(row["amount"]) == Decimal(expected)
+    assert Decimal(row["fees"]) == Decimal("0.02")
+
+
+def test_manual_opening_without_a_price_keeps_unknown_cost(env) -> None:
+    _cfg, conn, client = env
+    event_id = _add_manual(client, event_type="OPENING_LOT", price="", amount=None)
+    row = conn.execute("SELECT amount, price FROM ledger_events WHERE id = ?", (event_id,)).fetchone()
+    assert Decimal(row["amount"]) == Decimal(row["price"]) == 0
 
 
 def test_manual_add_requires_after_today_ist_and_qty_where_needed(env) -> None:
