@@ -9,14 +9,13 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from chavanni.core.analytics.deposits import open_deposits
 from chavanni.core.analytics.risk_notes import RiskNote
 from chavanni.core.bank.categories import NEEDS_REVIEW
 from chavanni.core.bank.open_groups import open_groups, standings
 from chavanni.core.bank.periods import gaps
 from chavanni.core.bank.summary import BankSnapshot, account_loops
-from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND, is_summary_deposit
-from chavanni.core.ledger.fixed_deposits import deposit_terms
-from chavanni.core.ledger.models import ZERO, HoldingSummary, Ledger, ReplayResult
+from chavanni.core.ledger.models import HoldingSummary, Ledger, ReplayResult
 
 MATURES_WITHIN_DAYS = 90
 
@@ -126,19 +125,13 @@ def deposit_items(
     ledger: Ledger, replay: ReplayResult, holdings: Sequence[HoldingSummary], pan: str | None
 ) -> tuple[list[AttentionItem], int]:
     """Fixed deposits due soon, soonest first, and how many have no maturity date saved."""
-    names = {h.instrument_id: h.name for h in holdings if h.kind == FIXED_DEPOSIT_KIND}
     due: list[tuple[int, AttentionItem]] = []
     undated = 0
-    for (account_id, instrument_id), state in replay.cash_balances.items():
-        if instrument_id not in names or state.balance <= ZERO or pan not in (None, state.owner_pan):
-            continue
-        inst = ledger.instruments[instrument_id]
-        summary = is_summary_deposit(inst.kind, inst.metadata)
-        terms = state.fd_summary_terms if summary else deposit_terms(inst.metadata)
-        if not terms.get("maturity_date"):
+    for deposit in open_deposits(ledger, replay, holdings, pan):
+        matures = deposit.matures
+        if matures is None:
             undated += 1
             continue
-        matures = date.fromisoformat(terms["maturity_date"])
         days = (matures - ledger.as_of).days
         if days > MATURES_WITHIN_DAYS:
             continue
@@ -148,11 +141,9 @@ def deposit_items(
             else "matures today" if days == 0
             else f"matures on {day}, in {_count(days, 'day', 'days')}"
         )
-        # What the bank says it will pay, or today's balance when that isn't known.
-        projected = terms.get("projected_maturity_value")
         due.append((days, AttentionItem(
-            f"fd-{instrument_id}-{account_id}", f"{names[instrument_id]} {when}", "Open deposit",
-            f"/holdings?instrument={instrument_id}", amount=Decimal(projected) if projected else state.balance,
+            f"fd-{deposit.instrument_id}-{deposit.account_id}", f"{deposit.name} {when}", "Open deposit",
+            f"/holdings?instrument={deposit.instrument_id}", amount=deposit.comes_back,
         )))
     return [item for _days, item in sorted(due, key=lambda d: d[0])], undated
 

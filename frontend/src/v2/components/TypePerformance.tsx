@@ -7,6 +7,7 @@ import { EVERY_BUCKET } from "../lib/buckets";
 import type { OverviewNavigate } from "../lib/navigate";
 import { AssetTypes } from "./AssetTypes";
 import { NetWorthChart } from "./Charts";
+import { Deposits } from "./Deposits";
 import { Flows, useMore } from "./Flows";
 import { hasPutIn, SoldAndPutIn } from "./Headline";
 import { LoadError } from "./LoadError";
@@ -53,6 +54,9 @@ const Filled: React.FC<Props & { data: Overview }> = ({
   );
   return (
     <div className="space-y-5">
+      {bucket === "fixed" && (
+        <Deposits panId={panId} refreshToken={data} themeKey={themeKey} privacy={privacy} onNavigate={onNavigate} />
+      )}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div aria-busy={overview.loading} className={`min-w-0 only:col-span-full ${overview.loading ? "opacity-60" : ""}`}>
           <NetWorthChart ofType data={data} range={overview} themeKey={themeKey} privacy={privacy} onNavigate={onNavigate} />
