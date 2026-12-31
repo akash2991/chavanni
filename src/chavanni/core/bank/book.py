@@ -212,7 +212,7 @@ def _category(
         return found
     if t.amount < book.small_amount:
         return (
-            cat.MISC if t.debit else cat.OTHER_IN, "auto",
+            cat.MISC, "auto",
             f"Not recognised, and under ₹{book.small_amount:,f}",
         )
     return cat.NEEDS_REVIEW, "auto", "Not recognised"
@@ -259,6 +259,8 @@ def _recognised(
     merchant = cat.merchant_rule(t.party.name, t.party.upi_id, t.party.note, t.direction)
     if merchant:
         return merchant[0], "auto", merchant[1]
+    if t.credit and (refund := cat.refund_rule(t.narration, t.party.upi_id)):
+        return refund[0], "auto", refund[1]
     if t.debit and t.party.payee in landlords and t.amount >= book.small_amount:
         return "rent", "auto", "You pay this person rent"
     return None
