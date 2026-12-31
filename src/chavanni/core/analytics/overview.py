@@ -147,6 +147,7 @@ class TwrPointData:
     benchmark_pct: str | None
     # The bank's part of `portfolio_value`. None on a day no statement covers yet.
     bank_value: str | None = None
+    second_benchmark_pct: str | None = None
     # What the loans took off `portfolio_value`. None before the first one began.
     loans_value: str | None = None
 
@@ -199,6 +200,8 @@ class OverviewData:
     twr_annualised: bool
     benchmark_twr_pct: str | None
     benchmark_label: str | None
+    second_benchmark_twr_pct: str | None
+    second_benchmark_label: str | None
     xirr_pct: str | None
     xirr_annualised: bool
     xirr_multi_root_warning: bool
@@ -1145,6 +1148,8 @@ def compute_overview(
         twr_annualised=twr_res.annualised,
         benchmark_twr_pct=_s(twr_res.benchmark_twr_pct, 1),
         benchmark_label=twr_res.benchmark_label,
+        second_benchmark_twr_pct=_s(twr_res.second_benchmark_twr_pct, 1),
+        second_benchmark_label=twr_res.second_benchmark_label,
         xirr_pct=_s(xirr_res.rate_pct, 1),
         xirr_annualised=xirr_res.annualised,
         xirr_multi_root_warning=xirr_res.multi_root_warning,
@@ -1173,6 +1178,7 @@ def compute_overview(
                 invested=_s(p.invested) or "0.00",
                 twr_pct=_s(p.twr_pct, 1),
                 benchmark_pct=_s(p.benchmark_pct, 1),
+                second_benchmark_pct=_s(p.second_benchmark_pct, 1),
                 bank_value=_s(bank_total_on(bank.accounts, p.as_of)),
                 loans_value=_s(off.net if off is not None else None),
             )

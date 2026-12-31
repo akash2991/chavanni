@@ -169,6 +169,7 @@ def test_sync_all_keeps_the_amfi_navs_when_nps_fails(tmp_path: Path) -> None:
         patch("chavanni.core.jobs.sync_nps_nav", side_effect=TimeoutError()),
         patch("chavanni.core.jobs.sync_nse_bhavcopy", return_value=ok),
         patch("chavanni.core.jobs.sync_nifty_benchmark", return_value=ok),
+        patch("chavanni.core.jobs.sync_sp500_benchmark", return_value=ok),
         patch("chavanni.core.jobs.sync_fund_costs", return_value=ok),
         patch("chavanni.core.feeds.corporate_actions_sync.sync_corporate_actions_data", return_value=ok),
     ):

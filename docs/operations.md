@@ -65,6 +65,7 @@ Your ledger, statements, and PANs stay on your machine unless you connect someth
 | GitHub Releases (`api.github.com`) | Check for a new version, about once a day while you use Chavanni, or when you click **Check for updates**. Off in sample mode. Turn it off with `CHAVANNI_NO_UPDATE_CHECK=1` (Docker: in `.env`) | `GET /repos/shantanugoel/chavanni/releases/latest` | No |
 | GitHub Releases (`github.com`) | Mac app: when you choose **Update and restart** | Downloads `appcast.xml` and the new version | No |
 | mfapi.in | `sync-benchmark` | Fixed Nifty 50 proxy scheme `120716` | No |
+| Yahoo Finance | `sync-benchmark`, `sync-fx-rates`, `sync-us-prices` and `sync-all`, whether or not you hold US shares | `^SP500TR` (S&P 500 with dividends) and `INR=X` (dollar rate, for days without SBI's), always from 2013 | No |
 | Yahoo Finance | `sync-benchmark` fallback; per-holding history if enabled | `^NSEI`, or held tickers | Only with per-holding lookups |
 | **mfapi.in** | `sync-historical-nav` (also `sync-all` and post-import refresh) | **AMFI scheme code of each held fund/ETF** | **Yes**, unless per-holding lookups are off |
 | **Yahoo Finance** | `sync-historical-equity` (also `sync-all` and post-import refresh) | **Ticker of each held Indian stock/ETF/SGB** | **Yes**, unless per-holding lookups are off |

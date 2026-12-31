@@ -15,7 +15,14 @@ from itertools import accumulate
 
 from chavanni.core.analytics.family_gifts import FamilyGiftMatch, match_family_gifts
 from chavanni.core.bank.money import bank_in_scope, bank_total
-from chavanni.core.benchmark import PRICE_INDEX_SOURCE, TRI_SOURCE, benchmark_label
+from chavanni.core.benchmark import (
+    NIFTY50,
+    PRICE_INDEX_SOURCE,
+    TRI_SOURCE,
+    BenchmarkIndex,
+    benchmark_label,
+    indexes_for,
+)
 from chavanni.core.ledger.cash import is_summary_deposit
 from chavanni.core.ledger.engine import (
     ACQUISITION_EVENTS,
@@ -52,6 +59,7 @@ from chavanni.core.ledger.models import (
     LedgerEvent,
     MatchedMove,
     OpenLot,
+    PricePoint,
     ReplayResult,
     UnmatchedDisposal,
     normalize_currency,
@@ -248,6 +256,7 @@ class TwrPoint:
     invested: Decimal
     twr_pct: Decimal | None  # None when no return can be linked (see `twr_and_series`)
     benchmark_pct: Decimal | None
+    second_benchmark_pct: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,6 +267,9 @@ class TwrSeries:
     points: list[TwrPoint]
     # What the benchmark figures are to be called; None without one. See `core/benchmark.py`.
     benchmark_label: str | None = None
+    # The other index, where two are compared (`indexes_for`).
+    second_benchmark_twr_pct: Decimal | None = None
+    second_benchmark_label: str | None = None
     # Counted instruments whose value at the start or on a cash-flow day comes from a much older
     # price, as when their history was never downloaded. The days between don't change the return.
     old_price_ids: frozenset[int] = frozenset()
@@ -2025,11 +2037,84 @@ def _downsample(points: list[TwrPoint], max_points: int) -> list[TwrPoint]:
     return [points[i] for i in idxs]
 
 
-def _benchmark_instrument_id(ledger: Ledger) -> int | None:
+def _benchmark_instrument_id(ledger: Ledger, index: BenchmarkIndex = NIFTY50) -> int | None:
+    if index is not NIFTY50:
+        return next(
+            (i.id for i in ledger.instruments.values() if i.kind == "benchmark" and i.ticker == index.ticker),
+            None,
+        )
     for inst in ledger.instruments.values():
         if inst.kind == "benchmark" and (inst.ticker == "NIFTY50" or "NIFTY" in inst.name.upper()):
             return inst.id
     return None
+
+
+def compared_with(ledger: Ledger, bucket: str | None) -> tuple[BenchmarkIndex, ...]:
+    """The indexes returns under this asset filter are compared with."""
+    from chavanni.core.feeds.historical_equity import is_us_exchange
+
+    if bucket not in ("rsus", "esops"):
+        return indexes_for(bucket)
+    held = [inst for inst in ledger.instruments.values() if inst.matches_bucket(bucket)]
+    return indexes_for(
+        bucket,
+        us_listed=bool(held)
+        and all(
+            inst.matches_bucket("us_stocks") and is_us_exchange(inst.exchange)
+            for inst in held
+        ),
+    )
+
+
+def _benchmark_on_dates(
+    ledger: Ledger, index: BenchmarkIndex, eff_start: date, dates: Iterable[date]
+) -> tuple[PricePoint | None, dict[date, PricePoint]]:
+    """The index's price where the period starts (else its first one after), and on each date."""
+    bench_id = _benchmark_instrument_id(ledger, index)
+    if not bench_id:
+        return None, {}
+    start = latest_price(ledger, bench_id, eff_start, max_step_back_days=15) or next(
+        (bp for bp in ledger.prices_by_inst.get(bench_id, []) if bp.as_of >= eff_start), None
+    )
+    if start is None:
+        return None, {}
+    by_date = {
+        d: pt
+        for d in dates
+        if (pt := latest_price(ledger, bench_id, d, max_step_back_days=15)) is not None
+    }
+    if any(pt.source != start.source for pt in by_date.values()):
+        # A fund's NAV and index points can't be compared: no figure until the next sync.
+        return None, by_date
+    return start, by_date
+
+
+def _benchmark_growth(start: PricePoint | None, now: PricePoint | None) -> Decimal | None:
+    """The index's growth in per cent up to one day of the chart."""
+    if start is None or start.price <= ZERO or now is None or now.as_of < start.as_of:
+        return None
+    return ((now.price / start.price - Decimal("1")) * HUNDRED).quantize(Decimal("0.1"))
+
+
+def _benchmark_headline(
+    start: PricePoint | None, end: PricePoint | None, eff_start: date, annualised: bool
+) -> Decimal | None:
+    """The index's growth over the period, a year if the portfolio's is."""
+    if start is None or start.price <= ZERO or end is None or end.as_of <= start.as_of:
+        return None
+    span_days = (end.as_of - start.as_of).days
+    aligned = start.as_of <= eff_start + timedelta(days=15)
+    if not annualised:
+        return _benchmark_growth(start, end) if aligned else None
+    # Annualise only when the benchmark covers the period (with 15-day holiday slack) or spans at
+    # least a full year of observations.
+    if span_days < 365 and not (aligned and span_days >= 350):
+        return None
+    ratio = float(end.price / start.price)
+    if not (ratio > 0 and math.isfinite(ratio)):
+        return None
+    yearly = (ratio ** (365.0 / span_days)) - 1.0
+    return Decimal(str(round(yearly * 100.0, 1))) if math.isfinite(yearly) else None
 
 
 def _sample_dates(start: date, end: date, flow_dates: set[date]) -> list[date]:
@@ -2124,7 +2209,7 @@ def twr_and_series(
     max_points: int | None = None,
     replay: ReplayResult | None = None,
 ) -> TwrSeries:
-    """Compute chain-linked TWR across cashflow boundaries and compare against Nifty 50.
+    """Compute chain-linked TWR across cashflow boundaries and compare against `compared_with`.
 
     `max_points` only thins the returned chart series; the headline TWR always uses every
     cashflow boundary.
@@ -2513,25 +2598,11 @@ def _twr_and_series_impl(
     before_inflows = {d - timedelta(days=1) for d, amount in inflows.items() if amount}
     dates = _sample_dates(eff_start, end, inflows.keys() | outflows.keys() | before_inflows)
     dates = sorted({*dates, *(d for d in _also_sample if d >= eff_start)})
-    bench_id = _benchmark_instrument_id(ledger)
-    bench_start = (
-        latest_price(ledger, bench_id, eff_start, max_step_back_days=15) if bench_id else None
+    indexes = compared_with(ledger, bucket)
+    bench_start, bench_by_date = _benchmark_on_dates(ledger, indexes[0], eff_start, dates)
+    second_start, second_by_date = (
+        _benchmark_on_dates(ledger, indexes[1], eff_start, dates) if len(indexes) > 1 else (None, {})
     )
-    if bench_id and bench_start is None:
-        for bp in ledger.prices_by_inst.get(bench_id, []):
-            if bp.as_of >= eff_start:
-                bench_start = bp
-                break
-    bench_by_date = {
-        d: pt
-        for d in (dates if bench_id and bench_start is not None else ())
-        if (pt := latest_price(ledger, bench_id, d, max_step_back_days=15)) is not None
-    }
-    if bench_start is not None and any(
-        pt.source != bench_start.source for pt in bench_by_date.values()
-    ):
-        # A fund's NAV and index points can't be compared: no figure until the next sync.
-        bench_start = None
 
     try:
         # Use a wide local context so chain-linking many large (but accepted) flows cannot raise
@@ -2722,14 +2793,6 @@ def _twr_and_series_impl(
                     # Omit chart points that cannot be valued rather than plotting cost.
                     continue
 
-                bench_pct: Decimal | None = None
-                if bench_start and bench_start.price > ZERO and d >= bench_start.as_of:
-                    b_pt = bench_by_date.get(d)
-                    if b_pt is not None:
-                        bench_pct = ((b_pt.price / bench_start.price - Decimal("1")) * HUNDRED).quantize(
-                            Decimal("0.1")
-                        )
-
                 twr_so_far = ((cumulative_factor - Decimal("1")) * HUNDRED).quantize(Decimal("0.1"))
                 points.append(
                     TwrPoint(
@@ -2737,7 +2800,8 @@ def _twr_and_series_impl(
                         portfolio_value=val.quantize(Decimal("0.01")),
                         invested=inv.quantize(Decimal("0.01")),
                         twr_pct=twr_so_far,
-                        benchmark_pct=bench_pct,
+                        benchmark_pct=_benchmark_growth(bench_start, bench_by_date.get(d)),
+                        second_benchmark_pct=_benchmark_growth(second_start, second_by_date.get(d)),
                     )
                 )
 
@@ -2774,41 +2838,18 @@ def _twr_and_series_impl(
             else:
                 headline_twr = ((cumulative_factor - Decimal("1")) * HUNDRED).quantize(Decimal("0.1"))
 
-            bench_headline: Decimal | None = None
-            if bench_start and bench_start.price > ZERO:
-                b_end = bench_by_date.get(end)
-                if b_end is not None and b_end.as_of > bench_start.as_of:
-                    bench_span_days = (b_end.as_of - bench_start.as_of).days
-                    bench_aligned = bench_start.as_of <= eff_start + timedelta(days=15)
-                    ratio = float(b_end.price / bench_start.price)
-                    if annualised:
-                        # Annualise only when the benchmark covers the period (with 15-day
-                        # holiday slack) or spans at least a full year of observations.
-                        if (
-                            ratio > 0
-                            and math.isfinite(ratio)
-                            and (
-                                bench_span_days >= 365
-                                or (bench_aligned and bench_span_days >= 350)
-                            )
-                        ):
-                            b_ann = (ratio ** (365.0 / bench_span_days)) - 1.0
-                            bench_headline = (
-                                Decimal(str(round(b_ann * 100.0, 1)))
-                                if math.isfinite(b_ann)
-                                else None
-                            )
-                    elif bench_aligned:
-                        bench_headline = (
-                            (b_end.price / bench_start.price - Decimal("1")) * HUNDRED
-                        ).quantize(Decimal("0.1"))
-
             return TwrSeries(
                 twr_pct=headline_twr,
                 annualised=annualised,
-                benchmark_twr_pct=bench_headline,
+                benchmark_twr_pct=_benchmark_headline(
+                    bench_start, bench_by_date.get(end), eff_start, annualised
+                ),
                 points=_downsample(points, max_points) if max_points else points,
                 benchmark_label=benchmark_label(bench_start.source) if bench_start else None,
+                second_benchmark_twr_pct=_benchmark_headline(
+                    second_start, second_by_date.get(end), eff_start, annualised
+                ),
+                second_benchmark_label=benchmark_label(second_start.source) if second_start else None,
                 old_price_ids=frozenset(old_price_ids - set(twr_left_out)),
                 fx_excluded_ids=fx_excl_ids,
                 fx_missing_dates=fx_excl_map,

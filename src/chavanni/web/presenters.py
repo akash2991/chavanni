@@ -993,6 +993,8 @@ def overview_response(data, ledger: Ledger, *, replay=None) -> OverviewResponse:
         twr_annualised=data.twr_annualised,
         benchmark_twr_pct=data.benchmark_twr_pct,
         benchmark_label=data.benchmark_label,
+        second_benchmark_twr_pct=data.second_benchmark_twr_pct,
+        second_benchmark_label=data.second_benchmark_label,
         xirr_pct=data.xirr_pct,
         xirr_annualised=data.xirr_annualised,
         xirr_multi_root_warning=data.xirr_multi_root_warning,
@@ -1017,6 +1019,7 @@ def overview_response(data, ledger: Ledger, *, replay=None) -> OverviewResponse:
                 invested=p.invested,
                 twr_pct=p.twr_pct,
                 benchmark_pct=p.benchmark_pct,
+                second_benchmark_pct=p.second_benchmark_pct,
                 bank_value=p.bank_value,
                 loans_value=p.loans_value,
             )

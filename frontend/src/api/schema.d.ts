@@ -13638,6 +13638,13 @@ export interface components {
             twr_annualised: boolean;
             /** Benchmark Twr Pct */
             benchmark_twr_pct: string | null;
+            /** Second Benchmark Twr Pct */
+            second_benchmark_twr_pct?: string | null;
+            /**
+             * Second Benchmark Label
+             * @description The other index, where two are compared.
+             */
+            second_benchmark_label?: string | null;
             /**
              * Benchmark Label
              * @description What to call the benchmark figures: the total return index, or the price index without dividends. None when there is no benchmark to compare with.
@@ -17686,6 +17693,8 @@ export interface components {
             twr_pct: string | null;
             /** Benchmark Pct */
             benchmark_pct: string | null;
+            /** Second Benchmark Pct */
+            second_benchmark_pct?: string | null;
             /**
              * Bank Value
              * @description The bank's part of `portfolio_value`. None before any statement begins.

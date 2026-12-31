@@ -43,6 +43,15 @@ export const NetWorthChart: React.FC<{
   const view = useCurrency();
   const symbol = rupeeSymbol(view);
   const benchmark = data.benchmark_label ?? "Nifty 50";
+  const indexes: { name: string; pct: string | null; of: "benchmark_pct" | "second_benchmark_pct" }[] = [
+    { name: benchmark, pct: data.benchmark_twr_pct, of: "benchmark_pct" },
+  ];
+  if (data.second_benchmark_label) {
+    const { second_benchmark_label: name, second_benchmark_twr_pct: pct = null } = data;
+    indexes.push({ name, pct, of: "second_benchmark_pct" });
+  }
+  const names = indexes.map((index) => index.name).join(" and ");
+  const shortNames = indexes.map((index) => index.name.split(/ TRI| \(/)[0]).join(" and ");
   const series = data.twr_series;
   const splitDateShares = data.twr_split_date_shares ?? [];
   const build = useNetWorthOption();
@@ -53,7 +62,7 @@ export const NetWorthChart: React.FC<{
   return (
     <div className="min-w-0">
       <LedgerChart
-        title={mode === "wealth" ? "Net worth over time" : `Growth compared with ${benchmark}`}
+        title={mode === "wealth" ? "Net worth over time" : `Growth compared with ${names}`}
         subtitle={
           mode === "wealth"
             ? `${rangeText(data.range)} · Holdings, bank money, and cash at US brokers and in hand${data.loans ? ", less loans" : ""}, and what the investments cost${pastAmountsNote(view)}`
@@ -62,7 +71,7 @@ export const NetWorthChart: React.FC<{
         ariaSummary={
           mode === "wealth"
             ? "Line chart of your net worth and the cost of what you invested."
-            : `Line chart of your growth and ${benchmark}.`
+            : `Line chart of your growth and ${names}.`
         }
         height={236}
         headingLevel={2}
@@ -78,32 +87,36 @@ export const NetWorthChart: React.FC<{
               onValueChange={setMode}
               items={[
                 { value: "wealth", label: "Value" },
-                { value: "twr", label: "Growth %" },
+                { value: "twr", label: `vs ${shortNames}` },
               ]}
             />
           </div>
         }
         emptyMessage="No values to draw for this period yet."
-        tableHeaders={["Date", `Value (${symbol})`, `Cost (${symbol})`, "Growth %", `${benchmark} %`]}
+        tableHeaders={["Date", `Value (${symbol})`, `Cost (${symbol})`, "Growth %", ...indexes.map((index) => `${index.name} %`)]}
         tableRows={series.map((p) => [
           p.as_of,
           tableRupees(p.portfolio_value, privacy, view),
           tableRupees(p.invested, privacy, view),
           p.twr_pct !== null ? `${p.twr_pct}%` : "—",
-          p.benchmark_pct !== null ? `${p.benchmark_pct}%` : "—",
+          ...indexes.map((index) => (p[index.of] ? `${p[index.of]}%` : "—")),
         ])}
       />
       <p className="mt-1.5 text-sm text-ink-muted">
         Growth in this period (TWR) <InfoTip term="TWR" />{" "}
-        <ReturnBadge kind="TWR" ratePct={data.twr_pct} annualised={data.twr_annualised} compact /> ·{" "}
-        {data.benchmark_twr_pct === null ? (
-          `${benchmark}: not known`
-        ) : (
-          <>
-            {benchmark}{" "}
-            <ReturnBadge kind="TWR" ratePct={data.benchmark_twr_pct} annualised={data.twr_annualised} compact />
-          </>
-        )}
+        <ReturnBadge kind="TWR" ratePct={data.twr_pct} annualised={data.twr_annualised} compact />
+        {indexes.map(({ name, pct }) => (
+          <React.Fragment key={name}>
+            {" · "}
+            {pct === null ? (
+              `${name}: not known`
+            ) : (
+              <>
+                {name} <ReturnBadge kind="TWR" ratePct={pct} annualised={data.twr_annualised} compact />
+              </>
+            )}
+          </React.Fragment>
+        ))}
       </p>
       {splitDateShares.length > 0 && (
         <p className="text-sm text-warning">

@@ -53,8 +53,8 @@ SCHEDULED_JOBS: tuple[ScheduledJobSpec, ...] = (
     ScheduledJobSpec(
         job_name="sync-benchmark",
         slug="sync_benchmark",
-        label="Nifty 50 Benchmark Index",
-        description="Nifty 50 closes for Overview comparison chart",
+        label="Nifty 50 and S&P 500",
+        description="Index closes that returns are compared with",
         default_enabled="true",
         default_cron="45 23 * * 1-5",
     ),
