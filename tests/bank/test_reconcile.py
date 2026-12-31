@@ -89,6 +89,37 @@ def test_equal_candidates_are_never_chosen_between(world: World) -> None:
     assert world.statuses() == ["matched", "matched"]
 
 
+def test_a_persons_own_payment_comes_before_another_members_day_total(world: World) -> None:
+    # Asha's two debits add up to the family's day, but Ravi paid for his fund himself.
+    world.event("2025-05-07", "5000")
+    world.event("2025-05-07", "3000", who="Ravi")
+    world.bank([paid("2025-05-06", "5000"), paid("2025-05-06", "3000")])
+    world.bank([paid("2025-05-06", "3000")], who="Ravi")
+    assert world.statuses() == ["matched", "matched", "no_investment"]
+    (left,) = [i for i in world.items() if i.status == "no_investment"]
+    assert (left.owner_id, left.amount) == (world.ids["Asha"], 3000)
+
+
+def test_several_own_payments_come_before_another_members_day_total(world: World) -> None:
+    # Asha paid the same total on the very day, but Ravi's own debits are for his funds.
+    for amount in ("3000", "2000"):
+        world.event("2025-05-07", amount, who="Ravi")
+    world.bank([paid("2025-05-07", "3000"), paid("2025-05-07", "2000")])
+    world.bank([paid("2025-05-06", "3000"), paid("2025-05-06", "2000")], who="Ravi")
+    items = world.items()
+    assert sorted(i.status for i in items) == ["matched", "no_investment", "no_investment"]
+    assert {i.owner_id for i in items if i.status == "no_investment"} == {world.ids["Asha"]}
+
+
+def test_one_member_pays_for_the_whole_familys_day(world: World) -> None:
+    # The same amount for both: only the day as a whole says which debits these are.
+    world.event("2025-05-07", "5000")
+    world.event("2025-05-07", "5000", who="Ravi")
+    world.bank([received("2025-06-30", "9", "INTEREST CREDIT")], who="Ravi")
+    world.bank([paid("2025-05-06", "5000"), paid("2025-05-06", "5000")])
+    assert world.statuses() == ["matched", "matched_family"]
+
+
 def test_two_records_for_one_payment_are_ambiguous(world: World) -> None:
     world.event("2025-05-05", "5000")
     world.event("2025-05-07", "5000", who="Asha")
