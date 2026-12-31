@@ -25,6 +25,7 @@ from chavanni import __version__
 from chavanni.cli import (
     bank_choices,
     bank_statements,
+    cash,
     confidence,
     export,
     insurance,
@@ -442,6 +443,7 @@ def _main(argv: list[str] | None = None) -> None:
     bank_statements.add_parser(sub)
     export.add_parser(sub)
     loans.add_parser(sub)
+    cash.add_parser(sub)
     insurance.add_parser(sub)
     confidence.add_parser(sub)
 
@@ -1447,16 +1449,22 @@ def _run_command(
             raise SystemExit(code)
         return
 
-    if args.command in ("loans", "confidence"):
+    if args.command in ("loans", "confidence", "cash"):
         # Listing only reads, so it can't create or upgrade anything.
-        listing = args.loans_cmd == "list" if args.command == "loans" else not confidence.writes(args)
+        if args.command == "cash":
+            listing = args.cash_cmd != "load"
+        else:
+            listing = args.loans_cmd == "list" if args.command == "loans" else not confidence.writes(args)
         if listing:
             _require_existing_database(cfg)
         else:
             _prepare_nonservice_database(cfg, state=db_state)
         conn = connect_ro(cfg.db_path) if listing else connect_rw(cfg.db_path)
         try:
-            code = loans.run(args, conn) if args.command == "loans" else confidence.run(args, conn, cfg)
+            if args.command == "confidence":
+                code = confidence.run(args, conn, cfg)
+            else:
+                code = (loans if args.command == "loans" else cash).run(args, conn)
         except (OSError, sqlite3.Error) as exc:
             print(f"Error: {exc}", file=sys.stderr)
             raise SystemExit(1) from exc
