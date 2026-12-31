@@ -6,8 +6,11 @@ import { NO_DATA, YEAR } from "../testRange";
 import { SummaryV2, type SummaryV2Props } from "./SummaryV2";
 
 vi.mock("../../charts/LedgerChart", () => ({
-  LedgerChart: ({ title, tableRows }: { title: string; tableRows: string[][] }) => (
-    <section aria-label={title}>{tableRows.map((row) => row.join(" ")).join(" | ")}</section>
+  LedgerChart: ({ title, tableRows, headerExtra }: { title: string; tableRows: string[][]; headerExtra?: React.ReactNode }) => (
+    <>
+      <section aria-label={title}>{tableRows.map((row) => row.join(" ")).join(" | ")}</section>
+      {headerExtra}
+    </>
   ),
 }));
 vi.mock("../../components/overview/UpdateNotice", () => ({ UpdateNotice: () => null }));
@@ -174,11 +177,35 @@ describe("SummaryV2", () => {
     };
     answers["/api/realized-profit"] = sold;
     const { rerender } = render(<SummaryV2 {...props()} />);
+    // One chart at a time: the switch has the other.
+    fireEvent.click(await screen.findByRole("button", { name: "Realized profit" }));
+    expect(screen.queryByRole("region", { name: /^Invested and taken out/ })).toBeNull();
     const chart = await screen.findByRole("region", { name: "Realized profit and loss, by year" });
     await waitFor(() => expect(chart.textContent).toBe("FY 2024-25 −300 | FY 2026-27 1,200"));
     expect(screen.getByText(/\* Some sales are left out/)).toBeTruthy();
     rerender(<SummaryV2 {...props({ privacy: true })} />);
     expect(chart.textContent).toBe("FY 2024-25 ₹ ••••• | FY 2026-27 ₹ •••••");
+  });
+
+  it("has net worth by year in the same chart, asks for it only then, and remembers the choice", async () => {
+    answers["/api/net-worth-by-year"] = { current_year: "2026", years: [{ year: "2026", net_worth: "400000.00", added: null, first_counted: "0.00" }] };
+    const { unmount } = render(<SummaryV2 {...props()} />);
+    expect(screen.getByRole("region", { name: "Net worth over time" })).toBeTruthy();
+    expect(fetched.some((url) => url.startsWith("/api/net-worth-by-year"))).toBe(false);
+    fireEvent.click(within(screen.getByRole("group", { name: "Show" })).getByRole("button", { name: "By year" }));
+    const chart = await screen.findByRole("region", { name: "Net worth by year" });
+    await waitFor(() => expect(chart.textContent).toContain("2026 so far 4,00,000"));
+    expect(screen.queryByRole("region", { name: "Net worth over time" })).toBeNull();
+    unmount();
+    render(<SummaryV2 {...props()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Value" }));
+    expect(screen.getByRole("region", { name: "Net worth over time" })).toBeTruthy();
+  });
+
+  it("offers no profit chart when nothing was ever sold", async () => {
+    render(<SummaryV2 {...props()} />);
+    await screen.findByRole("region", { name: /^Invested and taken out/ });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Realized profit" })).toBeNull());
   });
 
   it("asks only for one person's figures when one is chosen", async () => {

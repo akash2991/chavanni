@@ -1,9 +1,10 @@
 import React, { Suspense, useState } from "react";
 import type { components } from "../../api/schema";
-import { Button } from "../../components/ui";
+import { Button, SegmentedControl } from "../../components/ui";
 import { ChevronDown, ChevronRight } from "../../components/ui/icons";
 import type { PluginsRefresh } from "../../components/overview/OverviewPluginCards";
 import { useRangedReport } from "../hooks/useRangedReport";
+import { useRemembered } from "../hooks/useRemembered";
 import type { OverviewNavigate } from "../lib/navigate";
 
 // Below the first screen, so they load after it.
@@ -40,7 +41,7 @@ export function useMore() {
   return { open, show, goTo, openAt };
 }
 
-/** Money put in and taken out, profit on sales by year, and More: under Summary and each asset type's Performance. */
+/** Money put in and taken out or realized profit by year, in one chart, and More: under Summary and each asset type's Performance. */
 export const Flows: React.FC<{
   data: components["schemas"]["OverviewResponse"];
   /** The person and asset filter, as a query. */
@@ -50,18 +51,43 @@ export const Flows: React.FC<{
   privacy: boolean;
   pluginsRefresh?: PluginsRefresh;
   onNavigate: OverviewNavigate;
-}> = ({ data, scope, more, themeKey, privacy, pluginsRefresh, onNavigate }) => {
+  /** The figures the chart belongs with, to its left. */
+  beside?: React.ReactNode;
+}> = ({ data, scope, more, themeKey, privacy, pluginsRefresh, onNavigate, beside }) => {
   // Each panel asks for its own dates. The server works the same ones out only once.
   const cashflows = useRangedReport<components["schemas"]["CashflowsResponse"]>("cash_flows", `/api/cashflows?${scope}`, data);
   const soldByYear = useRangedReport<components["schemas"]["RealizedProfitResponse"]>("sold_by_year", `/api/realized-profit?${scope}`, data);
+  const [chosen, setChosen] = useRemembered("money_chart", ["flows", "sold"], "flows");
+  // Without a sale there is nothing to switch to.
+  const anySold = soldByYear.data?.range.data_from !== null;
+  const control = anySold && (
+    <SegmentedControl
+      label="Money chart"
+      size="sm"
+      value={chosen}
+      onValueChange={setChosen}
+      items={[{ value: "flows", label: "In and out" }, { value: "sold", label: "Realized profit" }]}
+    />
+  );
+  const chart = (
+    <Suspense fallback={<div className="h-80" />}>
+      {anySold && chosen === "sold" ? (
+        <RealizedChart report={soldByYear} themeKey={themeKey} privacy={privacy} control={control} />
+      ) : (
+        <CashflowChart report={cashflows} overview={data} themeKey={themeKey} privacy={privacy} control={control} />
+      )}
+    </Suspense>
+  );
   return (
     <>
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
-        <Suspense fallback={<div className="h-64" />}>
-          <CashflowChart report={cashflows} overview={data} themeKey={themeKey} privacy={privacy} />
-          <RealizedChart report={soldByYear} themeKey={themeKey} privacy={privacy} />
-        </Suspense>
-      </div>
+      {beside ? (
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+          {beside}
+          {chart}
+        </div>
+      ) : (
+        chart
+      )}
       <section aria-label="More" className="space-y-4 border-t border-rule pt-3">
         <div className="flex flex-wrap items-center gap-x-3">
           <Button

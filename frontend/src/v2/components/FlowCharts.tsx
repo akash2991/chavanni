@@ -5,7 +5,7 @@ import type { ChartTokens } from "../../charts/theme";
 import { Callout, SegmentedControl } from "../../components/ui";
 import { formatIndianNumber } from "../../components/money/Money";
 import { formatDayMonth } from "../../lib/istDate";
-import { buildAnnualCashflowOption, buildMonthlyCashflowOption } from "../adapted/lib/overviewCharts";
+import { buildAnnualCashflowOption, buildMonthlyCashflowOption, lastInInk } from "../adapted/lib/overviewCharts";
 import type { RangedReport } from "../hooks/useRangedReport";
 import { useRemembered } from "../hooks/useRemembered";
 import { fmtCompact, fmtCompactInr } from "../lib/compact";
@@ -49,7 +49,9 @@ export const CashflowChart: React.FC<{
   overview: OverviewResponse;
   themeKey: string;
   privacy: boolean;
-}> = ({ report, overview, themeKey, privacy }) => {
+  /** The switch to the other chart. */
+  control?: React.ReactNode;
+}> = ({ report, overview, themeKey, privacy, control }) => {
   const view = useCurrency();
   const symbol = rupeeSymbol(view);
   const [by, setBy] = useRemembered("cash_flow_by", ["month", "year"], "month");
@@ -70,6 +72,7 @@ export const CashflowChart: React.FC<{
   const title = `${shown === "net" ? "Net invested" : "Invested and taken out"}, by ${by}`;
   const controls = (
     <>
+      {control}
       <SegmentedControl label="Money in and out by" size="sm" value={by} onValueChange={setBy} items={BY} />
       <SegmentedControl label="Money in and out shown as" size="sm" value={shown} onValueChange={setShown} items={SHOWN} />
       {!byYear && <PanelRange of={title} range={report} />}
@@ -170,7 +173,8 @@ export const RealizedChart: React.FC<{
   report: RangedReport<RealizedProfitResponse>;
   themeKey: string;
   privacy: boolean;
-}> = ({ report, themeKey, privacy }) => {
+  control?: React.ReactNode;
+}> = ({ report, themeKey, privacy, control }) => {
   const view = useCurrency();
   const { data } = report;
   const row = data?.total?.row;
@@ -203,10 +207,11 @@ export const RealizedChart: React.FC<{
         data: years.map((y) => (y.unknown > 0 ? `${y.label} *` : y.label)),
         axisLine: { onZero: false, lineStyle: { color: tokens.rule } },
         axisTick: { show: false },
-        axisLabel: { color: tokens.inkMuted, fontSize: 10 },
+        axisLabel: { color: lastInInk(tokens, years.length), fontSize: 11 },
       },
       yAxis: {
         type: "value" as const,
+        splitNumber: 3,
         // Room for the amounts printed past the ends of the bars.
         boundaryGap: [years.some((y) => (y.gain ?? 0) < 0) ? "15%" : 0, "10%"] as [string | number, string],
         axisLabel: {
@@ -244,10 +249,12 @@ export const RealizedChart: React.FC<{
   );
   if (report.failed) {
     return (
-      <LoadError title="Realized profit and loss couldn't be loaded" message={report.failed} onRetry={report.retry} />
+      <div className="min-w-0 space-y-2">
+        {control}
+        <LoadError title="Realized profit and loss couldn't be loaded" message={report.failed} onRetry={report.retry} />
+      </div>
     );
   }
-  if (data && data.range.data_from === null) return null;
   const symbol = currency === "USD" ? "$" : "₹";
   return (
     <div className="min-w-0" aria-busy={report.loading}>
@@ -259,7 +266,7 @@ export const RealizedChart: React.FC<{
         headingLevel={2}
         themeKey={`${themeKey}-sold-${privacy}-${currency}`}
         buildOption={option}
-        headerExtra={<PanelRange of="Realized profit and loss, by year" range={report} />}
+        headerExtra={<>{control}<PanelRange of="Realized profit and loss, by year" range={report} /></>}
         emptyMessage={data ? "Nothing was sold in this period." : "Loading…"}
         tableHeaders={["Year", `Profit (${symbol})`]}
         tableRows={years.map((y) => [

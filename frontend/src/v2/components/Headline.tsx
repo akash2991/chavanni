@@ -10,7 +10,7 @@ import { screenText } from "../../lib/privacy";
 import { rupeeText, useCurrency } from "../lib/currency";
 import { lazyPage } from "../lib/lazyPage";
 import { CONTRIBUTIONS_CARD_ID, REALIZED_CARD_ID } from "./cards";
-import { Figure, FigureCard } from "./FigureCard";
+import { Figure, FigureCard, Part } from "./FigureCard";
 import { AfterLoans, besidesHoldings, sinceOldBalances } from "./NetWorthParts";
 import { ShortMoney } from "./money/ShortMoney";
 import { IfInNifty } from "./IfInNifty";
@@ -96,7 +96,11 @@ export function dayChangeNote(data: OverviewResponse): string {
   return `${covers}${priced && `, at prices of ${priced}`}.${rest}`;
 }
 
-/** Net worth, its change in a day, and the two ways to bring it up to date. */
+/** The colour behind the change in a day. The arrow and sign say the same. */
+const changeTone = (change: string | null) =>
+  Number(change ?? 0) === 0 ? "" : `rounded-badge px-2 py-0.5 ${Number(change) > 0 ? "bg-gain-soft" : "bg-loss-soft"}`;
+
+/** Net worth, its change in a day, and what the money earned. */
 export const NetWorthCard: React.FC<{
   data: OverviewResponse;
   panId: string;
@@ -119,16 +123,18 @@ export const NetWorthCard: React.FC<{
       }
     >
       <AfterLoans data={data} privacy={privacy} />
-      <div className="flex flex-wrap items-center gap-x-2 text-lg font-semibold">
-        <ShortMoney
-          reach
-          value={data.day_change}
-          privacy={privacy}
-          signed
-          showArrow
-          pct={data.day_change_pct}
-          wrapPct
-        />
+      <div className="flex flex-wrap items-center gap-x-2 text-md font-semibold">
+        <span className={changeTone(data.day_change)}>
+          <ShortMoney
+            reach
+            value={data.day_change}
+            privacy={privacy}
+            signed
+            showArrow
+            pct={data.day_change_pct}
+            wrapPct
+          />
+        </span>
         <span className="text-sm font-normal text-ink-muted">
           {data.day_change === null ? "Change in a day isn't known" : changedToday(data) ? "today" : "in a day"}
         </span>
@@ -140,6 +146,10 @@ export const NetWorthCard: React.FC<{
           ]}
           privacy={privacy}
           notes={[
+            data.holdings_count > 0 && {
+              label: "Net worth",
+              note: `Holdings, bank money, and cash at US brokers and in hand${data.loans ? ", less loans" : ""}.`,
+            },
             data.holdings_count > 0 && { label: "Change in a day", note: dayChangeNote(data) },
             ...besidesHoldings(data, privacy, view),
             ...sinceOldBalances(sinceOld.data, sinceOld.failed !== null, privacy, view),
@@ -149,6 +159,7 @@ export const NetWorthCard: React.FC<{
       {data.pending_bonus_note && (
         <p className="text-sm text-warning">{screenText(data.pending_bonus_note, privacy)}</p>
       )}
+      <Returns data={data} privacy={privacy} />
     </FigureCard>
   );
 };
@@ -160,7 +171,7 @@ interface TileProps<T> {
   onDetails: (cardId: string) => void;
 }
 
-export const Sold: React.FC<TileProps<RealizedProfitResponse>> = ({ report, privacy, onDetails }) => (
+const Sold: React.FC<TileProps<RealizedProfitResponse>> = ({ report, privacy, onDetails }) => (
   <Tile
     label="Realized profit and loss"
     range={report}
@@ -170,7 +181,7 @@ export const Sold: React.FC<TileProps<RealizedProfitResponse>> = ({ report, priv
   </Tile>
 );
 
-export const PutIn: React.FC<TileProps<ContributionsResponse>> = ({ report, privacy, onDetails }) => {
+const PutIn: React.FC<TileProps<ContributionsResponse>> = ({ report, privacy, onDetails }) => {
   const money = report.data;
   return (
     <Tile
@@ -187,22 +198,12 @@ export const PutIn: React.FC<TileProps<ContributionsResponse>> = ({ report, priv
   );
 };
 
-/** What the money earned, and what went in. */
-export const Returns: React.FC<{
-  data: OverviewResponse;
-  contributions: RangedReport<ContributionsResponse>;
-  realized: RangedReport<RealizedProfitResponse>;
-  privacy: boolean;
-  /** Opens More at one of its cards. */
-  onDetails: (cardId: string) => void;
-}> = ({ data, contributions, realized, privacy, onDetails }) => {
+/** What the money earned: under net worth, in its card. */
+const Returns: React.FC<{ data: OverviewResponse; privacy: boolean }> = ({ data, privacy }) => {
   const view = useCurrency();
   return (
-    <section
-      aria-label="Returns"
-      className="grid grid-cols-1 gap-3 sm:grid-cols-2 min-[90rem]:grid-cols-4"
-    >
-      <Tile label="Gain on what you hold">
+    <section aria-label="Returns" className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2 lg:grid-cols-1">
+      <Part label="Gain on what you hold">
         <Figure>
           <ShortMoney
             reach
@@ -239,9 +240,8 @@ export const Returns: React.FC<{
             },
           ]}
         />
-      </Tile>
-      <Sold report={realized} privacy={privacy} onDetails={onDetails} />
-      <Tile label="Return on your money (XIRR)" tip={<InfoTip term="XIRR" explanation={XIRR_TIP} />}>
+      </Part>
+      <Part label="Return on your money (XIRR)" tip={<InfoTip term="XIRR" explanation={XIRR_TIP} />}>
         <Figure>
           <ReturnBadge kind="XIRR" ratePct={data.xirr_pct} annualised={data.xirr_annualised} compact />
         </Figure>
@@ -264,8 +264,20 @@ export const Returns: React.FC<{
             },
           ]}
         />
-      </Tile>
-      <PutIn report={contributions} privacy={privacy} onDetails={onDetails} />
+      </Part>
     </section>
   );
 };
+
+/** What sales made and what went in, one above the other beside a chart. */
+export const SoldAndPutIn: React.FC<{
+  contributions: RangedReport<ContributionsResponse>;
+  realized: RangedReport<RealizedProfitResponse>;
+  privacy: boolean;
+  onDetails: (cardId: string) => void;
+}> = ({ contributions, realized, privacy, onDetails }) => (
+  <section aria-label="Sold and put in" className="grid grid-cols-1 content-start gap-3 sm:grid-cols-2 lg:grid-cols-1">
+    <Sold report={realized} privacy={privacy} onDetails={onDetails} />
+    <PutIn report={contributions} privacy={privacy} onDetails={onDetails} />
+  </section>
+);
