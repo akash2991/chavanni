@@ -21,7 +21,7 @@ const details = {
   costs: [{ kind: "Stamp duty", day: null, amount: "70000.00", paid_by: "Ravi", in_family: true }],
 };
 const answer = (more: object = {}) => ({
-  from_bank: [], friends: [],
+  from_bank: [], friends: [], unnamed: [],
   as_of: "2026-12-20", total_assets: "1000000.00", loans_total: { owed: "500000.00", lent: "0.00" },
   net_worth: "500000.00", loans: [loan], people: [{ pan_id: "p1", label: "Asha" }, { pan_id: "p2", label: "Ravi" }],
   properties: [
@@ -100,12 +100,44 @@ describe("LoansPage", () => {
     show(answer({
       loans: [], loans_total: null,
       from_bank: [one, { ...one, name: "Old Bank", borrowed: null, settled: false, paid_pct: null }],
-      friends: [{ name: "Kiran Rao", lent: "15000.00", returned: "9000.00", returned_pct: "60.0", open_balance: "6000.00", last_day: "2026-07-01", confirmed: true, why: "", txn_id: 9 }],
+      friends: [{ name: "Kiran Rao", lent: "15000.00", returned: "9000.00", returned_pct: "60.0", open_balance: "6000.00", last_day: "2026-07-01", confirmed: true, why: "", txn_id: 9, id: "f1", returned_bank: "9000.00", returned_cash: "0.00", cash: [], cash_pct: "0.0" }],
     }));
     expect((await screen.findByRole("group", { name: "Sample Lender" })).textContent).toMatch(/Paid back.*Still owed₹0/);
     expect(screen.getByRole("group", { name: "Old Bank" }).textContent).toMatch(/Still owed—Borrowed —/);
     expect(screen.getByRole("heading", { name: "Lent to friends" }).closest("section")!.textContent).toMatch(/Kiran Rao.*They owe you₹6,000/);
     expect(screen.queryByRole("heading", { name: "No loans" })).toBeNull();
+  });
+
+  const friend = {
+    id: "f1", name: "Kiran Rao", lent: "600000.00", returned: "600000.00", returned_bank: "100000.00", returned_cash: "500000.00",
+    cash: [{ id: 3, amount: "500000.00", paid_on: null, note: "At home" }], open_balance: "0.00", returned_pct: "100.0",
+    cash_pct: "83.3", last_day: "2026-07-01", confirmed: true, why: "", txn_id: 9,
+  };
+  const sent = (get: ReturnType<typeof show>) => {
+    const [url, init] = get.mock.calls.find(([, i]) => i?.method && i.method !== "GET")!;
+    return { url, method: init!.method, body: init!.body ? JSON.parse(String(init!.body)) : null };
+  };
+  it("shows a loan settled partly in cash, and that only your word proves the cash", async () => {
+    const get = show(answer({ friends: [friend] }));
+    const settled = (await screen.findByText("Returned in full (1)")).closest("details")!;
+    expect(settled.textContent).toMatch(/Back by bank₹1,00,000.*In cash, you said so₹5,00,000.*Settled₹0/);
+    expect(within(settled).queryByRole("button", { name: /Not a loan/ })).toBeNull();
+    fireEvent.click(within(settled).getByText("Cash"));
+    const dialog = await screen.findByRole("dialog", { name: "Came back in cash" });
+    expect(dialog.textContent).toMatch(/no bank balance or net worth counts it.*day not known.*At home/);
+    fireEvent.change(within(dialog).getByLabelText(/Amount/), { target: { value: "₹1,000" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add cash" }));
+    await waitFor(() => expect(sent(get)).toMatchObject({ url: "/api/friends/f1/cash", body: { amount: "1000", paid_on: null, note: "" } }));
+  });
+
+  it("asks who a payment that names nobody was for", async () => {
+    const get = show(answer({
+      loans: [], loans_total: null,
+      unnamed: [{ txn_id: 12, day: "2026-05-03", direction: "out", account: "Sample Bank ••1111", owner_label: "Asha", payee: "TPT", amount: "350000.00", said: false }],
+    }));
+    fireEvent.change(await screen.findByLabelText("Lent to"), { target: { value: "Meera Iyer" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent(get)).toMatchObject({ url: "/api/friends/payments", body: { txn_ids: [12], name: "Meera Iyer" } }));
   });
 
   it("asks for one person's part and says what it is part of", async () => {
@@ -115,9 +147,9 @@ describe("LoansPage", () => {
   });
 
   it("hides amounts and a private lender in privacy mode", async () => {
-    show(answer({ loans: [{ ...loan, kind: "family", lender: "Kiran Rao", note: "Secret" }] }), { privacy: true });
+    show(answer({ loans: [{ ...loan, kind: "family", lender: "Kiran Rao", note: "Secret" }], friends: [friend] }), { privacy: true });
     await screen.findByRole("group", { name: /Family loan/ });
-    expect(document.body.textContent).not.toMatch(/Kiran|Secret|5,00,000|4,500/);
+    expect(document.body.textContent).not.toMatch(/Kiran|Secret|At home|5,00,000|4,500/);
   });
 
   it("says how to add the first one", async () => {
@@ -126,10 +158,6 @@ describe("LoansPage", () => {
     expect(screen.queryByRole("group", { name: "Assets" })).toBeNull();
   });
 
-  const sent = (get: ReturnType<typeof show>) => {
-    const [url, init] = get.mock.calls.find(([, i]) => i?.method && i.method !== "GET")!;
-    return { url, method: init!.method, body: init!.body ? JSON.parse(String(init!.body)) : null };
-  };
 
   it("adds a loan with each borrower's share", async () => {
     const get = show(answer({ loans: [], loans_total: null, properties: [] }), { panId: "p1" });

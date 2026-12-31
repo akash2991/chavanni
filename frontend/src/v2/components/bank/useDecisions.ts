@@ -10,6 +10,7 @@ export type RentRuleKey = components["schemas"]["FamilyRentRuleKey"];
 type InsuranceFields = components["schemas"]["InsuranceAnswerRequest"];
 export type InsuranceAnswer = Pick<InsuranceFields, "txn_id"> & Partial<InsuranceFields>;
 type HandPremium = components["schemas"]["HandPremiumRequest"];
+type FriendCash = components["schemas"]["FriendCashRequest"];
 type ClaimFields = components["schemas"]["ClaimRequest"];
 type RecurringFields = components["schemas"]["RecurringAnswerRequest"];
 export type RecurringAnswer = Pick<RecurringFields, "txn_id" | "kind"> & Partial<RecurringFields>;
@@ -62,6 +63,12 @@ export function useDecisions(onChanged: () => void) {
       send("/api/bank/family-rent/rules", rule, (d) => `Rule saved. It fits ${count(d.changed, "payment")} so far.`),
     removeRentRule: (key: RentRuleKey) =>
       send("/api/bank/family-rent/rules/remove", key, (d) => `Rule removed. It fitted ${count(d.changed, "payment")}.`),
+    /** Whose loan a payment is part of: a friend's id, a name, or nobody's. */
+    linkFriend: (txnId: number, to: { friend_id?: string; name?: string }, said: string) =>
+      send("/api/friends/payments", { txn_ids: [txnId], ...to }, () => said),
+    addFriendCash: (friend: string, cash: FriendCash) => send(`/api/friends/${friend}/cash`, cash, () => "Cash added."),
+    removeFriendCash: (friend: string, id: number) =>
+      send(`/api/friends/${friend}/cash/${id}/remove`, {}, () => "Cash removed."),
     undo: (token: string) => send("/api/bank/undo", { token }, () => "Undone."),
   };
 }

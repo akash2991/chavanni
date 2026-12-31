@@ -11,7 +11,7 @@ from pathlib import Path
 from chavanni.cli.bank_choices import report
 from chavanni.core.analytics.loan_worth import LoansPayload, loans_payload
 from chavanni.core.analytics.returns import portfolio_totals
-from chavanni.core.bank.choices_file import LOANS, PROPERTIES, restore_loans
+from chavanni.core.bank.choices_file import FRIENDS, LOANS, PROPERTIES, restore_loans
 from chavanni.core.clock import today_ist
 from chavanni.core.ledger.engine import compute_holdings, load_ledger, replay_lots
 from chavanni.core.loans.owed import loans_in_scope
@@ -20,15 +20,15 @@ from chavanni.core.rounding import to_paisa
 
 
 def add_parser(sub: argparse._SubParsersAction) -> None:
-    parser = sub.add_parser("loans", help="List the loans you owe, or add them from a file")
+    parser = sub.add_parser("loans", help="List the loans you owe, or add loans from a file")
     commands = parser.add_subparsers(dest="loans_cmd", required=True)
     p_list = commands.add_parser("list", help="What is owed on each loan, and net worth before and after")
     p_list.add_argument("--person", help="A name or id from `chavanni pans`; otherwise the family")
     p_list.add_argument("--json", action="store_true")
     p_load = commands.add_parser(
-        "load", help="Read properties, loans, balances and repayments from a JSON file and say what it would save"
+        "load", help="Read properties, loans and money lent to friends from a JSON file and say what it would save"
     )
-    p_load.add_argument("file", type=Path, help='{"properties": [...], "loans": [...]}, as in docs/cli-and-mcp.md')
+    p_load.add_argument("file", type=Path, help='{"properties": [...], "loans": [...], "friends": [...]}, as in docs/cli-and-mcp.md')
     p_load.add_argument("--apply", action="store_true", help="Save it; without this, nothing is changed")
 
 
@@ -47,11 +47,12 @@ def _load(path: Path, conn: sqlite3.Connection, *, apply: bool) -> int:
         data = json.loads(path.read_bytes())
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
         raise ValueError(f"{path} can't be read as JSON.") from exc
-    found = {k: data.get(k) for k in (PROPERTIES, LOANS)} if isinstance(data, dict) else {}
+    found = {k: data.get(k) for k in (PROPERTIES, LOANS, FRIENDS)} if isinstance(data, dict) else {}
     given = {k: v for k, v in found.items() if v is not None}
     if not given or not all(isinstance(v, list) and all(isinstance(e, dict) for e in v) for v in given.values()):
-        raise ValueError(f'{path} needs a list called "loans" or "properties".')
-    done = restore_loans(conn, given.get(PROPERTIES, []), given.get(LOANS, []), apply=apply)
+        raise ValueError(f'{path} needs a list called "loans", "properties" or "friends".')
+    lists = (given.get(k, []) for k in (PROPERTIES, LOANS, FRIENDS))
+    done = restore_loans(conn, *lists, apply=apply)
     return report(done, tuple(given), apply=apply)
 
 

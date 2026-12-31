@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import secrets
 import sqlite3
 from collections import Counter
@@ -23,6 +24,7 @@ from chavanni.core.bank.book import (
     Txn,
     family_ends,
     friend_balances,
+    loan_friend,
     rule_payee,
 )
 from chavanni.core.bank.broker_funds import BrokerFunds
@@ -141,6 +143,7 @@ from chavanni.web.bank_schemas import (
     BankTransactionsResponse,
     BankUndoRequest,
     Direction,
+    FriendCashDto,
 )
 from chavanni.web.routes.common import (
     DbDep,
@@ -211,17 +214,35 @@ def _flow_dto(flow: Flow) -> BankFlowDto:
     return BankFlowDto(count=flow.count, **{n: _text(getattr(flow, n)) for n in names})
 
 
+def friend_id(f: FriendBalance) -> str:
+    """Names a friend without their name, which can be a UPI address with a phone number."""
+    return hashlib.sha256(f.payee.encode()).hexdigest()[:16]
+
+
 def _friend_dto(f: FriendBalance) -> BankFriendDto:
+    def pct(part: Decimal) -> Decimal:
+        return min(part / f.lent, Decimal(1)) * 100
+
     return BankFriendDto(
+        id=friend_id(f),
         name=masked(f.name),
         lent=_text(f.lent),
         returned=_text(f.returned),
+        returned_bank=_text(f.returned_bank),
+        returned_cash=_text(f.returned_cash),
+        cash=[
+            FriendCashDto(
+                id=c.id, amount=_text(c.amount), paid_on=c.paid_on and c.paid_on.isoformat(), note=masked(c.note)
+            )
+            for c in f.cash
+        ],
         open_balance=_text(f.open_balance),
-        returned_pct=f"{min(f.returned / f.lent, Decimal(1)) * 100:.1f}" if f.lent else None,
-        last_day=f.last_day.isoformat(),
+        returned_pct=f"{pct(f.returned):.1f}" if f.lent else None,
+        cash_pct=f"{pct(f.returned) - pct(f.returned_bank):.1f}" if f.lent else None,
+        last_day=f.last_day and f.last_day.isoformat(),
         confirmed=f.confirmed,
         why=f.why,
-        txn_id=f.txn_ids[-1],
+        txn_id=f.txn_ids[-1] if f.txn_ids else None,
     )
 
 
@@ -390,7 +411,10 @@ def _account_ids(book: BankBook, friend: FriendBalance) -> set[int]:
 def friend_dtos(book: BankBook, owner: str | None) -> list[BankFriendDto]:
     """Those one person, or the family, lent to or may have."""
     ids = {a.id for a in _accounts_of(book, owner)}
-    return [_friend_dto(f) for f in friend_balances(book) if not owner or ids & _account_ids(book, f)]
+    # Nobody knows whose loan it was when only cash is known, so it is in every view.
+    return [
+        _friend_dto(f) for f in friend_balances(book) if not owner or not f.txn_ids or ids & _account_ids(book, f)
+    ]
 
 
 def _comparison_dto(c: Comparison, both: tuple[BankSummary, ...]) -> BankComparisonDto:
@@ -750,18 +774,20 @@ def answer_bank_loan(body: BankLoanRequest, request: Request, conn: DbDep) -> Ba
     """Say whether money to and from someone is a loan."""
     require_full_session(request, conn, get_config(request))
     snapshot = _need_snapshot(request, conn)
-    payee = _payee_or_400(_txn_or_404(snapshot, body.txn_id))
+    txn = _txn_or_404(snapshot, body.txn_id)
+    payee = loan_friend(snapshot.book, txn) or _payee_or_400(txn)
+    if not body.is_loan and store.cash_of(snapshot.book.friend_cash, payee):
+        raise HTTPException(status_code=400, detail="Remove the cash that came back first.")
     lent, returned = (cat.LENT, cat.LOAN_RETURNED) if body.is_loan else (None, None)
     new = store.Decisions(
         rules={(payee, cat.OUT): lent, (payee, cat.IN): returned}, dismissed={payee: not body.is_loan}
     )
+    theirs = [t for t in snapshot.book.txns if loan_friend(snapshot.book, t) == payee]
     if not body.is_loan:
-        # Single payments may have been called a loan too.
-        new.choices = {
-            t.id: None for t in snapshot.book.txns
-            if rule_payee(t) == payee and snapshot.book.choices.get(t.id) in (cat.LENT, cat.LOAN_RETURNED)
-        }
-    return _decide(request, conn, new, sum(rule_payee(t) == payee for t in snapshot.book.txns))
+        # Single payments may have been called a loan too, or said to be this friend's.
+        new.choices = {t.id: None for t in theirs if snapshot.book.choices.get(t.id) in cat.FRIEND_LOANS}
+        new.friend_rows = {t.id: None for t in theirs if t.id in snapshot.book.friend_rows}
+    return _decide(request, conn, new, len(theirs))
 
 
 @router.post("/api/bank/undo", response_model=BankDoneResponse)

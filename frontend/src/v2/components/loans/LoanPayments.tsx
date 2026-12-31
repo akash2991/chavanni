@@ -1,10 +1,11 @@
 import React, { useState } from "react";
 import type { components } from "../../../api/schema";
-import { Button, Callout, Dialog, Field, Input } from "../../../components/ui";
+import { Button, Callout, Dialog } from "../../../components/ui";
 import { useLoaded } from "../../hooks/useLoaded";
 import { LoadError } from "../LoadError";
-import { errorText, postJson, RecordLine } from "../bank/bankShared";
-import { count, digitsHidden, payeeText } from "../bank/bankText";
+import { errorText, postJson } from "../bank/bankShared";
+import { count } from "../bank/bankText";
+import { FindPayments, MoreFound, PaymentLine } from "./paymentList";
 import type { Loan } from "./loanText";
 
 type Payments = components["schemas"]["LoanPaymentsResponse"];
@@ -18,7 +19,6 @@ export const LoanPayments: React.FC<{
   onClose: () => void;
   onChanged: () => void;
 }> = ({ loan, title, privacy, onClose, onChanged }) => {
-  const [typed, setTyped] = useState("");
   const [find, setFind] = useState("");
   const [token, setToken] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -40,16 +40,7 @@ export const LoanPayments: React.FC<{
     }
   };
   const line = (p: Payment, actions: React.ReactNode) => (
-    <li key={p.txn_id} className="space-y-1 border-t border-rule py-2 text-sm first:border-t-0">
-      <RecordLine
-        day={p.day}
-        text={payeeText(p.payee, privacy)}
-        detail={`${p.owner_label}, ${digitsHidden(p.account, privacy)}`}
-        amount={p.amount}
-        privacy={privacy}
-      />
-      <div className="flex flex-wrap gap-x-4">{actions}</div>
-    </li>
+    <PaymentLine key={p.txn_id} payment={p} privacy={privacy}>{actions}</PaymentLine>
   );
   // Only the newest payment to a payee offers all of them, so the choice isn't on every line.
   const offered = new Set<string>();
@@ -92,18 +83,7 @@ export const LoanPayments: React.FC<{
             </section>
             <section aria-label="Find payments" className="space-y-2">
               <h3 className="text-base font-semibold">{find ? "Found" : "May be for this loan"}</h3>
-              <form
-                className="flex items-end gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  setFind(typed.trim());
-                }}
-              >
-                <Field label="Payee or amount" className="flex-1">
-                  <Input value={typed} maxLength={100} onChange={(e) => setTyped(e.target.value)} />
-                </Field>
-                <Button type="submit">Find</Button>
-              </form>
+              <FindPayments onFind={setFind} />
               {data.found.length === 0 && <p className="text-sm text-ink-muted">No payments found.</p>}
               <ul>
                 {data.found.map((p) =>
@@ -122,11 +102,7 @@ export const LoanPayments: React.FC<{
                   )
                 )}
               </ul>
-              {data.found_count > data.found.length && (
-                <p className="text-sm text-ink-muted">
-                  The newest {data.found.length} of {data.found_count}. Search to see others.
-                </p>
-              )}
+              <MoreFound shown={data.found.length} count={data.found_count} />
             </section>
           </>
         )}
