@@ -5749,6 +5749,16 @@ export interface components {
              */
             dividend_tax_country?: string | null;
             /**
+             * Face Value Before
+             * @description Face value per unit before a PRINCIPAL_REPAYMENT.
+             */
+            face_value_before?: string | null;
+            /**
+             * Face Value After
+             * @description Face value per unit left after a PRINCIPAL_REPAYMENT.
+             */
+            face_value_after?: string | null;
+            /**
              * Vested Shares
              * @description Gross shares vested on an RSU_VEST; empty string clears it.
              */
@@ -7709,6 +7719,12 @@ export interface components {
              */
             gain?: string | null;
             /**
+             * Principal Repayment
+             * @description Principal repaid on a bond whose units are still held, not a sale of them.
+             * @default false
+             */
+            principal_repayment: boolean;
+            /**
              * Figures Note
              * @description Which exchange rate is behind the rupee figures, when they aren't tax figures.
              */
@@ -8247,6 +8263,16 @@ export interface components {
              * @description Optional country that withheld tax on a DIVIDEND (e.g. 'US').
              */
             dividend_tax_country?: string | null;
+            /**
+             * Face Value Before
+             * @description Face value per unit before a PRINCIPAL_REPAYMENT, which needs both face values.
+             */
+            face_value_before?: string | null;
+            /**
+             * Face Value After
+             * @description Face value per unit left after a PRINCIPAL_REPAYMENT.
+             */
+            face_value_after?: string | null;
             /**
              * Rsu Vest Key
              * @description Optional stable source key for an RSU_VEST (auto-generated for manual vests when omitted).
@@ -10080,6 +10106,11 @@ export interface components {
              */
             instrument_kind?: string | null;
             /**
+             * Instrument Isin
+             * @description Instrument ISIN, so edit forms know a bond from a share.
+             */
+            instrument_isin?: string | null;
+            /**
              * Account Id
              * @description The account the row is in, so a copy of it lands in the same one.
              */
@@ -10117,6 +10148,16 @@ export interface components {
              * @description Country that withheld tax on a DIVIDEND (e.g. 'US'), when recorded.
              */
             dividend_tax_country?: string | null;
+            /**
+             * Face Value Before
+             * @description Face value per unit before a PRINCIPAL_REPAYMENT, when recorded.
+             */
+            face_value_before?: string | null;
+            /**
+             * Face Value After
+             * @description Face value per unit after a PRINCIPAL_REPAYMENT, when recorded.
+             */
+            face_value_after?: string | null;
             /**
              * Rsu Vest Key
              * @description Stable source key identifying an RSU_VEST lot, when recorded.

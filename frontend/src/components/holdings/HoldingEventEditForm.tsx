@@ -111,6 +111,7 @@ export const HoldingEventEditForm: React.FC<{
                     <div className="font-semibold">Edit transaction #{editingEvId}</div>
                     <EventEditFields
                       kind={detail.holding.kind}
+                      isin={detail.holding.isin}
                       currency={evCurrency}
                       draft={evDraft}
                       setDraft={setEvDraft}

@@ -82,6 +82,7 @@ from chavanni.core.ledger.mutations import (
     ALLOWED_EDIT_EVENT_TYPES,
     format_event_decimal,
 )
+from chavanni.core.ledger.principal_repayment import FACE_VALUE_AFTER_KEY, FACE_VALUE_BEFORE_KEY
 from chavanni.core.ledger.quality import (
     ACQUIRED_ON_KEY,
     KNOWN,
@@ -2044,6 +2045,8 @@ def create_ext_read_service(
                         if raw_detail.get("dividend_tax_country")
                         else None
                     ),
+                    "face_value_before": plain_detail_decimal(raw_detail, FACE_VALUE_BEFORE_KEY),
+                    "face_value_after": plain_detail_decimal(raw_detail, FACE_VALUE_AFTER_KEY),
                     "rsu_vest_key": (
                         redact_text(str(raw_detail.get("rsu_vest_key")))
                         if raw_detail.get("rsu_vest_key")
@@ -3160,7 +3163,8 @@ def create_mcp_server(
           `taxable_corpus`, `vested_shares`, `withheld_shares`, `salary_tax_withheld`,
           `employer_tax_inr_per_share`, `rsu_vest_key`, `linked_vest_key`, `grant_number`,
           `vest_date`). A foreign dividend's tax (`foreign_tax_withheld`, `dividend_tax_date`,
-          `dividend_tax_country`) can't be edited this way.
+          `dividend_tax_country`) and a principal repayment's `face_value_before` and
+          `face_value_after` can't be edited this way.
         """
         conn, scope = _open_rw_for_write("propose")
         try:

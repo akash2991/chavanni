@@ -34,6 +34,14 @@ from chavanni.core.ledger.models import (
     effective_instrument_kind,
     normalize_currency,
 )
+from chavanni.core.ledger.principal_repayment import (
+    FACE_VALUE_AFTER_KEY,
+    FACE_VALUE_BEFORE_KEY,
+    PRINCIPAL_REPAYMENT,
+    can_repay_principal,
+    counted_repayments,
+    face_value_cut,
+)
 from chavanni.core.ledger.quality import (
     ACQUIRED_KNOWN_KEY,
     ACQUIRED_ON_KEY,
@@ -54,6 +62,7 @@ from chavanni.core.ledger.user_actions import (
     record_row_action,
     record_user_action,
 )
+from chavanni.core.number_format import format_inr
 
 IGNORED_INSTRUMENTS_KEY = "ignored_instruments"
 ALLOWED_EDIT_EVENT_TYPES = frozenset(
@@ -76,6 +85,7 @@ ALLOWED_EDIT_EVENT_TYPES = frozenset(
         "RSU_VEST",
         "SEGREGATION",
         "VALUATION",
+        PRINCIPAL_REPAYMENT,
     }
 )
 ALLOWED_EDIT_EVENT_TYPES_BY_KIND: dict[str, frozenset[str]] = {
@@ -123,10 +133,27 @@ ALLOWED_EDIT_EVENT_TYPES_BY_KIND: dict[str, frozenset[str]] = {
         {"CONTRIBUTION", "INTEREST", "WITHDRAWAL"}
     ),
     "custom": frozenset(
-        {"BUY", "SELL", "OPENING_LOT", "DIVIDEND", "VALUATION", "TRANSFER_IN", "TRANSFER_OUT"}
+        {
+            "BUY",
+            "SELL",
+            "OPENING_LOT",
+            "DIVIDEND",
+            "INTEREST",
+            "VALUATION",
+            "TRANSFER_IN",
+            "TRANSFER_OUT",
+        }
     ),
     "nps": frozenset({"BUY"}),
 }
+
+
+def _editable_event_types(instrument_kind: str, isin: str | None) -> frozenset[str] | None:
+    """The types an entry can be changed to; None when the kind has no list."""
+    allowed = ALLOWED_EDIT_EVENT_TYPES_BY_KIND.get(instrument_kind)
+    if allowed is not None and can_repay_principal(instrument_kind, isin):
+        return allowed | {"INTEREST", PRINCIPAL_REPAYMENT}
+    return allowed
 
 
 def _append_user_reversal(
@@ -859,6 +886,114 @@ def validate_foreign_dividend_fields(
     return out
 
 
+_BOND_ISIN_NEEDED = (
+    "A principal repayment is only for a bond or debenture with its Indian ISIN. "
+    "Enter the ISIN of the bond."
+)
+
+
+def validate_principal_repayment(
+    *,
+    event_type: str,
+    instrument_kind: str,
+    isin: str | None,
+    amount: Decimal,
+    fees: Decimal = ZERO,
+    face_value_before: object = None,
+    face_value_after: object = None,
+) -> dict[str, str]:
+    """The face values to save with a principal repayment; {} for any other entry."""
+    before_text = _optional_amount_text(face_value_before)
+    after_text = _optional_amount_text(face_value_after)
+    if str(event_type or "").strip().upper() != PRINCIPAL_REPAYMENT:
+        if before_text or after_text:
+            raise ValueError("Face values apply only to a principal repayment.")
+        return {}
+    if not can_repay_principal(instrument_kind, isin):
+        raise ValueError(_BOND_ISIN_NEEDED)
+    if amount <= ZERO:
+        raise ValueError("Enter the principal you received, more than zero.")
+    if fees != ZERO:
+        raise ValueError("A principal repayment has no fees. Enter the amount you received.")
+    if before_text is None or after_text is None:
+        raise ValueError("Enter the face value per unit before and after the repayment.")
+    before = parse_event_decimal("face value before", before_text)
+    after = parse_event_decimal("face value after", after_text)
+    if after <= ZERO:
+        raise ValueError(
+            "The face value after the repayment must be more than zero. If all of it was repaid, "
+            "record a sale of the units instead."
+        )
+    if after >= before:
+        raise ValueError("The face value after the repayment must be lower than the one before it.")
+    return {
+        FACE_VALUE_BEFORE_KEY: _plain_decimal(before),
+        FACE_VALUE_AFTER_KEY: _plain_decimal(after),
+    }
+
+
+def check_principal_repayment(
+    conn: sqlite3.Connection, event_id: int, *, units_needed: bool = True
+) -> None:
+    """Refuse a just-saved repayment that contradicts the bond's others or was paid on no units.
+
+    Call it inside the write transaction, so a refusal saves nothing. An import passes
+    `units_needed=False`, as the purchase can be in a file that comes later.
+    """
+    row = conn.execute(
+        "SELECT instrument_id FROM ledger_events WHERE id = ?", (event_id,)
+    ).fetchone()
+    ledger = load_ledger(conn, instrument_ids=[int(row["instrument_id"])])
+    saved = ledger.source_events[event_id]
+    instrument = ledger.instruments[saved.instrument_id]
+    if not can_repay_principal(instrument.kind, instrument.isin):
+        raise ValueError(_BOND_ISIN_NEEDED)
+    cut = face_value_cut(saved.trade_date, saved.raw_detail)
+    if cut is None:
+        raise ValueError("Enter the face value per unit before and after the repayment.")
+    others = [
+        other
+        for other in counted_repayments(ledger.source_events.values(), ledger.accounts)
+        if other.id != event_id
+        and other.instrument_id == saved.instrument_id
+    ]
+    for other in others:
+        if other.account_id == saved.account_id and other.trade_date == saved.trade_date:
+            raise ValueError(
+                f"This account already has a principal repayment on {cut.on.isoformat()}. "
+                "Edit that entry instead."
+            )
+    for other in others:
+        other_cut = face_value_cut(other.trade_date, other.raw_detail)
+        if other_cut is None or other_cut == cut:
+            continue
+        if other_cut.on == cut.on:
+            clash = True
+        elif other_cut.on < cut.on:
+            clash = cut.before > other_cut.after
+        else:
+            clash = other_cut.before > cut.after
+        if clash:
+            raise ValueError(
+                "This doesn't fit another repayment of the same bond: its face value went from "
+                f"{format_inr(other_cut.before, 2)} to {format_inr(other_cut.after, 2)} on "
+                f"{other_cut.on.isoformat()}. If this is the same repayment, use that date and "
+                "those face values. If the other entry is wrong, delete it first."
+            )
+    owner = ledger.accounts[saved.account_id].owner_pan
+    if units_needed and not any(
+        repaid.instrument_id == saved.instrument_id
+        and repaid.on == cut.on
+        and ledger.accounts[repaid.account_id].owner_pan == owner
+        for repaid in replay_lots(ledger).repaid_principal
+    ):
+        raise ValueError(
+            f"No units of this bond were held before {cut.on.isoformat()}. Add the purchase first. "
+            "If the units came from a statement, edit that entry and enter the purchase date. If they "
+            "were transferred in later, enter only the cost left after the repayment."
+        )
+
+
 def _require_positive_quantity(event_type: str, quantity: Decimal) -> None:
     if event_type in QUANTITY_REQUIRED_EVENT_TYPES and quantity <= ZERO:
         if event_type in _BUY_SELL_EVENT_TYPES:
@@ -878,6 +1013,7 @@ CUSTOM_AMOUNT_REQUIRED_EVENT_TYPES = frozenset(
         "DIVIDEND",
         "DIVIDEND_REINVEST",
         "INTEREST",
+        PRINCIPAL_REPAYMENT,
         "SWITCH_IN",
         "SWITCH_OUT",
         "SWITCH_IN_MERGER",
@@ -1298,6 +1434,7 @@ def _event_result(
         "instrument_id": int(row["instrument_id"]),
         "instrument_name": str(row["instrument_name"]),
         "instrument_kind": _effective_row_kind(row) or None,
+        "instrument_isin": row["instrument_isin"],
         "account_label": format_account_label(row["institution"], row["external_id"], row["kind"]),
         "owner_pan": str(row["owner_pan"]) if row["owner_pan"] else None,
         "quantity": format_event_decimal(qty_d, 4),
@@ -1312,6 +1449,8 @@ def _event_result(
         "dividend_tax_country": (
             str(detail["dividend_tax_country"]) if detail.get("dividend_tax_country") else None
         ),
+        FACE_VALUE_BEFORE_KEY: _amount_field(FACE_VALUE_BEFORE_KEY),
+        FACE_VALUE_AFTER_KEY: _amount_field(FACE_VALUE_AFTER_KEY),
         "rsu_vest_key": str(detail["rsu_vest_key"]) if detail.get("rsu_vest_key") else None,
         "linked_vest_key": (
             str(detail["linked_vest_key"]) if detail.get("linked_vest_key") else None
@@ -1376,6 +1515,8 @@ def edit_event(
     foreign_tax_withheld: str | None = None,
     dividend_tax_date: str | None = None,
     dividend_tax_country: str | None = None,
+    face_value_before: str | None = None,
+    face_value_after: str | None = None,
     vested_shares: str | None = None,
     withheld_shares: str | None = None,
     salary_tax_withheld: str | None = None,
@@ -1488,6 +1629,8 @@ def edit_event(
             and foreign_tax_withheld is None
             and dividend_tax_date is None
             and dividend_tax_country is None
+            and face_value_before is None
+            and face_value_after is None
             and vested_shares is None
             and withheld_shares is None
             and salary_tax_withheld is None
@@ -1565,7 +1708,7 @@ def edit_event(
             validate_custom_event(
                 event_type=ev_type, instrument_kind=edit_instrument_kind, quantity=ZERO
             )
-        allowed_for_kind = ALLOWED_EDIT_EVENT_TYPES_BY_KIND.get(edit_instrument_kind)
+        allowed_for_kind = _editable_event_types(edit_instrument_kind, row["instrument_isin"])
         if allowed_for_kind is not None and ev_type not in allowed_for_kind:
             if edit_instrument_kind == FIXED_DEPOSIT_KIND:
                 raise ValueError(
@@ -1616,8 +1759,7 @@ def edit_event(
     px_d, px_changed = _effective("price", price, stored_px_d)
     is_amount_only_event = (
         instrument_kind in ("epf", "ppf", FIXED_DEPOSIT_KIND)
-        or ev_type == "DIVIDEND"
-        or (instrument_kind == "sgb" and ev_type == "INTEREST")
+        or ev_type in ("DIVIDEND", "INTEREST", PRINCIPAL_REPAYMENT)
     )
     is_custom_valuation = instrument_kind == "custom" and ev_type == "VALUATION"
     if (
@@ -1902,6 +2044,32 @@ def edit_event(
         if old_foreign_div_values:
             foreign_div_detail_changed = True
             new_foreign_div_values = {}
+    old_face_values = {
+        k: str(old_detail[k])
+        for k in (FACE_VALUE_BEFORE_KEY, FACE_VALUE_AFTER_KEY)
+        if old_detail.get(k) not in (None, "")
+    }
+    keeps_face_values = ev_type == PRINCIPAL_REPAYMENT
+    new_face_values = validate_principal_repayment(
+        event_type=ev_type,
+        instrument_kind=instrument_kind,
+        isin=row["instrument_isin"],
+        amount=amt_d,
+        fees=fees_d,
+        face_value_before=(
+            old_face_values.get(FACE_VALUE_BEFORE_KEY)
+            if keeps_face_values and face_value_before is None
+            else face_value_before
+        ),
+        face_value_after=(
+            old_face_values.get(FACE_VALUE_AFTER_KEY)
+            if keeps_face_values and face_value_after is None
+            else face_value_after
+        ),
+    )
+    face_values_changed = {k: Decimal(v) for k, v in new_face_values.items()} != {
+        k: Decimal(v) for k, v in old_face_values.items()
+    }
     epf_detail_changed = False
     new_epf_values: dict[str, str] = {}
     new_epf_opening_values: dict[str, str] = {}
@@ -2340,6 +2508,7 @@ def edit_event(
         or epf_detail_changed
         or nps_detail_changed
         or foreign_div_detail_changed
+        or face_values_changed
         or rsu_detail_changed
     ):
         facts = (
@@ -2392,6 +2561,9 @@ def edit_event(
     new_detail.pop("dividend_tax_date", None)
     new_detail.pop("dividend_tax_country", None)
     new_detail.update(new_foreign_div_values)
+    new_detail.pop(FACE_VALUE_BEFORE_KEY, None)
+    new_detail.pop(FACE_VALUE_AFTER_KEY, None)
+    new_detail.update(new_face_values)
     for k in RSU_ALL_DETAIL_KEYS:
         new_detail.pop(k, None)
     new_detail.update(new_rsu_values)
@@ -2502,7 +2674,9 @@ def edit_event(
             before_unmatched = unmatched_units_by_key(conn, [inst_id])
 
         _append_user_reversal(conn, still_active, now=now, reason="Edited by user", user_edited=True)
-        if origin is None:
+        # An undo does saved edits again; it must not be refused because a purchase is now gone.
+        redoing = origin is not None
+        if not redoing:
             sent = {
                 "event_type": event_type,
                 "trade_date": trade_date,
@@ -2524,6 +2698,8 @@ def edit_event(
                 "foreign_tax_withheld": foreign_tax_withheld,
                 "dividend_tax_date": dividend_tax_date,
                 "dividend_tax_country": dividend_tax_country,
+                "face_value_before": face_value_before,
+                "face_value_after": face_value_after,
                 "vested_shares": vested_shares,
                 "withheld_shares": withheld_shares,
                 "salary_tax_withheld": salary_tax_withheld,
@@ -2575,6 +2751,8 @@ def edit_event(
             ),
         )
         new_id = int(cur.lastrowid)
+        if ev_type == PRINCIPAL_REPAYMENT and not redoing:
+            check_principal_repayment(conn, new_id)
         if before_unmatched is not None:
             check_new_shortfalls(conn, [inst_id], before_unmatched)
 

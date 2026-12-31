@@ -772,6 +772,8 @@ _NOT_A_FUND_NOTE = "Not a mutual fund or ETF: no fund class applies."
 # type is a bond, debenture, state loan, commercial paper, warrant, preference share and so on.
 _COMPANY_PREFIXES = ("INE", "IN8", "IN9")
 _SHARE_TAX_TYPES = frozenset({"01", "20", "23", "25"})
+# Security types 07 to 09. Newer ISINs of a company that ran out of numbers write the 0 as C.
+_BOND_ISIN_RE = re.compile(r"IN[E89][0-9A-Z]{4}[0C][789][0-9A-Z]{2}[0-9]")
 
 INDIAN_LISTED_METADATA_KEY = "indian_listed"
 COMPANY_SHARE_METADATA_KEY = "company_share"
@@ -819,6 +821,11 @@ def is_indian_share_or_etf_isin(isin: str | None) -> bool:
     if code.startswith("INF"):
         return True
     return code.startswith(_COMPANY_PREFIXES) and code[7:9] in _SHARE_TAX_TYPES
+
+
+def is_indian_bond_isin(isin: str | None) -> bool:
+    """True for a company's bond or debenture, going by the security type in its Indian ISIN."""
+    return bool(_BOND_ISIN_RE.fullmatch((isin or "").strip().upper()))
 
 
 def listing_status(

@@ -123,6 +123,11 @@ from chavanni.core.ledger.mutations import (
     match_ignored_instrument,
     number_range_problem,
 )
+from chavanni.core.ledger.principal_repayment import (
+    FACE_VALUE_AFTER_KEY,
+    FACE_VALUE_BEFORE_KEY,
+    PRINCIPAL_REPAYMENT,
+)
 from chavanni.core.ledger.quality import (
     statement_display_amount,
 )
@@ -453,7 +458,14 @@ def _epf_duplicate_reason(
         if ev.event_type == "RSU_VEST"
         else []
     )
-    if not split_keys and not has_taxable and not foreign_div_keys and not rsu_detail_keys:
+    face_value_keys = (
+        (FACE_VALUE_BEFORE_KEY, FACE_VALUE_AFTER_KEY)
+        if ev.event_type == PRINCIPAL_REPAYMENT
+        else ()
+    )
+    if not (
+        split_keys or has_taxable or foreign_div_keys or rsu_detail_keys or face_value_keys
+    ):
         return base_reason
     row = conn.execute("SELECT detail FROM ledger_events WHERE id = ?", (held_id,)).fetchone()
     try:
@@ -520,6 +532,11 @@ def _epf_duplicate_reason(
                 "dividend is already in your ledger. Edit the dividend under "
                 f"Holdings → Ledger events to {verb} them."
             )
+    if any(not _same_decimal(existing.get(k), detail.get(k)) for k in face_value_keys):
+        notes.append(
+            "The face values in this file differ from the saved repayment and won't be saved. "
+            "Edit the repayment under Holdings → Ledger events to change them."
+        )
     if rsu_detail_keys:
         rsu_decimal_keys = {
             "vested_shares",

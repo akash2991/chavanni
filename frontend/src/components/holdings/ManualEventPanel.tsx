@@ -6,7 +6,7 @@ import { todayIst } from "../../lib/istDate";
 import { makeSaveKey } from "../../lib/saveKey";
 import { ShortfallNotice } from "../common/ShortfallNotice";
 import { RightPanel } from "../shell/RightPanel";
-import { chosenAccountId, eventTypeForKind } from "../../lib/manualAccounts";
+import { chosenAccountId, eventTypeForKind, eventTypesForKind } from "../../lib/manualAccounts";
 import {
   canRepeatMonthly,
   catalogSearchPlaceholder,
@@ -79,6 +79,8 @@ function emptyForm(pan: string): ManualFormState {
     foreign_tax_withheld: "",
     dividend_tax_date: "",
     dividend_tax_country: "",
+    face_value_before: "",
+    face_value_after: "",
     rsu_tax_mode: "none",
     withheld_shares: "",
     employer_tax_inr_per_share: "",
@@ -188,7 +190,9 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
           cover_sale_shares: "",
           cover_sale_price: "",
           cover_sale_fees: "0",
-          event_type: eventTypeForKind(prefill.kind, prefill.eventType ?? "BUY"),
+          face_value_before: "",
+          face_value_after: "",
+          event_type: eventTypeForKind(prefill.kind, prefill.eventType ?? "BUY", prefill.isin),
           fd_reference: "",
           fd_rate_pct: "",
           fd_maturity_date: "",
@@ -330,6 +334,10 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
         payload.dividend_tax_country = mForm.dividend_tax_country.trim();
       }
     }
+    if (mForm.event_type === "PRINCIPAL_REPAYMENT") {
+      payload.face_value_before = mForm.face_value_before.trim();
+      payload.face_value_after = mForm.face_value_after.trim();
+    }
     if (showsInstrumentIdentifiers(mForm.kind)) {
       payload.isin = mForm.isin;
       payload.ticker = mForm.ticker;
@@ -404,6 +412,8 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
         foreign_tax_withheld: "",
         dividend_tax_date: "",
         dividend_tax_country: "",
+        face_value_before: "",
+        face_value_after: "",
         employee_amount:
           nextKind === "epf" && nextEvent === "CONTRIBUTION" ? prev.employee_amount : "",
         employer_amount:
@@ -438,6 +448,8 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
         price: "",
         amount: "",
         fees: "",
+        face_value_before: "",
+        face_value_after: "",
         employee_amount: "",
         employer_amount: "",
         taxable_corpus: "",
@@ -554,9 +566,10 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
                     amount: "",
                     fees: "",
                     event_type:
-                      item.kind === prev.kind
+                      item.kind === prev.kind &&
+                      eventTypesForKind(item.kind, item.isin).includes(prev.event_type)
                         ? prev.event_type
-                        : eventTypeForKind(item.kind, prev.event_type),
+                        : eventTypeForKind(item.kind, prev.event_type, item.isin),
                   };
                   if (!chosenAccountId(accounts, next)) next.account_id = "";
                   return next;

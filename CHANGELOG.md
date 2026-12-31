@@ -5,6 +5,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 ## [Unreleased]
 
 ### Added
+- **Bonds that repay part of their principal:** add a **Principal repayment** on a bond or debenture with its face value before and after. Your units and purchase dates stay the same and the cost falls in the same proportion. You can now also enter a debenture's **Interest** by hand. Tax on both sales and repayments of bonds is still yours to work out. Suggested by [bhatprshntpm](https://github.com/bhatprshntpm) (#595).
 - **If invested in Nifty 50:** **Overview → Your Money (XIRR)** now shows a one-line all-history comparison using the exact same external cashflows and counted value as XIRR (for example `If invested in Nifty 50: 8.3% p.a. · ₹6.75 L ahead`), also returned by `/api/overview` and MCP `get_overview`. Shows `—` with a reason when TRI prices are missing within 15 days, only the price index without dividends is available, or withdrawals pushed simulated units below zero, by [Jatin Rungta](https://github.com/urdarinda) (#590).
 - **Gifts between family members:** when both people's demat statements show the same transfer, **Enter cost & date** on the receiver's units now offers the giver's cost and purchase date for you to confirm (#198).
 - **NPS:** Import a change to several schemes in the same tier when all credits settle together. Chavanni carries the original purchase dates, costs and fees to each scheme, by [Himanshu Garg](https://github.com/himanshugarg574) (#532).

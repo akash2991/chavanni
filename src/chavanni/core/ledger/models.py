@@ -579,6 +579,33 @@ class CorporateAction:
 
 
 @dataclass(frozen=True, slots=True)
+class FaceValueCut:
+    """A bond's face value per unit going down because the issuer repaid part of it.
+
+    It is a fact about the bond, so it applies to everyone who held it before `on`.
+    """
+
+    on: date
+    before: Decimal
+    after: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class RepaidPrincipal:
+    """What one face value cut took out of the cost of one account's units."""
+
+    account_id: int
+    instrument_id: int
+    on: date
+    units: Decimal
+    cost: Decimal  # paid cost with fees of the part repaid
+    cost_known: bool
+    # False when the units weren't in any account that day: they were between two accounts, or came
+    # with a later opening balance.
+    held: bool = True
+
+
+@dataclass(frozen=True, slots=True)
 class ListedSplit:
     """A split or bonus of an Indian share that an exchange file or Yahoo lists (`listed_splits`)."""
 
@@ -1121,6 +1148,8 @@ class Ledger:
     per_holding_lookups_enabled: bool = True
     # Per share, oldest first. Splits whose Inbox suggestion was rejected aren't listed.
     listed_splits: dict[int, tuple[ListedSplit, ...]] = field(default_factory=dict)
+    # Oldest first, from everyone's principal repayments; a copy limited to some PANs keeps them.
+    face_value_cuts: dict[int, tuple[FaceValueCut, ...]] = field(default_factory=dict)
     # The provisional import must not complete an older file's NPS change.
     preview_import_file_id: int | None = None
 
@@ -1214,6 +1243,8 @@ class ReplayResult:
     # (old debit + new credit matching the action), not a sale or a second holding (issue #26).
     # Bonuses entitled by the cutoff whose allotment date is after it: not in any lot yet.
     pending_bonus_credits: list[BonusEffect] = field(default_factory=list)
+    # One entry per face value cut and account that held the bond before it.
+    repaid_principal: list[RepaidPrincipal] = field(default_factory=list)
     # Matched own-account transfers and fund mergers (issue #24).
     matched_moves: tuple[MatchedMove, ...] = ()
     # Statement bonus credit event id -> saved bonus action id chosen for it (#125).

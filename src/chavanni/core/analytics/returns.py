@@ -55,6 +55,7 @@ from chavanni.core.ledger.models import (
     normalize_currency,
     require_rupee_ledger,
 )
+from chavanni.core.ledger.principal_repayment import PRINCIPAL_REPAYMENT, unmatched_repayments
 from chavanni.core.ledger.quality import (
     CORPORATE_ACTION_SIDE,
     COST_UNKNOWN,
@@ -65,6 +66,7 @@ from chavanni.core.ledger.quality import (
     GIFT_MATCH_AMBIGUOUS,
     NPS_SCHEME_CHANGE,
     PRICE_MISSING,
+    PRINCIPAL_REPAYMENT_UNMATCHED,
     PROVIDENT_INVESTED_UNKNOWN,
     PURCHASE_DATE_UNKNOWN,
     RETURN_LEFT_OUT_LABELS,
@@ -99,6 +101,7 @@ OUTFLOW_TYPES = frozenset(
         "REDEMPTION",
         "WITHDRAWAL",
         "DIVIDEND",
+        PRINCIPAL_REPAYMENT,
         "TRANSFER_OUT",
     }
 )
@@ -1317,6 +1320,11 @@ def _scope_return_reasons(
     for inst_id in split_judged_later:
         if inst_id in base:
             base[inst_id].discard(UNRECORDED_US_SPLIT)
+    # A repayment lowers the bond's cost for everyone who held it, so each of them needs all of their
+    # own money recorded, and money recorded needs units it was paid on.
+    for owner, inst_id, _on in unmatched_repayments(ledger, replay.repaid_principal, cutoff):
+        if instrument_ok(inst_id) and (not pan or owner == pan):
+            base[inst_id].add(PRINCIPAL_REPAYMENT_UNMATCHED)
     # A provident fund (or fixed deposit) whose stated balance left money unplaced, or an open FD
     # that is past maturity or missing recent interest, has no reliable return.
     for (acc_id, inst_id), state in cash_balances:
@@ -1946,7 +1954,8 @@ def _portfolio_values_on_dates(
                             next_pt, next_fx = price_on_status(
                                 ledger, inst_id, next_day, pan=pan, account_id=acc_id
                             )
-                            # A price from after a split or bonus is not for the units held today.
+                            # A price from after a split, a bonus or a principal repayment is not
+                            # for the units held today.
                             if (
                                 next_fx is None
                                 and next_pt is not None
@@ -1954,6 +1963,10 @@ def _portfolio_values_on_dates(
                                 and not any(
                                     ca.ex_date == next_day
                                     for ca in ledger.corporate_actions.get(inst_id, [])
+                                )
+                                and not any(
+                                    cut.on == next_day
+                                    for cut in ledger.face_value_cuts.get(inst_id, ())
                                 )
                             ):
                                 pt = next_pt
@@ -2229,6 +2242,19 @@ def _twr_and_series_impl(
             cash=cash,
         )
 
+    # Units of each repayment, and those valued in an account that day. Money for the others is no
+    # gain of the day: they come back into an account at a price that is already lower.
+    repaid_units: dict[tuple[str | None, int, date], list[Decimal]] = defaultdict(
+        lambda: [ZERO, ZERO]
+    )
+    # From the whole ledger: an opening balance that proves the units can be dated after `end`.
+    for part in (replay or _replay_for(ledger)).repaid_principal:
+        units = repaid_units[
+            (ledger.accounts[part.account_id].owner_pan, part.instrument_id, part.on)
+        ]
+        units[0] += part.units
+        if part.held:
+            units[1] += part.units
     # Interest added to an EPF, PPF or FD balance arrives on one day but was earned before it.
     balance_interest: list[LedgerEvent] = []
     first_date_by_holding: dict[tuple[int, int], date] = {}
@@ -2252,6 +2278,14 @@ def _twr_and_series_impl(
         if first_any_date is None or ev.trade_date < first_any_date:
             first_any_date = ev.trade_date
         if ev.instrument_id in twr_left_out:
+            continue
+        paid_units, held_units = (
+            repaid_units[(acc.owner_pan, ev.instrument_id, ev.trade_date)]
+            if ev.event_type == PRINCIPAL_REPAYMENT
+            else (ZERO, ZERO)
+        )
+        if ev.event_type == PRINCIPAL_REPAYMENT and held_units <= ZERO:
+            # Nothing was held yet, so the return doesn't start here either.
             continue
         from chavanni.core.nps import is_nps_charge, is_nps_internal_move
 
@@ -2313,6 +2347,8 @@ def _twr_and_series_impl(
                 day_cash[ev.trade_date][holding].bought.append(cash_fill(ev, outside))
         elif ev.event_type in OUTFLOW_TYPES:
             base_value = dividend_cash_received(ev)
+            if ev.event_type == PRINCIPAL_REPAYMENT:
+                base_value = base_value * held_units / paid_units
             outside = (
                 gift_cashflow_outside(base_value, ev, inside) if inside > ZERO else base_value
             )
@@ -2322,7 +2358,8 @@ def _twr_and_series_impl(
                 inside_net_units[key_day] -= inside
                 inside_fallback[key_day] -= inside_part
             add_flow(ev.trade_date, -outside)
-            if ev.event_type == "DIVIDEND":
+            if ev.event_type in ("DIVIDEND", PRINCIPAL_REPAYMENT):
+                # No units leave with it, so it isn't a sale's money.
                 day_cash[ev.trade_date][holding].income += outside
             elif ev.event_type not in _CASHLESS_FLOW_TYPES and not rsu_linked_vest_key(ev.detail):
                 # Sell-to-cover proceeds went to the tax on the vest.
