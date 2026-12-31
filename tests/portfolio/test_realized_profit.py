@@ -229,6 +229,30 @@ def test_a_deposit_makes_its_interest_as_it_is_withdrawn(world: World) -> None:
     assert (totals.gain, totals.unknown_count) == (D("1000.00"), 1)
 
 
+def test_a_sale_without_charges_on_record_is_named_as_in_the_fees(world: World) -> None:
+    a = world.acc_a
+    free, full, half, fund = (
+        world.instrument(name="Sample A", isin="INE000A01011"),
+        world.instrument(name="Sample B", isin="INE000B01019"),
+        world.instrument(name="Sample C", isin="INE000C01017"),
+        world.instrument("mutual_fund", "Sample Fund", "INF000A01011"),
+    )
+    for inst, bought, sold in ((free, "0", "0"), (full, "2", "3"), (half, "0", "3"), (fund, "0", "0")):
+        world.event(a, inst, "BUY", "2024-01-02", "1", "100", fees=bought)
+        world.event(a, inst, "SELL", "2025-01-02", "1", "150", fees=sold)
+    client = world.client()
+    got = client.get("/api/realized-profit").json()
+    # A fund has no charges of a broker; a share whose purchase has none isn't after all of them.
+    assert {c["key"]: c["row"]["lifetime"]["inr"]["before_charges_count"] for c in got["classes"]} == {
+        "mutual_funds": 0, "india_stocks": 2,
+    }
+    fees = client.get("/api/trading-fees", params={"bucket": "india_stocks"}).json()
+    assert fees["total"]["total"]["fees_unknown"] == 3
+    closed = client.get("/api/closed-investments").json()
+    assert {r["name"] for r in closed["rows"] if r["before_charges"]} == {"Sample A", "Sample C"}
+    assert closed["total"]["before_charges_count"] == 2
+
+
 def test_unknown_costs_are_counted_with_a_reason_and_never_zero(world: World) -> None:
     share = world.instrument()
     short = world.instrument(name="Beta Ltd", isin="INE000A01029")
@@ -246,7 +270,7 @@ def test_unknown_costs_are_counted_with_a_reason_and_never_zero(world: World) ->
     beta, alpha = got["holdings"]
     assert alpha["row"]["lifetime"]["inr"] == {
         "gain": None, "sale_value": None, "cost": None, "income": None,
-        "sale_count": 0, "income_count": 0, "unknown_count": 1,
+        "sale_count": 0, "income_count": 0, "unknown_count": 1, "before_charges_count": 0,
     }
     (sale,) = alpha["sales"]
     assert (sale["unknown_units"], sale["inr"]["gain"]) == ("4", None)

@@ -97,6 +97,29 @@ class FeeReport:
     data_from: date | None
 
 
+def trades_without_fees(ledger: Ledger) -> frozenset[int]:
+    """The event ids of the share and ETF trades whose fee isn't on record."""
+    if (kept := ledger.memo.get("trades_without_fees")) is not None:
+        return kept
+    trades = [
+        ev
+        for ev in ledger.events
+        if (inst := ledger.instruments.get(ev.instrument_id)) is not None
+        and inst.matches_bucket("equity")
+        and ((side := EVENT_KINDS.get(ev.event_type)) == SELL or (side == BUY and paid_in_cash(ev)))
+    ]
+    foreign = {ev.id for ev in trades if normalize_currency(ev.raw_currency) != "INR"}
+    # Looked for in every year, so the range chosen can't change what a 0 means.
+    with_fees = {ev.account_id for ev in trades if ev.id in foreign and ev.raw_fees > ZERO}
+    found = frozenset(
+        ev.id
+        for ev in trades
+        if ev.raw_fees <= ZERO and not (ev.id in foreign and ev.account_id in with_fees)
+    )
+    ledger.memo["trades_without_fees"] = found
+    return found
+
+
 def trading_fees(
     ledger: Ledger, days: DateRange, *, bucket: str, pan: str | None = None
 ) -> FeeReport:
@@ -113,14 +136,9 @@ def trading_fees(
         ):
             continue
         found.append((ev, account.owner_pan, side))
-    # Looked for in every year, so the range chosen can't change what a 0 means.
-    with_fees = {ev.account_id for ev, _, _ in found if ev.raw_fees > ZERO}
+    without = trades_without_fees(ledger)
     trades = [
-        Trade(
-            ev, owner, side,
-            ev.raw_fees > ZERO
-            or (normalize_currency(ev.raw_currency) != "INR" and ev.account_id in with_fees),
-        )
+        Trade(ev, owner, side, ev.id not in without)
         for ev, owner, side in found
         if days.has(ev.trade_date)
     ]

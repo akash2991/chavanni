@@ -31,6 +31,7 @@ from chavanni.core.ledger.engine import (
     accounts_straddling_splits,
     acquisition_date,
     connected_shares,
+    custom_price_days,
     event_facts,
     events_for_instrument,
     latest_close_withheld_for_split,
@@ -260,6 +261,20 @@ class TwrPoint:
 
 
 @dataclass(frozen=True, slots=True)
+class LongStep:
+    """Something held from before a period whose value there isn't known, only the last one entered.
+
+    So its growth in the period, or the lack of it, is really over the time between the two days.
+    """
+
+    instrument_id: int
+    # The last day with a value, before the period.
+    known_on: date
+    # The newest one in the period; None when none was entered.
+    next_on: date | None
+
+
+@dataclass(frozen=True, slots=True)
 class TwrSeries:
     twr_pct: Decimal | None
     annualised: bool
@@ -283,6 +298,8 @@ class TwrSeries:
     # Likewise where a split is recorded, but off its listed day, so a required date has no usable
     # price. None of these is also in `split_excluded_ids`.
     split_date_ids: frozenset[int] = frozenset()
+    # What the return has from a longer time than its period.
+    long_steps: tuple[LongStep, ...] = ()
 
 
 def merge_twr_period_exclusions(
@@ -2220,7 +2237,7 @@ def twr_and_series(
     """
     require_rupee_ledger(ledger, "twr_and_series")
     twr_left_out = returns_left_out(ledger, replay, pan=pan, bucket=bucket).twr_ids
-    return _twr_and_series_impl(
+    found = _twr_and_series_impl(
         ledger,
         start,
         end,
@@ -2230,6 +2247,39 @@ def twr_and_series(
         replay=replay,
         twr_left_out=twr_left_out,
     )
+    if found.twr_pct is None:
+        return found
+    exclude = twr_left_out | found.fx_excluded_ids | found.split_excluded_ids | found.split_date_ids
+    return replace(found, long_steps=_long_steps(ledger, start, end, pan=pan, bucket=bucket, exclude=exclude))
+
+
+def _long_steps(
+    ledger: Ledger, start: date, end: date, *, pan: str | None, bucket: str | None, exclude: frozenset[int]
+) -> tuple[LongStep, ...]:
+    days: dict[tuple[int, int], list[date]] = {}
+    for account_id, instrument_id in {(e.account_id, e.instrument_id) for e in ledger.events if e.trade_date <= start}:
+        inst, account = ledger.instruments[instrument_id], ledger.accounts.get(account_id)
+        if (
+            inst.kind == "custom" and instrument_id not in exclude and inst.matches_bucket(bucket)
+            and account is not None and (not pan or account.owner_pan == pan)
+        ):
+            days[account_id, instrument_id] = custom_price_days(ledger, instrument_id, account_id, pan=pan)
+    if not days:
+        return ()
+    held = replay_checkpoints(ledger, [start])
+    found: dict[int, LongStep] = {}
+    for (account_id, instrument_id), known in days.items():
+        before = max((d for d in known if d <= start), default=None)
+        state = held.get((account_id, instrument_id))
+        if before is None or state is None or state[0][0] <= ZERO:
+            continue
+        inside = max((d for d in known if start < d <= end), default=None)
+        # One entered shortly before stands for the first day, as an old price does elsewhere.
+        if inside is None or (start - before).days > _OLD_PRICE_DAYS:
+            step = LongStep(instrument_id, before, inside)
+            # Of a holding in two accounts, the longest.
+            found[instrument_id] = min(found.get(instrument_id, step), step, key=lambda s: s.known_on)
+    return tuple(sorted(found.values(), key=lambda s: s.known_on))
 
 
 def _twr_and_series_impl(

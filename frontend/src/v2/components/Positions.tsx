@@ -14,7 +14,7 @@ import { latestRate, rateText } from "../lib/rateText";
 import { formatDayMonth } from "../../lib/istDate";
 import { takesTyping } from "../../lib/keyboard";
 import { eventTypeLabel, instrumentKindLabel } from "../../lib/labels";
-import { bucketLabel } from "../lib/buckets";
+import { bucketLabel, FUNDS_BUCKET } from "../lib/buckets";
 import { accountNameWithOwner } from "../../lib/pan";
 import { unmatchedSectionTitle } from "../../lib/unmatched";
 import { COLUMN_NAMES, columnsOf, sortValue, type ColumnId } from "./holdingColumns";
@@ -41,7 +41,7 @@ type HoldingsV2Response = components["schemas"]["HoldingsV2Response"];
 type HoldingsSummary = components["schemas"]["HoldingsSummaryResponse"];
 type UnmatchedSale = components["schemas"]["UnmatchedSaleDto"];
 
-const LEFT_OVER: Omit<Group, "rows"> = { id: "other", label: "Other assets", prices_as_of: null, xirr: null };
+const LEFT_OVER: Omit<Group, "rows"> = { id: "other", label: "Other assets", prices_as_of: null, xirr: null, spent_dollars_gain: null };
 
 /** Every holding once, in the server's groups. One it hasn't grouped yet still shows, at the end. */
 function groupRows(
@@ -207,7 +207,7 @@ export const Positions: React.FC<{
     return held.length > 1 ? held : [];
   }, [funds, split.data]);
   // The mutual funds tab filters by its columns, and has every fund, also one not grouped yet.
-  const onlyFunds = bucket === FUNDS_GROUP;
+  const onlyFunds = bucket === FUNDS_BUCKET;
   const [fundsBy, setFundsBy] = useRemembered<FundsBy>("funds_by", ["type", "house"], "type");
   const byColumn = useMemo(
     () => (onlyFunds ? fundChoice(allGroups.flatMap((g) => g.rows), fundsBy, fundType) : null),

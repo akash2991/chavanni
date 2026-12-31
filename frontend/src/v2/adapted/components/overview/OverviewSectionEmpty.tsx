@@ -14,7 +14,7 @@ interface SectionEmptyCopy {
 }
 
 const SECTION_COPY: Record<string, SectionEmptyCopy> = {
-  mutual_funds: {
+  funds: {
     title: "No mutual funds in this view yet",
     body: "Import a detailed CAMS, KFintech or MFCentral CAS PDF (or a Kuvera CSV) in Import & export to fill this view with full purchase dates and cost.",
     note: "You can also add a holding manually — choose Mutual Fund as the asset kind.",

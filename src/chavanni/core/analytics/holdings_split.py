@@ -75,11 +75,10 @@ _OWN_PRICES = frozenset({"manual", "trade", "statement"})
 _NO_UNITS_KINDS = frozenset({"epf", "ppf", FIXED_DEPOSIT_KIND})
 
 
-# A holding can be of two types, such as a gold fund. An asset filter shows it as its own type, so
-# that one filter isn't split in two: (group under All, group under the filter).
+# A few filters have holdings of two groups, such as gold funds under every fund. They show them as
+# one, so that the filter isn't split in two: (group under All, group under the filter).
 _GROUP_UNDER_FILTER = {
     "mutual_funds": ("metals", "mutual_funds"),
-    "india_stocks": ("metals", "india_stocks"),
     "metals": ("us_stocks", "metals"),
     GOLD: ("us_stocks", "metals"),
     SILVER: ("us_stocks", "metals"),

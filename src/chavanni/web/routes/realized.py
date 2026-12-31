@@ -46,6 +46,7 @@ def _figures_dto(t: Totals) -> RealizedFiguresDto:
         sale_count=t.sale_count,
         income_count=t.income_count,
         unknown_count=t.unknown_count,
+        before_charges_count=t.before_charges_count,
     )
 
 
@@ -84,6 +85,7 @@ def _sale_figures_dto(f: SaleFigures) -> RealizedFiguresDto:
             sale_count=int(f.known_units > ZERO),
             income_count=int(f.income is not None),
             unknown_count=int(bool(f.reasons)),
+            before_charges_count=int(f.before_charges),
         )
     )
 

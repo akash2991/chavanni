@@ -99,8 +99,14 @@ export const CashflowChart: React.FC<{
         usBasis: overview.us_cashflow_basis,
         usErrors: overview.us_cashflow_errors,
         notes: overview.cashflow_notes,
+        switched: overview.switched_between_funds,
       }
-    : { usBasis: data?.us_cashflow_basis, usErrors: data?.us_cashflow_errors, notes: data?.notes };
+    : {
+        usBasis: data?.us_cashflow_basis,
+        usErrors: data?.us_cashflow_errors,
+        notes: data?.notes,
+        switched: data?.switched_between_funds,
+      };
   const amounts = [
     ...(shown === "net" ? [] : ([["In", "inflow"], ["Out", "outflow"]] as const)),
     ["Net", "net"] as const,
@@ -126,6 +132,13 @@ export const CashflowChart: React.FC<{
       <p role="note" className="mt-1.5 text-sm text-ink-muted">
         From your investment records. Bank has the money in and out of your accounts.
       </p>
+      {Number(about.switched ?? 0) > 0 && (
+        <p role="note" className="mt-1.5 text-sm text-ink-muted">
+          {byYear ? "Over all years, " : ""}
+          {fmtCompactInr(Number(about.switched), privacy, view)} of the money in was moved from another fund
+          (switches), so it is in money out too. Money put in leaves it out.
+        </p>
+      )}
       {about.usBasis === "deposits" && (
         <p role="note" className="mt-1.5 text-sm text-ink-muted">
           US figures are what was sent to the broker and back to the bank, not the trades made there.
