@@ -243,6 +243,8 @@ test("sample mode is separate, labelled on every page, opens in two tabs and lea
   page,
   context,
 }) => {
+  // It opens every page, which takes over a minute beside other work.
+  test.setTimeout(120_000);
   await signInWithCreateSession(emptyServer, page.context());
   await page.goto(emptyServer.url);
   await expectMainReady(page);
