@@ -1602,7 +1602,7 @@ def load_ledger(
     from chavanni.core.ledger.listed_splits import load_listed_splits
 
     lookups_enabled = per_holding_lookups_enabled(conn)
-    repaid_cuts = face_value_cuts(events)
+    repaid_cuts = face_value_cuts(events, accounts)
     listed_splits = load_listed_splits(
         conn,
         instruments=instruments,

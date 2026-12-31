@@ -105,6 +105,16 @@ class Book:
         )
         self.conn.commit()
 
+    def steady_share(self) -> None:
+        """Another holding, worth 10,000 throughout."""
+        self.buy("2023-05-10", "10", "1000", isin=SHARE, name="HDFC Bank")
+        self.conn.execute(
+            "INSERT INTO prices (instrument_id, as_of, source, price, currency) "
+            "SELECT id, '2025-05-30', 'nse', '1000', 'INR' FROM instruments WHERE isin = ?",
+            (SHARE,),
+        )
+        self.conn.commit()
+
     @property
     def bond_id(self) -> int:
         return int(
@@ -285,7 +295,13 @@ def test_an_opening_balance_dated_back_before_the_repayment(book: Book) -> None:
     # The repayment came before the units show up in the account, which is no gain either.
     book.price("2025-06-02", "500")
     book.price("2026-12-18", "500")
-    assert twr_and_series(book.ledger, date(2023, 5, 1), date(2026, 12, 18)).twr_pct == D("0.0")
+    alone = twr_and_series(book.ledger, date(2023, 5, 1), date(2026, 12, 18))
+    assert alone.twr_pct == D("0.0")
+    assert alone.points[0].as_of == date(2026, 1, 31)
+    # Nor beside another holding, also for a period that ends before the units show up.
+    book.steady_share()
+    for end in (date(2025, 12, 31), date(2026, 12, 18)):
+        assert twr_and_series(book.ledger, date(2023, 5, 1), end).twr_pct == D("0.0")
 
 
 def test_every_holder_needs_their_own_repayment_and_the_cost_falls_once(book: Book) -> None:
@@ -301,6 +317,11 @@ def test_every_holder_needs_their_own_repayment_and_the_cost_falls_once(book: Bo
     assert book.lots() == halved
     assert book.left_out(ME) == ()
     assert book.left_out(SPOUSE) == (PRINCIPAL_REPAYMENT_UNMATCHED,)
+    pans = book.client.get("/api/meta").json()["pans"]
+    [theirs] = [p["pan_id"] for p in pans if p["pan_id"] != pans[0]["pan_id"]]
+    overview = book.client.get("/api/overview", params={"pan_id": theirs}).text
+    assert "leave out 1 bond with a principal repayment that doesn't match" in overview
+    assert "sale or transfer out whose price" not in overview
     # The cost fell for them too, so the money they had back is unknown rather than nil.
     assert book.by_hand("2025-26", SPOUSE) == [(D("2000.00"), None, None)]
 
@@ -311,6 +332,20 @@ def test_every_holder_needs_their_own_repayment_and_the_cost_falls_once(book: Bo
 
     book.delete(theirs)
     assert book.left_out(SPOUSE) == (PRINCIPAL_REPAYMENT_UNMATCHED,)
+
+
+def test_a_replaced_accounts_repayment_does_not_count(book: Book) -> None:
+    for broker in ("Old Broker", "New Broker"):
+        book.buy("2023-05-10", "10", "1000", account_institution=broker)
+    book.repay("2025-06-02", "10000", "1000", "500", account_institution="Old Broker")
+    ids = dict(book.conn.execute("SELECT institution, id FROM accounts").fetchall())
+    book.conn.execute(
+        "UPDATE accounts SET status = 'superseded', superseded_by = ? WHERE id = ?",
+        (ids["New Broker"], ids["Old Broker"]),
+    )
+    book.conn.commit()
+    assert book.lots() == [("2023-05-10", D("10"), D("10000.00"), D("0.00"))]
+    assert book.by_hand("2025-26") == []
 
 
 def test_one_persons_accounts_make_one_tax_row(book: Book) -> None:
@@ -376,12 +411,7 @@ def test_repayments_and_the_last_sale_add_up_to_the_cost_paid(book: Book) -> Non
 
 
 def test_money_for_units_outside_the_accounts_that_day_is_no_gain(book: Book) -> None:
-    book.buy("2023-05-10", "10", "1000", isin=SHARE, name="HDFC Bank")
-    book.conn.execute(
-        "INSERT INTO prices (instrument_id, as_of, source, price, currency) "
-        "SELECT id, '2025-05-30', 'nse', '1000', 'INR' FROM instruments WHERE isin = ?",
-        (SHARE,),
-    )
+    book.steady_share()
     book.buy("2023-05-10", "10", "1000", account_institution="Broker A")
     book.trade("TRANSFER_OUT", "2025-06-01", "10", "0", account_institution="Broker A")
     book.trade("TRANSFER_IN", "2025-06-03", "10", "0", account_institution="Broker B")

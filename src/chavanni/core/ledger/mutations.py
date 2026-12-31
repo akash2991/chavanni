@@ -39,6 +39,7 @@ from chavanni.core.ledger.principal_repayment import (
     FACE_VALUE_BEFORE_KEY,
     PRINCIPAL_REPAYMENT,
     can_repay_principal,
+    counted_repayments,
     face_value_cut,
 )
 from chavanni.core.ledger.quality import (
@@ -952,9 +953,8 @@ def check_principal_repayment(
         raise ValueError("Enter the face value per unit before and after the repayment.")
     others = [
         other
-        for other in ledger.source_events.values()
+        for other in counted_repayments(ledger.source_events.values(), ledger.accounts)
         if other.id != event_id
-        and other.event_type == PRINCIPAL_REPAYMENT
         and other.instrument_id == saved.instrument_id
     ]
     for other in others:

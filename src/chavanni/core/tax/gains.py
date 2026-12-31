@@ -49,7 +49,7 @@ from chavanni.core.ledger.models import (
     ReplayResult,
     require_rupee_ledger,
 )
-from chavanni.core.ledger.principal_repayment import PRINCIPAL_REPAYMENT, is_underpaid
+from chavanni.core.ledger.principal_repayment import counted_repayments, is_underpaid
 from chavanni.core.ledger.quality import (
     COST_UNKNOWN,
     CUSTOM_ASSET_TAX_UNSUPPORTED,
@@ -2673,10 +2673,9 @@ def realized_gains(
     # Principal repaid on a bond gives money back without selling units, and no checked rule says how
     # it is taxed. One row per repayment, also when it was paid into several accounts.
     repayment_events: dict[tuple[int, date], list[LedgerEvent]] = defaultdict(list)
-    for ev in ledger.events:
+    for ev in counted_repayments(ledger.events, ledger.accounts):
         if (
-            ev.event_type == PRINCIPAL_REPAYMENT
-            and fy_start <= ev.trade_date <= min(fy_end, rep.as_of or ledger.as_of)
+            fy_start <= ev.trade_date <= min(fy_end, rep.as_of or ledger.as_of)
             and ledger.accounts[ev.account_id].owner_pan == pan
         ):
             repayment_events[(ev.instrument_id, ev.trade_date)].append(ev)

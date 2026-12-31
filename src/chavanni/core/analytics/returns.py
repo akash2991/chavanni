@@ -2247,7 +2247,8 @@ def _twr_and_series_impl(
     repaid_units: dict[tuple[str | None, int, date], list[Decimal]] = defaultdict(
         lambda: [ZERO, ZERO]
     )
-    for part in twr_rep.repaid_principal:
+    # From the whole ledger: an opening balance that proves the units can be dated after `end`.
+    for part in (replay or _replay_for(ledger)).repaid_principal:
         units = repaid_units[
             (ledger.accounts[part.account_id].owner_pan, part.instrument_id, part.on)
         ]
@@ -2277,6 +2278,14 @@ def _twr_and_series_impl(
         if first_any_date is None or ev.trade_date < first_any_date:
             first_any_date = ev.trade_date
         if ev.instrument_id in twr_left_out:
+            continue
+        paid_units, held_units = (
+            repaid_units[(acc.owner_pan, ev.instrument_id, ev.trade_date)]
+            if ev.event_type == PRINCIPAL_REPAYMENT
+            else (ZERO, ZERO)
+        )
+        if ev.event_type == PRINCIPAL_REPAYMENT and held_units <= ZERO:
+            # Nothing was held yet, so the return doesn't start here either.
             continue
         from chavanni.core.nps import is_nps_charge, is_nps_internal_move
 
@@ -2339,11 +2348,7 @@ def _twr_and_series_impl(
         elif ev.event_type in OUTFLOW_TYPES:
             base_value = dividend_cash_received(ev)
             if ev.event_type == PRINCIPAL_REPAYMENT:
-                all_units, held_units = repaid_units[
-                    (acc.owner_pan, ev.instrument_id, ev.trade_date)
-                ]
-                if all_units > ZERO:
-                    base_value = base_value * held_units / all_units
+                base_value = base_value * held_units / paid_units
             outside = (
                 gift_cashflow_outside(base_value, ev, inside) if inside > ZERO else base_value
             )

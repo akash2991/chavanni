@@ -3,11 +3,18 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from chavanni.core.ledger.models import ZERO, FaceValueCut, Ledger, LedgerEvent, RepaidPrincipal
+from chavanni.core.ledger.models import (
+    ZERO,
+    Account,
+    FaceValueCut,
+    Ledger,
+    LedgerEvent,
+    RepaidPrincipal,
+)
 from chavanni.core.tax.fund_class import is_indian_bond_isin
 
 PRINCIPAL_REPAYMENT = "PRINCIPAL_REPAYMENT"
@@ -36,16 +43,27 @@ def face_value_cut(on: date, detail: Mapping[str, object]) -> FaceValueCut | Non
     return FaceValueCut(on, before, after)
 
 
-def face_value_cuts(events: Iterable[LedgerEvent]) -> dict[int, tuple[FaceValueCut, ...]]:
+def counted_repayments(
+    events: Iterable[LedgerEvent], accounts: Mapping[int, Account]
+) -> Iterator[LedgerEvent]:
+    """Principal repayments, without those of an account that another one replaced."""
+    for ev in events:
+        if ev.event_type == PRINCIPAL_REPAYMENT:
+            acc = accounts[ev.account_id]
+            if acc.status != "superseded" and acc.superseded_by is None:
+                yield ev
+
+
+def face_value_cuts(
+    events: Iterable[LedgerEvent], accounts: Mapping[int, Account]
+) -> dict[int, tuple[FaceValueCut, ...]]:
     """Every bond's cuts, oldest first. Two people's rows for one repayment give one cut.
 
     Saving refuses rows of one day that disagree. If a restored ledger has them, the last one
     entered counts, so that the cost never falls twice.
     """
     found: dict[int, dict[date, tuple[int, FaceValueCut]]] = defaultdict(dict)
-    for ev in events:
-        if ev.event_type != PRINCIPAL_REPAYMENT:
-            continue
+    for ev in counted_repayments(events, accounts):
         cut = face_value_cut(ev.trade_date, ev.raw_detail)
         if cut is None:
             continue
@@ -75,8 +93,8 @@ def unmatched_repayments(
     if not ledger.face_value_cuts:
         return set()
     paid: dict[tuple[str | None, int, date], list[Decimal]] = defaultdict(list)
-    for ev in ledger.events:
-        if ev.event_type == PRINCIPAL_REPAYMENT and ev.trade_date <= cutoff:
+    for ev in counted_repayments(ledger.events, ledger.accounts):
+        if ev.trade_date <= cutoff:
             owner = ledger.accounts[ev.account_id].owner_pan
             paid[(owner, ev.instrument_id, ev.trade_date)].append(ev.amount)
     parts: dict[tuple[str | None, int, date], list[RepaidPrincipal]] = defaultdict(list)
