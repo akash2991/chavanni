@@ -1,18 +1,13 @@
 import {
-  Activity,
-  ArrowLeftRight,
-  CircleAlert,
   FileSpreadsheet,
-  Inbox,
   Layers,
   LayoutDashboard,
   MoreHorizontal,
-  PieChart,
   RefreshCw,
   Settings,
   Upload,
 } from "../../../../components/ui/icons";
-import { Compass, CreditCard, HandCoins, Landmark, ListTodo, Repeat, ShieldCheck } from "../../../components/icons";
+import { Compass, HandCoins, Landmark, ListTodo, ShieldCheck } from "../../../components/icons";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ASSET_BUCKETS, METAL_BUCKETS, topBucket, type AssetBucket } from "../../../lib/buckets";
 import { panOptionLabel } from "../../../../lib/pan";
@@ -28,37 +23,16 @@ import {
 } from "../../../components/shell/SidebarControls";
 import type { SyncState } from "../../../components/shell/SyncFeeds";
 import { Badge, Button, SegmentedControl, Select, Spinner } from "../../../../components/ui";
+import { SectionStrip } from "../../../components/SectionStrip";
+import { entryBadge, entryOf, MENU, PHONE_FIRST, type NavBadge, type NavTab } from "../../../lib/menu";
 
-export type NavTab =
-  | "overview"
-  | "attention"
-  | "holdings"
-  | "health"
-  | "tax"
-  | "inbox"
-  | "files"
-  | "reconcile"
-  | "bank"
-  | "recurring"
-  | "insurance"
-  | "cards"
-  | "loans"
-  | "missing"
-  | "planning"
-  | "overlap"
-  | "settings";
+export { pageName, type NavBadge, type NavTab } from "../../../lib/menu";
 
 export interface PanOption {
   pan: string;
   /** Opaque id: the value used for the scope and in URLs, never the PAN. */
   pan_id: string;
   label: string;
-}
-
-export interface NavBadge {
-  count: number;
-  tone: "warning" | "info";
-  label?: string;
 }
 
 export interface AppShellProps {
@@ -93,68 +67,17 @@ export interface AppShellProps {
   children: React.ReactNode;
 }
 
-const NAV_GROUPS: Array<{
-  title: string;
-  items: Array<{
-    id: NavTab;
-    label: string;
-    shortLabel: string;
-    icon: React.ComponentType<{ className?: string }>;
-  }>;
-}> = [
-  {
-    title: "Portfolio",
-    items: [
-      { id: "overview", label: "Summary", shortLabel: "Summary", icon: LayoutDashboard },
-      { id: "holdings", label: "Holdings", shortLabel: "Holdings", icon: Layers },
-    ],
-  },
-  {
-    title: "Review",
-    items: [
-      { id: "overlap", label: "Look-through", shortLabel: "Look", icon: PieChart },
-      { id: "health", label: "Quality", shortLabel: "Quality", icon: Activity },
-      { id: "attention", label: "Attention", shortLabel: "Attention", icon: CircleAlert },
-      { id: "inbox", label: "Inbox", shortLabel: "Inbox", icon: Inbox },
-    ],
-  },
-  {
-    title: "Bank & Tax",
-    items: [
-      { id: "bank", label: "Bank", shortLabel: "Bank", icon: Landmark },
-      { id: "reconcile", label: "Reconcile", shortLabel: "Reconcile", icon: ArrowLeftRight },
-      { id: "tax", label: "Tax", shortLabel: "Tax", icon: FileSpreadsheet },
-    ],
-  },
-  {
-    title: "Commitments",
-    items: [
-      { id: "recurring", label: "Recurring", shortLabel: "Recurring", icon: Repeat },
-      { id: "insurance", label: "Insurance", shortLabel: "Insurance", icon: ShieldCheck },
-      { id: "cards", label: "Credit cards", shortLabel: "Cards", icon: CreditCard },
-      { id: "loans", label: "Loans", shortLabel: "Loans", icon: HandCoins },
-    ],
-  },
-  {
-    title: "Files & Settings",
-    items: [
-      // Temporary, with v2/pages/MissingPage.tsx.
-      { id: "missing", label: "Missing files", shortLabel: "Missing", icon: ListTodo },
-      { id: "planning", label: "Financial planning", shortLabel: "Planning", icon: Compass },
-      { id: "files", label: "Import & export", shortLabel: "Files", icon: Upload },
-      { id: "settings", label: "Settings", shortLabel: "Settings", icon: Settings },
-    ],
-  },
-];
+const ICONS: Partial<Record<NavTab, React.ComponentType<{ className?: string }>>> = {
+  todo: ListTodo, overview: LayoutDashboard, holdings: Layers, bank: Landmark, loans: HandCoins,
+  insurance: ShieldCheck, tax: FileSpreadsheet, planning: Compass, files: Upload, settings: Settings,
+};
 
-const FLAT_NAV = NAV_GROUPS.flatMap((g) => g.items);
+const badgeTitle = (label: string, badge: NavBadge | undefined) =>
+  badge && badge.count > 0
+    ? `${label} — ${badge.label ?? `${badge.count} ${badge.count === 1 ? "item needs" : "items need"} attention`}`
+    : label;
 
-/** The name of a page, as the menu shows it. */
-export function pageName(tab: NavTab): string {
-  return FLAT_NAV.find((n) => n.id === tab)?.label ?? "Chavanni";
-}
-
-const SCOPE_TABS = new Set<NavTab>(["overview", "attention", "holdings", "health", "tax", "reconcile", "overlap"]);
+const SCOPE_TABS = new Set<NavTab>(["todo", "overview", "holdings", "health", "tax", "reconcile", "overlap"]);
 
 export const AppShell: React.FC<AppShellProps> = ({
   activeTab,
@@ -332,6 +255,9 @@ export const AppShell: React.FC<AppShellProps> = ({
   }, []);
 
   const showScopeBar = SCOPE_TABS.has(activeTab) || extraOwners !== undefined;
+  // To do is about every kind of asset, so it has the person to choose and no asset filter.
+  const showAssetFilter = showScopeBar && !extraOwners && activeTab !== "todo";
+  const current = entryOf(activeTab);
 
   const sidebar = useMediaQuery("(min-width: 768px)");
   const wideSidebar = useMediaQuery("(min-width: 1280px)");
@@ -379,8 +305,8 @@ export const AppShell: React.FC<AppShellProps> = ({
     </span>
   );
 
-  const mobilePrimaryTabs: NavTab[] = ["overview", "holdings", "health", "tax", "inbox"];
-  const mobileMoreTabs: NavTab[] = ["overlap", "attention", "bank", "reconcile", "recurring", "insurance", "cards", "loans", "missing", "planning", "files", "settings"];
+  const phoneMore = MENU.filter((entry) => !PHONE_FIRST.includes(entry.id));
+  const moreCount = phoneMore.reduce((sum, entry) => sum + (entryBadge(entry, badges)?.count ?? 0), 0);
 
   return (
     <div
@@ -401,7 +327,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           </div>
         </div>
 
-        <div className={`shrink-0 space-y-2 border-b border-rule ${wideSidebar ? "p-2.5" : "flex flex-col items-center p-1.5 [@media(max-height:850px)]:space-y-1 [@media(max-height:850px)]:py-1"}`}>
+        <div className={`shrink-0 space-y-2 border-b border-rule ${wideSidebar ? "p-2.5" : "flex flex-col items-center p-1.5"}`}>
           {/* The same height on pages about the whole family, so the menu below doesn't jump. */}
           <div className={`flex w-full flex-col justify-center gap-0.5 ${wideSidebar ? "min-h-12" : "min-h-14"}`}>
             {wideSidebar && (
@@ -420,92 +346,63 @@ export const AppShell: React.FC<AppShellProps> = ({
           <SearchButton layout={wideSidebar ? "wide" : "icon"} onClick={onOpenCommandPalette} />
         </div>
 
-        {/* The rows shrink with the window, so that every screen shows from a height of 800 px. */}
-        <nav
-          className="min-h-24 flex-1 py-3 [@media(max-height:1000px)]:py-0.5 [@media(max-height:850px)]:py-0 px-2 space-y-0.5 overflow-y-auto"
-          style={{ "--nav-rows": FLAT_NAV.length } as React.CSSProperties}
-          aria-label="Primary"
-        >
-          {NAV_GROUPS.map((group) => (
-            <div
-              key={group.title}
-              role="group"
-              aria-label={group.title}
-              className="space-y-0.5 [@media(max-height:1000px)]:space-y-0 not-first:mt-2 not-first:border-t not-first:border-rule not-first:pt-2 [@media(max-height:1000px)]:not-first:mt-0.5 [@media(max-height:1000px)]:not-first:pt-0.5 [@media(max-height:850px)]:not-first:mt-0 [@media(max-height:850px)]:not-first:pt-0"
-            >
-              <div
-                aria-hidden="true"
-                className="hidden px-2 pb-0.5 font-label text-2xs [@media(max-height:1000px)]:leading-none label-case tracking-label font-semibold text-ink-muted xl:block [@media(max-height:850px)]:hidden!"
+        <nav className="min-h-24 flex-1 space-y-0.5 overflow-y-auto px-2 py-3" aria-label="Primary">
+          {MENU.map((item, at) => {
+            const Icon = ICONS[item.id]!;
+            const active = current === item;
+            const badge = entryBadge(item, badges);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                title={badgeTitle(item.label, badge)}
+                onClick={() => onSelectTab(item.id)}
+                aria-current={active ? "page" : undefined}
+                // One cap for a short window: Lime's rows are 40 px, and ten of them must show at a height of 800 px.
+                className={`cv-nav-item relative w-full flex items-center justify-between gap-2 px-2 py-1.5 min-h-6 max-h-[max(24px,calc((100dvh-430px)/10))] text-base motion-colors ${
+                  active ? "text-ink font-semibold" : "text-ink-muted hover:text-ink"
+                }`}
               >
-                {group.title}
-              </div>
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const active = activeTab === item.id;
-                const badge = badges[item.id];
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    title={
-                      badge && badge.count > 0
-                        ? `${item.label} — ${badge.label ?? `${badge.count} ${badge.count === 1 ? "item needs" : "items need"} attention`}`
-                        : item.label
-                    }
-                    onClick={() => onSelectTab(item.id)}
-                    aria-current={active ? "page" : undefined}
-                    className={`cv-nav-item relative w-full flex items-center justify-between gap-2 px-2 py-1.5 [@media(max-height:1000px)]:py-[3px] min-h-6 max-h-[max(24px,calc((100dvh-540px)/var(--nav-rows)))] [@media(max-height:1000px)]:max-h-[max(24px,calc((100dvh-440px)/var(--nav-rows)))] [@media(max-height:1000px)]:xl:max-h-[max(24px,calc((100dvh-415px)/var(--nav-rows)))] text-base motion-colors ${
-                      active
-                        ? "text-ink font-semibold"
-                        : "text-ink-muted hover:text-ink"
-                    }`}
-                  >
-                    {active && (
-                      <span
-                        aria-hidden="true"
-                        className="cv-nav-mark forced-colors:hidden absolute left-0 top-1.5 bottom-1.5 w-[2px] bg-indicator"
-                      />
-                    )}
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <span className="cv-nav-index hidden xl:inline font-mono-figure text-2xs text-ink-muted w-4 shrink-0" aria-hidden="true">
-                        {String(FLAT_NAV.indexOf(item) + 1).padStart(2, "0")}
-                      </span>
-                      <Icon className="cv-nav-icon w-4 h-4 shrink-0 xl:hidden" aria-hidden="true" />
-                      <span className="cv-nav-label hidden xl:inline truncate font-serif-display text-md">
-                        {item.label}
-                      </span>
-                      <span className="sr-only xl:hidden">{item.label}</span>
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="cv-nav-mark forced-colors:hidden absolute left-0 top-1.5 bottom-1.5 w-[2px] bg-indicator"
+                  />
+                )}
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <span className="cv-nav-index hidden xl:inline font-mono-figure text-2xs text-ink-muted w-4 shrink-0" aria-hidden="true">
+                    {String(at + 1).padStart(2, "0")}
+                  </span>
+                  <Icon className="cv-nav-icon w-4 h-4 shrink-0 xl:hidden" aria-hidden="true" />
+                  <span className="cv-nav-label hidden xl:inline truncate font-serif-display text-md">
+                    {item.label}
+                  </span>
+                  <span className="sr-only xl:hidden">{item.label}</span>
+                </span>
+                {badge && (
+                  <>
+                    <span
+                      className={`hidden xl:inline font-mono-figure text-2xs shrink-0 ${
+                        badge.tone === "warning" ? "text-warning" : "text-accent"
+                      }`}
+                    >
+                      {badge.count > 99 ? "99+" : badge.count}
                     </span>
-                    {badge && badge.count > 0 && (
-                      <>
-                        <span
-                          className={`hidden xl:inline font-mono-figure text-2xs shrink-0 ${
-                            badge.tone === "warning"
-                              ? "text-warning"
-                              : "text-accent"
-                          }`}
-                        >
-                          {badge.count > 99 ? "99+" : badge.count}
-                        </span>
-                        <span
-                          className={`absolute top-0.5 right-0.5 xl:hidden inline-flex items-center justify-center min-w-[15px] h-[15px] px-1 rounded-badge text-2xs font-semibold ${
-                            badge.tone === "warning"
-                              ? "bg-warning-soft text-warning"
-                              : "bg-accent-soft text-accent"
-                          }`}
-                        >
-                          {badge.count > 99 ? "99+" : badge.count}
-                        </span>
-                        <span className="sr-only">
-                          {" "}{badge.label ?? `${badge.count === 1 ? "item needs" : "items need"} attention`}
-                        </span>
-                      </>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
+                    <span
+                      className={`absolute top-0.5 right-0.5 xl:hidden inline-flex items-center justify-center min-w-[15px] h-[15px] px-1 rounded-badge text-2xs font-semibold ${
+                        badge.tone === "warning" ? "bg-warning-soft text-warning" : "bg-accent-soft text-accent"
+                      }`}
+                    >
+                      {badge.count > 99 ? "99+" : badge.count}
+                    </span>
+                    <span className="sr-only">
+                      {" "}{badge.label ?? `${badge.count === 1 ? "item needs" : "items need"} attention`}
+                    </span>
+                  </>
+                )}
+              </button>
+            );
+          })}
         </nav>
 
         {sidebar && (
@@ -536,9 +433,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               scopePicker
             ) : (
               <div className="flex items-center gap-2 text-base font-semibold text-ink">
-                <span>
-                  {pageName(activeTab)}
-                </span>
+                <span>{current.label}</span>
                 <span className="hidden sm:inline text-sm font-normal text-ink-muted">
                   · Household-wide
                 </span>
@@ -603,9 +498,21 @@ export const AppShell: React.FC<AppShellProps> = ({
             </Button>
           </div>
         )}
+        {/* Inside the bar that stays, so what sticks below it on a page starts under the strip. */}
+        {current.tabs && (
+          <SectionStrip
+            label={`${current.label} pages`}
+            current={activeTab}
+            onChoose={onSelectTab}
+            items={current.tabs.map((tab) => ({
+              value: tab.id, label: tab.label, count: badges[tab.id]?.count, tone: badges[tab.id]?.tone,
+              countLabel: badges[tab.id] && (badges[tab.id]!.label ?? `${badges[tab.id]!.count} need attention`),
+            }))}
+          />
+        )}
         </header>
 
-        {showScopeBar && !extraOwners && (
+        {showAssetFilter && (
           <section
             aria-label="Asset type filter"
             aria-busy={loading ? true : undefined}
@@ -621,7 +528,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             />
           </section>
         )}
-        {showScopeBar && !extraOwners && selectedTop === "metals" && (
+        {showAssetFilter && selectedTop === "metals" && (
           <section
             aria-label="Metal filter"
             className="px-3 sm:px-6 py-1.5 border-b border-rule bg-surface flex flex-wrap items-center gap-x-3 gap-y-1"
@@ -653,20 +560,15 @@ export const AppShell: React.FC<AppShellProps> = ({
         aria-label="Mobile navigation"
         className="md:hidden fixed bottom-0 inset-x-0 z-(--z-chrome) bg-surface-raised border-t border-rule-strong flex items-center justify-around h-14 px-0.5"
       >
-        {mobilePrimaryTabs.map((tabId) => {
-          const item = FLAT_NAV.find((n) => n.id === tabId)!;
-          const Icon = item.icon;
-          const active = activeTab === item.id;
-          const badge = badges[item.id];
+        {MENU.filter((entry) => PHONE_FIRST.includes(entry.id)).map((item) => {
+          const Icon = ICONS[item.id]!;
+          const active = current === item;
+          const badge = entryBadge(item, badges);
           return (
             <button
               key={item.id}
               type="button"
-              title={
-                badge && badge.count > 0
-                  ? `${item.label} — ${badge.label ?? `${badge.count} ${badge.count === 1 ? "item needs" : "items need"} attention`}`
-                  : item.label
-              }
+              title={badgeTitle(item.label, badge)}
               onClick={() => {
                 onSelectTab(item.id);
                 setMoreOpen(false);
@@ -680,13 +582,11 @@ export const AppShell: React.FC<AppShellProps> = ({
                 <Icon className="w-4 h-4 shrink-0" />
               </span>
               <span className="truncate max-w-full">{item.shortLabel}</span>
-              {badge && badge.count > 0 && (
+              {badge && (
                 <>
                   <span
                     className={`absolute top-0.5 right-1 inline-flex items-center justify-center min-w-[15px] h-[15px] px-1 rounded-full text-2xs leading-none font-semibold ${
-                      badge.tone === "warning"
-                        ? "bg-warning text-warning-ink"
-                        : "bg-accent text-accent-ink"
+                      badge.tone === "warning" ? "bg-warning text-warning-ink" : "bg-accent text-accent-ink"
                     }`}
                   >
                     {badge.count > 99 ? "99+" : badge.count}
@@ -705,20 +605,18 @@ export const AppShell: React.FC<AppShellProps> = ({
             type="button"
             aria-haspopup="menu"
             aria-expanded={moreOpen}
-            aria-current={mobileMoreTabs.includes(activeTab) ? "true" : undefined}
+            aria-current={phoneMore.includes(current) ? "true" : undefined}
             onClick={() => setMoreOpen((v) => !v)}
             className={`flex flex-col items-center justify-center gap-0.5 px-2 py-1 text-xs ${
-              mobileMoreTabs.includes(activeTab)
-                ? "text-accent font-semibold"
-                : "text-ink-muted"
+              phoneMore.includes(current) ? "text-accent font-semibold" : "text-ink-muted"
             }`}
           >
             <MoreHorizontal className="w-4 h-4" />
             <span>More</span>
-            {(badges.attention?.count ?? 0) > 0 && (
-                <span aria-hidden className="absolute top-0.5 right-0 inline-flex items-center justify-center min-w-[15px] h-[15px] px-1 rounded-full text-2xs leading-none font-semibold bg-warning text-warning-ink">
-                  {badges.attention!.count}
-                </span>
+            {moreCount > 0 && (
+              <span aria-hidden className="absolute top-0.5 right-0 inline-flex items-center justify-center min-w-[15px] h-[15px] px-1 rounded-full text-2xs leading-none font-semibold bg-warning text-warning-ink">
+                {moreCount > 99 ? "99+" : moreCount}
+              </span>
             )}
           </button>
           {moreOpen && (
@@ -727,10 +625,10 @@ export const AppShell: React.FC<AppShellProps> = ({
               className="absolute bottom-14 right-0 w-64 max-h-[calc(100dvh-8rem)] overflow-y-auto rounded-popup border border-rule-strong bg-surface-raised shadow-raised p-1.5"
             >
               <div role="menu" aria-label="More screens">
-              {mobileMoreTabs.map((tabId) => {
-                const item = FLAT_NAV.find((n) => n.id === tabId)!;
-                const Icon = item.icon;
-                const active = activeTab === item.id;
+              {phoneMore.map((item) => {
+                const Icon = ICONS[item.id]!;
+                const active = current === item;
+                const badge = entryBadge(item, badges);
                 return (
                   <button
                     key={item.id}
@@ -742,16 +640,14 @@ export const AppShell: React.FC<AppShellProps> = ({
                       setMoreOpen(false);
                     }}
                     className={`w-full flex items-center gap-2 px-3 py-2 text-base rounded-item ${
-                      active
-                        ? "bg-accent-soft text-accent font-semibold"
-                        : "hover:bg-surface-hover"
+                      active ? "bg-accent-soft text-accent font-semibold" : "hover:bg-surface-hover"
                     }`}
                   >
                     <Icon className="w-4 h-4" />
                     <span>{item.label}</span>
-                    {tabId === "attention" && (badges.attention?.count ?? 0) > 0 && (
+                    {badge && (
                       <span className="ml-auto font-mono-figure text-sm text-warning">
-                        {badges.attention!.count}
+                        {badge.count}
                         <span className="sr-only"> to act on</span>
                       </span>
                     )}

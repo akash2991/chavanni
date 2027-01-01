@@ -4,6 +4,7 @@ import { expect, signInWithCreateSession, test } from "./fixtures";
 import { expectPrivacyHidesAmounts } from "./privacyChecks";
 import { expectFiguresLineUp } from "./columnEdges";
 import { addAxeFailures, addOverflowFailures, choiceIn, choices } from "./uiChecks";
+import { openPage } from "./menu";
 
 test("our Summary works on a phone and a desktop, and gives way to the original", async ({
   appServer,
@@ -135,24 +136,21 @@ test("Tax counts every asset type, whatever another page is filtered by", async 
   await expect(page.getByRole("region", { name: "Metal filter" })).toHaveCount(0);
 });
 
-test("Attention has the problems and the notes, on a phone too", async ({ appServer, context, page }) => {
+test("To do has what the app found and the notes, on a phone too", async ({ appServer, context, page }) => {
   test.setTimeout(90_000);
   await signInWithCreateSession(appServer, context);
   const failures: string[] = [];
   for (const width of [360, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`${appServer.url}/#overview`);
-    if (width < 768) {
-      await page.getByRole("button", { name: /^More/ }).last().click();
-      await page.getByRole("menuitem", { name: /^Attention/ }).click();
-    } else {
-      await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: /Attention/ }).click();
-    }
-    await expect(page.getByRole("heading", { name: "Needs my attention" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Worth knowing" })).toBeVisible();
+    await openPage(page, "To do");
+    await expect(page.getByRole("heading", { name: "To do", level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /^From the app/ })).toBeVisible();
     await expect(page.getByText("Checking…")).toHaveCount(0);
-    await addOverflowFailures(page, `Attention at ${width}`, failures);
-    await addAxeFailures(page, `Attention at ${width}`, failures);
+    await page.getByRole("button", { name: /^Worth knowing/ }).click();
+    await expect(page.getByRole("heading", { name: "Worth knowing" })).toBeVisible();
+    await addOverflowFailures(page, `To do at ${width}`, failures);
+    await addAxeFailures(page, `To do at ${width}`, failures);
   }
   expect(failures).toEqual([]);
   await page.getByRole("button", { name: "Privacy" }).click();

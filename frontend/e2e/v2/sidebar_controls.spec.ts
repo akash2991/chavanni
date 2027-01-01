@@ -26,13 +26,22 @@ test("on a desktop every control is in the sidebar and nothing is above the page
     await expect(side.getByRole("button", { name }).or(side.getByRole("radio", { name }))).toBeInViewport({ ratio: 1 });
   }
   await expect(side.getByRole("combobox", { name: "PAN scope" })).toBeInViewport({ ratio: 1 });
-  expect((await page.getByRole("banner").boundingBox())?.height ?? 0).toBe(0);
+  // Above the page is only the strip of Investments' pages, and on a page without one, nothing.
+  const above = async () => (await page.getByRole("banner").boundingBox())?.height ?? 0;
+  await expect(page.getByRole("navigation", { name: "Investments pages" }).getByRole("button")).toHaveText(["Holdings", "Look-through", "Quality"]);
+  expect(await above()).toBe((await page.getByRole("navigation", { name: "Investments pages" }).boundingBox())!.height);
+  expect(await above()).toBeLessThanOrEqual(44);
+  await side.getByRole("button", { name: "Tax", exact: true }).click();
+  await expect(page.getByRole("navigation", { name: "Investments pages" })).toHaveCount(0);
+  expect(await above()).toBe(0);
+  await side.getByRole("button", { name: /^Investments/ }).click();
+  await expect(page.locator("main").getByRole("tab").first()).toBeVisible();
 
   // The scope and search come before the screens for the keyboard too, and the rest after them.
   const order = await side.locator("button").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label") ?? b.textContent ?? ""));
   const at = (text: string) => order.findIndex((name) => name.includes(text));
   expect(at("PAN scope")).toBeLessThan(at("Search"));
-  expect(at("Search")).toBeLessThan(at("Holdings"));
+  expect(at("Search")).toBeLessThan(at("To do"));
   expect(at("Settings")).toBeLessThan(at("Privacy"));
 
   await side.getByRole("button", { name: "Privacy" }).click();
@@ -45,7 +54,8 @@ test("the sidebar stays usable while a panel is open over the page", async ({ pa
   await openAddForm(page);
   const panel = page.locator("aside.cv-panel-slide");
   await expect(panel).toBeVisible();
-  expect((await panel.boundingBox())!.y).toBe(0);
+  // Right under the strip of pages, which stays in reach.
+  expect((await panel.boundingBox())!.y).toBe((await page.getByRole("banner").boundingBox())!.height);
   await rail(page).getByRole("button", { name: "Privacy" }).click();
   await expect(panel).toBeVisible();
   await expect(rail(page).getByRole("button", { name: "Masked" })).toBeVisible();

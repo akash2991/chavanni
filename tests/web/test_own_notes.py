@@ -71,3 +71,71 @@ def test_the_notes_need_a_full_session(world: World, path: str) -> None:
     answer = limited.get(path)
     assert answer.status_code == 403
     assert "term cover" not in answer.text
+
+
+def test_what_is_said_about_a_row_is_kept_and_can_be_taken_back(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("chavanni.core.clock.now_utc", lambda: datetime(2027, 1, 14, 19, 0, tzinfo=UTC))
+    with client_for(world.cfg, world.conn) as client:
+        client.headers["Origin"] = "https://localhost"
+        assert client.get("/api/todo").json() == {"today": "2027-01-15", "rows": []}
+        done = client.put("/api/todo/step:will", json={"state": "done"})
+        assert done.json() == {"key": "step:will", "state": "done", "until": None, "pinned": False}
+        client.put("/api/todo/step:gst", json={"state": "later", "until": "2027-01-22", "pinned": True})
+        client.put("/api/todo/q:is-the-term-cover-enough", json={"state": "not_needed"})
+        client.put("/api/todo/step:cover", json={"state": "open", "pinned": True})
+        assert client.get("/api/todo").json()["rows"] == [
+            {"key": "q:is-the-term-cover-enough", "state": "not_needed", "until": None, "pinned": False},
+            {"key": "step:cover", "state": "open", "until": None, "pinned": True},
+            {"key": "step:gst", "state": "later", "until": "2027-01-22", "pinned": True},
+            {"key": "step:will", "state": "done", "until": None, "pinned": False},
+        ]
+        # Undo: open and not pinned leaves nothing behind.
+        client.put("/api/todo/step:will", json={"state": "open"})
+        client.put("/api/todo/step:cover", json={"state": "open"})
+        assert [r["key"] for r in client.get("/api/todo").json()["rows"]] == [
+            "q:is-the-term-cover-enough", "step:gst",
+        ]
+        assert world.conn.execute("SELECT count(*) FROM bank_todo").fetchone()[0] == 2
+        # On the day it was put off until, the row is open again, still pinned.
+        monkeypatch.setattr("chavanni.core.clock.now_utc", lambda: datetime(2027, 1, 21, 19, 0, tzinfo=UTC))
+        assert client.get("/api/todo").json() == {
+            "today": "2027-01-22",
+            "rows": [
+                {"key": "q:is-the-term-cover-enough", "state": "not_needed", "until": None, "pinned": False},
+                {"key": "step:gst", "state": "open", "until": None, "pinned": True},
+            ],
+        }
+
+
+@pytest.mark.parametrize(
+    ("key", "said"),
+    [
+        ("step:gst", {"state": "later"}),
+        ("step:gst", {"state": "later", "until": "2027-01-15"}),
+        ("step:gst", {"state": "done", "until": "2027-02-01"}),
+        ("step:gst", {"state": "sometime"}),
+        ("Step GST", {"state": "done"}),
+        ("step:" + "a" * 130, {"state": "done"}),
+        ("step:for-abcde1234f", {"state": "done"}),
+        ("step:ABCDE1234F", {"state": "done"}),
+    ],
+)
+def test_a_row_that_cannot_be_saved_is_refused(
+    world: World, monkeypatch: pytest.MonkeyPatch, key: str, said: dict[str, object]
+) -> None:
+    monkeypatch.setattr("chavanni.core.clock.now_utc", lambda: datetime(2027, 1, 14, 19, 0, tzinfo=UTC))
+    with client_for(world.cfg, world.conn) as client:
+        client.headers["Origin"] = "https://localhost"
+        answer = client.put(f"/api/todo/{key}", json=said)
+        assert answer.status_code in (400, 422)
+        assert "ABCDE1234F" not in answer.text.upper() or "PAN" in answer.text
+        assert client.get("/api/todo").json()["rows"] == []
+
+
+def test_the_rows_need_a_full_session(world: World) -> None:
+    app = create_app(world.cfg)
+    signed_out = TestClient(app, base_url="https://localhost", headers={"Origin": "https://localhost"})
+    assert signed_out.get("/api/todo").status_code == 401
+    assert signed_out.put("/api/todo/step:gst", json={"state": "done"}).status_code in (401, 403)

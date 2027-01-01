@@ -84,6 +84,7 @@ from chavanni.core.bank.store import (
     set_small_amount,
 )
 from chavanni.core.bank.summary import load_snapshot
+from chavanni.core.bank.todo import checked_state, load_todo, set_todo
 from chavanni.core.clock import today_ist
 from chavanni.core.db.connect import write_tx
 from chavanni.core.ledger.engine import load_ledger
@@ -111,6 +112,7 @@ PROPERTIES = "properties"
 FRIENDS = "friends"
 NOTES = "notes"
 SPLITS = "splits"
+TODO = "todo"
 FAMILY_RENT = "family_rent"
 RENT_RULES = "family_rent_rules"
 INSURANCE = "insurance"
@@ -134,6 +136,7 @@ LABELS = {
     CLAIMS: "Claims on insurance", POLICIES: "What policy papers say",
     PROPERTIES: "Properties", LOANS: "Loans you owe", FRIENDS: "Loans to friends",
     NOTES: "Notes on payments", SPLITS: "Payments split into parts",
+    TODO: "To do: done, put off, not needed and pinned",
 }
 
 Entry = dict[str, Any]
@@ -387,6 +390,10 @@ def _choices(conn: sqlite3.Connection) -> Entry:
             }
             for i, split in load_splits(conn).items()
         ],
+        TODO: [
+            {"key": key, "state": said.state, "until": said.until and said.until.isoformat(), "pinned": said.pinned}
+            for key, said in load_todo(conn).items()
+        ],
     }
 
 
@@ -405,7 +412,7 @@ def read_choices(raw: bytes) -> Entry:
         raise ChoicesFileError("Another version of Chavanni wrote this file, in a form this one can't read.")
     later = (
         RECURRING, LOANS, PROPERTIES, FAMILY_RENT, RENT_RULES, INSURANCE, INSURERS, PREMIUMS, PARTS, CLAIMS,
-        POLICIES, SAID_PAYMENTS, SAID_PAYEES, FRIENDS, NOTES, SPLITS,
+        POLICIES, SAID_PAYMENTS, SAID_PAYEES, FRIENDS, NOTES, SPLITS, TODO,
     )
     for name in later:
         data.setdefault(name, [])
@@ -481,7 +488,25 @@ def restore_choices(conn: sqlite3.Connection, data: Entry, *, apply: bool) -> Re
         if data[LINKS]:
             _links(conn, data, done, payments)
         _loans(conn, data[PROPERTIES], data[LOANS], data[FRIENDS], done)
+        _todo(conn, data, done)
     return done
+
+
+def _todo(conn: sqlite3.Connection, data: Entry, done: Restored) -> None:
+    saved = load_todo(conn)
+    for n, e in enumerate(data[TODO], 1):
+        key, until = e.get("key"), e.get("until")
+        try:
+            # A day that has passed is kept as written: the row is open again either way.
+            said = checked_state(
+                str(key), str(e.get("state")), None if until is None else date.fromisoformat(str(until)),
+                e.get("pinned") is True, date.min,
+            )
+        except ValueError:
+            done.miss(TODO, n, "the entry is damaged")
+            continue
+        if done.note(TODO, saved.get(str(key)), said):
+            set_todo(conn, str(key), said)
 
 
 def restore_loans(

@@ -1,4 +1,4 @@
-/** `PLANNING.md` as the Financial planning page shows it. What doesn't fit the layout is kept as plain blocks. */
+/** `PLANNING.md` as To do and Answers show it. What doesn't fit the layout is kept as plain blocks. */
 import { maskInrText } from "../../lib/privacy";
 import { bucketLabel, FUNDS_BUCKET } from "./buckets";
 import { readMarkdown, ticked, type Block } from "./plainMarkdown";
@@ -6,7 +6,11 @@ import { readMarkdown, ticked, type Block } from "./plainMarkdown";
 /** `needs` is "Needs <a name>": the question waits for that person. `other` is any status we don't know. */
 export type StatusKind = "answered" | "partly" | "needs" | "ca" | "adviser" | "other";
 
+export type Level = "must" | "should" | "could";
+
 export interface Question {
+  /** What its saved state in To do goes by: made from its title. */
+  key: string;
   title: string;
   /** Null when the question has no `Status:` line first. */
   status: { kind: StatusKind; text: string } | null;
@@ -28,6 +32,10 @@ export interface Category {
 }
 
 export interface Step {
+  /** What its saved state goes by: the `Key` column, else made from what is to do. Never shown. */
+  key: string;
+  /** The `Level` column: Must, Should or Could. Should without one. */
+  level: Level;
   done: boolean;
   what: string;
   who: string;
@@ -106,6 +114,24 @@ const dayNumber = (day: string) => {
 /** Days from `today` to `due`, both as 2027-03-15: under 0 once it is overdue. Today comes from the server, in India's time. */
 export const daysLeft = (due: string, today: string) => (dayNumber(due) ?? 0) - (dayNumber(today) ?? 0);
 
+/** A short name of small letters and digits for some text, to save a state under. Masked PANs and amounts leave nothing. */
+export const keyFrom = (text: string) =>
+  text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80).replace(/-+$/, "") || "unnamed";
+
+/** The same key a second time gets "-2", so that two rows never share a state. */
+function apart<T extends { key: string }>(things: T[]): T[] {
+  const seen = new Map<string, number>();
+  for (const thing of things) {
+    const times = (seen.get(thing.key) ?? 0) + 1;
+    seen.set(thing.key, times);
+    if (times > 1) thing.key = `${thing.key}-${times}`;
+  }
+  return things;
+}
+
+const LEVELS: readonly Level[] = ["must", "should", "could"];
+const levelOf = (written: string): Level => LEVELS.find((level) => level === written.trim().toLowerCase()) ?? "should";
+
 const STATUSES: [RegExp, StatusKind][] = [
   [/^answered$/i, "answered"],
   [/^partly answered$/i, "partly"],
@@ -150,7 +176,7 @@ function question(title: string, all: Block[], inherited: string[]): Question {
   const next = labelled(afterStatus[afterStatus.length - 1], "Next");
   const { short, rest } = shortAnswer(next === null ? afterStatus : afterStatus.slice(0, -1));
   return {
-    title, status: written === null ? null : statusOf(written), short, details: rest, next,
+    key: `q:${keyFrom(title)}`, title, status: written === null ? null : statusOf(written), short, details: rest, next,
     places: places ?? inherited, unknownPlaces: unknown,
   };
 }
@@ -163,12 +189,12 @@ function stepsOf(blocks: Block[]): Pick<Plan, "steps" | "stepNotes"> {
       for (const item of block.items) {
         const last = steps[steps.length - 1];
         if (item.nested && last) last.more.push(item.text);
-        else steps.push({ done: item.done === true, what: item.text, who: "", by: "", due: null, why: "", places: [], more: [] });
+        else steps.push({ key: `step:${keyFrom(item.text)}`, level: "should", done: item.done === true, what: item.text, who: "", by: "", due: null, why: "", places: [], more: [] });
       }
       continue;
     }
     const column = (name: string) => (block.kind === "table" ? block.head.findIndex((h) => h.toLowerCase() === name) : -1);
-    const [what, who, by, why, page] = ["do", "who", "by", "why", "page"].map(column);
+    const [what, who, by, why, page, key, level] = ["do", "who", "by", "why", "page", "key", "level"].map(column);
     if (block.kind !== "table" || what < 0) {
       stepNotes.push(block);
       continue;
@@ -178,17 +204,18 @@ function stepsOf(blocks: Block[]): Pick<Plan, "steps" | "stepNotes"> {
       const task = ticked(cell(what));
       const { places, unknown } = placesNamed(cell(page));
       const more = row.cells.flatMap((text, at) => {
-        const known = [what, who, by, why, page].includes(at) || (at === 0 && ticked(text).text === "");
+        const known = [what, who, by, why, page, key, level].includes(at) || (at === 0 && ticked(text).text === "");
         return known || !text ? [] : [block.head[at] ? `${block.head[at]}: ${text}` : text];
       });
       if (unknown.length) more.push(`Page: ${unknown.join(", ")}`);
       steps.push({
+        key: `step:${keyFrom(ticked(cell(key)).text || task.text)}`, level: levelOf(cell(level)),
         done: (task.done ?? row.done) === true, what: task.text, who: cell(who), by: cell(by),
         due: dayNumber(cell(by)) === null ? null : cell(by), why: cell(why), places, more,
       });
     }
   }
-  return { steps, stepNotes };
+  return { steps: apart(steps), stepNotes };
 }
 
 export function readPlan(source: string): Plan {
@@ -230,6 +257,7 @@ export function readPlan(source: string): Plan {
     const { unknown, rest } = pageLines(category.notes);
     category.notes = unknown.length ? [{ kind: "text", text: `Page: ${unknown.join(", ")}` }, ...rest] : rest;
   }
+  apart(plan.categories.flatMap((category) => category.questions));
   return { ...plan, ...stepsOf(recommended) };
 }
 
@@ -243,9 +271,18 @@ export const partFor = (plan: Plan, place: string) => ({
   questions: plan.categories.flatMap((category) => category.questions).filter((asked) => asked.places.includes(place)),
 });
 
-/** Steps to do that are overdue or due within `days`, for Attention. */
-export const dueWithin = (plan: Plan, today: string, days: number) =>
-  openSteps(plan.steps).filter((step) => step.due !== null && daysLeft(step.due, today) <= days);
+/**
+ * The file with its amounts hidden. The keys are those of the file as written, so that a saved state
+ * stays with its row whether or not amounts are hidden.
+ */
+export function readPlanMasked(source: string): Plan {
+  const plan = readPlan(maskPlanText(source));
+  const written = readPlan(source);
+  plan.steps.forEach((step, at) => (step.key = written.steps[at]?.key ?? step.key));
+  const asked = written.categories.flatMap((category) => category.questions);
+  plan.categories.flatMap((category) => category.questions).forEach((q, at) => (q.key = asked[at]?.key ?? q.key));
+  return plan;
+}
 
 /** Amounts in the file, hidden as privacy mode hides them elsewhere. "Rs 5,000", "INR 5,000" and "5 lakh" are amounts here too. */
 export const maskPlanText = (text: string) =>

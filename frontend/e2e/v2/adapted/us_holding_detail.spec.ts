@@ -7,6 +7,7 @@ import {
   type AppServer,
 } from "../fixtures";
 import { addAxeFailures, addOverflowFailures, openAddForm, openHoldings } from "../uiChecks";
+import { openPage } from "../menu";
 
 let server: AppServer;
 
@@ -43,7 +44,7 @@ test("sample US holding shows dollar figures, gain split, and manual price in da
   }
   await expect(sampleStatus).toBeVisible();
 
-  await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Holdings" }).click();
+  await openPage(page, "Holdings");
   await expect(page.getByRole("tab", { name: /^Positions/ })).toBeVisible();
 
   await page.locator("table").getByText("Apple Inc").first().click();
@@ -106,7 +107,7 @@ test("sample RSU holding and manual USD RSU vest + cover sale flow work in dark 
   }
   await expect(sampleStatus).toBeVisible();
 
-  await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Holdings" }).click();
+  await openPage(page, "Holdings");
   await expect(page.getByRole("tab", { name: /^Positions/ })).toBeVisible();
 
   // Sample Microsoft Corp RSU holding: 10 older buy + 40 vest - 14 cover sale = 36 shares.

@@ -234,7 +234,7 @@ describe("SummaryV2", () => {
     await waitFor(() => expect(fetched.some((url) => url.startsWith("/api/summary-v2"))).toBe(true));
     expect(screen.queryByRole("heading", { name: "By person" })).toBeNull();
     // The plan is the family's, whoever is chosen.
-    expect(fetched.every((url) => url.includes("id-Asha") || url === "/api/planning")).toBe(true);
+    expect(fetched.every((url) => url.includes("id-Asha") || url === "/api/planning" || url === "/api/todo")).toBe(true);
   });
 
   it("has no figures by person, which the person picker gives", async () => {
