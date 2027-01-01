@@ -15,7 +15,8 @@ export function usePartStart<E extends HTMLElement>(value: string) {
     if (!toStart.current) return;
     toStart.current = false;
     const strip = bar.current;
-    const part = strip?.nextElementSibling;
+    // A strip inside a box that is left out of the layout has its part after that box.
+    const part = strip?.nextElementSibling ?? strip?.parentElement?.nextElementSibling;
     if (!strip || !part) return;
     const gap = parseFloat(getComputedStyle(part).marginTop) || 0;
     const hidden = part.getBoundingClientRect().top - gap - strip.getBoundingClientRect().bottom;

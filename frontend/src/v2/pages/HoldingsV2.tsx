@@ -193,8 +193,11 @@ export const HoldingsV2: React.FC<Props> = ({
   );
 
   const { bar, chosen } = usePartStart<HTMLDivElement>(subTab);
+  // Every type together: the totals come first and stay, and the views go under them.
+  const totalsFirst = bucket === "all" && !nothing && holdings.length > 0;
+  const inPositions = subTab === "positions" || subTab === "list";
   const tabs = !nothing && items.length > 1 && (
-    <div ref={bar} data-testid="section-strip" className={`${STAYS_IN_REACH} -mx-1 px-1 pt-1`}>
+    <div ref={bar} data-testid="section-strip" className={`${STAYS_IN_REACH} -mx-1 px-1 pt-1 ${totalsFirst && !inPositions ? "mb-4" : ""}`}>
       <Tabs
         label="Holdings views"
         value={subTab}
@@ -286,9 +289,10 @@ export const HoldingsV2: React.FC<Props> = ({
           {overview.data && <OverviewSectionEmpty data={overview.data} bucket={bucket} heading="h2" />}
         </Suspense>
       )}
-      {(subTab === "positions" || subTab === "list") && !isCash && !nothing && (
+      {(inPositions || totalsFirst) && !isCash && !nothing && (
           <Positions
-            part={split ? (subTab === "list" ? "list" : "types") : undefined}
+            part={!inPositions ? "head" : split ? (subTab === "list" ? "list" : "types") : undefined}
+            strip={totalsFirst ? tabs : undefined}
             onList={() => onView("list")}
             holdings={holdings}
             unmatchedSales={unmatchedSales}
@@ -395,7 +399,7 @@ export const HoldingsV2: React.FC<Props> = ({
         ) : (
           <h1 className="sr-only">Holdings</h1>
         )}
-        {tabs}
+        {!totalsFirst && tabs}
         {isType && subTab === "positions" && <PlanBlock place={topBucket(bucket)} privacy={privacy} />}
         {notices}
         {content}
