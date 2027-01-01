@@ -11,6 +11,10 @@ import { NetWorthChart } from "../components/Charts";
 import { Flows, useMore } from "../components/Flows";
 import { hasPutIn, NetWorthCard, SoldAndPutIn } from "../components/Headline";
 import { DataAgeProvider } from "../components/UpdatedOn";
+import { SectionStrip } from "../components/SectionStrip";
+import { useSection } from "../lib/section";
+
+const PARTS = ["own", "money", "more"] as const;
 
 // Only an empty portfolio needs these.
 const OverviewPluginCards = React.lazy(() =>
@@ -109,6 +113,7 @@ const Filled: React.FC<SummaryV2Props> = ({
   const qs = new URLSearchParams({ bucket, filters: EVERY_BUCKET });
   if (panId) qs.set("pan_id", panId);
   const breakdown = useLoaded<SummaryV2Response>(`/api/summary-v2?${qs}`, data);
+  const [part, setPart] = useSection("overview", PARTS);
 
   return (
     <div className="space-y-6">
@@ -129,24 +134,40 @@ const Filled: React.FC<SummaryV2Props> = ({
           )}
         />
       </div>
-      <Suspense fallback={null}>
-        <PlanBlock place="overview" privacy={privacy} />
-      </Suspense>
-      {!panId && breakdown.failed && (
+      <SectionStrip
+        level="inner"
+        label="Parts of Summary"
+        current={part}
+        onChoose={setPart}
+        items={[
+          { value: "own", label: "What you own" },
+          { value: "money", label: "Money in and out" },
+          { value: "more", label: "More" },
+        ]}
+      />
+      {part === "own" && (
+        <Suspense fallback={null}>
+          <PlanBlock place="overview" privacy={privacy} />
+        </Suspense>
+      )}
+      {part === "own" && !panId && breakdown.failed && (
         <LoadError
           title="What each type and asset is made of couldn't be loaded"
           message={breakdown.failed}
           onRetry={breakdown.retry}
         />
       )}
-      <AssetTypes
-        data={data}
-        breakdown={breakdown}
-        privacy={privacy}
-        onNavigate={onNavigate}
-        onSelectBucket={onSelectBucket}
-      />
-      <Flows
+      {part === "own" && (
+        <AssetTypes
+          data={data}
+          breakdown={breakdown}
+          privacy={privacy}
+          onNavigate={onNavigate}
+          onSelectBucket={onSelectBucket}
+        />
+      )}
+      {part !== "own" && <Flows
+        part={part}
         data={data}
         scope={scope.toString()}
         more={more}
@@ -155,8 +176,11 @@ const Filled: React.FC<SummaryV2Props> = ({
         privacy={privacy}
         pluginsRefresh={pluginsRefresh}
         onNavigate={onNavigate}
-        beside={<SoldAndPutIn contributions={contributions} realized={realized} privacy={privacy} onDetails={more.openAt} />}
-      />
+        beside={<SoldAndPutIn contributions={contributions} realized={realized} privacy={privacy} onDetails={(cardId) => {
+          setPart("more");
+          more.openAt(cardId);
+        }} />}
+      />}
     </div>
   );
 };

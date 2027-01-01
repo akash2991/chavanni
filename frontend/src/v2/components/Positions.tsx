@@ -33,7 +33,7 @@ import {
   type Holding,
   type Row,
 } from "./holdingFigures";
-import { GroupCards, HoldingsHeadline } from "./HoldingsCards";
+import { GroupCards, HoldingsHeadline, openGroup } from "./HoldingsCards";
 import Allocation, { byShare } from "./stockMoney/Allocation";
 import { useGroupColours } from "./stockMoney/Drawing";
 import { MOST } from "./stockMoney/drawings";
@@ -157,6 +157,15 @@ export const Positions: React.FC<{
   onFundType: (id: string) => void;
   selectedInstrumentId: number | null;
   onSelectInstrument: (id: number) => void;
+  /**
+   * On a long page of every type: the figures of each type, or the list of holdings. Both when left out.
+   * `head` is the totals alone, for the other views of the page.
+   */
+  part?: "types" | "list" | "head";
+  /** The views of the page, which go under the totals of every type so the totals stay first. */
+  strip?: React.ReactNode;
+  /** Opens the list from the figures of each type. */
+  onList?: () => void;
 }> = ({
   holdings,
   unmatchedSales,
@@ -171,7 +180,12 @@ export const Positions: React.FC<{
   onFundType,
   selectedInstrumentId,
   onSelectInstrument,
+  part,
+  strip,
+  onList,
 }) => {
+  const showTypes = part !== "list" && part !== "head";
+  const showList = part !== "types" && part !== "head";
   const view = useCurrency();
   // One chosen on another type stays chosen there.
   const filter = hasPrices(bucket) ? chosenFilter : "all";
@@ -179,6 +193,17 @@ export const Positions: React.FC<{
   const [sort, setSort] = useState<Sort>({ id: "value", desc: true });
   const [openIds, setOpenIds] = useState<ReadonlySet<number>>(new Set());
   const searchRef = useRef<HTMLInputElement>(null);
+  // A type pressed among the figures: its holdings are in the list, so that opens first.
+  const [wanted, setWanted] = useState<string | null>(null);
+  const toList = (groupId: string) => {
+    setWanted(groupId);
+    onList?.();
+  };
+  useEffect(() => {
+    if (part !== "list" || !wanted) return;
+    openGroup(wanted);
+    setWanted(null);
+  }, [part, wanted]);
   const qs = new URLSearchParams({ bucket });
   if (panId) qs.set("pan_id", panId);
   const split = useLoaded<HoldingsV2Response>(`/api/holdings-v2?${qs}`, holdings);
@@ -279,7 +304,8 @@ export const Positions: React.FC<{
   ];
 
   return (
-    <div className="space-y-5">
+    // With the strip inside, this box is left out of the layout, so the strip stays in reach over the whole page.
+    <div className={strip ? "contents space-y-5" : "space-y-5"}>
       {holdings.length > 0 && isStockBucket(bucket) && (
         <Allocation
           of={bucketLabel(bucket)}
@@ -317,9 +343,13 @@ export const Positions: React.FC<{
         />
       )}
 
-      {allGroups.length > 1 && <GroupCards groups={allGroups} totalValue={rupeeValue} privacy={privacy} />}
+      {strip}
 
-      <div className="flex flex-wrap items-center gap-2">
+      {showTypes && allGroups.length > 1 && (
+        <GroupCards groups={allGroups} totalValue={rupeeValue} privacy={privacy} onOpen={part === "types" ? toList : undefined} />
+      )}
+
+      {showList && <div className="flex flex-wrap items-center gap-2">
         <div className="w-full md:max-w-xs">
           <Input
             ref={searchRef}
@@ -359,20 +389,20 @@ export const Positions: React.FC<{
             {shownCount} of {holdings.length} shown
           </span>
         )}
-      </div>
+      </div>}
 
       {split.failed && (
         <LoadError title="Holdings couldn't be loaded" message={split.failed} onRetry={split.retry} />
       )}
-      {!split.failed && !split.data && (
+      {part !== "head" && !split.failed && !split.data && (
         <p role="status" className="text-sm text-ink-muted">
           Loading holdings…
         </p>
       )}
-      {split.data && holdings.length > 0 && groups.length === 0 && (
+      {showList && split.data && holdings.length > 0 && groups.length === 0 && (
         <p className="text-base text-ink-muted">No holdings match.</p>
       )}
-      {groups.map(({ group, rows }) => (
+      {showList && groups.map(({ group, rows }) => (
         <HoldingGroup
           key={group.id}
           group={group}

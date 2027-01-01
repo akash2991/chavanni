@@ -62,7 +62,9 @@ export const Flows: React.FC<{
   onNavigate: OverviewNavigate;
   /** The figures the chart belongs with, to its left. */
   beside?: React.ReactNode;
-}> = ({ data, scope, more, putIn, themeKey, privacy, pluginsRefresh, onNavigate, beside }) => {
+  /** On a page that shows one part at a time: the chart, or what is under More without its button. */
+  part?: "money" | "more";
+}> = ({ data, scope, more, putIn, themeKey, privacy, pluginsRefresh, onNavigate, beside, part }) => {
   // Each panel asks for its own dates. The server works the same ones out only once.
   const cashflows = useRangedReport<components["schemas"]["CashflowsResponse"]>("cash_flows", `/api/cashflows?${scope}`, data);
   const soldByYear = useRangedReport<components["schemas"]["RealizedProfitResponse"]>("sold_by_year", `/api/realized-profit?${scope}`, data);
@@ -98,6 +100,31 @@ export const Flows: React.FC<{
       )}
     </Suspense>
   );
+  const cards = (
+    <Suspense
+      fallback={
+        <p role="status" className="text-sm text-ink-muted">
+          Loading…
+        </p>
+      }
+    >
+      <MoreCards
+        data={data}
+        scope={scope}
+        privacy={privacy}
+        pluginsRefresh={pluginsRefresh}
+        onNavigate={onNavigate}
+        goTo={more.goTo}
+      />
+    </Suspense>
+  );
+  if (part === "more") {
+    return inMore.length > 0 ? (
+      <section aria-label="More" className="space-y-4">{cards}</section>
+    ) : (
+      <p className="text-sm text-ink-muted">Nothing more to show for this.</p>
+    );
+  }
   return (
     <>
       {beside ? (
@@ -108,7 +135,7 @@ export const Flows: React.FC<{
       ) : (
         chart
       )}
-      {inMore.length > 0 && <section aria-label="More" className="space-y-4 border-t border-rule pt-3">
+      {!part && inMore.length > 0 && <section aria-label="More" className="space-y-4 border-t border-rule pt-3">
         <div className="flex flex-wrap items-center gap-x-3">
           <Button
             aria-expanded={more.open}
@@ -121,24 +148,7 @@ export const Flows: React.FC<{
             {listed(inMore)}
           </span>
         </div>
-        {more.open && (
-          <Suspense
-            fallback={
-              <p role="status" className="text-sm text-ink-muted">
-                Loading…
-              </p>
-            }
-          >
-            <MoreCards
-              data={data}
-              scope={scope}
-              privacy={privacy}
-              pluginsRefresh={pluginsRefresh}
-              onNavigate={onNavigate}
-              goTo={more.goTo}
-            />
-          </Suspense>
-        )}
+        {more.open && cards}
       </section>}
     </>
   );

@@ -15,14 +15,14 @@ test.afterAll(async () => disposeServer(server));
 /** The address, a heading, and what to open there. */
 const SCREENS: Array<[string, RegExp, string?]> = [
   ["/#overview", /^What you own/],
-  ["/#holdings", /^Mutual funds/],
+  ["/#holdings?view=list", /^Mutual funds/],
   ["/bank", /^Where the money went/],
   ["/recurring", /./],
   ["/insurance", /./],
   ["/cards", /./],
   ["/loans", /^Loans/],
   ["/loans", /^Loans/, "Add a loan"],
-  ["/#holdings", /^Mutual funds/, "Sample Flat"],
+  ["/#holdings?view=list", /^Mutual funds/, "Sample Flat"],
   ["/#tax", /^Tax & Schedule/, "Tax returns"],
 ];
 
@@ -77,7 +77,7 @@ for (const width of [390, 1280, 1920]) {
         const now = await layout(page);
         if (theme === "passbook") usual = now;
         else for (const row of now.filter((r) => !usual.includes(r))) failures.push(`${place} in ${theme} ${mode}: ${row}`);
-        if (place === "/#holdings" && width === 1280) {
+        if (place === "/#holdings?view=list" && width === 1280) {
           const cut = await page.locator(".v2-holdings-table").evaluateAll((tables) =>
             tables.map((t) => t.parentElement!.scrollWidth - t.parentElement!.clientWidth).filter((by) => by > 0)
           );

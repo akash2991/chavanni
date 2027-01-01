@@ -105,13 +105,13 @@ export const HoldingsHeadline: React.FC<{
 };
 
 /** Goes to the group's own table, and puts the keyboard there. */
-function openGroup(groupId: string) {
+export function openGroup(groupId: string) {
   const title = document.getElementById(groupTitleId(groupId));
   title?.scrollIntoView?.({ block: "start" });
   title?.focus({ preventScroll: true });
 }
 
-const GroupName: React.FC<{ group: Group; at: number }> = ({ group, at }) => (
+const GroupName: React.FC<{ group: Group; at: number; onOpen: (groupId: string) => void }> = ({ group, at, onOpen }) => (
   <span className="flex min-w-0 items-center gap-2">
     <span aria-hidden className={`size-2 shrink-0 rounded-full ${chartSwatches[at % chartSwatches.length]}`} />
     <Button
@@ -119,7 +119,7 @@ const GroupName: React.FC<{ group: Group; at: number }> = ({ group, at }) => (
       size="sm"
       className="h-auto! min-h-7 min-w-0 shrink! whitespace-normal! text-left"
       aria-label={`${group.label}: go to its holdings`}
-      onClick={() => openGroup(group.id)}
+      onClick={() => onOpen(group.id)}
     >
       <span className="whitespace-normal">{group.label}</span>
     </Button>
@@ -181,11 +181,13 @@ export const TypeFigures: React.FC<{
 );
 
 /** A card for each asset type, in the order of the tables below. */
-export const GroupCards: React.FC<{ groups: GroupRows[]; totalValue: number | null; privacy: boolean }> = ({
-  groups,
-  totalValue,
-  privacy,
-}) => {
+export const GroupCards: React.FC<{
+  groups: GroupRows[];
+  totalValue: number | null;
+  privacy: boolean;
+  /** Goes to a type's holdings; when left out they are on this page. */
+  onOpen?: (groupId: string) => void;
+}> = ({ groups, totalValue, privacy, onOpen = openGroup }) => {
   const view = useCurrency();
   const all = groups.map(({ group, rows }) => {
     const holdings = rows.map((r) => r.holding);
@@ -217,7 +219,7 @@ export const GroupCards: React.FC<{ groups: GroupRows[]; totalValue: number | nu
               {all.map(({ group, totals, share }, i) => (
                 <tr key={group.id}>
                   <td>
-                    <GroupName group={group} at={i} />
+                    <GroupName group={group} at={i} onOpen={onOpen} />
                     <UpdatedOn of="groups" id={group.id} subject={group.label} />
                   </td>
                   <td className="num font-semibold">
@@ -244,7 +246,7 @@ export const GroupCards: React.FC<{ groups: GroupRows[]; totalValue: number | nu
             <FigureCard
               label={group.label}
               className="h-full"
-              title={<GroupName group={group} at={i} />}
+              title={<GroupName group={group} at={i} onOpen={onOpen} />}
               figure={
                 <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-lg font-semibold">
                   <Money value={totals.netWorth} {...moneyIn(totals, privacy)} />

@@ -368,7 +368,7 @@ export const HoldingGroup: React.FC<HoldingGroupProps> = (props) => {
   return (
     <section aria-label={group.label} className="space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <h2 id={groupTitleId(group.id)} tabIndex={-1} className="text-lg font-semibold tracking-tight">
+        <h2 id={groupTitleId(group.id)} tabIndex={-1} className="scroll-mt-[calc(var(--cv-top-bar,0px)+3.5rem)] text-lg font-semibold tracking-tight">
           {group.label}
           {only && `: ${only.label}`} <span className="text-sm font-normal text-ink-muted">({rows.length})</span>
         </h2>

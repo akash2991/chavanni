@@ -3,7 +3,7 @@
 import path from "node:path";
 import { disposeServer, expect, REPO_ROOT, signInWithCreateSession, startServer, test, type AppServer } from "./fixtures";
 import { expectPrivacyHidesAmounts } from "./privacyChecks";
-import { addAxeFailures, addOverflowFailures, openFiles } from "./uiChecks";
+import { addAxeFailures, addOverflowFailures, openFiles, openPart } from "./uiChecks";
 
 let server: AppServer;
 test.beforeAll(async () => {
@@ -28,16 +28,20 @@ test("every tab fits a phone and a desktop, and passes the accessibility checks"
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`${server.url}/bank`);
       await expect(page.getByRole("heading", { name: "Where the money went" })).toBeVisible();
-      await expect(page.getByText(/left without a category/)).toBeVisible();
       await expect(page.getByRole("heading", { name: "Needs attention" })).toBeVisible();
-      await check("Overview");
+      await check("Where it went");
+      await openPart(page, "Needs a category");
+      await expect(page.getByText(/left without a category/)).toBeVisible();
+      await check("Needs a category");
+      await openPart(page, "Family transfers");
+      await check("Family transfers");
       await page.getByRole("button", { name: "Show as table: money in and out by month" }).click();
       await check("Months as a table");
-      await page.getByRole("tab", { name: "Transactions" }).click();
+      await openPart(page, "Transactions");
       await page.getByRole("button", { name: /SWIGGY/ }).first().click();
       await expect(page.getByText(/aarav-bank\.xlsx, row \d+/)).toBeVisible();
       await check("Transactions");
-      await page.getByRole("tab", { name: "Accounts" }).click();
+      await openPart(page, "Accounts");
       await expect(page.getByText("Balances add up").first()).toBeVisible();
       await check("Accounts");
       await openFiles(page, "bank");
@@ -50,6 +54,7 @@ test("every tab fits a phone and a desktop, and passes the accessibility checks"
 
 test("a payee's payments are filed together, undone, and filed with the keyboard", async ({ page }) => {
   await page.goto(`${server.url}/bank`);
+  await openPart(page, "Needs a category");
   const left = page.getByText(/left without a category/);
   await expect(left).toBeVisible();
   const before = await left.innerText();
@@ -88,6 +93,9 @@ test("three equal payments are three lines, with their three investments shown o
 
 test("privacy mode hides amounts, names, references and account digits everywhere", async ({ page }) => {
   await page.goto(`${server.url}/bank`);
+  await expect(page.getByRole("heading", { name: "Where the money went" })).toBeVisible();
+  await expectPrivacyHidesAmounts(page);
+  await openPart(page, "Needs a category");
   await expect(page.getByText(/left without a category/)).toBeVisible();
   await expectPrivacyHidesAmounts(page);
   await page.getByRole("button", { name: "Privacy" }).click();
@@ -101,11 +109,15 @@ test("privacy mode hides amounts, names, references and account digits everywher
       ].join("\n")
     );
   expect(await said()).not.toMatch(SECRETS);
-  await page.getByRole("tab", { name: "Transactions" }).click();
+  await openPart(page, "Where it went");
+  expect(await said()).not.toMatch(SECRETS);
+  await openPart(page, "Family transfers");
+  expect(await said()).not.toMatch(SECRETS);
+  await openPart(page, "Transactions");
   await page.getByRole("button", { name: /Name hidden/ }).first().click();
   await expect(page.getByText("Where this came from")).toBeVisible();
   expect(await said()).not.toMatch(SECRETS);
-  await page.getByRole("tab", { name: "Accounts" }).click();
+  await openPart(page, "Accounts");
   await page.getByText(/^Statement files/).first().click();
   expect(await said()).not.toMatch(SECRETS);
   await page.getByRole("textbox", { name: "Find a transaction" }).fill("clearing corp 40000");

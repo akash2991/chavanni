@@ -3,7 +3,7 @@
 import path from "node:path";
 import { disposeServer, expect, REPO_ROOT, signInWithCreateSession, startServer, test, type AppServer } from "./fixtures";
 import { expectPrivacyHidesAmounts } from "./privacyChecks";
-import { addAxeFailures, addOverflowFailures, choiceIn } from "./uiChecks";
+import { addAxeFailures, addOverflowFailures, choiceIn, openPart } from "./uiChecks";
 
 test.describe.configure({ mode: "serial" });
 
@@ -27,11 +27,21 @@ test("it fits a phone and a desktop, and passes the accessibility checks", async
       await page.getByRole("button", { name: /^Details.*: Star Health/ }).click();
       await page.getByRole("button", { name: /^Details.*Sample Family Cover/ }).click();
       await page.getByRole("button", { name: "One at a time: Tata AIG" }).click();
+      const check = async (part: string) => {
+        await addOverflowFailures(page, `${part} at ${width}, ${colorScheme}`, failures);
+        await addAxeFailures(page, `${part} at ${width}, ${colorScheme}`, failures);
+      };
+      await check("Policies");
+      await openPart(page, "Claims");
+      await check("Claims");
+      await openPart(page, "Payments");
       await page.getByRole("button", { name: /Reimbursement received/ }).first().click();
       await expect(page.getByText("Where this came from")).toBeVisible();
+      await check("Payments");
+      await openPart(page, "Entered by hand");
       await page.getByRole("button", { name: "Add a premium" }).click();
-      await addOverflowFailures(page, `Insurance at ${width}, ${colorScheme}`, failures);
-      await addAxeFailures(page, `Insurance at ${width}, ${colorScheme}`, failures);
+      await check("Entered by hand");
+      await openPart(page, "Policies");
     }
   }
   expect(failures).toEqual([]);
@@ -43,9 +53,11 @@ test("a type for one insurer moves its policies and payments, and is undone", as
   await page.getByRole("option", { name: "Health" }).click();
   await expect(page.getByRole("region", { name: "Health" }).getByRole("group", { name: /^Tata AIG/ })).toBeVisible();
   await choiceIn(page.getByLabel("Type of insurance"), "Health").click();
+  await openPart(page, "Payments");
   await choiceIn(page.getByLabel("What to show"), "Claims").click();
   await expect(page.getByRole("button", { name: /Reimbursement received/ })).toHaveCount(2);
   await page.getByRole("button", { name: "Undo" }).click();
+  await openPart(page, "Policies");
   await expect(page.getByRole("combobox", { name: "Everything with Tata AIG is" })).toBeVisible();
 });
 
@@ -54,6 +66,7 @@ test("a premium entered by hand counts here and in Recurring, until it is remove
   const total = page.getByRole("group", { name: "Premiums a year" });
   await expect(total).toContainText("₹");
   const before = await total.innerText();
+  await openPart(page, "Entered by hand");
   await page.getByRole("button", { name: "Add a premium" }).click();
   const form = page.getByRole("form", { name: "Add a premium" });
   await form.getByRole("combobox", { name: "Type" }).click();
@@ -61,19 +74,24 @@ test("a premium entered by hand counts here and in Recurring, until it is remove
   await form.getByLabel("Insurer").fill("Sample Life");
   await form.getByLabel(/^Premium/).fill("11,250");
   await form.getByRole("button", { name: "Save" }).click();
+  await openPart(page, "Policies");
   await expect(page.getByRole("region", { name: "Term" })).toContainText("₹11,250");
   expect(await total.innerText()).not.toBe(before);
   await page.goto(`${server.url}/recurring`);
+  await openPart(page, "Must pay");
   await expect(page.getByRole("group", { name: "Sample Life · Term" })).toContainText("₹11,250");
   await page.goto(`${server.url}/insurance`);
+  await openPart(page, "Entered by hand");
   await page.getByRole("button", { name: /^Remove Sample Life/ }).click();
   await page.getByRole("button", { name: /^Yes, remove Sample Life/ }).click();
+  await openPart(page, "Policies");
   await expect(page.getByRole("region", { name: "Term" })).toContainText("No term premium found");
   await expect.poll(() => total.innerText()).toBe(before);
 });
 
 test("a claim recorded from its payment shows what was claimed and received", async ({ page }) => {
   await page.goto(`${server.url}/insurance`);
+  await openPart(page, "Payments");
   await choiceIn(page.getByLabel("What to show"), "Claims").click();
   await page.getByRole("button", { name: /Reimbursement received/ }).last().click();
   await page.getByRole("button", { name: "Record its claim" }).click();
@@ -84,6 +102,7 @@ test("a claim recorded from its payment shows what was claimed and received", as
   await form.getByLabel("What it was for").fill("Sample stay");
   await form.getByLabel(/^Amount claimed/).fill("4,000");
   await form.getByRole("button", { name: "Save" }).click();
+  await openPart(page, "Claims");
   const claims = page.getByRole("region", { name: "Claims" });
   await expect(claims).toContainText("Sample stay");
   await expect(claims).toContainText("Less than claimed");
@@ -139,7 +158,10 @@ test("premiums of two policies are told apart, here and in Recurring", async ({ 
 test("privacy mode hides amounts and insurers", async ({ page }) => {
   await page.goto(`${server.url}/insurance`);
   await expect(page.getByRole("group", { name: "Premiums a year" })).toContainText("₹");
-  await expectPrivacyHidesAmounts(page);
+  for (const part of ["Policies", "Claims", "Payments", "Entered by hand"]) {
+    await openPart(page, part);
+    await expectPrivacyHidesAmounts(page);
+  }
 });
 
 test("a phone finds it under More", async ({ page }) => {

@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { openPart } from "../testParts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PropertyDetail } from "../components/loans/PropertyDetail";
 import { forgetAnswers } from "../lib/answers";
@@ -45,6 +46,7 @@ const show = (body: object, props: { privacy?: boolean; panId?: string; home?: n
 };
 
 afterEach(() => {
+  localStorage.clear();
   cleanup();
   onChanged.mockClear();
   vi.unstubAllGlobals();
@@ -107,10 +109,18 @@ describe("LoansPage", () => {
     }));
     expect((await screen.findByRole("group", { name: "Sample Lender" })).textContent).toMatch(/Paid back.*Still owed₹0/);
     expect(screen.getByRole("group", { name: "Old Bank" }).textContent).toMatch(/Still owed—Borrowed —/);
+    // One part at a time, under figures that stay.
+    expect(screen.queryByRole("heading", { name: "Lent to friends" })).toBeNull();
+    openPart("Lent to friends");
+    expect(screen.queryByRole("group", { name: "Sample Lender" })).toBeNull();
     expect(screen.getByRole("heading", { name: "Lent to friends" }).closest("section")!.textContent).toMatch(/Kiran Rao.*They owe you₹6,000/);
     expect(screen.queryByRole("heading", { name: "No loans" })).toBeNull();
   });
 
+  const toFriends = async () => {
+    await screen.findByRole("navigation", { name: "Parts of Loans" });
+    openPart("Lent to friends");
+  };
   const friend = {
     id: "f1", name: "Kiran Rao", lent: "600000.00", returned: "600000.00", returned_bank: "100000.00", returned_cash: "500000.00",
     cash: [{ id: 3, amount: "500000.00", paid_on: null, note: "At home" }], open_balance: "0.00", settled: true, returned_pct: "100.0",
@@ -122,6 +132,7 @@ describe("LoansPage", () => {
   };
   it("shows a loan settled partly in cash, and that only your word proves the cash", async () => {
     const get = show(answer({ friends: [friend] }));
+    await toFriends();
     const settled = (await screen.findByText("Returned in full (1)")).closest("details")!;
     expect(settled.textContent).toMatch(/Back by bank₹1,00,000.*In cash, you said so₹5,00,000.*Settled₹0/);
     expect(within(settled).queryByRole("button", { name: /Not a loan/ })).toBeNull();
@@ -185,6 +196,7 @@ describe("LoansPage", () => {
 
   it("counts a loan as settled when the server does, and still shows the few rupees", async () => {
     show(answer({ friends: [{ ...friend, open_balance: "-2.00" }, { ...friend, id: "f2", name: "Meera Iyer", open_balance: "-20.00", settled: false }] }));
+    await toFriends();
     const settled = (await screen.findByText("Returned in full (1)")).closest("details")!;
     expect(settled.textContent).toMatch(/Kiran Rao.*Settled, over by₹2/);
     expect(document.body.textContent).toMatch(/Meera Iyer.*You owe them₹20/);
@@ -333,7 +345,7 @@ describe("LoansPage", () => {
     });
   });
 
-  it("shows the plan's part for loans under the title, and nothing without one", async () => {
+  it("shows the plan's part for loans under the figures, and nothing without one", async () => {
     const text = "## Recommendations\n| Do | Who | By | Page |\n| --- | --- | --- | --- |\n" +
       "| Ask for a lower rate | Asha | 2027-01-20 | loans |\n| Pay advance tax | Asha | 2027-03-15 | tax |\n";
     vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(
@@ -341,10 +353,12 @@ describe("LoansPage", () => {
     ), { headers: { "Content-Type": "application/json" } })));
     const { unmount } = render(<LoansPage privacy={false} panId="" onChanged={onChanged} />);
     const part = await screen.findByRole("region", { name: "To do and answers" });
+    fireEvent.click(within(part).getByRole("button", { name: "1 to do" }));
     expect(within(part).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
       "19 days leftBy 20 JanAsk for a lower rateWho: Asha",
     ]);
-    expect(part.compareDocumentPosition(await screen.findByText("Net worth")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The figures come first; the plan opens the first part.
+    expect(part.compareDocumentPosition(await screen.findByText("Net worth")) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     unmount();
     forgetAnswers();
     show(answer());

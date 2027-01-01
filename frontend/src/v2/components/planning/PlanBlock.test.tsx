@@ -45,11 +45,14 @@ it("shows one place's steps still to do and keeps its questions behind one row",
   answer({ text: TEXT, today: "2027-01-01" });
   render(<PlanBlock place="metals" privacy={false} />);
   const part = await screen.findByRole("region", { name: "To do and answers" });
+  // One slim row at first: the next step and how long is left. The list opens.
+  expect(within(part).queryAllByRole("listitem")).toHaveLength(0);
+  expect(part.textContent).toContain("Due todaySell the silver coins");
+  fireEvent.click(within(part).getByRole("button", { name: "2 to do" }));
   expect(within(within(part).getByRole("list", { name: "To do" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
     "Due todayBy 1 JanSell the silver coinsWho: Ravi",
     "By when there is timeWeigh the bangles",
   ]);
-  expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
   const opener = screen.getByRole("button", { name: "Questions and answers (1)" });
   expect(opener.getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByText("How much gold is enough?")).toBeNull();

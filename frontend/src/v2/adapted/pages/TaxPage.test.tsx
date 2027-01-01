@@ -308,13 +308,16 @@ describe("TaxPage and the plan", () => {
     renderPage(false, undefined, {}, true);
     const part = await screen.findByRole("region", { name: "To do and answers" });
     const steps = () => Array.from(part.querySelectorAll("ul[aria-label='To do'] > li"), (li) => li.textContent);
-    expect(steps()).toEqual([
+    // One row until it is opened, with the step that is due first.
+    expect(steps()).toEqual([]);
+    expect(part.textContent).toContain("Overdue by 2 daysSend Form 16");
+    expect(part.compareDocumentPosition(screen.getByRole("tablist", { name: "Tax views" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "4 to do" }));
+    expect(steps().slice(0, 3)).toEqual([
       "Overdue by 2 daysBy 30 Dec 2026Send Form 16Who: Ravi",
       "9 days leftBy 10 JanAsk the CA about GSTWho: Asha",
       "30 days leftBy 31 JanCollect the ticketsWho: Ravi",
     ]);
-    expect(part.compareDocumentPosition(screen.getByRole("tablist", { name: "Tax views" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Show all 4" }));
     // Privacy mode hides the amount, as on the planning page.
     expect(steps()[3]).toBe("73 days leftBy 15 MarPay advance tax of ₹••••Who: Asha");
     expect(screen.queryByText("Tax paid in four parts through the year.")).toBeNull();

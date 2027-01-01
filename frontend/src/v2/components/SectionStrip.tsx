@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import { cx } from "../../components/ui/cx";
+import { STAYS_IN_REACH, usePartStart } from "../lib/partStart";
 
 export interface StripItem<V extends string> {
   value: V;
@@ -25,7 +26,8 @@ export interface SectionStripProps<V extends string> {
 
 /**
  * The pages under one menu entry, or the parts of one page, as a strip of names with a line under the
- * current one. It draws itself with the shared colours only, so it is the same in every theme. Left and
+ * current one. The parts of a page stay in reach while it scrolls, show a new part from its start, and
+ * are left out when there is only one. It draws itself with the shared colours only, so it is the same in every theme. Left and
  * Right move along it, Home and End go to its ends.
  */
 export function SectionStrip<V extends string>({
@@ -52,8 +54,15 @@ export function SectionStrip<V extends string>({
     buttons[Math.max(0, Math.min(buttons.length - 1, at + step))]?.focus();
   };
   const page = level === "page";
+  const { bar, chosen } = usePartStart<HTMLElement>(current);
+  if (!page && items.length < 2) return null;
   return (
-    <nav aria-label={label} className={cx("cv-strip min-w-0 border-b border-rule bg-surface", className)}>
+    <nav
+      ref={bar}
+      aria-label={label}
+      data-testid={page ? undefined : "section-strip"}
+      className={cx("cv-strip min-w-0 border-b border-rule bg-surface", !page && STAYS_IN_REACH, className)}
+    >
       <div
         ref={list}
         onKeyDown={onKey}
@@ -68,10 +77,13 @@ export function SectionStrip<V extends string>({
               type="button"
               aria-current={on ? (page ? "page" : "true") : undefined}
               title={count > 0 && item.countLabel ? `${item.label} — ${item.countLabel}` : undefined}
-              onClick={() => onChoose(item.value)}
+              onClick={() => {
+                chosen();
+                onChoose(item.value);
+              }}
               className={cx(
                 "relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap motion-colors focus-visible:outline-offset-[-2px]",
-                page ? "h-10 px-2.5 text-md" : "h-8 px-2 text-sm",
+                page ? "h-10 px-2.5 text-md" : "h-9 px-2.5 text-sm",
                 on ? "font-semibold text-ink" : "text-ink-muted hover:text-ink",
               )}
             >
@@ -83,7 +95,7 @@ export function SectionStrip<V extends string>({
                     item.tone === "warning" ? "bg-warning-soft text-warning" : "bg-surface-track text-ink-muted",
                   )}
                 >
-                  {count > 99 ? "99+" : count}
+                  {page && count > 99 ? "99+" : count}
                   {item.countLabel && <span className="sr-only"> {item.countLabel.replace(/^\d+\s*/, "")}</span>}
                 </span>
               )}

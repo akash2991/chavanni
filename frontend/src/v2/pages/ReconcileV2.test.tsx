@@ -1,5 +1,6 @@
 import type React from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { openPart } from "../testParts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Units } from "../components/reconcile/Units";
 import { ReconcileV2, type ReconcileView } from "./ReconcileV2";
@@ -95,20 +96,30 @@ const show = (view: ReconcileView = "bank", privacy = false, owner = "") =>
   );
 
 afterEach(() => {
+  localStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
 describe("ReconcileV2", () => {
-  it("keeps the units check as a view of its own, with a line on what it checks", () => {
-    const mock = serve();
+  it("keeps the units check as a part with its old address, under the same figures", async () => {
+    serve();
     show("units");
     expect(screen.getByText("units check")).toBeTruthy();
-    expect(screen.getByText(/Units on your fund and demat statements/)).toBeTruthy();
-    expect(mock).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("tab", { name: "Bank and investments" }));
+    expect(await screen.findByRole("region", { name: "At a glance" })).toBeTruthy();
+    expect(screen.getByText("units check")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Units/ }).getAttribute("aria-current")).toBe("true");
+    expect(screen.queryByText("Missing from your records")).toBeNull();
+    openPart("To look at");
     expect(onView).toHaveBeenCalledWith("bank");
+  });
+
+  it("shows the units check also when the bank comparison can't be shown", async () => {
+    serve({ ...RECONCILE, has_statements: false, items: [], loops: [], missing: [] });
+    show("units");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Bank and investments" })).toBeTruthy());
+    expect(screen.getByText("units check")).toBeTruthy();
   });
 
   it("shows what matched, what is open and what is missing first, with one card per person", async () => {
@@ -116,7 +127,9 @@ describe("ReconcileV2", () => {
     show();
     const glance = await screen.findByRole("region", { name: "At a glance" });
     expect(glance.textContent).toMatch(/Matched1,520.*To look at8.*Statement missing1.*1 statement needed/);
+    openPart("By person");
     expect(within(screen.getByRole("group", { name: "Asha" })).getByText("7 to look at")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "At a glance" })).toBe(glance);
     // The page itself asks for no items: a group or list loads its own when it is opened.
     expect(mock.mock.calls.map(([u]) => String(u))).toEqual(["/api/bank/reconcile?limit=0"]);
   });
@@ -129,9 +142,11 @@ describe("ReconcileV2", () => {
     expect(deposits()).toHaveLength(5);
     fireEvent.click(screen.getByRole("button", { name: /^Show all 7/ }));
     expect(deposits()).toHaveLength(7);
+    openPart("By person");
     fireEvent.click(screen.getByRole("button", { name: "Show these: Ravi" }));
+    // Choosing a person goes back to what is open, for that person.
     expect(deposits()).toHaveLength(0);
-    expect(document.activeElement?.textContent).toBe("To look at · Ravi");
+    expect(screen.getByRole("heading", { name: "To look at · Ravi" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show everyone" }));
     expect(deposits()).toHaveLength(5);
   });
@@ -141,6 +156,7 @@ describe("ReconcileV2", () => {
     show();
     await screen.findByText("Missing from your records");
     expect(screen.queryByText("Same dollars, another rate")).toBeNull();
+    openPart("Everything else");
     fireEvent.click(screen.getByRole("button", { name: /^Nothing to do/ }));
     expect(screen.getByText("Same dollars, another rate")).toBeTruthy();
   });
@@ -148,6 +164,8 @@ describe("ReconcileV2", () => {
   it("asks for ten items at a time", async () => {
     const mock = serve({ ...RECONCILE, item_count: 25 });
     show();
+    await screen.findByRole("navigation", { name: "Parts of Reconcile" });
+    openPart("Everything else");
     fireEvent.click(await screen.findByRole("button", { name: /^Matched/ }));
     expect(await screen.findByText("1 to 10 of 25")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
@@ -190,9 +208,9 @@ describe("ReconcileV2", () => {
   it("shows the person chosen in the header", async () => {
     const mock = serve();
     show("bank", false, "p2");
-    await screen.findByText("Statements still needed");
+    await screen.findByRole("navigation", { name: "Parts of Reconcile" });
     expect(String(mock.mock.calls[0][0])).toContain("owner=p2");
-    expect(screen.queryByText("By person")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^By person/ })).toBeNull();
   });
 
   it("asks for bank statements when there are none", async () => {
@@ -205,9 +223,13 @@ describe("ReconcileV2", () => {
   it("links a chosen payment to an investment, and shows — for what can't be checked", async () => {
     const mock = serve();
     show();
-    expect(await screen.findByText("Statements still needed")).toBeTruthy();
+    await screen.findByRole("navigation", { name: "Parts of Reconcile" });
+    openPart("Statements needed");
+    expect(screen.getByText("Statements still needed")).toBeTruthy();
+    openPart("Everything else");
     fireEvent.click(screen.getByRole("button", { name: /^By person and year/ }));
     expect(screen.getAllByText("—").length).toBeGreaterThan(1);
+    openPart("To look at");
     fireEvent.click(screen.getByRole("button", { name: /^Mutual funds.*Ravi/ }));
     const link = await screen.findByRole("button", { name: "Link chosen" }) as HTMLButtonElement;
     expect(link.disabled).toBe(true);

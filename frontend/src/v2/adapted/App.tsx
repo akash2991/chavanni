@@ -51,8 +51,12 @@ import { currentFyIst, todayIst } from "../../lib/istDate";
 import { takesTyping } from "../../lib/keyboard";
 import { apiJson, setApiDataMode, setSignedOutHandler } from "../../lib/api";
 import { lazyPage as lazyPageFile } from "../lib/lazyPage";
+import { rememberScroll } from "../lib/scrollMemory";
+import { sectionFromAddress, useSectionInAddress } from "../lib/section";
 import { pageAt } from "../lib/menu";
 import "../styles.css";
+
+rememberScroll();
 
 // Each page and the holding panels load only when they are first needed, or when the first page is
 // ready: a page not opened before then still opens while the server is down. ECharts loads
@@ -367,7 +371,7 @@ const AppRoot: React.FC = () => {
   // query strings without reaching access logs or browser history.
   const [selectedPan, setSelectedPan] = useState("");
   const bankScope = useBankScope(
-    tab === "bank" || tab === "recurring" || tab === "insurance" || tab === "cards" || (tab === "reconcile" && reconcileView !== "units") ||
+    tab === "bank" || tab === "recurring" || tab === "insurance" || tab === "cards" || tab === "reconcile" ||
       (tab === "files" && filesTab === "files"),
     selectedPan,
     setSelectedPan
@@ -761,6 +765,7 @@ const AppRoot: React.FC = () => {
   // history, so Back returns to the page before. An address from somewhere else, such as Back
   // itself or a link, is only corrected.
   const syncedRef = useRef<{ place: string; url: string } | null>(null);
+  const openSection = useSectionInAddress(tab);
 
   // Sync URL hash for deep-linking right panel & screen
   useEffect(() => {
@@ -786,6 +791,7 @@ const AppRoot: React.FC = () => {
       }
     }
     if (tab === "reconcile" && reconcileView === "units") params.push("view=units");
+    if (openSection) params.push(openSection);
     const nextHash = params.length > 0 ? `${base}?${params.join("&")}` : base;
     // Never carry a stale `pan=`/`pan_id=` query forward; migrate Inbox/Settings query state to the hash.
     const { search } = splitPanFromSearch(window.location.search);
@@ -811,7 +817,7 @@ const AppRoot: React.FC = () => {
       }
     }
     syncedRef.current = { place, url: nextUrl };
-  }, [tab, selectedBucket, holdingsView, selectedInstrumentId, inboxSubTab, filesTab, inboxJob, settingsSubTabRequest, reconcileView]);
+  }, [tab, selectedBucket, holdingsView, selectedInstrumentId, inboxSubTab, filesTab, inboxJob, settingsSubTabRequest, reconcileView, openSection]);
 
   // Clean pasted fragments and apply any opaque scope they carry.
   const [hashPanTick, setHashPanTick] = useState(0);
@@ -856,6 +862,7 @@ const AppRoot: React.FC = () => {
       const named = hash.replace("#", "").split("?")[0];
       // An old name, such as #attention, opens the page it is part of now.
       const nextTab = pageAt(named) ?? (named as NavTab);
+      sectionFromAddress(hash);
       const inst = nextTab === "settings" ? null : hash.match(/[?&]instrument=(\d+)/);
       setSelectedInstrumentId(inst ? Number(inst[1]) : null);
       setManualPanelOpen(false);

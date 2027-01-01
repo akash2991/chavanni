@@ -17,6 +17,10 @@ import { Items, Maybe, Past } from "../components/recurring/Items";
 import { costIn, type Recurring, savedUnit, saveUnit, type Unit, UNIT_TEXT } from "../components/recurring/recurringText";
 import { PlanBlock } from "../components/planning/PlanBlock";
 import { useLoaded } from "../hooks/useLoaded";
+import { SectionStrip } from "../components/SectionStrip";
+import { useSection } from "../lib/section";
+
+const PARTS = ["months", "must", "regular", "confirm", "other"] as const;
 
 type Cost = Pick<components["schemas"]["RecurringCostDto"], "monthly" | "yearly">;
 
@@ -83,10 +87,14 @@ export const RecurringPage: React.FC<{
   const query = owner ? `?${new URLSearchParams({ owner })}` : "";
   const { data, failed, retry } = useLoaded<Recurring>(`/api/bank/recurring${query}`, refreshToken);
   const committed = new Set(data?.groups.filter((g) => g.committed).map((g) => g.group));
+  const mustPay = data?.items.filter((i) => committed.has(i.group)) ?? [];
+  const regular = data?.items.filter((i) => !committed.has(i.group)) ?? [];
+  const [part, setPart] = useSection("recurring", PARTS);
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold tracking-tight">Recurring</h1>
+      {/* The tab above names the page, so its title is for screen readers only. */}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <h1 className="sr-only">Recurring</h1>
         <SegmentedControl<Unit>
           label="Show costs"
           size="sm"
@@ -98,7 +106,6 @@ export const RecurringPage: React.FC<{
           items={[{ value: "year", label: "Per year" }, { value: "month", label: "Per month" }]}
         />
       </div>
-      <PlanBlock place="recurring" privacy={privacy} />
       {failed && <LoadError title="Recurring payments couldn't be loaded" message={failed} onRetry={retry} />}
       {!data && !failed && <Card className="h-64 animate-pulse" aria-busy="true" />}
       {data && !data.has_statements && (
@@ -112,13 +119,29 @@ export const RecurringPage: React.FC<{
             <FloorCard data={data} unit={unit} privacy={privacy} />
             {data.items.length > 0 && <FloorSplit data={data} unit={unit} themeKey={themeKey} privacy={privacy} />}
           </div>
-          {data.items.length > 0 && <DueMonths data={data} themeKey={themeKey} privacy={privacy} />}
-          <ByCard data={data} unit={unit} privacy={privacy} decisions={decisions} />
-          <Maybe items={data.maybe} unit={unit} privacy={privacy} decisions={decisions} />
-          <Items title="Must pay" items={data.items.filter((i) => committed.has(i.group))} unit={unit} privacy={privacy} decisions={decisions} />
-          <Items title="Regular" items={data.items.filter((i) => !committed.has(i.group))} unit={unit} privacy={privacy} decisions={decisions} />
-          <Past title="Stopped" items={data.stopped} privacy={privacy} />
-          <AddPayment owner={owner} privacy={privacy} decisions={decisions} />
+          <SectionStrip
+            level="inner"
+            label="Parts of Recurring"
+            current={part}
+            onChoose={setPart}
+            items={[
+              { value: "months", label: "By month" },
+              { value: "must", label: "Must pay", count: mustPay.length },
+              { value: "regular", label: "Regular", count: regular.length },
+              { value: "confirm", label: "To confirm", count: data.maybe.length + data.by_card.length },
+              { value: "other", label: "Stopped and add", count: data.stopped.length + data.dismissed.length },
+            ]}
+          />
+          {part === "months" && <PlanBlock place="recurring" privacy={privacy} />}
+          {part === "months" && data.items.length > 0 && <DueMonths data={data} themeKey={themeKey} privacy={privacy} />}
+          {part === "confirm" && <ByCard data={data} unit={unit} privacy={privacy} decisions={decisions} />}
+          {part === "confirm" && <Maybe items={data.maybe} unit={unit} privacy={privacy} decisions={decisions} />}
+          {part === "confirm" && data.maybe.length + data.by_card.length === 0 && <p className="text-sm text-ink-muted">Nothing waits for your answer.</p>}
+          {part === "must" && <Items title="Must pay" items={mustPay} unit={unit} privacy={privacy} decisions={decisions} />}
+          {part === "regular" && <Items title="Regular" items={regular} unit={unit} privacy={privacy} decisions={decisions} />}
+          {part === "other" && <Past title="Stopped" items={data.stopped} privacy={privacy} />}
+          {part === "other" && <AddPayment owner={owner} privacy={privacy} decisions={decisions} />}
+          {part === "other" && (
           <Past
             title="Not recurring"
             items={data.dismissed}
@@ -134,6 +157,7 @@ export const RecurringPage: React.FC<{
               </Button>
             )}
           />
+          )}
         </>
       )}
       <DecisionNotice decisions={decisions} />

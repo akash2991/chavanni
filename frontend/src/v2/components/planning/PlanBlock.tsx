@@ -9,7 +9,6 @@ import { Words } from "../PlainMarkdown";
 import { QuestionRow } from "./QuestionRow";
 
 const SOON = 30;
-const FIRST = 3;
 const days = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
 
 function due(left: number): { tone: Tone; text: string } {
@@ -60,22 +59,27 @@ export const PlanBlock: React.FC<{ place: string; privacy: boolean }> = ({ place
   const steps = saved === null ? [] : part.steps.filter((step) => (saved[step.key]?.state ?? "open") === "open");
   const { questions } = part;
   if (steps.length + questions.length === 0) return null;
+  const next = steps[0];
+  const nextDue = next && next.due !== null ? due(daysLeft(next.due, today)) : null;
   return (
     <Card as="section" aria-labelledby={`${id}-t`}>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 px-3 pt-1.5">
-        <h2 id={`${id}-t`} className="cv-eyebrow">To do and answers</h2>
-        <PlanLink href="#todo">All to do</PlanLink>
-      </div>
-      {steps.length > 0 && (
-        <ul aria-label="To do" className="divide-y divide-rule">
-          {(all ? steps : steps.slice(0, FIRST)).map((step) => <DueRow key={step.key} step={step} today={today} />)}
-        </ul>
-      )}
-      {(steps.length > FIRST || questions.length > 0) && (
-        <div className="flex flex-wrap items-center gap-x-1 px-0.5 pb-0.5">
-          {steps.length > FIRST && (
-            <Button variant="ghost" size="sm" aria-expanded={all} onClick={() => setAll((was) => !was)}>
-              {all ? `Show the first ${FIRST}` : `Show all ${steps.length}`}
+      {/* One slim row: the figures of the page come first, and this opens when it is wanted. */}
+      <div className="flex flex-wrap items-center gap-x-2 px-3 text-sm sm:flex-nowrap">
+        <h2 id={`${id}-t`} className="cv-eyebrow shrink-0">To do and answers</h2>
+        {next && !all && (
+          <span className="flex min-w-0 flex-1 basis-40 items-center gap-2">
+            {nextDue && <Badge tone={nextDue.tone}>{nextDue.text}</Badge>}
+            <span className="min-w-0 truncate"><Words text={next.what} /></span>
+          </span>
+        )}
+        <span className="ml-auto flex shrink-0 flex-wrap items-center">
+          {steps.length > 0 && (
+            <Button
+              variant="ghost" size="sm" aria-expanded={all} aria-controls={`${id}-s`}
+              icon={all ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
+              onClick={() => setAll((was) => !was)}
+            >
+              {steps.length} to do
             </Button>
           )}
           {questions.length > 0 && (
@@ -87,7 +91,13 @@ export const PlanBlock: React.FC<{ place: string; privacy: boolean }> = ({ place
               Questions and answers ({questions.length})
             </Button>
           )}
-        </div>
+          <PlanLink href="#todo">All to do</PlanLink>
+        </span>
+      </div>
+      {steps.length > 0 && (
+        <ul id={`${id}-s`} hidden={!all} aria-label="To do" className="divide-y divide-rule border-t border-rule">
+          {all && steps.map((step) => <DueRow key={step.key} step={step} today={today} />)}
+        </ul>
       )}
       {questions.length > 0 && (
         <ul id={`${id}-q`} hidden={!answers} aria-label="Questions and answers" className="divide-y divide-rule border-t border-rule">

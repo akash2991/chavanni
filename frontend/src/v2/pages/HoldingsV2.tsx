@@ -1,6 +1,6 @@
 import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { HoldingsEventsTab } from "../../components/holdings/HoldingsEventsTab";
-import { HoldingsLotsTab } from "../../components/holdings/HoldingsLotsTab";
+import { HoldingsLotsTab } from "../adapted/components/holdings/HoldingsLotsTab";
 import type { PosFilter } from "../../components/holdings/HoldingsPositionsTab";
 import { useAllEvents } from "../../hooks/useAllEvents";
 import { useHoldingsEvents } from "../../hooks/useHoldingsEvents";
@@ -26,6 +26,10 @@ import type { OverviewNavigate } from "../lib/navigate";
 import type { components } from "../../api/schema";
 import { PlanBlock } from "../components/planning/PlanBlock";
 import { topBucket } from "../lib/buckets";
+import { STAYS_IN_REACH, usePartStart } from "../lib/partStart";
+
+/** More holdings than this, of every type together, and the list is a view of its own. */
+const LONG_LIST = 15;
 
 type StockViews = components["schemas"]["StockViewsResponse"];
 type Overview = components["schemas"]["OverviewResponse"];
@@ -103,9 +107,13 @@ export const HoldingsV2: React.FC<Props> = ({
   const eventTotal = Math.max(summary?.ledger_event_count ?? 0, newestEvents.length);
   // A type nothing was ever added to has nothing for a tab to show.
   const nothing = isType && holdings.length === 0 && lots.length === 0 && eventTotal === 0 && unmatchedSales.length === 0;
+  // Every type together is a long page: each type's figures first, and the holdings as a list of their own.
+  const split = bucket === "all" && holdings.length > LONG_LIST;
   const items: Array<{ value: HoldingsView; label: string }> = [
     // Bank accounts are in the cash too, but not in this count.
-    { value: "positions", label: isCash ? "Accounts" : `${bucket === "all" ? "Positions" : "Holdings"} (${holdings.length})` },
+    ...(split
+      ? [{ value: "positions" as const, label: "By type" }, { value: "list" as const, label: `All holdings (${holdings.length})` }]
+      : [{ value: "positions" as const, label: isCash ? "Accounts" : `${bucket === "all" ? "Positions" : "Holdings"} (${holdings.length})` }]),
     ...(isCash ? [{ value: "jar" as const, label: "Cash in and out" }] : [{ value: "closed" as const, label: "Closed" }]),
     ...(isType ? [{ value: "performance" as const, label: "Performance" }] : []),
     ...money.map(([value, label]) => ({ value, label })),
@@ -184,8 +192,22 @@ export const HoldingsV2: React.FC<Props> = ({
     <NpsPanel part="figures" privacy={privacy} selectedPan={selectedPan} />
   );
 
+  const { bar, chosen } = usePartStart<HTMLDivElement>(subTab);
+  // Every type together: the totals come first and stay, and the views go under them.
+  const totalsFirst = bucket === "all" && !nothing && holdings.length > 0;
+  const inPositions = subTab === "positions" || subTab === "list";
   const tabs = !nothing && items.length > 1 && (
-    <Tabs label="Holdings views" value={subTab} onValueChange={onView} items={items} />
+    <div ref={bar} data-testid="section-strip" className={`${STAYS_IN_REACH} -mx-1 px-1 pt-1 ${totalsFirst && !inPositions ? "mb-4" : ""}`}>
+      <Tabs
+        label="Holdings views"
+        value={subTab}
+        onValueChange={(next) => {
+          chosen();
+          onView(next);
+        }}
+        items={items}
+      />
+    </div>
   );
   const notices = (
     <>
@@ -267,8 +289,11 @@ export const HoldingsV2: React.FC<Props> = ({
           {overview.data && <OverviewSectionEmpty data={overview.data} bucket={bucket} heading="h2" />}
         </Suspense>
       )}
-      {subTab === "positions" && !isCash && !nothing && (
+      {(inPositions || totalsFirst) && !isCash && !nothing && (
           <Positions
+            part={!inPositions ? "head" : split ? (subTab === "list" ? "list" : "types") : undefined}
+            strip={totalsFirst ? tabs : undefined}
+            onList={() => onView("list")}
             holdings={holdings}
             unmatchedSales={unmatchedSales}
             panId={selectedPan ?? ""}
@@ -355,7 +380,7 @@ export const HoldingsV2: React.FC<Props> = ({
           privacy={privacy}
           onNavigate={open}
           onChanged={onDataChanged}
-          tabs={<><PlanBlock place={bucket} privacy={privacy} />{tabs}{notices}</>}
+          tabs={<>{tabs}{subTab === "positions" && <PlanBlock place={bucket} privacy={privacy} />}{notices}</>}
         >
           {subTab === "jar" ? (
             <CashJar panId={selectedPan ?? ""} token={holdings} privacy={privacy} onNavigate={open} />
@@ -370,14 +395,12 @@ export const HoldingsV2: React.FC<Props> = ({
     <DataAgeProvider panId={selectedPan ?? ""} bucket={bucket} token={holdings} privacy={privacy}>
       <div className="space-y-4">
         {isType ? (
-          <>
-            <TypeHeader bucket={bucket} holdings={holdings} summary={summary} overview={overview} privacy={privacy} onSelectBucket={onSelectBucket} />
-            <PlanBlock place={topBucket(bucket)} privacy={privacy} />
-          </>
+          <TypeHeader bucket={bucket} holdings={holdings} summary={summary} overview={overview} privacy={privacy} onSelectBucket={onSelectBucket} />
         ) : (
           <h1 className="sr-only">Holdings</h1>
         )}
-        {tabs}
+        {!totalsFirst && tabs}
+        {isType && subTab === "positions" && <PlanBlock place={topBucket(bucket)} privacy={privacy} />}
         {notices}
         {content}
       </div>

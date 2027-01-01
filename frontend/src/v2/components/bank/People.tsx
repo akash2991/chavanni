@@ -147,7 +147,7 @@ const span = (m: Missing) =>
 
 export const Family: React.FC<{ flows: FamilyFlow[]; privacy: boolean }> = ({ flows, privacy }) => (
   <section className="min-w-0 space-y-2">
-    <h2 className="text-lg font-semibold tracking-tight">Family transfers</h2>
+    <h2 className="sr-only">Family transfers</h2>
     <p className="text-sm text-ink-muted">In this period. They are neither income nor spending.</p>
     <Card>
       {flows.length === 0 && <p className="px-4 py-3 text-sm text-ink-muted">None.</p>}
