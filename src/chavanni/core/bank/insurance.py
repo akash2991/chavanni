@@ -18,7 +18,7 @@ from chavanni.core.bank import categories as cat
 from chavanni.core.bank import insurance_claims as claims
 from chavanni.core.bank import insurance_store as ins
 from chavanni.core.bank import recurring_payees as who
-from chavanni.core.bank.book import BankBook, Txn
+from chavanni.core.bank.book import BankBook, Txn, counted
 from chavanni.core.bank.insurance_papers import NOTES, POLICY, Paper, load_papers
 from chavanni.core.bank.narration import Party
 from chavanni.core.bank.periods import month_end
@@ -111,7 +111,7 @@ def _match_by_hand(book: BankBook, premiums: Sequence[ins.HandPremium]) -> tuple
     """Those the bank doesn't show, and for the rest the bank payment that is the same one."""
     accounts: dict[str, BankAccount] = {}
     labels = {a.owner_id: a.owner_label for a in book.accounts} | book.family.labels
-    in_bank = [t for t in book.txns if t.debit and t.category == who.INSURANCE]
+    in_bank = [t for t in counted(book.txns) if t.debit and t.category == who.INSURANCE]
     left: list[Txn] = []
     seen: dict[int, int] = {}
     for p in premiums:
@@ -269,7 +269,7 @@ def _figures(
     paper: Paper, book: BankBook, today: date, payments: Sequence[Txn] = (), *, said_paid: bool, finished: str
 ) -> PaperFigures:
     """`payments` are all the policy's own premiums, those entered by hand too."""
-    linked = [t for t in book.txns if t.id in paper.payments]
+    linked = [t for t in counted(book.txns) if t.id in paper.payments]
     paid = [t for t in linked if t.debit and t.category == who.INSURANCE]
     got = [t for t in linked if t.credit and t.category == cat.INSURANCE_IN]
     premium = paper.premium
@@ -445,7 +445,7 @@ def work_out(book: BankBook, found: Found, said: Said, today: date) -> Insurance
     by_hand, seen = _match_by_hand(book, said.premiums)
     grouped = {t.id for p in policies for t in p.payments}
     rest: dict[tuple[str, str], list[Txn]] = defaultdict(list)
-    for t in book.txns:
+    for t in counted(book.txns):
         if t.debit and t.category == who.INSURANCE and t.id not in grouped:
             rest[(t.account.owner_id, who.insurer_of(t))].append(t)
     for (owner_id, payee), txns in rest.items():
@@ -460,7 +460,7 @@ def work_out(book: BankBook, found: Found, said: Said, today: date) -> Insurance
     rows = [
         Row(t, ins.PREMIUM, True, p.type, p.chosen, p.payee, p.name) for p in policies for t in p.payments
     ]
-    for t in book.txns:
+    for t in counted(book.txns):
         if t.credit and t.category == cat.INSURANCE_IN:
             payee = who.insurer_of(t)
             kind, chosen = _type_of([t], payee, t.narration, said)
@@ -496,7 +496,7 @@ def sums(rows: Iterable[Row]) -> dict[str, Sums]:
 
 def answer_fault(t: Txn, answer: ins.InsuranceAnswer) -> str:
     """What is wrong with an answer, in words for a person; "" when it can be saved."""
-    if t.category != (who.INSURANCE if t.debit else cat.INSURANCE_IN):
+    if not any(p.category == (who.INSURANCE if t.debit else cat.INSURANCE_IN) for p in t.counted):
         return "This payment isn't filed as insurance. Change its category in Bank first."
     return shape_fault(t.direction, answer)
 

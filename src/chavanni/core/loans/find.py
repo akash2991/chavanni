@@ -7,7 +7,13 @@ from collections.abc import Collection
 from decimal import Decimal, InvalidOperation
 
 from chavanni.core.bank.book import BankBook, Txn, loan_friend, unnamed_loans
-from chavanni.core.bank.categories import BORROWED, FAMILY, FRIEND_LOANS, REVERSED
+from chavanni.core.bank.categories import (
+    BORROWED,
+    FAMILY,
+    FRIEND_LOANS,
+    LOAN_REPAYMENT,
+    REVERSED,
+)
 from chavanni.core.loans.owed import LoanTerms
 
 _LOAN_WORDS = re.compile(r"\b(?:EMI|LOAN)\b", re.IGNORECASE)
@@ -42,9 +48,11 @@ def possible_payments(
 
     return [
         t
-        for t in reversed(book.txns)
+        for whole in reversed(book.txns)
+        # Of a split payment, the part that is a loan's.
+        for t in (whole.part(BORROWED, LOAN_REPAYMENT),)
         # Borrowed money can come in before the day the loan is said to begin.
-        if (t.credit or terms.start is None or t.posted >= terms.start) and t.id not in taken and t.category != REVERSED and fits(t)
+        if t is not None and (t.credit or terms.start is None or t.posted >= terms.start) and t.id not in taken and t.category != REVERSED and fits(t)
     ]
 
 
@@ -57,8 +65,8 @@ def possible_friend_payments(book: BankBook, friend: str, text: str = "") -> lis
     if not wanted:
         return unnamed_loans(book)
     return [
-        t for t in reversed(book.txns)
-        if t.category not in (FAMILY, REVERSED) and _says(t, wanted)
+        t for whole in reversed(book.txns) for t in (whole.part(*FRIEND_LOANS),)
+        if t is not None and t.category not in (FAMILY, REVERSED) and _says(t, wanted)
         and not (t.category in FRIEND_LOANS and loan_friend(book, t) == friend)
     ]
 

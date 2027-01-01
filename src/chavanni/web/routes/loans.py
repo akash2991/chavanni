@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 
 from chavanni.core.analytics.loan_worth import loan_name, property_equity
 from chavanni.core.analytics.returns import portfolio_totals
+from chavanni.core.bank import categories as cat
 from chavanni.core.bank.book import Txn, unnamed_loans
 from chavanni.core.bank.display import masked
 from chavanni.core.clock import add_months, today_ist
@@ -320,7 +321,8 @@ def get_loan_payments(
     snapshot = bank_snapshot(cache, conn)
     if snapshot is None:
         return LoanPaymentsResponse(has_bank=False, linked=[], found=[], found_count=0)
-    by_id = snapshot.book.by_id()
+    # Of a split payment, the part that is the loan's.
+    by_id = {t.id: p for t in snapshot.book.txns if (p := t.part(cat.BORROWED, cat.LOAN_REPAYMENT))}
     singles = {
         int(r[0])
         for r in conn.execute("SELECT txn_id FROM loan_payments WHERE loan_id = ? AND linked", (loan_id,))

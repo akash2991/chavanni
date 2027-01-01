@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import sqlite3
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 
@@ -23,6 +23,7 @@ from chavanni.core.bank.pairing import pair_best
 from chavanni.core.bank.people import FamilyNames, load_family
 from chavanni.core.bank.providers import Provider, provider_in
 from chavanni.core.bank.schema import get_meta
+from chavanni.core.bank.splits import Split, SplitPart, load_splits
 from chavanni.core.bank.store import (
     HUF,
     SMALL_AMOUNT_KEY,
@@ -71,6 +72,17 @@ class Txn:
     family_rent: bool = False
     # What decided that: user, rule or text; "" when nothing says it is rent.
     rent_source: str = ""
+    # When the person split it: each part as a payment of its own, with this one's id.
+    parts: tuple[Txn, ...] = ()
+
+    @property
+    def counted(self) -> tuple[Txn, ...]:
+        """What a figure by category counts: the parts of a split payment, never the whole beside them."""
+        return self.parts or (self,)
+
+    def part(self, *categories: str) -> Txn | None:
+        """Of a split payment, the part filed under one of these. Any other payment is a part as a whole."""
+        return next((p for p in self.parts if p.category in categories), None) if self.parts else self
 
     @property
     def channels(self) -> tuple[str, ...]:
@@ -158,6 +170,7 @@ class BankBook:
     friend_cash: list[FriendCash] = field(default_factory=list)
     # What the person wrote about a payment.
     notes: dict[int, Note] = field(default_factory=dict)
+    splits: dict[int, Split] = field(default_factory=dict)
 
     def by_id(self) -> dict[int, Txn]:
         return {t.id: t for t in self.txns}
@@ -188,6 +201,7 @@ def load_book(conn: sqlite3.Connection) -> BankBook:
         friend_rows=load_friend_rows(conn),
         friend_cash=load_friend_cash(conn),
         notes=load_notes(conn),
+        splits=load_splits(conn),
     )
     for r in conn.execute(
         "SELECT id, account_id, txn_date, value_date, narration, reference, debit, credit, balance "
@@ -227,6 +241,26 @@ def categorize(book: BankBook, matched: Mapping[int, str]) -> None:
     landlords = _landlords(book)
     for t in book.txns:
         t.category, t.source, t.reason = _category(book, t, matched, employers, landlords)
+        t.parts = tuple(_part(t, p) for p in book.splits.get(t.id, ()))
+
+
+def counted(txns: Iterable[Txn]) -> Iterator[Txn]:
+    """Payments as figures by category count them (`Txn.counted`). Parts of one payment share its id."""
+    for t in txns:
+        yield from t.counted
+
+
+def split_fault(t: Txn, *, matched: bool) -> str:
+    """Why a payment can't be split, in words for a person; "" when it can."""
+    if t.pair_id is not None:
+        return "The other side of this payment is here too, so it can't be split."
+    return "This payment is matched with an investment, so it can't be split." if matched else ""
+
+
+def _part(t: Txn, p: SplitPart) -> Txn:
+    return replace(
+        t, debit=p.amount if t.debit else ZERO, credit=p.amount if t.credit else ZERO, category=p.category, parts=()
+    )
 
 
 def unexplained(book: BankBook) -> list[Txn]:
@@ -252,6 +286,8 @@ def _category(
 def _recognised(
     book: BankBook, t: Txn, matched: Mapping[int, str], employers: set[str], landlords: set[str]
 ) -> tuple[str, str, str] | None:
+    if t.id in book.splits:
+        return cat.SPLIT, "user", "You split this payment"
     chosen = book.choices.get(t.id)
     if chosen:
         return chosen, "user", "You chose this"
@@ -451,7 +487,7 @@ def friend_balances(book: BankBook) -> list[FriendBalance]:
     """Open balances of confirmed friends, and people who look like one, for the person to confirm."""
     by_friend: dict[str, list[Txn]] = defaultdict(list)
     cash: dict[str, list[FriendCash]] = defaultdict(list)
-    for t in book.txns:
+    for t in counted(book.txns):
         if friend := loan_friend(book, t):
             by_friend[friend].append(t)
     for c in book.friend_cash:
@@ -469,7 +505,7 @@ def friend_balances(book: BankBook) -> list[FriendBalance]:
 
 def unnamed_loans(book: BankBook) -> list[Txn]:
     """Money lent or returned that counts for no friend yet, as the bank names nobody. Newest first."""
-    return [t for t in reversed(book.txns) if t.category in cat.FRIEND_LOANS and not loan_friend(book, t)]
+    return [t for t in counted(reversed(book.txns)) if t.category in cat.FRIEND_LOANS and not loan_friend(book, t)]
 
 
 def _looks_like_a_loan(book: BankBook, txns: list[Txn]) -> str:

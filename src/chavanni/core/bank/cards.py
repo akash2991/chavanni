@@ -14,7 +14,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from chavanni.core.analytics.date_range import DateRange
-from chavanni.core.bank.book import BankBook, Txn
+from chavanni.core.bank.book import BankBook, Txn, counted
 from chavanni.core.bank.periods import Gap, gaps, month_end, month_start
 from chavanni.core.bank.store import BankAccount
 from chavanni.core.clock import add_months
@@ -130,7 +130,7 @@ class CardBills:
 def card_bills(book: BankBook, owner: str | None, days: DateRange) -> CardBills:
     """Every card a bill was paid for, and what was paid in the chosen days."""
     bills = [
-        t for t in reversed(book.txns)
+        t for t in counted(reversed(book.txns))
         if t.category == CARD_PAYMENT and t.debit and (not owner or t.account.owner_id == owner)
     ]
     paying = {t.account.id for t in bills}

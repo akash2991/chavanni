@@ -50,7 +50,8 @@ def writes(args: argparse.Namespace) -> bool:
 
 def _said(conn: sqlite3.Connection, answers: list[list[str]]) -> None:
     ensure_bank_schema(conn)
-    by_id = load_book(conn).by_id()
+    book = load_book(conn)
+    by_id = book.by_id()
     new = bank_store.Decisions()
     for ids, category in answers:
         for text in ids.split(","):
@@ -59,6 +60,8 @@ def _said(conn: sqlite3.Connection, answers: list[list[str]]) -> None:
                 raise ValueError(f"No payment has the id {text}.")
             if not cat.fits(category, t.direction):
                 raise ValueError(f"Payment {t.id} can't be “{category}”.")
+            if t.id in book.splits:
+                raise ValueError(f"Payment {t.id} is split, so its parts have the categories.")
             new.choices[t.id] = new.confirmed[bank_store.payment_said(t.id)] = category
     bank_store.decide(conn, new)
 

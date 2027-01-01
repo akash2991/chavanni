@@ -9,6 +9,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from chavanni.core.bank.notes import MOST_LETTERS
+from chavanni.core.bank.splits import MOST_PARTS
 from chavanni.web.schemas import RangeDto, SqliteId
 
 Direction = Literal["in", "out"]
@@ -293,6 +294,13 @@ class PaymentAboutDto(BaseModel):
     asks_friend: bool
 
 
+class BankPartDto(BaseModel):
+    category: str
+    label: str
+    amount: str
+    note: str
+
+
 class BankTransactionDto(BaseModel):
     id: int
     day: str
@@ -314,9 +322,13 @@ class BankTransactionDto(BaseModel):
     # Null when it isn't a transfer between two family members.
     family_rent: BankFamilyRentDto | None
     about: PaymentAboutDto
+    parts: list[BankPartDto] = Field(description="Of a split payment, whose own category is then `split`.")
+    can_split: bool
 
 
 class BankTransactionsResponse(BaseModel):
+    """With a category chosen, `amount_in` and `amount_out` have only that part of a split payment."""
+
     rows: list[BankTransactionDto]
     total: int
     amount_in: str
@@ -377,6 +389,23 @@ class PaymentNoteRequest(BaseModel):
     note: Annotated[str, Field(max_length=MOST_LETTERS)]
     # Who a loan's payment was really for; empty goes back to who the bank names. Null leaves it.
     friend: Annotated[str, Field(max_length=120)] | None = None
+
+
+class SplitPartRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    category: Annotated[str, Field(max_length=40)]
+    amount: Annotated[Decimal, Field(gt=0, lt=Decimal("1e13"), decimal_places=2)]
+    note: Annotated[str, Field(max_length=MOST_LETTERS)] = ""
+
+
+class PaymentSplitRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    txn_id: SqliteId
+    parts: Annotated[list[SplitPartRequest], Field(max_length=MOST_PARTS)] = Field(
+        description="Together exactly the payment's amount. Empty takes the split away."
+    )
 
 
 class BankUndoRequest(BaseModel):

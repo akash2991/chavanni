@@ -17,8 +17,10 @@ from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
 
+from chavanni.core.bank import categories as cat
 from chavanni.core.bank.narration import payee_key, read_party
 from chavanni.core.bank.schema import bank_schema_version
+from chavanni.core.bank.splits import Split, load_splits
 from chavanni.core.bank.store import load_coverage
 from chavanni.core.clock import add_months
 from chavanni.core.ledger.models import HUNDRED, ZERO, Ledger
@@ -269,7 +271,7 @@ def _with_payments(conn: sqlite3.Connection, loans: list[Loan], as_of: date) -> 
         int(r[0]): (int(r[1]), bool(r[2]))
         for r in conn.execute("SELECT txn_id, loan_id, linked FROM loan_payments")
     }
-    terms = {loan.id: loan.terms for loan in loans}
+    terms, splits = {loan.id: loan.terms for loan in loans}, load_splits(conn)
     paid: dict[int, list[LoanPayment]] = defaultdict(list)
     accounts: dict[int, set[int]] = defaultdict(set)
     first = min(t.start or date.min for t in terms.values()).isoformat()
@@ -287,6 +289,10 @@ def _with_payments(conn: sqlite3.Connection, loans: list[Loan], as_of: date) -> 
             linked = loan_id is not None and owner_id in {o for o, _ in terms[loan_id].borrowers}
         if loan_id is None or not linked or _too_early(terms[loan_id], date.fromisoformat(day)):
             continue
+        if txn_id in splits:
+            debit = _part(splits[txn_id], cat.LOAN_REPAYMENT)
+            if debit is None:
+                continue
         paid[loan_id].append(LoanPayment(txn_id, date.fromisoformat(day), Decimal(debit)))
         accounts[loan_id].add(account_id)
     received: dict[int, list[LoanPayment]] = defaultdict(list)
@@ -295,6 +301,10 @@ def _with_payments(conn: sqlite3.Connection, loans: list[Loan], as_of: date) -> 
         "WHERE p.linked = 1 AND t.credit != '0.00' AND t.txn_date <= ? ORDER BY t.txn_date, t.id",
         (as_of.isoformat(),),
     ):
+        if txn_id in splits:
+            credit = _part(splits[txn_id], cat.BORROWED)
+            if credit is None:
+                continue
         received[loan_id].append(LoanPayment(txn_id, date.fromisoformat(day), Decimal(credit)))
     coverage = load_coverage(conn)
     return tuple(
@@ -306,6 +316,11 @@ def _with_payments(conn: sqlite3.Connection, loans: list[Loan], as_of: date) -> 
         )
         for loan in loans
     )
+
+
+def _part(split: Split, category: str) -> Decimal | None:
+    """Only this part of a split payment is the loan's."""
+    return next((p.amount for p in split if p.category == category), None)
 
 
 def _too_early(terms: LoanTerms, day: date) -> bool:

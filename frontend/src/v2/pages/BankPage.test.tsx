@@ -25,6 +25,7 @@ const overview = (more: object = {}) => ({
     { key: "food", label: "Food & groceries", direction: "out" },
     { key: "salary", label: "Salary", direction: "in" },
     { key: "investments", label: "Investments", direction: "out" },
+    { key: "travel", label: "Travel", direction: "out" },
     { key: "needs_review", label: "Needs a category", direction: "both" },
   ],
   small_amount_limit: "1000.00",
@@ -54,7 +55,7 @@ const ROW = {
   id: 5, day: "2025-04-03", account_id: 1, owner_label: "Asha", payee: "KIRAN RAO",
   narration: "UPI-KIRAN RAO-••0001", direction: "out", amount: "4500.00", balance: "10.00",
   category: "needs_review", source: "auto", reason: "Not recognised", has_payee: true,
-  payee_count: 3, matched: null, about: ABOUT,
+  payee_count: 3, matched: null, about: ABOUT, parts: [], can_split: true,
 };
 const EXPLAINED = {
   day: "2025-05-06", direction: "out", amount: "5000.00", owner_label: "Asha",
@@ -127,6 +128,7 @@ const ANSWERS: Record<string, object> = {
   "/api/bank/transactions?": { rows: [ROW], total: 1, amount_in: "0.00", amount_out: "4500.00" },
   "/api/bank/decisions": { changed: 2, undo: "token-1" },
   "/api/bank/notes": { changed: 1, undo: "token-3" },
+  "/api/bank/splits": { changed: 1, undo: "token-4" },
   "/api/bank/undo": { changed: 1, undo: null },
   "/api/bank/find": FOUND,
 };
@@ -368,6 +370,72 @@ describe("BankPage", () => {
       fireEvent.click(await screen.findByRole("button", { name: /^Name hidden/ }));
       expect((await screen.findByText("Note:")).closest("p")!.textContent).toBe("Note: Hidden in privacy mode");
       expect(said(container)).not.toMatch(/Goa|trip/);
+    });
+  });
+
+  describe("a split payment", () => {
+    const choose = async (part: number, option: string) => {
+      fireEvent.click(screen.getByRole("combobox", { name: `Category of part ${part}` }));
+      const found = await screen.findByRole("option", { name: option });
+      fireEvent.pointerDown(found);
+      fireEvent.click(found);
+    };
+    const amount = (part: number) => screen.getByLabelText<HTMLInputElement>(`Amount of part ${part}`);
+    const save = () => screen.getByRole<HTMLButtonElement>("button", { name: "Save split" });
+
+    it("starts with two parts, the last one taking what is left", async () => {
+      const mock = serve();
+      show();
+      await openTab("Transactions");
+      fireEvent.click(await screen.findByRole("button", { name: /^KIRAN RAO/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Split: FUND HOUSE" }));
+      expect(amount(2).value).toBe("4500.00");
+      fireEvent.change(amount(1), { target: { value: "1,499.90" } });
+      expect(amount(2).value).toBe("3000.10");
+      expect(save().disabled).toBe(true);
+      await choose(1, "Food & groceries");
+      await choose(2, "Travel");
+      fireEvent.change(screen.getByLabelText("Note on part 2"), { target: { value: "Cab" } });
+      // Typed by hand, the parts must still add up.
+      fireEvent.change(amount(2), { target: { value: "3000" } });
+      expect(screen.getByRole("form").textContent).toContain("₹0.10 left");
+      expect(save().disabled).toBe(true);
+      fireEvent.change(amount(2), { target: { value: "3000.10" } });
+      fireEvent.click(save());
+      await waitFor(() =>
+        expect(sent(mock, "/api/bank/splits")).toEqual([
+          {
+            txn_id: 5,
+            parts: [{ category: "food", amount: "1499.90", note: "" }, { category: "travel", amount: "3000.10", note: "Cab" }],
+          },
+        ])
+      );
+      expect(await screen.findByText("Split into 2 parts.")).toBeTruthy();
+    });
+
+    it("says so in its row, opens to its parts and can be one again", async () => {
+      const row = {
+        ...ROW, category: "split", source: "user",
+        parts: [
+          { category: "food", label: "Food & groceries", amount: "1499.90", note: "" },
+          { category: "travel", label: "Travel", amount: "3000.10", note: "Cab" },
+        ],
+      };
+      const mock = serve({
+        "/api/bank/transactions/": { ...EXPLAINED, title: "Split into 2 parts", detail: "Names and amounts.", transaction: row },
+        "/api/bank/transactions?": { ...(ANSWERS["/api/bank/transactions?"] as object), rows: [row] },
+      });
+      show();
+      await openTab("Transactions");
+      const line = await screen.findByRole("button", { name: /^KIRAN RAO/ });
+      expect(line.textContent).toContain("Split: Food & groceries + Travel");
+      fireEvent.click(line);
+      const parts = await screen.findByRole("list", { name: "Parts of FUND HOUSE" });
+      expect(within(parts).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Food & groceries₹1,499.90", "TravelCab₹3,000.10"]);
+      expect(screen.queryByText("Names and amounts.")).toBeNull();
+      expect(screen.queryByRole("combobox", { name: /^Change category/ })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Remove split: FUND HOUSE" }));
+      await waitFor(() => expect(sent(mock, "/api/bank/splits")).toEqual([{ txn_id: 5, parts: [] }]));
     });
   });
 

@@ -143,6 +143,8 @@ def _purpose(t: Txn, sides: list[Txn], known: Evidence) -> Part:
     def part(level: Level, reason: str, source: str = "", step: Step | None = confirm) -> Part:
         return Part(PURPOSE, level, reason, (source,) if source else (), step)
 
+    if t.parts:
+        return part(Level.PROVEN, "You said what each part of it was.", "You", None)
     if known.said.get(t.id) == t.category:
         return part(Level.PROVEN, "You said what this was.", "You", None)
     if t.category == cat.NEEDS_REVIEW:

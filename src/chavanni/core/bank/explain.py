@@ -110,6 +110,9 @@ class Explainer:
         item = self.items.get(t.id)
         if item is not None and item.status in (rec.MATCHED, rec.MATCHED_FAMILY):
             return self._investment(t, item)
+        if t.parts:
+            names = " and ".join(f"{self.labels[p.category]}, {format_inr(p.amount, 2)}" for p in t.parts)
+            return Answer(True, f"Split into {len(t.parts)} parts", f"You said what each part is: {names}.")
         if t.category == cat.FAMILY:
             return self._family(t)
         if t.category == cat.REVERSED:

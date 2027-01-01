@@ -16,6 +16,7 @@ from decimal import Decimal
 from chavanni.core.bank import categories as cat
 from chavanni.core.bank.narration import payee_key
 from chavanni.core.bank.schema import bump_revision, ensure_bank_schema, has_table, now_text
+from chavanni.core.bank.splits import load_splits
 from chavanni.core.db.connect import write_tx
 
 _MOST = Decimal(10) ** 13
@@ -65,13 +66,15 @@ def load_friend_rows(conn: sqlite3.Connection) -> dict[int, str]:
     """Payments to the friend each was for. One given another category since is no longer in a loan."""
     if not has_table(conn, "bank_friend_rows"):
         return {}
+    splits = load_splits(conn)
     return {
         int(r[0]): str(r[1])
         for r in conn.execute(
-            "SELECT f.txn_id, f.friend FROM bank_friend_rows f JOIN bank_choices c ON c.txn_id = f.txn_id "
-            "WHERE c.category IN (?, ?) ORDER BY f.txn_id",
-            cat.FRIEND_LOANS,
+            "SELECT f.txn_id, f.friend, c.category FROM bank_friend_rows f "
+            "LEFT JOIN bank_choices c ON c.txn_id = f.txn_id ORDER BY f.txn_id"
         )
+        # Of a split payment only the parts count.
+        if any(c in cat.FRIEND_LOANS for c in ([p.category for p in splits[r[0]]] if r[0] in splits else [r[2]]))
     }
 
 

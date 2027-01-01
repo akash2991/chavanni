@@ -21,6 +21,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from chavanni.core.bank import categories as cat
+from chavanni.core.bank.book import split_fault
 from chavanni.core.bank.family_rent import RentRuleError, checked_rule
 from chavanni.core.bank.huf_links import HufLinkError, link_huf
 from chavanni.core.bank.insurance import shape_fault
@@ -50,10 +51,18 @@ from chavanni.core.bank.insurance_store import (
     set_policy_part,
 )
 from chavanni.core.bank.notes import NoteError, checked_note, load_notes, set_note
-from chavanni.core.bank.reconcile import Movement, load_movements
+from chavanni.core.bank.reconcile import MATCHED, MATCHED_FAMILY, Movement, load_movements
 from chavanni.core.bank.recurring import answer_fault
 from chavanni.core.bank.review import note_suggestion
 from chavanni.core.bank.schema import ensure_bank_schema, get_meta, now_text
+from chavanni.core.bank.splits import (
+    Split,
+    SplitError,
+    SplitPart,
+    checked_split,
+    load_splits,
+    set_split,
+)
 from chavanni.core.bank.store import (
     SMALL_AMOUNT_KEY,
     RecurringAnswer,
@@ -78,7 +87,7 @@ from chavanni.core.bank.summary import load_snapshot
 from chavanni.core.clock import today_ist
 from chavanni.core.db.connect import write_tx
 from chavanni.core.ledger.engine import load_ledger
-from chavanni.core.loans.entries import text_in
+from chavanni.core.loans.entries import entries_of, number_of, text_in, text_of
 from chavanni.core.loans.file import export_loans, find_payment, load_loan
 from chavanni.core.loans.friends import export_friends, load_friend
 from chavanni.core.loans.properties import export_properties, load_property, parts_come_to_less
@@ -101,6 +110,7 @@ LOANS = "loans"
 PROPERTIES = "properties"
 FRIENDS = "friends"
 NOTES = "notes"
+SPLITS = "splits"
 FAMILY_RENT = "family_rent"
 RENT_RULES = "family_rent_rules"
 INSURANCE = "insurance"
@@ -123,7 +133,7 @@ LABELS = {
     PREMIUMS: "Premiums entered by hand", PARTS: "Premiums of separate policies",
     CLAIMS: "Claims on insurance", POLICIES: "What policy papers say",
     PROPERTIES: "Properties", LOANS: "Loans you owe", FRIENDS: "Loans to friends",
-    NOTES: "Notes on payments",
+    NOTES: "Notes on payments", SPLITS: "Payments split into parts",
 }
 
 Entry = dict[str, Any]
@@ -370,6 +380,13 @@ def _choices(conn: sqlite3.Connection) -> Entry:
             {"payment": payments[i], "note": note.text, "written_on": note.written_on.isoformat()}
             for i, note in load_notes(conn).items()
         ],
+        SPLITS: [
+            {
+                "payment": payments[i],
+                "parts": [{"category": p.category, "amount": f"{p.amount:.2f}", "note": p.note} for p in split],
+            }
+            for i, split in load_splits(conn).items()
+        ],
     }
 
 
@@ -388,7 +405,7 @@ def read_choices(raw: bytes) -> Entry:
         raise ChoicesFileError("Another version of Chavanni wrote this file, in a form this one can't read.")
     later = (
         RECURRING, LOANS, PROPERTIES, FAMILY_RENT, RENT_RULES, INSURANCE, INSURERS, PREMIUMS, PARTS, CLAIMS,
-        POLICIES, SAID_PAYMENTS, SAID_PAYEES, FRIENDS, NOTES,
+        POLICIES, SAID_PAYMENTS, SAID_PAYEES, FRIENDS, NOTES, SPLITS,
     )
     for name in later:
         data.setdefault(name, [])
@@ -451,6 +468,7 @@ def restore_choices(conn: sqlite3.Connection, data: Entry, *, apply: bool) -> Re
         payments = _Finder(payment_entries(conn), _PAYMENT)
         _categories(conn, data, done, payments)
         _confirmed(conn, data, done, payments)
+        _splits(conn, data, done, payments)
         _recurring(conn, data, done, payments)
         _rent_rules(conn, data, done)
         _family_rent(conn, data, done, payments)
@@ -766,38 +784,136 @@ def _notes(conn: sqlite3.Connection, data: Entry, done: Restored, payments: _Fin
                 set_note(conn, txn_id, note)
 
 
-def restore_notes(conn: sqlite3.Connection, entries: list[Entry], *, apply: bool) -> Restored:
-    """Notes from a file written by hand or by an agent, and what each leads to.
+def _splits(conn: sqlite3.Connection, data: Entry, done: Restored, payments: _Finder[int]) -> None:
+    saved = load_splits(conn)
+    for n, e in enumerate(data[SPLITS], 1):
+        payment = _part(e, "payment")
+        txn_id, why = payments.find(payment)
+        if txn_id is None:
+            done.miss(SPLITS, n, why, _about(payment))
+            continue
+        try:
+            split = _read_split(e, payment, ())
+        except (LoanError, SplitError) as exc:
+            done.miss(SPLITS, n, str(exc).removesuffix("."), _about(payment))
+        else:
+            if done.note(SPLITS, saved.get(txn_id), split):
+                set_split(conn, txn_id, split)
 
-    A payment is named by its date and amount, with more only when several fit. An empty note takes
-    the saved one away.
+
+def _read_split(e: Entry, payment: Entry, saved: Split) -> Split:
+    parts = [
+        SplitPart(text_of(p, "category"), number_of(p, "amount"), text_in(p, "note") if p.get("note") else "")
+        for p in entries_of(e, "parts")
+    ]
+    return checked_split(parts, Decimal(payment["amount"]), payment["direction"], saved)
+
+
+def _by_hand(payments: list[tuple[int, Entry]], kind: str, entries: list[Entry], done: Restored) -> Iterator[tuple[int, int, Entry]]:
+    """(the entry's place, its payment, the entry) of each that names one payment nothing before it did.
+
+    A payment is named by its date and amount, with more only when several fit.
+    """
+    given: dict[int, int] = {}
+    for n, e in enumerate(entries, 1):
+        try:
+            txn_id = find_payment(payments, e, None)
+        except LoanError as exc:
+            done.miss(kind, n, str(exc).removesuffix("."))
+            continue
+        if txn_id in given:
+            done.miss(kind, n, f"entry {given[txn_id]} is about the same payment")
+            continue
+        given[txn_id] = n
+        yield n, txn_id, e
+
+
+# What a file written by hand can say about single payments.
+BY_HAND = (CATEGORIES, SPLITS, NOTES)
+
+
+def load_by_hand(conn: sqlite3.Connection, data: Mapping[str, list[Entry]], *, apply: bool) -> Restored:
+    """Categories, splits and notes from a file written by hand or by an agent, as the person's word.
+
+    A split without parts is taken away, and so is an empty note. A payment matched with an
+    investment, or with its other side here, can't be split.
     """
     done = Restored()
     with dry_run_unless(apply, conn):
-        payments, saved = payment_entries(conn), load_notes(conn)
-        given: dict[int, int] = {}
-        for n, e in enumerate(entries, 1):
-            try:
-                txn_id = find_payment(payments, e, None)
-                note = checked_note(text_in(e, "note"), today_ist(), saved.get(txn_id))
-            except (LoanError, NoteError) as exc:
-                done.miss(NOTES, n, str(exc).removesuffix("."))
-                continue
-            if txn_id in given:
-                done.miss(NOTES, n, f"entry {given[txn_id]} is about the same payment")
-                continue
-            given[txn_id] = n
-            if done.note(NOTES, saved.get(txn_id), note):
-                set_note(conn, txn_id, note)
-        if given:
-            book = load_snapshot(conn, load_ledger(conn)).book
-            for t in book.txns:
-                if t.id in given and (offer := note_suggestion(book, t)):
-                    done.notes.append(
-                        f"{LABELS[NOTES]}, entry {given[t.id]}: it reads as “{cat.BY_KEY[offer.category].label}”. "
-                        "Nothing is filed until you choose that in Bank."
-                    )
+        payments = payment_entries(conn)
+        _categories_by_hand(conn, payments, data.get(CATEGORIES, []), done)
+        _splits_by_hand(conn, payments, data.get(SPLITS, []), done)
+        _notes_by_hand(conn, payments, data.get(NOTES, []), done)
     return done
+
+
+def _categories_by_hand(
+    conn: sqlite3.Connection, payments: list[tuple[int, Entry]], entries: list[Entry], done: Restored
+) -> None:
+    printed, said, splits = dict(payments), load_confirmed(conn), load_splits(conn)
+    chosen = dict(conn.execute("SELECT txn_id, category FROM bank_choices").fetchall())
+    for n, txn_id, e in _by_hand(payments, CATEGORIES, entries, done):
+        category, key = e.get("category"), payment_said(txn_id)
+        if not isinstance(category, str) or not cat.fits(category, printed[txn_id]["direction"]):
+            done.miss(CATEGORIES, n, "this version has no such category for money that way")
+            continue
+        if txn_id in splits:
+            done.miss(CATEGORIES, n, "this payment is split, so its parts have the categories")
+            continue
+        before = chosen.get(txn_id)
+        # A category chosen before that wasn't yet kept as the person's word is saved as one.
+        if done.note(CATEGORIES, None if before == category != said.get(key) else before, category):
+            set_choice(conn, txn_id, category)
+            set_confirmed(conn, {key: category})
+
+
+def _splits_by_hand(
+    conn: sqlite3.Connection, payments: list[tuple[int, Entry]], entries: list[Entry], done: Restored
+) -> None:
+    if not entries:
+        return
+    printed, saved = dict(payments), load_splits(conn)
+    snapshot = load_snapshot(conn, load_ledger(conn))
+    txns = snapshot.book.by_id()
+    matched = {
+        t.id for i in snapshot.reconciliation.items if i.status in (MATCHED, MATCHED_FAMILY)
+        for p in i.payments for t in p.txns
+    }
+    for n, txn_id, e in _by_hand(payments, SPLITS, entries, done):
+        try:
+            split = _read_split(e, printed[txn_id], saved.get(txn_id, ())) if entries_of(e, "parts") else None
+        except (LoanError, SplitError) as exc:
+            done.miss(SPLITS, n, str(exc).removesuffix("."))
+            continue
+        if split and txn_id not in saved and (fault := split_fault(txns[txn_id], matched=txn_id in matched)):
+            done.miss(SPLITS, n, fault.removesuffix("."))
+        elif done.note(SPLITS, saved.get(txn_id), split):
+            set_split(conn, txn_id, split)
+
+
+def _notes_by_hand(
+    conn: sqlite3.Connection, payments: list[tuple[int, Entry]], entries: list[Entry], done: Restored
+) -> None:
+    """Saves each note and says what it leads to."""
+    saved = load_notes(conn)
+    given: dict[int, int] = {}
+    for n, txn_id, e in _by_hand(payments, NOTES, entries, done):
+        try:
+            note = checked_note(text_in(e, "note"), today_ist(), saved.get(txn_id))
+        except (LoanError, NoteError) as exc:
+            done.miss(NOTES, n, str(exc).removesuffix("."))
+            continue
+        given[txn_id] = n
+        if done.note(NOTES, saved.get(txn_id), note):
+            set_note(conn, txn_id, note)
+    if given:
+        book = load_snapshot(conn, load_ledger(conn)).book
+        for t in book.txns:
+            if t.id in given and (offer := note_suggestion(book, t)):
+                done.notes.append(
+                    f"{LABELS[NOTES]}, entry {given[t.id]}: it reads as “{cat.BY_KEY[offer.category].label}”. "
+                    "Nothing is filed until you choose that in Bank."
+                )
 
 
 def _premiums(conn: sqlite3.Connection, data: Entry, done: Restored) -> None:

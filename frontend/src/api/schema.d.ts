@@ -2107,6 +2107,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bank/splits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Split Payment
+         * @description Say what the parts of a payment were for. The bank's row stays; only figures by category change.
+         */
+        post: operations["split_payment_api_bank_splits_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/confidence": {
         parameters: {
             query?: never;
@@ -6231,6 +6251,17 @@ export interface components {
             /** Instrument Id */
             instrument_id: number | null;
         };
+        /** BankPartDto */
+        BankPartDto: {
+            /** Category */
+            category: string;
+            /** Label */
+            label: string;
+            /** Amount */
+            amount: string;
+            /** Note */
+            note: string;
+        };
         /** BankPaymentDto */
         BankPaymentDto: {
             /** Txn Id */
@@ -6551,8 +6582,18 @@ export interface components {
             matched: boolean | null;
             family_rent: components["schemas"]["BankFamilyRentDto"] | null;
             about: components["schemas"]["PaymentAboutDto"];
+            /**
+             * Parts
+             * @description Of a split payment, whose own category is then `split`.
+             */
+            parts: components["schemas"]["BankPartDto"][];
+            /** Can Split */
+            can_split: boolean;
         };
-        /** BankTransactionsResponse */
+        /**
+         * BankTransactionsResponse
+         * @description With a category chosen, `amount_in` and `amount_out` have only that part of a split payment.
+         */
         BankTransactionsResponse: {
             /** Rows */
             rows: components["schemas"]["BankTransactionDto"][];
@@ -15316,6 +15357,16 @@ export interface components {
             /** Friend */
             friend?: string | null;
         };
+        /** PaymentSplitRequest */
+        PaymentSplitRequest: {
+            /** Txn Id */
+            txn_id: number;
+            /**
+             * Parts
+             * @description Together exactly the payment's amount. Empty takes the split away.
+             */
+            parts: components["schemas"]["SplitPartRequest"][];
+        };
         /**
          * PendingBonusDto
          * @description Bonus shares an account is entitled to but that are not credited on the date shown.
@@ -18341,6 +18392,18 @@ export interface components {
             instrument_id: number;
             /** Name */
             name: string;
+        };
+        /** SplitPartRequest */
+        SplitPartRequest: {
+            /** Category */
+            category: string;
+            /** Amount */
+            amount: number | string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
         };
         /**
          * StockAmountDto
@@ -24080,6 +24143,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PaymentNoteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankDoneResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    split_payment_api_bank_splits_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentSplitRequest"];
             };
         };
         responses: {

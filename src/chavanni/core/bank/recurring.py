@@ -16,7 +16,7 @@ from statistics import median
 
 from chavanni.core.bank import categories as cat
 from chavanni.core.bank import recurring_payees as who
-from chavanni.core.bank.book import BankBook, Txn
+from chavanni.core.bank.book import BankBook, Txn, counted
 from chavanni.core.bank.periods import month_end, month_start
 from chavanni.core.bank.recurring_payees import Paid
 from chavanni.core.bank.store import ENDED, NOT_RECURRING, PAYING, RecurringAnswer, covers
@@ -701,7 +701,7 @@ def _item(book: BankBook, s: _Series, every: Every, today: date, labels: Mapping
         confirmed=s.confirmed, why=s.why,
         card_since=standing in (MISSED, STOPPED) and any(
             t.category == "card_payment" and t.debit and t.posted > last.posted and t.account.owner_id == owner
-            for t in book.txns
+            for t in counted(book.txns)
         ),
         payments=[p.txn for p in reversed(s.paid)], payee=s.paid[-1].payee,
     )
@@ -734,7 +734,7 @@ def find_recurring(
     premiums a person told apart, each with the policy it is of. `rhythms` say how often a policy
     is paid, where that is known.
     """
-    every_txn = sorted([*book.txns, *by_hand], key=lambda t: t.posted) if by_hand else book.txns
+    every_txn = list(counted(sorted([*book.txns, *by_hand], key=lambda t: t.posted) if by_hand else book.txns))
     paid = who.repeatable([t for t in every_txn if t.posted <= today])
     by_payee: dict[str, list[Paid]] = defaultdict(list)
     for p in paid:
@@ -751,7 +751,8 @@ def find_recurring(
             series += _by_payer(s) if s.every is IRREGULAR else [s]
     series += _to_own_account(book)
 
-    txns = {t.id: t for t in every_txn}
+    # An answer about a split payment is about the largest part that can repeat.
+    txns = {t.id: t for t in sorted(every_txn, key=lambda t: (can_repeat(t), t.debit))}
     dismissed: list[_Series] = []
     # The newest answer about a series wins.
     for txn_id, answer in sorted(answers.items(), key=lambda a: a[1].chosen_at):
@@ -916,7 +917,7 @@ def answer_fault(answer: RecurringAnswer, today: date) -> str:
 
 def can_repeat(t: Txn) -> bool:
     """Whether a person may call it recurring. A family transfer may be an EMI in disguise."""
-    return bool(t.debit) and (t.category == cat.FAMILY or t.category not in who.NEVER)
+    return bool(t.debit) and any(p.category == cat.FAMILY or p.category not in who.NEVER for p in t.counted)
 
 
 # --- What it adds up to ------------------------------------------------------------------------
@@ -1018,7 +1019,7 @@ def _months(items: Iterable[Item], today: date) -> list[DueMonth]:
 
 def _card_spending(book: BankBook, owner: str | None, today: date) -> CardSpending | None:
     bills = [
-        t for t in book.txns
+        t for t in counted(book.txns)
         if t.debit and t.category == "card_payment" and (not owner or t.account.owner_id == owner)
     ]
     accounts = {t.account.id for t in bills}

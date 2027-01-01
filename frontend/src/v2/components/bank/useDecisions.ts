@@ -12,6 +12,7 @@ export type InsuranceAnswer = Pick<InsuranceFields, "txn_id"> & Partial<Insuranc
 type HandPremium = components["schemas"]["HandPremiumRequest"];
 type FriendCash = components["schemas"]["FriendCashRequest"];
 type PaymentNote = components["schemas"]["PaymentNoteRequest"];
+type SplitPart = components["schemas"]["SplitPartRequest"];
 type ClaimFields = components["schemas"]["ClaimRequest"];
 type RecurringFields = components["schemas"]["RecurringAnswerRequest"];
 export type RecurringAnswer = Pick<RecurringFields, "txn_id" | "kind"> & Partial<RecurringFields>;
@@ -67,6 +68,9 @@ export function useDecisions(onChanged: () => void) {
     /** An empty note takes it away. With a friend, the payment is also part of the loan to them. */
     saveNote: (body: PaymentNote) =>
       send("/api/bank/notes", body, () => (body.friend ? "Saved to that friend's loan." : body.note.trim() ? "Note saved." : "Saved without a note.")),
+    /** What the parts of a payment were for. Without any, the payment is one again. */
+    split: (txnId: number, parts: SplitPart[]) =>
+      send("/api/bank/splits", { txn_id: txnId, parts }, () => (parts.length > 0 ? `Split into ${parts.length} parts.` : "Split removed.")),
     /** Whose loan a payment is part of: a friend's id, or nobody's. */
     linkFriend: (txnId: number, to: { friend_id?: string }, said: string) =>
       send("/api/friends/payments", { txn_ids: [txnId], ...to }, () => said),

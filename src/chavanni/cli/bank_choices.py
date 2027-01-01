@@ -1,4 +1,4 @@
-"""`chavanni bank-choices export`, `restore` and `notes`."""
+"""`chavanni bank-choices export`, `restore` and `load`."""
 
 from __future__ import annotations
 
@@ -9,15 +9,16 @@ import sys
 from pathlib import Path
 
 from chavanni.core.bank.choices_file import (
+    BY_HAND,
     LABELS,
     NOTES,
     ChoicesFileError,
     Restored,
     count_entries,
     export_choices,
+    load_by_hand,
     read_choices,
     restore_choices,
-    restore_notes,
 )
 from chavanni.core.permissions import write_private_file
 
@@ -33,19 +34,21 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     p_restore = commands.add_parser("restore", help="Read that file and say what it would save")
     p_restore.add_argument("file", type=Path)
     p_restore.add_argument("--apply", action="store_true", help="Save it; without this, nothing is changed")
-    p_notes = commands.add_parser(
-        "notes", help="Read notes on bank payments from a JSON file and say what it would save"
-    )
-    p_notes.add_argument("file", type=Path, help='{"notes": [...]}, as in docs/cli-and-mcp.md')
-    p_notes.add_argument("--apply", action="store_true", help="Save them; without this, nothing is changed")
+    for name, what, lists in (
+        ("load", "categories, splits and notes on", '{"categories": [...], "splits": [...], "notes": [...]}'),
+        ("notes", "notes on", '{"notes": [...]}'),
+    ):
+        p_load = commands.add_parser(name, help=f"Read {what} bank payments from a JSON file and say what it would save")
+        p_load.add_argument("file", type=Path, help=f"{lists}, as in docs/cli-and-mcp.md")
+        p_load.add_argument("--apply", action="store_true", help="Save them; without this, nothing is changed")
 
 
 def run(args: argparse.Namespace, conn: sqlite3.Connection) -> int:
     path = args.file.expanduser()
     if args.choices_cmd == "export":
         return _export(path, conn, overwrite=args.overwrite)
-    if args.choices_cmd == "notes":
-        return _notes(path, conn, apply=args.apply)
+    if args.choices_cmd in ("load", "notes"):
+        return _load(path, conn, (NOTES,) if args.choices_cmd == "notes" else BY_HAND, apply=args.apply)
     return _restore(path, conn, apply=args.apply)
 
 
@@ -71,16 +74,17 @@ def _restore(path: Path, conn: sqlite3.Connection, *, apply: bool) -> int:
     return report(restore_choices(conn, data, apply=apply), tuple(LABELS), apply=apply)
 
 
-def _notes(path: Path, conn: sqlite3.Connection, *, apply: bool) -> int:
+def _load(path: Path, conn: sqlite3.Connection, kinds: tuple[str, ...], *, apply: bool) -> int:
     try:
         data = json.loads(path.read_bytes())
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
         data = None
-    entries = data.get(NOTES) if isinstance(data, dict) else None
-    if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
-        print(f'Error: {path} needs a list called "notes".', file=sys.stderr)
+    given = {k: data[k] for k in kinds if k in data} if isinstance(data, dict) else {}
+    if not given or not all(isinstance(v, list) and all(isinstance(e, dict) for e in v) for v in given.values()):
+        names = " or ".join(f'"{k}"' for k in kinds)
+        print(f"Error: {path} needs a list called {names}.", file=sys.stderr)
         return 1
-    return report(restore_notes(conn, entries, apply=apply), (NOTES,), apply=apply)
+    return report(load_by_hand(conn, given, apply=apply), tuple(given), apply=apply)
 
 
 def report(done: Restored, kinds: tuple[str, ...], *, apply: bool) -> int:

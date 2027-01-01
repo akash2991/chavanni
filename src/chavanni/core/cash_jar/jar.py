@@ -339,6 +339,8 @@ def _is_daily(t: Txn) -> bool:
 def _other_rows(book: BankBook, jar: Jar) -> list[Txn]:
     here = {line.txn_id for line in (*jar.lines, *jar.aside)}
     return [
-        t for t in book.txns
-        if t.id not in here and (t.category == cat.CASH if t.debit else cat.is_cash_deposit(t.narration))
+        t for whole in book.txns if whole.id not in here
+        # Only the part of a withdrawal that was cash; a deposit is cash by the bank's own words.
+        for t in (whole.counted if whole.debit else (whole,))
+        if (t.category == cat.CASH if t.debit else cat.is_cash_deposit(t.narration))
     ]

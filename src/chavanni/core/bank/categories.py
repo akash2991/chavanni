@@ -40,7 +40,8 @@ OTHER_IN = "other_in"
 INSURANCE_IN = "insurance_in"
 MISC = "miscellaneous"
 NEEDS_REVIEW = "needs_review"
-
+# A whole payment whose parts have the categories (`splits.py`). Nobody chooses it, so it is in no list.
+SPLIT = "split"
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,12 +89,12 @@ CATEGORIES = (
     Category(REVERSED, "Reversed & test payments", BOTH),
     Category(NEEDS_REVIEW, "Needs a category", BOTH),
 )
-BY_KEY = {c.key: c for c in CATEGORIES}
+BY_KEY = {c.key: c for c in (*CATEGORIES, Category(SPLIT, "Split", BOTH))}
 
 
 def fits(category: str, direction: str) -> bool:
     found = BY_KEY.get(category)
-    return found is not None and found.direction in (direction, BOTH)
+    return found is not None and category != SPLIT and found.direction in (direction, BOTH)
 
 
 @dataclass(frozen=True, slots=True)

@@ -12,6 +12,7 @@ from datetime import date
 from decimal import Decimal
 
 from chavanni.core.analytics.income import compute_income
+from chavanni.core.bank.book import counted
 from chavanni.core.bank.categories import FAMILY
 from chavanni.core.bank.family_rent import rent_received
 from chavanni.core.bank.summary import BankSnapshot
@@ -152,7 +153,7 @@ def _from_bank(own: OwnFigures, bank: BankSnapshot, fy: str, owner_id: str) -> N
                 "family paid."
             )
         return
-    for txn in bank.book.txns:
+    for txn in counted(bank.book.txns):
         if txn.account.id not in accounts or txn.fy != fy:
             continue
         code = _BANK_CODES.get(txn.category)

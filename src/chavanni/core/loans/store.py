@@ -9,6 +9,8 @@ from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
+from chavanni.core.bank import categories as cat
+from chavanni.core.bank.splits import load_splits
 from chavanni.core.clock import today_ist
 from chavanni.core.db.connect import write_tx
 from chavanni.core.ledger.asset_types import PROPERTY, save_asset_type
@@ -217,7 +219,7 @@ def set_payments(
     Money that left an account repaid it; money that came in is what was borrowed.
     """
     with write_tx(conn):
-        start = _need(conn, loan_id)["start_date"]
+        start, splits = _need(conn, loan_id)["start_date"], load_splits(conn)
         for txn_id in txn_ids:
             row = conn.execute(
                 "SELECT txn_date, debit FROM bank_transactions WHERE id = ?", (txn_id,)
@@ -227,6 +229,10 @@ def set_payments(
             repaid = bool(Decimal(row["debit"]))
             if linked and repaid and start is not None and row["txn_date"] < start:
                 raise LoanError("This payment is from before the loan began.")
+            if linked and txn_id in splits and not any(
+                p.category == (cat.LOAN_REPAYMENT if repaid else cat.BORROWED) for p in splits[txn_id]
+            ):
+                raise LoanError("This payment is split, and none of its parts is filed as a loan.")
             other = conn.execute(
                 "SELECT 1 FROM loan_payments WHERE txn_id = ? AND linked = 1 AND loan_id != ?",
                 (txn_id, loan_id),
