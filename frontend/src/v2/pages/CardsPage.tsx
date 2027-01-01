@@ -14,6 +14,7 @@ import { BankPayment, PaymentList, PaymentRow } from "../components/bank/Payment
 import { useDecisions } from "../components/bank/useDecisions";
 import { type Card as CreditCard, cardKey, cardName, type Cards, cardUnknown } from "../components/cards/cardText";
 import { CardMonths } from "../components/cards/CardMonths";
+import { PlanBlock } from "../components/planning/PlanBlock";
 import { useRangedReport } from "../hooks/useRangedReport";
 
 const Total: React.FC<{ data: Cards; privacy: boolean }> = ({ data, privacy }) => (
@@ -184,6 +185,7 @@ export const CardsPage: React.FC<{
         <h1 className="text-xl font-semibold tracking-tight">Credit cards</h1>
         {data && data.cards.length > 0 && <PanelRange of="Credit cards" range={report} />}
       </div>
+      <PlanBlock place="cards" privacy={privacy} />
       {failed && <LoadError title="Credit cards couldn't be loaded" message={failed} onRetry={retry} />}
       {!data && !failed && <Card className="h-64 animate-pulse" aria-busy="true" />}
       {data && data.cards.length === 0 && (

@@ -392,20 +392,24 @@ A PDF that needs a password, or is a scan without text, is listed as not read.
 
 **Files & Settings → Financial planning**, also linked from the bottom of **Settings**, shows your own planning notes: what to do first, then your questions by category, each with its status and short answer. **Details and sources** opens the rest in place, and **Needs an answer** keeps the questions that wait for a person. The page only reads the file `PLANNING.md` in the data folder, beside the ledger, so edit it with any text editor and reload. PANs in it are masked, and privacy mode hides amounts written with `₹`, `$`, `Rs` or `INR`, or as lakh and crore.
 
+Each page also shows its own part of the plan, in a small **To do and answers** card under its title: the steps still to do for that page, the earliest first with the days left (overdue ones and those due within 30 days are marked), three at first, and **Questions and answers** to open its questions there. **Full plan** goes back to this page. A page with nothing in the plan shows no card. **Attention** lists every step that is overdue or due within 30 days under **Due in the plan**, with a link to its page; the count in the menu doesn't include them. The days are counted from today's date in India.
+
 ```markdown
 # Financial planning
 Updated: 2027-01-01
 One line about the plan.
 
 ## Recommendations
-| Do | Who | By | Why |
-| --- | --- | --- | --- |
-| [x] Write a will | Asha | 2027-01-15 | Two accounts have no nominee |
-| Raise the term cover | Ravi | 2027-02-28 | Cover is 4 times income |
+| Do | Who | By | Page | Why |
+| --- | --- | --- | --- | --- |
+| [x] Write a will | Asha | 2027-01-15 | | Two accounts have no nominee |
+| Raise the term cover | Ravi | 2027-02-28 | insurance | Cover is 4 times income |
 
 ## Insurance
+Page: insurance
 ### Is the term cover enough?
 Status: Needs Asha
+Page: insurance, loans
 **No. Cover is 4 times income; the usual rule is 10 to 15 times.**
 
 Details: paragraphs, `- ` lists, tables and links such as [the insurer](https://example.com).
@@ -415,6 +419,8 @@ Next: Ask two insurers for quotes
 
 - **Recommendations** is a table with a `Do` column, or a list of `- [ ]` and `- [x]` lines. `[x]` marks a step as done.
 - **`##`** starts a category and **`###`** a question.
+- **`Page:`** says which other pages show it too, with one name or several after commas: `tax`, `loans`, `bank`, `recurring`, `insurance`, `cards`, `summary`, and for the asset types of Holdings `mutual funds`, `us stocks`, `india stocks`, `metals` (also shown under Gold and Silver), `pms`, `fixed`, `cash`, `property`, `epf`, `ppf`, `nps`, or `retirement` for the last three. `credit cards`, `mfs`, `mutual fund`, `deposits` and `fixed deposits` work too, and capitals don't matter. Under a `##` category it is for all its questions. In a question, beside `Status:`, it replaces the category's. A step gets it from a `Page` column. The line is optional, and a name that is none of these is shown as written on this page only.
+- **`By`** counts days only when it is a date written like `2027-03-15`. Anything else is shown as written.
 - **`Status:`** is the first line of a question: `Answered`, `Partly answered`, `Needs` and a name, `For the CA` or `For an adviser`. Any other status is shown as written.
 - **The short answer** is the next line, in bold. **`Next:`** is the last line. Everything between them is the details.
 - Each line is its own paragraph. Only `https://` links open, in a new tab. Anything else, HTML included, is shown as the text you wrote.

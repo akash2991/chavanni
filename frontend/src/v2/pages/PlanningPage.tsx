@@ -1,15 +1,11 @@
-import React, { useId, useMemo, useState } from "react";
-import type { components } from "../../api/schema";
-import { Badge, Button, Card, Tabs, type Tone } from "../../components/ui";
-import { ChevronDown, ChevronRight } from "../../components/ui/icons";
+import React, { useState } from "react";
+import { Badge, Button, Card, Tabs } from "../../components/ui";
 import { LoadError } from "../components/LoadError";
 import { Part, Tick, Words } from "../components/PlainMarkdown";
-import { useLoaded } from "../hooks/useLoaded";
-import { maskPlanText, readPlan, type Category, type Question, type StatusKind, type Step } from "../lib/planning";
+import { QuestionRow } from "../components/planning/QuestionRow";
+import { usePlan } from "../hooks/usePlan";
+import type { Category, Question, Step } from "../lib/planning";
 
-const TONE: Record<StatusKind, Tone> = {
-  answered: "gain", partly: "highlight", needs: "warning", ca: "accent", adviser: "accent", other: "neutral",
-};
 const ALL = "all";
 
 const StepRow: React.FC<{ step: Step }> = ({ step }) => (
@@ -28,42 +24,6 @@ const StepRow: React.FC<{ step: Step }> = ({ step }) => (
   </li>
 );
 
-const QuestionRow: React.FC<{ asked: Question }> = ({ asked }) => {
-  const [open, setOpen] = useState(false);
-  const id = useId();
-  return (
-    <li className="px-4 py-3">
-      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-        <h3 id={`${id}-q`} className="min-w-0 max-w-4xl text-base font-semibold">{asked.title}</h3>
-        <Badge tone={asked.status ? TONE[asked.status.kind] : "neutral"} className="max-w-full whitespace-normal! h-auto! min-h-5">
-          <span className="sr-only">Status: </span>
-          {asked.status?.text ?? "No status"}
-        </Badge>
-      </div>
-      {asked.short && <p className="mt-1 max-w-4xl text-sm"><Words text={asked.short} /></p>}
-      {asked.next && (
-        <p className="mt-1 max-w-4xl text-sm text-ink-muted">
-          <span className="font-semibold text-ink">Next:</span> <Words text={asked.next} />
-        </p>
-      )}
-      {asked.details.length > 0 && (
-        <>
-          <Button
-            variant="ghost" size="sm" className="mt-1 -ml-2.5" aria-expanded={open} aria-controls={`${id}-d`}
-            aria-describedby={`${id}-q`} icon={open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
-            onClick={() => setOpen((was) => !was)}
-          >
-            Details and sources
-          </Button>
-          <div id={`${id}-d`} hidden={!open} className="mt-1 space-y-2 border-l-2 border-rule pl-3">
-            {open && asked.details.map((block, i) => <Part key={i} block={block} />)}
-          </div>
-        </>
-      )}
-    </li>
-  );
-};
-
 const CategoryPart: React.FC<{ category: Category; questions: Question[]; named: boolean }> = ({
   category, questions, named,
 }) => (
@@ -80,13 +40,11 @@ const CategoryPart: React.FC<{ category: Category; questions: Question[]; named:
 
 /** `PLANNING.md` from the data folder: what to do, then the questions by category. It is only read. */
 export const PlanningPage: React.FC<{ privacy: boolean }> = ({ privacy }) => {
-  const { data, failed, retry } = useLoaded<components["schemas"]["OwnNoteResponse"]>("/api/planning", 0);
+  const { loaded, plan, failed, retry } = usePlan(privacy, true);
   const [chosen, setChosen] = useState("0");
   const [waiting, setWaiting] = useState(false);
-  const text = data?.text ?? null;
-  const plan = useMemo(() => (text === null ? null : readPlan(privacy ? maskPlanText(text) : text)), [text, privacy]);
   if (failed) return <LoadError title="The plan couldn't be opened" message={failed} onRetry={retry} />;
-  if (!data) return <p role="status" className="text-sm text-ink-muted">Loading…</p>;
+  if (!loaded) return <p role="status" className="text-sm text-ink-muted">Loading…</p>;
   if (!plan) {
     return (
       <div className="space-y-3">

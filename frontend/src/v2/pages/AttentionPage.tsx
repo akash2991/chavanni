@@ -7,6 +7,7 @@ import { Button, Card } from "../../components/ui";
 import { useLoaded } from "../hooks/useLoaded";
 import type { OverviewNavigate } from "../lib/navigate";
 import { maskInrText } from "../../lib/privacy";
+import { PlanDue } from "../components/planning/PlanBlock";
 
 type AttentionResponse = components["schemas"]["AttentionResponse"];
 type Item = AttentionResponse["items"][number];
@@ -135,6 +136,7 @@ export const AttentionPage: React.FC<AttentionPageProps> = ({
           )
         )}
       </section>
+      <PlanDue privacy={privacy} />
       <OverviewMarginNotes
         data={{ ...data, risk_notes: data.risk_notes.filter((n) => !acted.has(n.note_key)) }}
         privacy={privacy}

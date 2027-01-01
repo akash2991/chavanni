@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
+import { forgetAnswers } from "../lib/answers";
 import { AttentionPage, type AttentionPageProps } from "./AttentionPage";
 
 const note = (note_key: string, title: string, link_path: string) => ({
@@ -65,4 +66,23 @@ it("doesn't say all is well when it couldn't check", () => {
   expect(screen.queryByText("Nothing needs your attention.")).toBeNull();
   rerender(page({ attention: { ...attention, data: { items: [], undated_deposits: 0 } } }));
   expect(screen.getByText("Nothing needs your attention.")).toBeTruthy();
+});
+
+it("lists the plan's steps that are overdue or due within 30 days, with the page each belongs to", async () => {
+  const text = "## Recommendations\n| Do | Who | By | Page |\n| --- | --- | --- | --- |\n" +
+    "| Pay advance tax | Asha | 2027-03-15 | tax |\n| Sell the coins | Ravi | 2027-01-10 | metals |\n" +
+    "| Send the letter | Asha | 2026-12-30 | |\n| [x] Write a will | Asha | 2026-12-01 | tax |\n";
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(
+    url === "/api/planning" ? { text, today: "2027-01-01" } : {}
+  ), { status: 200 })));
+  // Earlier tests answered every address with their own page's data.
+  forgetAnswers();
+  render(page());
+  const due = (await screen.findByRole("heading", { name: "Due in the plan" })).closest("section")!;
+  expect(within(due).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+    "Overdue by 2 daysBy 30 Dec 2026Send the letterWho: AshaFull plan →",
+    "9 days leftBy 10 JanSell the coinsWho: RaviMetals →",
+  ]);
+  expect(within(due).getByRole("link", { name: "Metals →" }).getAttribute("href")).toBe("#holdings?bucket=metals");
+  forgetAnswers();
 });

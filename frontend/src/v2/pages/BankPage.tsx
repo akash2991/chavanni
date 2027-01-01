@@ -19,6 +19,7 @@ import { ToDo } from "../components/bank/ToDo";
 import { TotalNotes, Totals } from "../components/bank/Totals";
 import { NO_FILTERS, Transactions } from "../components/bank/Transactions";
 import { useDecisions } from "../components/bank/useDecisions";
+import { PlanBlock } from "../components/planning/PlanBlock";
 
 type BankMonths = components["schemas"]["BankMonthsResponse"];
 type BalanceTrends = components["schemas"]["BankBalanceTrendsResponse"];
@@ -74,6 +75,7 @@ export const BankPage: React.FC<BankPageProps> = ({
           Match investments with payments in Reconcile →
         </Button>
       </div>
+      <PlanBlock place="bank" privacy={privacy} />
       {failed && <LoadError title="Bank transactions couldn't be loaded" message={failed} onRetry={retry} />}
       {!data && !failed && <Card className="h-64 animate-pulse" aria-busy="true" />}
       {data && empty && (

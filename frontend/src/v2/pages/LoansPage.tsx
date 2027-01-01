@@ -14,6 +14,7 @@ import { AmountForm, LoanForm } from "../components/loans/LoanForm";
 import { LoanPayments } from "../components/loans/LoanPayments";
 import { loanTitle, type Loan, type Loans } from "../components/loans/loanText";
 import { useLoaded } from "../hooks/useLoaded";
+import { PlanBlock } from "../components/planning/PlanBlock";
 
 const Total: React.FC<{ label: string; value: string | null; privacy: boolean }> = ({ label, value, privacy }) => (
   <FigureCard label={label}>
@@ -79,6 +80,7 @@ export const LoansPage: React.FC<{
         <h1 className="text-xl font-semibold tracking-tight">Loans</h1>
         {data && !empty && add}
       </div>
+      <PlanBlock place="loans" privacy={privacy} />
       {failed && <LoadError title="Loans couldn't be loaded" message={failed} onRetry={retry} />}
       {!data && !failed && <Card className="h-64 animate-pulse" aria-busy="true" />}
       {empty && (
