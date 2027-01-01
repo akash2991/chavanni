@@ -42,7 +42,7 @@ def bank(world: World) -> None:
 
 def ring(**more: Any) -> dict[str, Any]:
     return {
-        "what": "Ring", "carat": "18", "grams": "11", "gold": "55000", "making": "6000", "discount": "1000",
+        "what": "Ring", "carat": "18", "grams": "11", "rate": "5000", "gold": "55000", "making": "6000", "discount": "1000",
         "stones": [{"kind": "diamond", "value": "20000", "carats": "0.5"}], **more,
     }
 
@@ -111,19 +111,32 @@ def test_the_parts_come_to_what_was_paid(world: World) -> None:
     bank(world)
     assert load(world) == 0
     got = answer(world)
-    assert [(p["number"], p["grams_22"], p["pieces"]) for p in got["purchases"]] == [
-        ("S-3", "2.000", 1), ("S-2", "1.000", 4), ("S-1", "9.000", 1),
+    assert [(p["number"], p["grams_22"], [tuple(w.values()) for w in p["weights"]]) for p in got["purchases"]] == [
+        ("S-3", "2.000", [("22", "2.000", None)]), ("S-2", "1.000", [("22", "1.000", None), (None, "2.000", None)]),
+        ("S-1", "9.000", [("18", "11.000", "5000.00")]),
     ]
     total = got["total"]
     assert total["money"] == {
-        "gold": "84000.00", "diamonds": "20000.00", "other_stones": "200.00", "making": "5500.00", "gst": "3300.00",
-        "other": "300.00", "total": "113300.00",
+        "gold": "84000.00", "diamonds": "20000.00", "other_stones": "200.00", "stones": "20200.00", "making": "5500.00", "tax": "3300.00",
+        "other": "300.00", "making_and_other": "5800.00", "total": "113300.00",
     }
     assert (total["grams_22"], total["grams_unknown"], total["diamond_carats"]) == ("12.000", "2.000", "0.500")
     assert (total["old_gold"], total["vouchers"]) == ("5000.00", "0.00")
     coin, studs = got["purchases"][1]["items"][1:]
     assert (coin["carat"], coin["grams"], coin["grams_22"], studs["grams"]) == (None, "2.000", None, None)
     assert answer(world, "Ravi")["purchases"] == []
+
+
+def test_printed_figures_that_do_not_follow_are_named_and_kept(world: World, capsys: pytest.CaptureFixture[str]) -> None:
+    bank(world)
+    low_tax = invoice("S-1", "2025-06-10", "82399.50", "2399.50", [ring(rate="5001")], {"card": "82399.50"})
+    a_paisa = invoice("S-2", "2025-06-11", "82400.02", "2400.01", [ring()], {"card": "82400.02"})
+    assert load(world, shop(invoices=[low_tax, a_paisa])) == 0
+    assert "CHECK: S-1: Ring: 11 g at 5001 is 55011.00, not 55000.00" in capsys.readouterr().out
+    fine, wrong = answer(world)["purchases"]
+    assert (fine["doubts"], fine["money"]["tax"], fine["money"]["total"]) == ([], "2400.02", "82400.02")
+    assert wrong["doubts"][1] == "3% of 80000.00 is 2400.00, but the tax is 2399.50"
+    assert (wrong["money"]["tax"], wrong["money"]["gold"]) == ("2399.50", "55000.00")
 
 
 def test_instalments_go_with_the_purchase_after_them(world: World) -> None:

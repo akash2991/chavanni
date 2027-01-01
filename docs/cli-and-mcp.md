@@ -250,7 +250,7 @@ Invoices of a jeweller, for the [jewellery under Metals](user-guide.md#summary-a
         {
           "number": "S-1", "date": "2025-06-10", "total": "82400", "gst": "2400",
           "items": [
-            { "what": "Ring", "carat": "18", "grams": "11", "gold": "55000", "making": "6000", "discount": "1000",
+            { "what": "Ring", "carat": "18", "grams": "11", "rate": "5000", "gold": "55000", "making": "6000", "discount": "1000",
               "stones": [{ "kind": "diamond", "value": "20000", "carats": "0.5" }] }
           ],
           "paid": [{ "by": "scheme", "amount": "79310" }, { "by": "card", "amount": "3090" }],
@@ -266,6 +266,7 @@ Invoices of a jeweller, for the [jewellery under Metals](user-guide.md#summary-a
 - `payees` are words by which the bank's text names the jeweller. Every payment to it from any account counts as an instalment, except those in `not_instalments`, such as a purchase paid by card in the shop. Add `last4`, the end of the account number, if two fit. Money the jeweller paid back counts as scheme money used.
 - An item's `grams` are net, without stones. Leave out `carat` when the paper doesn't print it: those grams are then in no total. A thing that isn't gold has only its price before GST, in `other`.
 - A stone is a `diamond` or `other`. `gst` is all of it, both halves. Items and GST must come to the `total` within ₹1, and what was paid within ₹10.
+- Give every figure as printed. `gold` should be `rate` times `grams`, and `gst` 3% of gold, stones and making charges less `discount` together. An invoice that misses this by more than 5 paise is named, and saved as it is.
 - `by` is `scheme`, `card`, `cash`, `old_gold`, `voucher` or `round_off`. `scheme_note` is what may explain a difference from the bank; the app marks it as not proven.
 
 ### File about single payments

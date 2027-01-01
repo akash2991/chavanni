@@ -13200,13 +13200,15 @@ export interface components {
              * @description Net, as printed. Null when it isn't gold.
              */
             grams: string | null;
+            /** Rate */
+            rate: string | null;
             /** Grams 22 */
             grams_22: string | null;
             money: components["schemas"]["JewelleryMoneyDto"];
         };
         /**
          * JewelleryMoneyDto
-         * @description What was paid, by what it was for. The parts come to the total.
+         * @description What was paid, by what it was for. Gold, stones, making and other, and tax come to the total.
          */
         JewelleryMoneyDto: {
             /** Gold */
@@ -13216,20 +13218,27 @@ export interface components {
             /** Other Stones */
             other_stones: string;
             /**
+             * Stones
+             * @description Diamonds and other stones together.
+             */
+            stones: string;
+            /**
              * Making
              * @description Making charges, after any discount.
              */
             making: string;
             /**
-             * Gst
-             * @description With the jeweller's rounding. 0.00 for one item, as the invoice has it for all.
+             * Tax
+             * @description GST, with the paisa or two the jeweller rounded off. 0.00 for one item, as it is on the whole invoice.
              */
-            gst: string;
+            tax: string;
             /**
              * Other
              * @description Things that aren't gold.
              */
             other: string;
+            /** Making And Other */
+            making_and_other: string;
             /** Total */
             total: string;
         };
@@ -13251,8 +13260,11 @@ export interface components {
             number: string;
             /** Day */
             day: string;
-            /** Pieces */
-            pieces: number;
+            /**
+             * Weights
+             * @description Purest first.
+             */
+            weights: components["schemas"]["JewelleryWeightDto"][];
             /**
              * Grams 22
              * @description Grams of 22 carat. 18 carat counts as 18/22.
@@ -13265,6 +13277,11 @@ export interface components {
             paid: components["schemas"]["JewelleryPaidDto"][];
             /** Note */
             note: string;
+            /**
+             * Doubts
+             * @description Where its printed figures don't follow from each other.
+             */
+            doubts: string[];
         };
         /** JewelleryResponse */
         JewelleryResponse: {
@@ -13333,8 +13350,11 @@ export interface components {
         };
         /** JewelleryTotalDto */
         JewelleryTotalDto: {
-            /** Pieces */
-            pieces: number;
+            /**
+             * Weights
+             * @description Purest first, without a rate.
+             */
+            weights: components["schemas"]["JewelleryWeightDto"][];
             /** Grams 22 */
             grams_22: string;
             /**
@@ -13352,6 +13372,24 @@ export interface components {
             old_gold: string;
             /** Vouchers */
             vouchers: string;
+        };
+        /**
+         * JewelleryWeightDto
+         * @description Net grams of one purity.
+         */
+        JewelleryWeightDto: {
+            /**
+             * Carat
+             * @description Null when the paper doesn't print it.
+             */
+            carat: string | null;
+            /** Grams */
+            grams: string;
+            /**
+             * Rate
+             * @description Rupees for a gram of this purity that day, as printed.
+             */
+            rate: string | null;
         };
         /** JobRunDto */
         JobRunDto: {

@@ -37,6 +37,10 @@ _ROUNDING = Decimal(1)
 _PAID_ROUNDING = Decimal(10)
 # Grams of 22 carat are kept to this on each invoice, as in the holding.
 GRAMS = Decimal("0.0001")
+# Tax on jewellery: GST on gold, stones and making charges together.
+TAX = Decimal("0.03")
+# What a printed figure may miss the rule by.
+_PAISE = Decimal("0.05")
 
 Json = dict[str, Any]
 
@@ -60,9 +64,11 @@ class Item:
     grams: Decimal | None
     # None when the paper doesn't print the purity.
     carat: Decimal | None
+    # The price of a gram of this purity that day, as printed.
+    rate: Decimal | None
     gold: Decimal
-    # After any discount.
-    making: Decimal
+    printed_making: Decimal
+    discount: Decimal
     stones: tuple[Stones, ...]
     # The price of a thing that isn't gold.
     other: Decimal
@@ -72,12 +78,17 @@ class Item:
         """None when it isn't gold, or its purity isn't known."""
         return None if self.grams is None or self.carat is None else in_22_carat(self.grams, self.carat)
 
+    @property
+    def making(self) -> Decimal:
+        """After the discount."""
+        return self.printed_making - self.discount
+
     def stones_of(self, kind: str) -> Decimal:
         return sum((s.value for s in self.stones if s.kind == kind), ZERO)
 
     @property
     def price(self) -> Decimal:
-        """Before GST."""
+        """Before tax."""
         return self.gold + self.making + sum((s.value for s in self.stones), ZERO) + self.other
 
 
@@ -86,6 +97,8 @@ class Invoice:
     number: str
     day: date
     total: Decimal
+    # GST as printed, both halves.
+    gst: Decimal
     items: tuple[Item, ...]
     # How it was paid, of PAID_BY.
     paid: tuple[tuple[str, Decimal], ...]
@@ -105,9 +118,27 @@ class Invoice:
         return sum((i.grams_22 or ZERO for i in self.items), ZERO).quantize(GRAMS)
 
     @property
-    def gst(self) -> Decimal:
-        """With the jeweller's rounding, so that the parts come to the total."""
-        return self.total - sum((i.price for i in self.items), ZERO)
+    def price(self) -> Decimal:
+        """Before tax."""
+        return sum((i.price for i in self.items), ZERO)
+
+    @property
+    def tax(self) -> Decimal:
+        """GST with the paisa or two the jeweller rounded off, so that the parts come to the total."""
+        return self.total - self.price
+
+    @property
+    def doubts(self) -> list[str]:
+        """Where the printed figures don't follow the rule: gold is its rate times its weight, and tax is 3% of all else."""
+        found = [
+            f"{i.what}: {i.grams:f} g at {i.rate:f} is {i.grams * i.rate:.2f}, not {i.gold:.2f}"
+            for i in self.items if i.rate is not None and i.grams is not None and abs(i.grams * i.rate - i.gold) > _PAISE
+        ]
+        if abs(self.price * TAX - self.gst) > _PAISE:
+            found.append(f"3% of {self.price:.2f} is {self.price * TAX:.2f}, but the tax is {self.gst:.2f}")
+        if abs(self.tax - self.gst) > _PAISE:
+            found.append(f"{self.price:.2f} and tax of {self.gst:.2f} don't come to {self.total:.2f}")
+        return found
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,7 +210,7 @@ def _day(e: Json, name: str, what: str) -> date:
 
 
 def _item(e: object, where: str) -> Item:
-    e = _fields(e, where, {"what"}, {"pieces", "grams", "carat", "gold", "making", "discount", "stones", "other"})
+    e = _fields(e, where, {"what"}, {"pieces", "grams", "carat", "rate", "gold", "making", "discount", "stones", "other"})
     what = _text(e, "what", where)
     where = f"{where} ({what})"
     pieces = e.get("pieces", 1)
@@ -195,8 +226,9 @@ def _item(e: object, where: str) -> Item:
             raise JewelleryError(f"{where}: the “kind” of a stone is one of {', '.join(STONES)}.")
         stones.append(Stones(s["kind"], _number(s, "value", where), _number(s, "carats", where) if "carats" in s else None))
     item = Item(
-        what, pieces, _number(e, "grams", where) if "grams" in e else None, carat, _number(e, "gold", where),
-        _number(e, "making", where) - _number(e, "discount", where), tuple(stones), _number(e, "other", where),
+        what, pieces, _number(e, "grams", where) if "grams" in e else None, carat,
+        _number(e, "rate", where) if "rate" in e else None, _number(e, "gold", where), _number(e, "making", where),
+        _number(e, "discount", where), tuple(stones), _number(e, "other", where),
     )
     if item.grams is None and (item.gold or item.carat):
         raise JewelleryError(f"{where}: gold needs its “grams”.")
@@ -216,11 +248,11 @@ def _invoice(e: object, where: str) -> Invoice:
             raise JewelleryError(f"{where}: “by” is one of {', '.join(PAID_BY)}.")
         paid.append((p["by"], _number(p, "amount", where, below_zero=p["by"] == "round_off")))
     invoice = Invoice(
-        number, _day(e, "date", where), _number(e, "total", where),
+        number, _day(e, "date", where), _number(e, "total", where), _number(e, "gst", where),
         tuple(_item(i, f"{where}, item {n}") for n, i in enumerate(_list(e, "items", where), 1)), tuple(paid),
         _text(e, "note", where, empty=True), _text(e, "scheme_note", where, empty=True),
     )
-    if abs(invoice.gst - _number(e, "gst", where)) > _ROUNDING:
+    if abs(invoice.tax - invoice.gst) > _ROUNDING:
         raise JewelleryError(f"{where}: its items and GST don't come to its total.")
     if abs(sum((amount for _by, amount in paid), ZERO) - invoice.total) > _PAID_ROUNDING:
         raise JewelleryError(f"{where}: what was paid doesn't come to its total.")
@@ -255,9 +287,9 @@ def shop_json(shop: Shop, person: str) -> Json:
 
     def item(i: Item) -> Json:
         stones = [said({"kind": s.kind, "carats": s.carats}) | {"value": f"{s.value:f}"} for s in i.stones]
-        less = {"making": i.making} if i.making >= 0 else {"discount": -i.making}
         grams = {} if i.grams is None else {"grams": f"{i.grams:f}"}
-        return said({"what": i.what, "pieces": i.pieces, "carat": i.carat, "gold": i.gold, **less, "stones": stones, "other": i.other}) | grams
+        prices = {"rate": i.rate, "gold": i.gold, "making": i.printed_making, "discount": i.discount}
+        return said({"what": i.what, "pieces": i.pieces, "carat": i.carat, **prices, "stones": stones, "other": i.other}) | grams
 
     return {
         "name": shop.name, "person": person, "holding": shop.holding, "payees": list(shop.payees),

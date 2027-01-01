@@ -39,6 +39,8 @@ class Loaded:
     # Whether something about a jeweller itself is new, such as how the bank names it.
     shops_changed: bool = False
     problems: list[str] = field(default_factory=list)
+    # Printed figures that don't follow from each other. They are saved as they are.
+    doubts: list[str] = field(default_factory=list)
 
 
 def read_file(raw: bytes) -> list[dict[str, Any]]:
@@ -101,6 +103,7 @@ def restore_shops(
         changed=[f"{key[1]}, {i.day}" for key, i in now.items() if key in before and before[key] != i],
         removed=[f"{key[1]}, {i.day}" for key, i in before.items() if key not in now],
         same=sum(before.get(key) == i for key, i in now.items()),
+        doubts=[f"{number}: {doubt}" for (_name, number), i in now.items() for doubt in i.doubts],
     )
     done.shops_changed = saved != shops and not (done.added or done.changed or done.removed)
     if apply and saved != shops:

@@ -58,6 +58,8 @@ def _load(path: Path, conn: sqlite3.Connection, *, apply: bool) -> int:
     if done.shops_changed:
         print(f"{verb}changed: what is said about a jeweller")
     print(f"Already here: {done.same}")
+    for doubt in done.doubts:
+        print(f"CHECK: {doubt}")
     if not apply:
         print("Nothing was changed. Add --apply to save.")
     return 0
@@ -79,6 +81,8 @@ def _list(conn: sqlite3.Connection) -> int:
         print(shop.name)
         for i in shop.invoices:
             print(f"  {i.day}  paid {i.total:.2f}  gold {i.gold:.2f}  {i.grams_22:.3f} g in 22 carat  ({i.number})")
+            for doubt in i.doubts:
+                print(f"    CHECK: {doubt}")
         print(f"  In all: paid {sum(i.total for i in shop.invoices):.2f}")
         for use in (scheme := scheme_of(shop, book)).uses:
             paid, short = ("—" if v is None else f"{v:.2f}" for v in (use.paid, use.difference))

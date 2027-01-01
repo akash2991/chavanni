@@ -31,15 +31,27 @@ router = APIRouter(tags=["portfolio"])
 
 
 class JewelleryMoneyDto(BaseModel):
-    """What was paid, by what it was for. The parts come to the total."""
+    """What was paid, by what it was for. Gold, stones, making and other, and tax come to the total."""
 
     gold: str
     diamonds: str
     other_stones: str
+    stones: str = Field(description="Diamonds and other stones together.")
     making: str = Field(description="Making charges, after any discount.")
-    gst: str = Field(description="With the jeweller's rounding. 0.00 for one item, as the invoice has it for all.")
+    tax: str = Field(
+        description="GST, with the paisa or two the jeweller rounded off. 0.00 for one item, as it is on the whole invoice."
+    )
     other: str = Field(description="Things that aren't gold.")
+    making_and_other: str
     total: str
+
+
+class JewelleryWeightDto(BaseModel):
+    """Net grams of one purity."""
+
+    carat: str | None = Field(description="Null when the paper doesn't print it.")
+    grams: str
+    rate: str | None = Field(description="Rupees for a gram of this purity that day, as printed.")
 
 
 class JewelleryItemDto(BaseModel):
@@ -47,6 +59,7 @@ class JewelleryItemDto(BaseModel):
     pieces: int
     carat: str | None = Field(description="Null when the paper doesn't print it, or it isn't gold.")
     grams: str | None = Field(description="Net, as printed. Null when it isn't gold.")
+    rate: str | None
     grams_22: str | None
     money: JewelleryMoneyDto
 
@@ -60,16 +73,17 @@ class JewelleryPurchaseDto(BaseModel):
     shop: str
     number: str
     day: str
-    pieces: int
+    weights: list[JewelleryWeightDto] = Field(description="Purest first.")
     grams_22: str = Field(description="Grams of 22 carat. 18 carat counts as 18/22.")
     money: JewelleryMoneyDto
     items: list[JewelleryItemDto]
     paid: list[JewelleryPaidDto]
     note: str
+    doubts: list[str] = Field(description="Where its printed figures don't follow from each other.")
 
 
 class JewelleryTotalDto(BaseModel):
-    pieces: int
+    weights: list[JewelleryWeightDto] = Field(description="Purest first, without a rate.")
     grams_22: str
     grams_unknown: str = Field(description="Gold whose purity isn't printed. It isn't in `grams_22`.")
     diamond_carats: str
@@ -128,40 +142,54 @@ def _sum(values: Iterable[Decimal]) -> Decimal:
     return sum(values, ZERO)
 
 
-def _money_dto(items: list[Item], gst: Decimal) -> JewelleryMoneyDto:
+def _weights(items: list[Item], *, rates: bool) -> list[JewelleryWeightDto]:
+    grams: dict[tuple[Decimal | None, Decimal | None], Decimal] = {}
+    for i in items:
+        if i.grams:
+            key = (i.carat, i.rate if rates else None)
+            grams[key] = grams.get(key, ZERO) + i.grams
+    return [
+        JewelleryWeightDto(carat=None if carat is None else f"{carat:f}", grams=f"{total:.3f}", rate=_s(rate))
+        for (carat, rate), total in sorted(grams.items(), key=lambda x: x[0][0] or ZERO, reverse=True)
+    ]
+
+
+def _money_dto(items: list[Item], tax: Decimal) -> JewelleryMoneyDto:
     diamonds = _sum(i.stones_of(DIAMOND) for i in items)
+    stones = _sum(s.value for i in items for s in i.stones)
+    making, other = _sum(i.making for i in items), _sum(i.other for i in items)
     return JewelleryMoneyDto(
         gold=_text(_sum(i.gold for i in items)), diamonds=_text(diamonds),
-        other_stones=_text(_sum(s.value for i in items for s in i.stones) - diamonds),
-        making=_text(_sum(i.making for i in items)), gst=_text(gst), other=_text(_sum(i.other for i in items)),
-        total=_text(_sum(i.price for i in items) + gst),
+        other_stones=_text(stones - diamonds), stones=_text(stones), making=_text(making), tax=_text(tax),
+        other=_text(other), making_and_other=_text(making + other),
+        total=_text(_sum(i.price for i in items) + tax),
     )
 
 
 def _item_dto(i: Item) -> JewelleryItemDto:
     return JewelleryItemDto(
         what=masked(i.what), pieces=i.pieces, carat=None if i.carat is None else f"{i.carat:f}", grams=_grams(i.grams),
-        grams_22=_grams(i.grams_22), money=_money_dto([i], ZERO),
+        rate=_s(i.rate), grams_22=_grams(i.grams_22), money=_money_dto([i], ZERO),
     )
 
 
 def _purchase_dto(shop: Shop, i: Invoice) -> JewelleryPurchaseDto:
     return JewelleryPurchaseDto(
-        shop=masked(shop.name), number=i.number, day=i.day.isoformat(), pieces=sum(x.pieces for x in i.items),
-        grams_22=f"{i.grams_22:.3f}", money=_money_dto(list(i.items), i.gst),
+        shop=masked(shop.name), number=i.number, day=i.day.isoformat(), weights=_weights(list(i.items), rates=True),
+        grams_22=f"{i.grams_22:.3f}", money=_money_dto(list(i.items), i.tax),
         items=[_item_dto(x) for x in i.items],
         paid=[JewelleryPaidDto(by=by, amount=_text(amount)) for by, amount in i.paid],  # type: ignore[arg-type]
-        note=masked(i.note),
+        note=masked(i.note), doubts=[masked(d) for d in i.doubts],
     )
 
 
 def _total_dto(invoices: list[Invoice]) -> JewelleryTotalDto:
     items = [x for i in invoices for x in i.items]
     return JewelleryTotalDto(
-        pieces=sum(x.pieces for x in items), grams_22=f"{_sum(i.grams_22 for i in invoices):.3f}",
+        weights=_weights(items, rates=False), grams_22=f"{_sum(i.grams_22 for i in invoices):.3f}",
         grams_unknown=f"{_sum(x.grams for x in items if x.grams and x.carat is None):.3f}",
         diamond_carats=f"{_sum(s.carats or ZERO for x in items for s in x.stones if s.kind == DIAMOND):.3f}",
-        money=_money_dto(items, _sum(i.gst for i in invoices)),
+        money=_money_dto(items, _sum(i.tax for i in invoices)),
         old_gold=_text(_sum(i.paid_by(OLD_GOLD) for i in invoices)),
         vouchers=_text(_sum(i.paid_by(VOUCHER) for i in invoices)),
     )
