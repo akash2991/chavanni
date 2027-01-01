@@ -1783,6 +1783,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/jewellery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Jewellery
+         * @description Each jewellery invoice, and the scheme money it used beside what the bank shows was paid in.
+         *
+         *     The gold's grams and value count in net worth through its own holding, never from here.
+         */
+        get: operations["get_jewellery_api_jewellery_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bank/cards": {
         parameters: {
             query?: never;
@@ -13143,6 +13165,194 @@ export interface components {
             /** Count */
             count: number;
         };
+        /**
+         * JewelleryHoldingDto
+         * @description A holding that doesn't have the gold of its invoices.
+         */
+        JewelleryHoldingDto: {
+            /** Holding */
+            holding: string;
+            /** Grams */
+            grams: string;
+            /** Gold */
+            gold: string;
+            /**
+             * Held Grams
+             * @description Null when there is no such holding.
+             */
+            held_grams: string | null;
+            /** Held Cost */
+            held_cost: string | null;
+        };
+        /** JewelleryItemDto */
+        JewelleryItemDto: {
+            /** What */
+            what: string;
+            /** Pieces */
+            pieces: number;
+            /**
+             * Carat
+             * @description Null when the paper doesn't print it, or it isn't gold.
+             */
+            carat: string | null;
+            /**
+             * Grams
+             * @description Net, as printed. Null when it isn't gold.
+             */
+            grams: string | null;
+            /** Grams 22 */
+            grams_22: string | null;
+            money: components["schemas"]["JewelleryMoneyDto"];
+        };
+        /**
+         * JewelleryMoneyDto
+         * @description What was paid, by what it was for. The parts come to the total.
+         */
+        JewelleryMoneyDto: {
+            /** Gold */
+            gold: string;
+            /** Diamonds */
+            diamonds: string;
+            /** Other Stones */
+            other_stones: string;
+            /**
+             * Making
+             * @description Making charges, after any discount.
+             */
+            making: string;
+            /**
+             * Gst
+             * @description With the jeweller's rounding. 0.00 for one item, as the invoice has it for all.
+             */
+            gst: string;
+            /**
+             * Other
+             * @description Things that aren't gold.
+             */
+            other: string;
+            /** Total */
+            total: string;
+        };
+        /** JewelleryPaidDto */
+        JewelleryPaidDto: {
+            /**
+             * By
+             * @enum {string}
+             */
+            by: "scheme" | "card" | "cash" | "old_gold" | "voucher" | "round_off";
+            /** Amount */
+            amount: string;
+        };
+        /** JewelleryPurchaseDto */
+        JewelleryPurchaseDto: {
+            /** Shop */
+            shop: string;
+            /** Number */
+            number: string;
+            /** Day */
+            day: string;
+            /** Pieces */
+            pieces: number;
+            /**
+             * Grams 22
+             * @description Grams of 22 carat. 18 carat counts as 18/22.
+             */
+            grams_22: string;
+            money: components["schemas"]["JewelleryMoneyDto"];
+            /** Items */
+            items: components["schemas"]["JewelleryItemDto"][];
+            /** Paid */
+            paid: components["schemas"]["JewelleryPaidDto"][];
+            /** Note */
+            note: string;
+        };
+        /** JewelleryResponse */
+        JewelleryResponse: {
+            /**
+             * Purchases
+             * @description Newest first. Empty without any invoice.
+             */
+            purchases: components["schemas"]["JewelleryPurchaseDto"][];
+            total: components["schemas"]["JewelleryTotalDto"];
+            /**
+             * Scheme
+             * @description Newest first.
+             */
+            scheme: components["schemas"]["JewellerySchemeDto"][];
+            scheme_total: components["schemas"]["JewellerySchemeTotalDto"];
+            /** Not As Held */
+            not_as_held: components["schemas"]["JewelleryHoldingDto"][];
+        };
+        /**
+         * JewellerySchemeDto
+         * @description One purchase, and the instalments paid after the one before it.
+         */
+        JewellerySchemeDto: {
+            /** Shop */
+            shop: string;
+            /** Days */
+            days: string[];
+            /**
+             * Used
+             * @description Scheme money on the invoices, and what was paid back.
+             */
+            used: string;
+            /** Paid Back */
+            paid_back: string;
+            /**
+             * Paid
+             * @description Instalments in the bank. Null when no statement covers these days.
+             */
+            paid: string | null;
+            /** Instalments */
+            instalments: number;
+            /**
+             * Difference
+             * @description Paid less used. Below 0 wasn't found in the bank.
+             */
+            difference: string | null;
+            /**
+             * Note
+             * @description What may explain it. Nobody has proved it.
+             */
+            note: string;
+        };
+        /** JewellerySchemeTotalDto */
+        JewellerySchemeTotalDto: {
+            /** Used */
+            used: string;
+            /** Paid */
+            paid: string | null;
+            /** Difference */
+            difference: string | null;
+            /**
+             * Waiting
+             * @description Paid in since the last purchase, in no other figure here.
+             */
+            waiting: string;
+        };
+        /** JewelleryTotalDto */
+        JewelleryTotalDto: {
+            /** Pieces */
+            pieces: number;
+            /** Grams 22 */
+            grams_22: string;
+            /**
+             * Grams Unknown
+             * @description Gold whose purity isn't printed. It isn't in `grams_22`.
+             */
+            grams_unknown: string;
+            /** Diamond Carats */
+            diamond_carats: string;
+            money: components["schemas"]["JewelleryMoneyDto"];
+            /**
+             * Old Gold
+             * @description Of the total, paid with gold handed in.
+             */
+            old_gold: string;
+            /** Vouchers */
+            vouchers: string;
+        };
         /** JobRunDto */
         JobRunDto: {
             /** Id */
@@ -23566,6 +23776,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BankDoneResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_jewellery_api_jewellery_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JewelleryResponse"];
                 };
             };
             /** @description Validation Error */
