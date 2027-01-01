@@ -34,6 +34,7 @@ from chavanni.core.loans.owed import (
     loans_in_scope,
 )
 from chavanni.core.loans.properties import change_owners, saved_properties, set_property_value
+from chavanni.core.loans.repayment import Repayment, repayment_of
 from chavanni.core.loans.schema import loan_schema_version
 from chavanni.web.auth import require_full_session
 from chavanni.web.loan_schemas import (
@@ -47,9 +48,12 @@ from chavanni.web.loan_schemas import (
     LoanPaymentsResponse,
     LoanPersonDto,
     LoanPropertyDto,
+    LoanRateDto,
+    LoanRepaymentDto,
     LoanRequest,
     LoanSavedResponse,
     LoansResponse,
+    LoanYearDto,
     PropertyCostDto,
     PropertyDetailsDto,
     PropertyOwnersRequest,
@@ -90,11 +94,30 @@ def _bank_loan_dto(one: BankLoan) -> BankLoanDto:
     )
 
 
+def _repayment_dto(of: Repayment, amount: Decimal | None) -> LoanRepaymentDto:
+    repaid = of.principal_repaid
+    return LoanRepaymentDto(
+        principal_repaid=_s(repaid),
+        principal_pct=_paid_pct(repaid, amount - repaid) if repaid is not None and amount is not None else None,
+        interest_paid=_s(of.interest_paid), ends_on=of.ends.isoformat() if of.ends else None,
+        first_ends_on=of.first_ends.isoformat() if of.first_ends else None, months_later=of.months_later,
+        years=[
+            LoanYearDto(
+                year=y.year, interest=_s(y.interest) or "0.00", principal=_s(y.principal) or "0.00",
+                planned_interest=_s(y.planned_interest) or "0.00", planned_principal=_s(y.planned_principal) or "0.00",
+            )
+            for y in of.years
+        ],
+    )
+
+
 def _loan_dto(part: LoanPart, ledger: Ledger, labels: dict[str, str]) -> LoanDto:
     loan, t = part.loan, part.loan.terms
     owed, paid = loan.owed(ledger.as_of), loan.paid(ledger.as_of)
     by_term = add_months(t.start, t.term_months) if t.start and t.term_months and not t.closed else None
-    ends = t.closed_on or by_term
+    repayment = repayment_of(loan, ledger.as_of)
+    ends = t.closed_on or (repayment and repayment.ends) or by_term
+    rate = t.rate_on(ledger.as_of)
     in_all = loan.paid_in_all if owed and owed.how == CLOSED else None
     # In the family's view what one member lent another counts for nobody, but is listed whole.
     here = (part.owes + part.lent) or 1
@@ -106,7 +129,10 @@ def _loan_dto(part: LoanPart, ledger: Ledger, labels: dict[str, str]) -> LoanDto
             LoanBorrowerDto(pan_id=owner, label=labels.get(owner, "—"), share=f"{share.normalize():f}")
             for owner, share in t.borrowers
         ],
-        rate=None if t.rate is None else f"{t.rate:f}", term_months=t.term_months, emi=_s(t.emi),
+        co_borrowers=[LoanPersonDto(pan_id=i, label=labels.get(i, "—")) for i in t.co_borrowers],
+        rates=[LoanRateDto(since=since.isoformat(), rate=f"{r:f}") for since, r in t.rates], monthly_rest=t.monthly_rest,
+        repayment=repayment and _repayment_dto(repayment, t.amount),
+        rate=None if rate is None else f"{rate:f}", term_months=t.term_months, emi=_s(t.emi),
         ends_on=ends.isoformat() if ends else None,
         property_id=t.property_id, note=masked(t.note),
         closed=t.closed, closed_on=t.closed_on.isoformat() if t.closed_on else None,
@@ -231,6 +257,8 @@ def _terms(body: LoanRequest) -> LoanTerms:
     return LoanTerms(
         lender=body.lender, lender_id=body.lender_id, kind=body.kind, amount=body.amount,
         start=body.start_date, borrowers=tuple((b.pan_id, b.share) for b in body.borrowers),
+        co_borrowers=tuple(body.co_borrowers), monthly_rest=body.monthly_rest,
+        rates=tuple(sorted((r.since, r.rate) for r in body.rates)),
         rate=body.rate, term_months=body.term_months, emi=body.emi, property_id=body.property_id,
         note=body.note, closed_on=body.closed_on, closed=body.closed, purpose=body.purpose,
         start_about=body.start_about, store=body.store, price=body.price, down_payment=body.down_payment,

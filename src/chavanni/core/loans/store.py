@@ -51,8 +51,15 @@ def _check(conn: sqlite3.Connection, t: LoanTerms) -> None:
         raise LoanError("The start date is in the future.")
     if t.closed_on is not None and not (t.start or t.closed_on) <= t.closed_on <= today:
         raise LoanError("The closing date must be between the start date and today.")
-    if t.rate is not None and not (t.rate.is_finite() and ZERO <= t.rate <= HUNDRED):
+    if any(not (rate.is_finite() and ZERO <= rate <= HUNDRED) for rate in (t.rate or ZERO, *(r for _, r in t.rates))):
         raise LoanError("The interest rate must be from 0 to 100 percent a year.")
+    if t.rates and t.rate is not None:
+        raise LoanError("Give one interest rate, or each rate with the day it began, not both.")
+    days = [since for since, _ in t.rates]
+    if len(set(days)) != len(days):
+        raise LoanError("Two interest rates begin on the same day.")
+    if any(not (t.start or since) <= since <= today for since in days):
+        raise LoanError("The day a rate began must be between the loan's start and today.")
     if t.term_months is not None and not 1 <= t.term_months <= _MAX_TERM_MONTHS:
         raise LoanError(f"The term must be from 1 to {_MAX_TERM_MONTHS} months.")
     if t.emi is not None:
@@ -69,6 +76,9 @@ def _check(conn: sqlite3.Connection, t: LoanTerms) -> None:
         raise LoanError("Each borrower's share must be more than 0.")
     if sum((share for _, share in t.borrowers), ZERO) != HUNDRED:
         raise LoanError("The borrowers' shares must add up to 100%.")
+    others = t.co_borrowers
+    if len(set(others)) != len(others) or not set(others) <= known - set(owners) - {t.lender_id}:
+        raise LoanError("Name each other borrower once. They can't have a share too, or be the lender.")
     if t.lender_id is not None and (t.lender_id not in known or t.lender_id in owners):
         raise LoanError("The lender must be a family member who isn't a borrower.")
 
@@ -124,6 +134,7 @@ def save_loan(conn: sqlite3.Connection, terms: LoanTerms, loan_id: int | None = 
             "price": None if terms.price is None else f"{terms.price:.2f}",
             "down_payment": None if terms.down_payment is None else f"{terms.down_payment:.2f}",
             "down_payment_certain": int(terms.down_payment_certain), "all_payments": int(terms.all_payments),
+            "monthly_rest": int(terms.monthly_rest),
         }
         if loan_id is None:
             loan_id = conn.execute(
@@ -147,6 +158,16 @@ def save_loan(conn: sqlite3.Connection, terms: LoanTerms, loan_id: int | None = 
         conn.executemany(
             "INSERT INTO loan_borrowers (loan_id, owner_id, share) VALUES (?, ?, ?)",
             [(loan_id, owner, f"{share:f}") for owner, share in terms.borrowers],
+        )
+        conn.execute("DELETE FROM loan_rates WHERE loan_id = ?", (loan_id,))
+        conn.executemany(
+            "INSERT INTO loan_rates (loan_id, since, rate) VALUES (?, ?, ?)",
+            [(loan_id, since.isoformat(), f"{rate:f}") for since, rate in terms.rates],
+        )
+        conn.execute("DELETE FROM loan_co_borrowers WHERE loan_id = ?", (loan_id,))
+        conn.executemany(
+            "INSERT INTO loan_co_borrowers (loan_id, owner_id) VALUES (?, ?)",
+            [(loan_id, owner) for owner in terms.co_borrowers],
         )
     return loan_id
 

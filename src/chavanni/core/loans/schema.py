@@ -95,10 +95,29 @@ _STEPS = (
         said_on TEXT NOT NULL
     ) STRICT;
     """,
+    # A floating rate has one row from each day it changed on, and no `loans.rate`. A co-borrower is one the
+    # papers name without a share.
+    """
+    CREATE TABLE loan_rates (
+        loan_id INTEGER NOT NULL REFERENCES loans(id),
+        since TEXT NOT NULL,
+        rate TEXT NOT NULL,
+        PRIMARY KEY (loan_id, since)
+    ) STRICT;
+    CREATE TABLE loan_co_borrowers (
+        loan_id INTEGER NOT NULL REFERENCES loans(id),
+        owner_id TEXT NOT NULL,
+        PRIMARY KEY (loan_id, owner_id)
+    ) STRICT;
+    ALTER TABLE loans ADD COLUMN monthly_rest INTEGER NOT NULL DEFAULT 0 CHECK (monthly_rest IN (0, 1));
+    """,
 )
 LOAN_SCHEMA_VERSION = len(_STEPS)
 # Every table that can change what is owed; `loan_meta` only has the version.
-LOAN_TABLES = ("loans", "loan_borrowers", "loan_balances", "loan_payees", "loan_payments", "loan_said_payments")
+LOAN_TABLES = (
+    "loans", "loan_borrowers", "loan_balances", "loan_payees", "loan_payments", "loan_said_payments", "loan_rates",
+    "loan_co_borrowers",
+)
 
 
 class LoanSchemaError(RuntimeError):
