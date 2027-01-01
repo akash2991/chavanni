@@ -108,12 +108,12 @@ it("has the gain on everything paid, and on the gold alone", async () => {
 
 it("says how a part was really paid, beside what the invoice prints", async () => {
   const said_paid: Shop["purchases"][number]["said_paid"] = [
-    { by: "cash", amount: "16000.00", instead_of: "old_gold" }, { by: "scheme", amount: "34000.00", instead_of: "old_gold" },
+    { by: "cash", amount: "21500.00", instead_of: "old_gold" }, { by: "scheme", amount: "5200.00", instead_of: "old_gold" },
   ];
   served = [{ ...DATA, purchases: [{ ...ring, said_paid }] }];
   const table = within(await show()).getByRole("table", { name: "Purchases" });
   fireEvent.click(within(table).getByRole("button", { name: /Items bought on/ }));
-  expect(table.textContent).toContain("You said ₹16,000 cash, ₹34,000 scheme money. The invoice says old gold.");
+  expect(table.textContent).toContain("You said ₹21,500 cash, ₹5,200 scheme money. The invoice says old gold.");
 });
 
 it("shows five purchases until all are asked for, and always their total", async () => {
