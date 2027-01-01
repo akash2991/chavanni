@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { components } from "../../../api/schema";
 import { pickOption } from "../../../test/select";
+import { forgetAnswers } from "../../lib/answers";
 import { TaxPage } from "./TaxPage";
 
 type GainsResponse = components["schemas"]["GainsResponse"];
@@ -290,6 +291,38 @@ describe("TaxPage financial year", () => {
     await pick(`FY ${FY}`);
     expect(onSelectFy).toHaveBeenCalledWith(FY);
     expect(screen.getByText(`No tax papers here for FY ${FY}.`)).toBeTruthy();
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("TaxPage and the plan", () => {
+  it("shows what the plan says to do about tax above the tabs, the earliest first, with the days left", async () => {
+    const text = "## Recommendations\n| Do | Who | By | Page |\n| --- | --- | --- | --- |\n" +
+      "| Pay advance tax of ₹5,00,000 | Asha | 2027-03-15 | tax |\n| Ask the CA about GST | Asha | 2027-01-10 | Tax |\n" +
+      "| Send Form 16 | Ravi | 2026-12-30 | tax |\n| Collect the tickets | Ravi | 2027-01-31 | tax |\n" +
+      "| Sell the coins | Ravi | 2027-01-05 | metals |\n\n## Tax planning\nPage: tax\n" +
+      "### What is advance tax?\nStatus: Answered\n**Tax paid in four parts through the year.**\n\nThe dates.\n";
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ text, today: "2027-01-01" }), { status: 200 })));
+    // Earlier tests answered every address with their own page's data.
+    forgetAnswers();
+    renderPage(false, undefined, {}, true);
+    const part = await screen.findByRole("region", { name: "To do and answers" });
+    const steps = () => Array.from(part.querySelectorAll("ul[aria-label='To do'] > li"), (li) => li.textContent);
+    expect(steps()).toEqual([
+      "Overdue by 2 daysBy 30 Dec 2026Send Form 16Who: Ravi",
+      "9 days leftBy 10 JanAsk the CA about GSTWho: Asha",
+      "30 days leftBy 31 JanCollect the ticketsWho: Ravi",
+    ]);
+    expect(part.compareDocumentPosition(screen.getByRole("tablist", { name: "Tax views" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show all 4" }));
+    // Privacy mode hides the amount, as on the planning page.
+    expect(steps()[3]).toBe("73 days leftBy 15 MarPay advance tax of ₹••••Who: Asha");
+    expect(screen.queryByText("Tax paid in four parts through the year.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Questions and answers (1)" }));
+    expect(screen.getByText("Tax paid in four parts through the year.")).toBeTruthy();
+    expect(screen.getByText("Answered").textContent).toBe("Status: Answered");
+    expect(screen.getByRole("link", { name: "Full plan →" }).getAttribute("href")).toBe("#planning");
+    forgetAnswers();
     vi.unstubAllGlobals();
   });
 });

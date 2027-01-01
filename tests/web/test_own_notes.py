@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -37,10 +38,14 @@ def test_the_list_is_shown_as_written_with_pans_masked(world: World) -> None:
         )
 
 
-def test_planning_says_when_there_is_no_file(world: World) -> None:
+def test_planning_says_when_there_is_no_file_and_gives_the_day_in_india(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Half past midnight in India is still the day before in UTC.
+    monkeypatch.setattr("chavanni.core.clock.now_utc", lambda: datetime(2027, 1, 14, 19, 0, tzinfo=UTC))
     (world.cfg.data_dir / "MISSING.md").write_text("# Another file\n", encoding="utf-8")
     with client_for(world.cfg, world.conn) as client:
-        assert client.get("/api/planning").json() == {"text": None}
+        assert client.get("/api/planning").json() == {"text": None, "today": "2027-01-15"}
 
 
 def test_planning_is_shown_as_written_with_pans_masked(world: World) -> None:

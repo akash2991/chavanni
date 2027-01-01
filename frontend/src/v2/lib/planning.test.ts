@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { maskPlanText, readPlan } from "./planning";
+import { daysLeft, dueWithin, maskPlanText, partFor, placeLink, readPlan } from "./planning";
 
 const PLAN = `# Financial planning
 Updated: 2027-01-01
@@ -52,8 +52,8 @@ it("reads the title, the date, the steps and the questions by category", () => {
   expect(plan.updated).toBe("2027-01-01");
   expect(plan.intro).toEqual([{ kind: "text", text: "Questions for Asha and Ravi." }]);
   expect(plan.steps).toEqual([
-    { done: true, what: "Write a will", who: "Asha", by: "2027-02-01", why: "Nothing is written down", more: ["Cost: ₹5,000"] },
-    { done: false, what: "Raise the term cover", who: "Ravi", by: "2027-03-31", why: "Cover is 4 times income", more: [] },
+    { done: true, what: "Write a will", who: "Asha", by: "2027-02-01", due: "2027-02-01", why: "Nothing is written down", places: [], more: ["Cost: ₹5,000"] },
+    { done: false, what: "Raise the term cover", who: "Ravi", by: "2027-03-31", due: "2027-03-31", why: "Cover is 4 times income", places: [], more: [] },
   ]);
   expect(plan.stepNotes).toEqual([{ kind: "text", text: "A note under the table." }]);
   expect(plan.categories.map((c) => [c.name, c.questions.length])).toEqual([["Insurance", 2], ["Tax", 3]]);
@@ -103,7 +103,7 @@ it("keeps what it doesn't understand", () => {
   expect(plan.categories[0].name).toBeNull();
   expect(asked).toEqual({
     title: "Asked before a category", status: null, short: "Some text", next: null,
-    details: [{ kind: "text", text: "Status: Answered" }],
+    details: [{ kind: "text", text: "Status: Answered" }], places: [], unknownPlaces: [],
   });
   expect(plan.steps.map((s) => [s.done, s.what, s.more])).toEqual([[false, "Do this", ["because"]], [true, "Did that", []]]);
   expect(plan.stepNotes.map((b) => b.kind)).toEqual(["table", "heading"]);
@@ -113,4 +113,81 @@ it("hides amounts however they are written, and keeps dates and percentages", ()
   expect(maskPlanText("₹50,00,000 or Rs. 5,000 or INR 1,200.50 or 25 lakh or 1.5 crore by 2027-03-31 at 7.1%")).toBe(
     "₹•••• or Rs. •••• or INR •••• or •••• lakh or •••• crore by 2027-03-31 at 7.1%"
   );
+});
+
+const PLACED = `## Recommendations
+| Do | Who | By | Page | Why |
+| --- | --- | --- | --- | --- |
+| Pay advance tax | Asha | 2027-03-15 | Tax | The last instalment |
+| [x] File the return | Asha | 2026-07-31 | tax | |
+| Move the deposit | Ravi | soon | Fixed Deposits, attic | |
+| Sell the coins | Ravi | 2027-01-10 | metals,  US  stocks | |
+| Call the bank | Ravi | 2027-02-30 | | |
+
+## Tax
+Page: tax, Shoebox
+About tax.
+
+### Old or new regime?
+Status: For the CA
+**Ask once Form 16 is in.**
+
+### How much gold is enough?
+Page: Metals, Retirement, cupboard
+Status: Answered
+**A tenth.**
+
+### Where do the funds go?
+Status: Answered
+Page: MFs
+**Index funds.**
+
+## Other
+### No page at all?
+Status: Answered
+**None.**
+Page: tax
+`;
+
+it("reads where each step and question also shows, by its own line or its category's", () => {
+  const plan = readPlan(PLACED);
+  expect(plan.steps.map((s) => [s.what, s.due, s.places, s.more])).toEqual([
+    ["Pay advance tax", "2027-03-15", ["tax"], []],
+    ["File the return", "2026-07-31", ["tax"], []],
+    ["Move the deposit", null, ["fixed"], ["Page: attic"]],
+    ["Sell the coins", "2027-01-10", ["metals", "us_stocks"], []],
+    ["Call the bank", null, [], []],
+  ]);
+  const [tax, other] = plan.categories;
+  expect(tax.notes).toEqual([{ kind: "text", text: "Page: Shoebox" }, { kind: "text", text: "About tax." }]);
+  expect(tax.questions.map((q) => [q.places, q.unknownPlaces, q.status?.kind, q.short])).toEqual([
+    [["tax"], [], "ca", "Ask once Form 16 is in."],
+    [["metals", "epf", "ppf", "nps"], ["cupboard"], "answered", "A tenth."],
+    [["funds"], [], "answered", "Index funds."],
+  ]);
+  // A `Page:` line after the first two lines is part of the answer, as before.
+  expect(other.questions[0]).toMatchObject({ places: [], short: "None.", details: [{ kind: "text", text: "Page: tax" }] });
+});
+
+it("gives a page its steps still to do, the earliest first, and its questions", () => {
+  const plan = readPlan(PLACED);
+  expect(partFor(plan, "tax")).toMatchObject({
+    steps: [{ what: "Pay advance tax" }], questions: [{ title: "Old or new regime?" }],
+  });
+  expect(partFor(plan, "metals")).toMatchObject({
+    steps: [{ what: "Sell the coins" }], questions: [{ title: "How much gold is enough?" }],
+  });
+  expect(partFor(plan, "ppf").questions).toHaveLength(1);
+  expect(partFor(plan, "loans")).toEqual({ steps: [], questions: [] });
+  expect(dueWithin(plan, "2027-01-12", 30).map((s) => s.what)).toEqual(["Sell the coins"]);
+  expect(dueWithin(plan, "2027-02-13", 30).map((s) => s.what)).toEqual(["Sell the coins", "Pay advance tax"]);
+});
+
+it("counts the days left from the day it is given, and knows each place's address", () => {
+  expect(daysLeft("2027-03-15", "2027-01-01")).toBe(73);
+  expect(daysLeft("2027-01-01", "2027-01-01")).toBe(0);
+  expect(daysLeft("2026-12-30", "2027-01-01")).toBe(-2);
+  expect(placeLink("tax")).toEqual({ label: "Tax", href: "#tax" });
+  expect(placeLink("overview")).toEqual({ label: "Summary", href: "#overview" });
+  expect(placeLink("funds")).toEqual({ label: "MFs", href: "#holdings?bucket=funds" });
 });

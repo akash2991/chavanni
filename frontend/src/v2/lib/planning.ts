@@ -1,5 +1,6 @@
 /** `PLANNING.md` as the Financial planning page shows it. What doesn't fit the layout is kept as plain blocks. */
 import { maskInrText } from "../../lib/privacy";
+import { bucketLabel, FUNDS_BUCKET } from "./buckets";
 import { readMarkdown, ticked, type Block } from "./plainMarkdown";
 
 /** `needs` is "Needs <a name>": the question waits for that person. `other` is any status we don't know. */
@@ -12,6 +13,10 @@ export interface Question {
   short: string | null;
   details: Block[];
   next: string | null;
+  /** Where else it shows: a page's name in the address, or an asset filter of Holdings. Its own `Page:` line, else its category's. */
+  places: string[];
+  /** Names on its `Page:` line that are no page of ours. */
+  unknownPlaces: string[];
 }
 
 export interface Category {
@@ -27,7 +32,11 @@ export interface Step {
   what: string;
   who: string;
   by: string;
+  /** `by` when it is a real day written as 2027-03-15, else null. */
+  due: string | null;
   why: string;
+  /** From the `Page` column, as for a question. */
+  places: string[];
   /** Columns and sub-points we have no place for, as "Column: text". */
   more: string[];
 }
@@ -42,6 +51,61 @@ export interface Plan {
   categories: Category[];
 }
 
+const OWN_PAGES: Record<string, string> = {
+  tax: "Tax", loans: "Loans", bank: "Bank", recurring: "Recurring", insurance: "Insurance", cards: "Credit cards",
+  overview: "Summary",
+};
+const RETIREMENT = ["epf", "ppf", "nps"];
+/** What a `Page:` line may say, in small letters, and where that is. Holdings' Gold and Silver show what Metals does. */
+const PLACES: Record<string, string[]> = {
+  tax: ["tax"], loans: ["loans"], bank: ["bank"], recurring: ["recurring"], insurance: ["insurance"],
+  cards: ["cards"], "credit cards": ["cards"],
+  summary: ["overview"],
+  "mutual funds": [FUNDS_BUCKET], "mutual fund": [FUNDS_BUCKET], mfs: [FUNDS_BUCKET],
+  "us stocks": ["us_stocks"],
+  "india stocks": ["india_stocks"],
+  metals: ["metals"], pms: ["pms"], cash: ["cash"], property: ["property"],
+  fixed: ["fixed"], deposits: ["fixed"], "fixed deposits": ["fixed"],
+  retirement: RETIREMENT, epf: ["epf"], ppf: ["ppf"], nps: ["nps"],
+};
+
+/** The name and address of a place a question or step belongs to. */
+export const placeLink = (place: string) =>
+  place in OWN_PAGES
+    ? { label: OWN_PAGES[place], href: `#${place}` }
+    : { label: bucketLabel(place), href: `#holdings?bucket=${place}` };
+
+function placesNamed(written: string) {
+  const places: string[] = [];
+  const unknown: string[] = [];
+  for (const name of written.split(",").map((part) => part.trim()).filter(Boolean)) {
+    const known = PLACES[name.toLowerCase().replace(/\s+/g, " ")];
+    if (known) places.push(...known.filter((place) => !places.includes(place)));
+    else unknown.push(name);
+  }
+  return { places, unknown };
+}
+
+/** The `Page:` lines among the first `within` blocks, and the blocks without them. `places` is null when there is no such line. */
+function pageLines(blocks: Block[], within = blocks.length) {
+  const written = blocks.slice(0, within).flatMap((block) => labelled(block, "Page") ?? []);
+  return {
+    ...(written.length ? placesNamed(written.join(",")) : { places: null, unknown: [] }),
+    rest: blocks.filter((block, at) => at >= within || labelled(block, "Page") === null),
+  };
+}
+
+const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+const dayNumber = (day: string) => {
+  const [, y, m, d] = DAY.exec(day) ?? [];
+  const at = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
+  // 2027-02-30 is no day.
+  return at.getUTCDate() === Number(d) && at.getUTCMonth() === Number(m) - 1 ? at.getTime() / 86_400_000 : null;
+};
+
+/** Days from `today` to `due`, both as 2027-03-15: under 0 once it is overdue. Today comes from the server, in India's time. */
+export const daysLeft = (due: string, today: string) => (dayNumber(due) ?? 0) - (dayNumber(today) ?? 0);
+
 const STATUSES: [RegExp, StatusKind][] = [
   [/^answered$/i, "answered"],
   [/^partly answered$/i, "partly"],
@@ -55,8 +119,9 @@ const statusOf = (written: string) => {
   return { kind: STATUSES.find(([shape]) => shape.test(text))?.[1] ?? ("other" as const), text };
 };
 
-const labelled = (block: Block | undefined, label: string) =>
-  block?.kind === "text" ? (new RegExp(`^${label}:\\s*(.+)$`, "i").exec(block.text)?.[1] ?? null) : null;
+function labelled(block: Block | undefined, label: string) {
+  return block?.kind === "text" ? (new RegExp(`^${label}:\\s*(.+)$`, "i").exec(block.text)?.[1] ?? null) : null;
+}
 
 /** A short answer in bold may run over several lines of the file. */
 function shortAnswer(blocks: Block[]): { short: string | null; rest: Block[] } {
@@ -77,12 +142,17 @@ function shortAnswer(blocks: Block[]): { short: string | null; rest: Block[] } {
   return { short: first.text, rest: blocks.slice(1) };
 }
 
-function question(title: string, blocks: Block[]): Question {
+function question(title: string, all: Block[], inherited: string[]): Question {
+  // `Page:` is next to `Status:`, before or after it.
+  const { places, unknown, rest: blocks } = pageLines(all, 2);
   const written = labelled(blocks[0], "Status");
   const afterStatus = written === null ? blocks : blocks.slice(1);
   const next = labelled(afterStatus[afterStatus.length - 1], "Next");
   const { short, rest } = shortAnswer(next === null ? afterStatus : afterStatus.slice(0, -1));
-  return { title, status: written === null ? null : statusOf(written), short, details: rest, next };
+  return {
+    title, status: written === null ? null : statusOf(written), short, details: rest, next,
+    places: places ?? inherited, unknownPlaces: unknown,
+  };
 }
 
 function stepsOf(blocks: Block[]): Pick<Plan, "steps" | "stepNotes"> {
@@ -93,12 +163,12 @@ function stepsOf(blocks: Block[]): Pick<Plan, "steps" | "stepNotes"> {
       for (const item of block.items) {
         const last = steps[steps.length - 1];
         if (item.nested && last) last.more.push(item.text);
-        else steps.push({ done: item.done === true, what: item.text, who: "", by: "", why: "", more: [] });
+        else steps.push({ done: item.done === true, what: item.text, who: "", by: "", due: null, why: "", places: [], more: [] });
       }
       continue;
     }
     const column = (name: string) => (block.kind === "table" ? block.head.findIndex((h) => h.toLowerCase() === name) : -1);
-    const [what, who, by, why] = ["do", "who", "by", "why"].map(column);
+    const [what, who, by, why, page] = ["do", "who", "by", "why", "page"].map(column);
     if (block.kind !== "table" || what < 0) {
       stepNotes.push(block);
       continue;
@@ -106,12 +176,15 @@ function stepsOf(blocks: Block[]): Pick<Plan, "steps" | "stepNotes"> {
     for (const row of block.rows) {
       const cell = (at: number) => (at < 0 ? "" : (row.cells[at] ?? ""));
       const task = ticked(cell(what));
+      const { places, unknown } = placesNamed(cell(page));
       const more = row.cells.flatMap((text, at) => {
-        const known = [what, who, by, why].includes(at) || (at === 0 && ticked(text).text === "");
+        const known = [what, who, by, why, page].includes(at) || (at === 0 && ticked(text).text === "");
         return known || !text ? [] : [block.head[at] ? `${block.head[at]}: ${text}` : text];
       });
+      if (unknown.length) more.push(`Page: ${unknown.join(", ")}`);
       steps.push({
-        done: (task.done ?? row.done) === true, what: task.text, who: cell(who), by: cell(by), why: cell(why), more,
+        done: (task.done ?? row.done) === true, what: task.text, who: cell(who), by: cell(by),
+        due: dayNumber(cell(by)) === null ? null : cell(by), why: cell(why), places, more,
       });
     }
   }
@@ -126,7 +199,10 @@ export function readPlan(source: string): Plan {
   };
   let into: Block[] = plan.intro;
   const closeQuestion = () => {
-    if (open.asked && open.category) open.category.questions.push(question(open.asked.title, open.asked.blocks));
+    if (open.asked && open.category) {
+      const inherited = pageLines(open.category.notes).places ?? [];
+      open.category.questions.push(question(open.asked.title, open.asked.blocks, inherited));
+    }
     open.asked = null;
   };
   const startCategory = (name: string | null) => {
@@ -150,8 +226,26 @@ export function readPlan(source: string): Plan {
     } else into.push(block);
   });
   closeQuestion();
+  for (const category of plan.categories) {
+    const { unknown, rest } = pageLines(category.notes);
+    category.notes = unknown.length ? [{ kind: "text", text: `Page: ${unknown.join(", ")}` }, ...rest] : rest;
+  }
   return { ...plan, ...stepsOf(recommended) };
 }
+
+/** Steps still to do, the earliest day first and those without a day last. */
+export const openSteps = (steps: Step[]) =>
+  steps.filter((step) => !step.done).sort((a, b) => (a.due ?? "9") < (b.due ?? "9") ? -1 : (a.due ?? "9") > (b.due ?? "9") ? 1 : 0);
+
+/** The part of the plan that one page or asset filter shows. */
+export const partFor = (plan: Plan, place: string) => ({
+  steps: openSteps(plan.steps.filter((step) => step.places.includes(place))),
+  questions: plan.categories.flatMap((category) => category.questions).filter((asked) => asked.places.includes(place)),
+});
+
+/** Steps to do that are overdue or due within `days`, for Attention. */
+export const dueWithin = (plan: Plan, today: string, days: number) =>
+  openSteps(plan.steps).filter((step) => step.due !== null && daysLeft(step.due, today) <= days);
 
 /** Amounts in the file, hidden as privacy mode hides them elsewhere. "Rs 5,000", "INR 5,000" and "5 lakh" are amounts here too. */
 export const maskPlanText = (text: string) =>

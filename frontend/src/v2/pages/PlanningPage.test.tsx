@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { forgetAnswers } from "../lib/answers";
 import { PlanningPage } from "./PlanningPage";
 
 const TEXT = `# Planning for Asha
@@ -33,9 +34,10 @@ Status: For the CA
 **Ask once Form 16 is in.**
 `;
 const answer = (text: string | null) =>
-  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ text }), { status: 200 })));
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ text, today: "2027-01-01" }), { status: 200 })));
 afterEach(() => {
   cleanup();
+  forgetAnswers();
   vi.unstubAllGlobals();
 });
 

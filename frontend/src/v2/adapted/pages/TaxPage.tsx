@@ -20,6 +20,7 @@ import { qualityBrief } from "../../../lib/quality";
 import { GroupReturns, TaxReturns, useTaxReturns } from "../../components/TaxReturns";
 import { plainTaxNote } from "../../../lib/tax";
 import { FilesLink } from "../../components/FilesLink";
+import { PlanBlock } from "../../components/planning/PlanBlock";
 
 type PanDto = components["schemas"]["PanDto"];
 type GainsResponse = components["schemas"]["GainsResponse"];
@@ -201,6 +202,8 @@ export const TaxPage: React.FC<TaxPageProps> = ({
         </div>
 
       </div>
+
+      <PlanBlock place="tax" privacy={privacy} />
 
       {taxLabels && taxLabels.status === "not_verified" && (
         <div role="status">

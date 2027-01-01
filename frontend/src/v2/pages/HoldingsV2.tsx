@@ -24,6 +24,8 @@ import { useRangedReport } from "../hooks/useRangedReport";
 import { isStockBucket, viewFor, type HoldingsView } from "../lib/holdingsView";
 import type { OverviewNavigate } from "../lib/navigate";
 import type { components } from "../../api/schema";
+import { PlanBlock } from "../components/planning/PlanBlock";
+import { topBucket } from "../lib/buckets";
 
 type StockViews = components["schemas"]["StockViewsResponse"];
 type Overview = components["schemas"]["OverviewResponse"];
@@ -353,7 +355,7 @@ export const HoldingsV2: React.FC<Props> = ({
           privacy={privacy}
           onNavigate={open}
           onChanged={onDataChanged}
-          tabs={<>{tabs}{notices}</>}
+          tabs={<><PlanBlock place={bucket} privacy={privacy} />{tabs}{notices}</>}
         >
           {subTab === "jar" ? (
             <CashJar panId={selectedPan ?? ""} token={holdings} privacy={privacy} onNavigate={open} />
@@ -368,7 +370,10 @@ export const HoldingsV2: React.FC<Props> = ({
     <DataAgeProvider panId={selectedPan ?? ""} bucket={bucket} token={holdings} privacy={privacy}>
       <div className="space-y-4">
         {isType ? (
-          <TypeHeader bucket={bucket} holdings={holdings} summary={summary} overview={overview} privacy={privacy} onSelectBucket={onSelectBucket} />
+          <>
+            <TypeHeader bucket={bucket} holdings={holdings} summary={summary} overview={overview} privacy={privacy} onSelectBucket={onSelectBucket} />
+            <PlanBlock place={topBucket(bucket)} privacy={privacy} />
+          </>
         ) : (
           <h1 className="sr-only">Holdings</h1>
         )}

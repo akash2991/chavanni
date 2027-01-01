@@ -2277,7 +2277,7 @@ export interface paths {
         };
         /**
          * Get Planning
-         * @description The planning questions, their answers and what to do, `PLANNING.md`.
+         * @description The planning questions, their answers and what to do, `PLANNING.md`, which other pages show their part of.
          */
         get: operations["get_planning_api_planning_get"];
         put?: never;
@@ -16037,6 +16037,20 @@ export interface components {
              */
             cost_note: string | null;
         };
+        /** PlanningResponse */
+        PlanningResponse: {
+            /**
+             * Text
+             * @description The file in the data folder as written, PANs masked, or null without one.
+             */
+            text: string | null;
+            /**
+             * Today
+             * Format: date
+             * @description Today in India, to count the days left to each step's date from.
+             */
+            today: string;
+        };
         /** PluginActionResponse */
         PluginActionResponse: {
             plugin: components["schemas"]["PluginDto"];
@@ -25093,7 +25107,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OwnNoteResponse"];
+                    "application/json": components["schemas"]["PlanningResponse"];
                 };
             };
         };

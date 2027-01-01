@@ -15,6 +15,7 @@ import { ByCard } from "../components/recurring/ByCard";
 import { DueMonths, FloorSplit } from "../components/recurring/FloorCharts";
 import { Items, Maybe, Past } from "../components/recurring/Items";
 import { costIn, type Recurring, savedUnit, saveUnit, type Unit, UNIT_TEXT } from "../components/recurring/recurringText";
+import { PlanBlock } from "../components/planning/PlanBlock";
 import { useLoaded } from "../hooks/useLoaded";
 
 type Cost = Pick<components["schemas"]["RecurringCostDto"], "monthly" | "yearly">;
@@ -97,6 +98,7 @@ export const RecurringPage: React.FC<{
           items={[{ value: "year", label: "Per year" }, { value: "month", label: "Per month" }]}
         />
       </div>
+      <PlanBlock place="recurring" privacy={privacy} />
       {failed && <LoadError title="Recurring payments couldn't be loaded" message={failed} onRetry={retry} />}
       {!data && !failed && <Card className="h-64 animate-pulse" aria-busy="true" />}
       {data && !data.has_statements && (

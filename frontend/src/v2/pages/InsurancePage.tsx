@@ -15,6 +15,7 @@ import { NeedsType } from "../components/insurance/NeedsType";
 import { Payments } from "../components/insurance/Payments";
 import { Policies } from "../components/insurance/Policies";
 import { useRangedReport } from "../hooks/useRangedReport";
+import { PlanBlock } from "../components/planning/PlanBlock";
 
 /** What current policies cost a year, and what that is made of. The same figure as Insurance on the Recurring page. */
 const Total: React.FC<{ data: Insurance; owner: string; privacy: boolean }> = ({ data, owner, privacy }) => {
@@ -92,6 +93,7 @@ export const InsurancePage: React.FC<{
   return (
     <div className="space-y-6">
       <h1 className="text-xl font-semibold tracking-tight">Insurance</h1>
+      <PlanBlock place="insurance" privacy={privacy} />
       {failed && <LoadError title="Insurance couldn't be loaded" message={failed} onRetry={retry} />}
       {!data && !failed && <Card className="h-64 animate-pulse" aria-busy="true" />}
       {data && (

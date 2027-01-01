@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PropertyDetail } from "../components/loans/PropertyDetail";
+import { forgetAnswers } from "../lib/answers";
 import { LoansPage } from "./LoansPage";
 
 const loan = {
@@ -203,7 +204,7 @@ describe("LoansPage", () => {
   it("asks for one person's part and says what it is part of", async () => {
     const get = show(answer({ loans: [{ ...loan, owed_here: "300000.00" }] }), { panId: "p1" });
     expect((await screen.findByText(/^Of/)).textContent).toContain("5,00,000");
-    expect(get.mock.calls[0][0]).toBe("/api/loans?pan_id=p1");
+    expect(get.mock.calls.map((call) => call[0])).toContain("/api/loans?pan_id=p1");
   });
 
   it("hides amounts and a private lender in privacy mode", async () => {
@@ -332,11 +333,30 @@ describe("LoansPage", () => {
     });
   });
 
+  it("shows the plan's part for loans under the title, and nothing without one", async () => {
+    const text = "## Recommendations\n| Do | Who | By | Page |\n| --- | --- | --- | --- |\n" +
+      "| Ask for a lower rate | Asha | 2027-01-20 | loans |\n| Pay advance tax | Asha | 2027-03-15 | tax |\n";
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(
+      url === "/api/planning" ? { text, today: "2027-01-01" } : answer()
+    ), { headers: { "Content-Type": "application/json" } })));
+    const { unmount } = render(<LoansPage privacy={false} panId="" onChanged={onChanged} />);
+    const part = await screen.findByRole("region", { name: "To do and answers" });
+    expect(within(part).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "19 days leftBy 20 JanAsk for a lower rateWho: Asha",
+    ]);
+    expect(part.compareDocumentPosition(await screen.findByText("Net worth")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    unmount();
+    forgetAnswers();
+    show(answer());
+    await screen.findByText("Net worth");
+    expect(screen.queryByRole("region", { name: "To do and answers" })).toBeNull();
+  });
+
   it("asks before it deletes a loan", async () => {
     const get = show(answer());
     fireEvent.click(await screen.findByRole("button", { name: "Edit: Home loan, Sample Bank" }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete…" }));
-    expect(get.mock.calls).toHaveLength(1);
+    expect(get.mock.calls.filter((call) => call[0] !== "/api/planning")).toHaveLength(1);
     fireEvent.click(await screen.findByRole("button", { name: "Delete loan" }));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     expect(sent(get)).toEqual({ url: "/api/loans/1", method: "DELETE", body: null });

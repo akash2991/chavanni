@@ -31,6 +31,7 @@ const UpdateNotice: React.FC = () => (
     <UpdateLine />
   </Suspense>
 );
+const PlanBlock = React.lazy(() => import("../components/planning/PlanBlock").then((m) => ({ default: m.PlanBlock })));
 const NetWorthByYear = React.lazy(() => import("../components/NetWorthByYear").then((m) => ({ default: m.NetWorthByYear })));
 type ContributionsResponse = components["schemas"]["ContributionsResponse"];
 type RealizedProfitResponse = components["schemas"]["RealizedProfitResponse"];
@@ -128,6 +129,9 @@ const Filled: React.FC<SummaryV2Props> = ({
           )}
         />
       </div>
+      <Suspense fallback={null}>
+        <PlanBlock place="overview" privacy={privacy} />
+      </Suspense>
       {!panId && breakdown.failed && (
         <LoadError
           title="What each type and asset is made of couldn't be loaded"

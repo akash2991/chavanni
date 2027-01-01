@@ -225,7 +225,7 @@ describe("BankPage", () => {
     expect(totals.textContent).toContain("Put into investments₹3,000");
     expect(totals.textContent).toContain("Family transfers₹2,000 out, ₹0 in");
     expect(totals.textContent).toContain("Change in bank balances, with these₹80,500");
-    expect(String(mock.mock.calls[0][0])).toBe("/api/bank/overview?period=latest");
+    expect(mock.mock.calls.map((call) => String(call[0]))).toContain("/api/bank/overview?period=latest");
   });
 
   it("says why there is no change to show", async () => {
