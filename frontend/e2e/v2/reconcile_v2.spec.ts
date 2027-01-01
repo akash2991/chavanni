@@ -3,7 +3,7 @@
 import path from "node:path";
 import { disposeServer, expect, REPO_ROOT, signInWithCreateSession, startServer, test, type AppServer } from "./fixtures";
 import { expectPrivacyHidesAmounts } from "./privacyChecks";
-import { addAxeFailures, addOverflowFailures } from "./uiChecks";
+import { addAxeFailures, addOverflowFailures, openPart } from "./uiChecks";
 
 let server: AppServer;
 test.beforeAll(async () => {
@@ -28,10 +28,16 @@ test("every view fits a phone and a desktop, and passes the accessibility checks
       await expect(page.getByRole("region", { name: "At a glance" })).toBeVisible();
       await page.getByRole("button", { name: /^Mutual funds/ }).first().click();
       await expect(page.getByText(/, HDFC Bank ••/).first()).toBeVisible();
+      await check("To look at");
+      for (const part of ["By person", "Statements needed"]) {
+        await openPart(page, part);
+        await check(part);
+      }
+      await openPart(page, "Everything else");
       await page.getByRole("button", { name: /^Matched/ }).click();
       await expect(page.getByRole("button", { name: "Unlink" }).first()).toBeVisible();
-      await check("Bank and investments");
-      await page.getByRole("tab", { name: /^Units/ }).click();
+      await check("Everything else");
+      await openPart(page, "Units");
       await expect(page.getByRole("button", { name: "Show original screen" })).toBeVisible();
       await check("Units");
     }
@@ -41,6 +47,7 @@ test("every view fits a phone and a desktop, and passes the accessibility checks
 
 test("a person's open groups are one press away, with the keyboard too", async ({ page }) => {
   await page.goto(`${server.url}/reconcile?view=bank`);
+  await openPart(page, "By person");
   const choose = page.getByRole("button", { name: "Show these: Aarav" });
   await choose.focus();
   await page.keyboard.press("Enter");

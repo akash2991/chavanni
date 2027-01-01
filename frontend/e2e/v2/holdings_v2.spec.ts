@@ -4,7 +4,7 @@ import { HOLDING } from "../testData";
 import { expect, signInWithCreateSession, test } from "./fixtures";
 import { expectPrivacyHidesAmounts } from "./privacyChecks";
 import { expectFiguresLineUp } from "./columnEdges";
-import { addAxeFailures, addOverflowFailures, choiceIn, choices, expectChosen } from "./uiChecks";
+import { addAxeFailures, addOverflowFailures, choiceIn, choices, expectChosen, openPart } from "./uiChecks";
 
 test("our Holdings works on a phone and a desktop, and gives way to the original", async ({
   appServer,
@@ -17,6 +17,11 @@ test("our Holdings works on a phone and a desktop, and gives way to the original
   for (const width of [360, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`${appServer.url}/#holdings`);
+    // Each type's figures first; the holdings are the next part.
+    await expect(page.getByRole("group", { name: "Mutual funds" })).toBeVisible();
+    await addOverflowFailures(page, `By type at ${width}`, failures);
+    await addAxeFailures(page, `By type at ${width}`, failures);
+    await openPart(page, "All holdings");
     await expect(page.getByRole("heading", { name: /^Mutual funds/ })).toBeVisible();
     await addOverflowFailures(page, `Holdings at ${width}`, failures);
     await addAxeFailures(page, `Holdings at ${width}`, failures);
@@ -24,10 +29,14 @@ test("our Holdings works on a phone and a desktop, and gives way to the original
   expect(failures).toEqual([]);
   await expectFiguresLineUp(page.getByRole("table", { name: "Mutual funds" }), ["Value", "Gain", "XIRR"]);
   await expectPrivacyHidesAmounts(page);
+  await openPart(page, "By type");
   const funds = page.getByRole("group", { name: "Mutual funds" });
   await expect(funds.getByText("XIRR")).toBeVisible();
+  // A type's name opens the list at that type.
   await funds.getByRole("button", { name: "Mutual funds: go to its holdings" }).press("Enter");
   await expect(page.getByRole("heading", { name: /^Mutual funds/ })).toBeFocused();
+  await expect(page).toHaveURL(/view=list/);
+  await openPart(page, "By type");
   await page.getByRole("button", { name: "Show as table: By investment type" }).click();
   await expectFiguresLineUp(page.getByRole("table", { name: "By investment type" }), ["Share", "Gain", "XIRR"]);
   await expectPrivacyHidesAmounts(page);
@@ -76,7 +85,7 @@ test("our Holdings works on a phone and a desktop, and gives way to the original
 test("the totals keep their whole figures beside an open holding", async ({ appServer, context, page }) => {
   await signInWithCreateSession(appServer, context);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`${appServer.url}/#holdings`);
+  await page.goto(`${appServer.url}/#holdings?view=list`);
   const cards = page.getByRole("region", { name: "Totals" }).getByRole("group");
   await expect(cards).toHaveCount(4);
   const rows = () => cards.evaluateAll((all) => new Set(all.map((el) => el.getBoundingClientRect().top)).size);

@@ -51,7 +51,7 @@ test("a type chosen on Summary opens its page, and Summary is always about every
 
   // All, on Holdings, stays there.
   await choiceIn(filter(page), "All").click();
-  await expect(tab(page, /^Positions/)).toBeVisible();
+  await expect(tab(page, /^By type/)).toBeVisible();
   await expect(totals(page)).toHaveCount(0);
 });
 

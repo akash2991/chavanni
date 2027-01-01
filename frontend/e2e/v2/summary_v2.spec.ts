@@ -3,7 +3,7 @@
 import { expect, signInWithCreateSession, test } from "./fixtures";
 import { expectPrivacyHidesAmounts } from "./privacyChecks";
 import { expectFiguresLineUp } from "./columnEdges";
-import { addAxeFailures, addOverflowFailures, choiceIn, choices } from "./uiChecks";
+import { addAxeFailures, addOverflowFailures, choiceIn, choices, openPart } from "./uiChecks";
 import { openPage } from "./menu";
 
 test("our Summary works on a phone and a desktop, and gives way to the original", async ({
@@ -18,11 +18,13 @@ test("our Summary works on a phone and a desktop, and gives way to the original"
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`${appServer.url}/#overview`);
     await expect(page.getByRole("heading", { name: "What you own" })).toBeVisible();
-    const more = page.getByRole("region", { name: "More" }).getByRole("button", { name: "More" });
-    if ((await more.getAttribute("aria-expanded")) === "false") await more.click();
-    await expect(page.getByRole("heading", { name: "Down the most" })).toBeVisible();
     await addOverflowFailures(page, `Summary at ${width}`, failures);
     await addAxeFailures(page, `Summary at ${width}`, failures);
+    await openPart(page, "More");
+    await expect(page.getByRole("heading", { name: "Down the most" })).toBeVisible();
+    await addOverflowFailures(page, `More at ${width}`, failures);
+    await addAxeFailures(page, `More at ${width}`, failures);
+    await openPart(page, "What you own");
   }
   expect(failures).toEqual([]);
   // Net worth is short until it is reached by the keyboard or a tap.
@@ -63,6 +65,7 @@ test("our Summary works on a phone and a desktop, and gives way to the original"
   await expect(split).toHaveCount(0);
 
   // The same chart by month and by financial year, and as the difference.
+  await openPart(page, "Money in and out");
   await expect(page.getByRole("heading", { name: "Invested and taken out, by month" })).toBeVisible();
   await choiceIn(choices(page, "Money in and out by"), "By year").click();
   await choiceIn(choices(page, "Money in and out shown as"), "Net").click();
@@ -98,6 +101,7 @@ test("our Summary works on a phone and a desktop, and gives way to the original"
   await expectPrivacyHidesAmounts(page);
 
   // Gold, however it is held, by the keyboard alone.
+  await openPart(page, "What you own");
   await choiceIn(page.getByLabel("Group by"), "Asset type").click();
   await page.getByRole("button", { name: "Gold: show what it is made of" }).press("Enter");
   const gold = page.getByRole("table", { name: "Gold, by investment type" });

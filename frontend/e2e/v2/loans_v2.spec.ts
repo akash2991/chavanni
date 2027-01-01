@@ -4,7 +4,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { disposeServer, expect, REPO_ROOT, signInWithCreateSession, startServer, test, type AppServer } from "./fixtures";
 import { expectPrivacyHidesAmounts } from "./privacyChecks";
-import { addAxeFailures, addOverflowFailures, choiceIn, choose, exactText, openAddForm } from "./uiChecks";
+import { addAxeFailures, addOverflowFailures, choiceIn, choose, exactText, openAddForm, openPart } from "./uiChecks";
 
 let server: AppServer;
 test.beforeAll(async () => {
@@ -16,7 +16,7 @@ test.beforeEach(async ({ context }) => signInWithCreateSession(server, context))
 
 /** The flat's own panel in Holdings, where its value, owners and costs are. */
 async function openFlat(page: Page) {
-  await page.goto(`${server.url}/#holdings`);
+  await page.goto(`${server.url}/#holdings?view=list`);
   // A phone has a card that opens first; a wide screen has a table row.
   const card = page.getByRole("article", { name: "Sample Flat" });
   const row = page.getByRole("row", { name: /Sample Flat/ }).getByText("Sample Flat", { exact: true }).first();
@@ -43,9 +43,13 @@ test("the page and its forms fit a phone and a desktop, and pass the accessibili
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`${server.url}/loans`);
       await expect(page.getByRole("group", { name: "Car loan, Sample Motors" })).toContainText("Not counted in net worth yet");
+      await openPart(page, "Seen in the bank");
       await expect(page.getByRole("list", { name: "Seen in the bank" })).toContainText("ROHAN VERMA");
-      await expect(page.getByRole("heading", { name: "Lent to friends" })).toBeVisible();
+      await check("Seen in the bank");
+      await openPart(page, "Lent to friends");
       await expect(page.locator("main")).toContainText(/In cash, you said so₹4,000/);
+      await check("Lent to friends");
+      await openPart(page, "Loans");
       await expect(page.getByRole("group", { name: "Sample Flat" })).toHaveCount(0);
       await expect(page.getByRole("group", { name: "Family loan, Kiran Rao" })).toBeHidden();
       await page.getByText("Closed (4)").press("Enter");
@@ -54,6 +58,8 @@ test("the page and its forms fit a phone and a desktop, and pass the accessibili
       await expect(page.getByRole("group", { name: "Family loan, Kiran Rao" })).toBeVisible();
       await check("Loans");
       for (const open of ["Edit: Home loan, Example Bank", "Balance: Home loan, Example Bank", "Payments: Home loan, Example Bank", "Payments: KIRAN RAO", "Cash: KIRAN RAO", "Edit: TV: Loan, lender not known"]) {
+        if (open.endsWith("KIRAN RAO")) await openPart(page, "Lent to friends");
+        else await openPart(page, "Loans");
         await page.getByRole("button", { name: open }).click();
         await expect(page.getByRole("dialog")).toBeVisible();
         await expect(page.getByText("Loading…")).toHaveCount(0);

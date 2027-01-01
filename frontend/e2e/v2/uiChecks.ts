@@ -42,6 +42,13 @@ export function choices(scope: Page | Locator, name: string): Locator {
   return scope.getByRole("group", { name, exact: true }).or(scope.getByRole("radiogroup", { name, exact: true }));
 }
 
+/** Opens a part of a long page from the strip under its figures, by the start of its name. */
+export async function openPart(page: Page, name: string): Promise<void> {
+  const part = page.getByTestId("section-strip").locator("button, [role=tab]").filter({ hasText: new RegExp(`^${name}`) }).first();
+  await part.click();
+  await expect.poll(async () => (await part.getAttribute("aria-current")) ?? (await part.getAttribute("aria-selected"))).toBe("true");
+}
+
 /** The theme picker: in the sidebar, or in the More menu on a phone. */
 export async function openThemePicker(page: Page): Promise<void> {
   if ((page.viewportSize()?.width ?? 1280) < 768) {
