@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import type { components } from "../../../api/schema";
 import { Rupees } from "./bankShared";
 import { Badge, Button } from "../../../components/ui";
@@ -8,6 +8,7 @@ import { CategoryPicker } from "./CategoryPicker";
 import { PaymentNote } from "./PaymentNote";
 import { RentForTax } from "./RentForTax";
 import { SourceFile } from "./SourceFile";
+import { SplitForm, SplitParts } from "./SplitPayment";
 import type { Decisions } from "./useDecisions";
 import { FilesLink } from "../FilesLink";
 
@@ -68,6 +69,9 @@ export const PaymentDetail: React.FC<
   const t = r.transaction;
   const category = t && categoryText(data, t);
   const others = t ? t.payee_count - 1 : 0;
+  const [splitting, setSplitting] = useState(false);
+  const name = payeeText(r.payee, privacy);
+  const isSplit = t !== null && t.parts.length > 0;
   return (
     <div className="space-y-3 text-sm">
       <div className="space-y-1.5 border-l-2 border-rule-strong pl-3">
@@ -76,7 +80,7 @@ export const PaymentDetail: React.FC<
           {!r.explained && <Badge tone="warning">Not explained</Badge>}
         </div>
         {/* The server's sentence can name a payee, an account or an amount. */}
-        {r.detail && <p className="text-ink-muted">{privacy ? HIDDEN : r.detail}</p>}
+        {r.detail && !isSplit && <p className="text-ink-muted">{privacy ? HIDDEN : r.detail}</p>}
         {listedAbove ? <p className="text-ink-muted">They are listed with the group above.</p> : <PaidFor payment={r} privacy={privacy} onOpenHolding={onOpenHolding} />}
         {r.todo
           .filter((x) => x.action !== "category")
@@ -93,22 +97,33 @@ export const PaymentDetail: React.FC<
             </p>
           ))}
       </div>
-      {t && (
+      {t && isSplit && <SplitParts key={`split-${t.id}`} payment={t} name={name} data={data} privacy={privacy} decisions={decisions} />}
+      {t && !isSplit && (
         <div className="space-y-1.5">
           <div>
             <span className="text-ink-muted">Category:</span> <strong>{category}</strong>
           </div>
+          {splitting ? (
+            <SplitForm payment={t} name={name} data={data} privacy={privacy} decisions={decisions} onDone={() => setSplitting(false)} />
+          ) : (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <CategoryPicker
             key={t.id}
             data={data}
             txnIds={[t.id]}
             direction={t.direction}
             hasPayee={t.has_payee}
-            label={`Change category of ${payeeText(r.payee, privacy)}, now ${category}`}
+            label={`Change category of ${name}, now ${category}`}
             alwaysNote={others > 0 ? `Also changes ${others} other ${others === 1 ? "payment" : "payments"}` : undefined}
             source={t.source === "user" || t.source === "rule" ? t.source : undefined}
             decisions={decisions}
           />
+          {/* The parts need amounts, which privacy mode hides. */}
+          {t.can_split && !privacy && (
+            <Button size="sm" aria-label={`Split: ${name}`} onClick={() => setSplitting(true)}>Split</Button>
+          )}
+          </div>
+          )}
           {t.family_rent && <RentForTax key={`rent-${t.id}`} payment={t} rent={t.family_rent} privacy={privacy} decisions={decisions} />}
         </div>
       )}
@@ -116,7 +131,7 @@ export const PaymentDetail: React.FC<
         <PaymentNote
           key={`note-${t.id}`}
           payment={{ txnId: t.id, direction: t.direction, about: t.about }}
-          name={payeeText(r.payee, privacy)}
+          name={name}
           friends={data.friends}
           privacy={privacy}
           decisions={decisions}

@@ -408,6 +408,7 @@ def load_movements(conn: sqlite3.Connection, ledger: Ledger) -> tuple[list[Movem
 
 _DEAL_RE = re.compile(r"\b(\d{6}BTT\d{5})\b")
 _DEAL_USD_RE = re.compile(r"USD\s?([\d.]+)@")
+_INVESTED = (cat.INVESTMENTS, cat.INVESTMENT_SOLD, "dividend")
 
 
 def investment_payments(book: BankBook) -> list[Payment]:
@@ -418,12 +419,15 @@ def investment_payments(book: BankBook) -> list[Payment]:
         chosen = book.choices.get(t.id) or book.rules.get((t.party.payee, t.direction))
         if t.pair_id is not None or t.other_owner or t.amount <= cat.TEST_PAYMENT_MAX:
             continue
-        claimed = chosen in (cat.INVESTMENTS, cat.INVESTMENT_SOLD, "dividend")
+        claimed = chosen in _INVESTED
         # Interest is what a deposit pays, so calling a payment that doesn't rule a deposit out.
         may_be_interest = (
             chosen == "interest" and t.provider is not None and t.provider.channels == (cat.DEPOSITS,)
         )
         if chosen and not claimed and not may_be_interest:
+            continue
+        # The whole row is matched, unless the person said that no part of it is an investment.
+        if t.id in book.splits and not any(p.category in _INVESTED for p in book.splits[t.id]):
             continue
         if deal := _DEAL_RE.search(t.narration):
             deals[(t.account.id, deal[1])].append(t)
@@ -944,7 +948,7 @@ def _why_near(channel: str) -> str:
 def _add_open(result: Reconciliation, book: BankBook, matcher: _Matcher, conn: sqlite3.Connection) -> None:
     unlabelled: dict[tuple[str, Decimal], list[Txn]] = defaultdict(list)
     for t in book.txns:
-        if not t.channels and t.pair_id is None and not t.other_owner and t.id not in book.choices:
+        if not t.channels and t.pair_id is None and not t.other_owner and t.id not in book.choices and t.id not in book.splits:
             unlabelled[(t.direction, t.amount)].append(t)
     for m in matcher.movements:
         rivals = [p for p in matcher.payments if matcher.rank(m, p) is not None]

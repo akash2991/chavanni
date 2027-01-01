@@ -69,6 +69,9 @@ def review_groups(book: BankBook, owner_id: str | None = None) -> list[ReviewGro
     also: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
     chosen: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
     for t in reversed(book.txns):
+        if t.parts:
+            # Its parts say nothing about the payee's other payments, and no rule changes them.
+            continue
         payee = rule_payee(t)
         if t.source == "user":
             chosen[(payee, t.direction)][t.category] += 1

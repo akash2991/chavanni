@@ -24,9 +24,10 @@ Data commands default to real data and print `Data source: real data (...)`; pas
 | `chavanni source-files repair [--from <folder>] [--apply]` | Save originals that older imports didn't keep, found in the folder by content, and the row number of each bank row. The file of saved US broker deposits is found by its name and must have every one of them in it. Says what it would do unless `--apply` is given; a row that differs from its file is left alone. |
 | `chavanni source-files dates [--apply]` | How old your data is: the last day each statement or export covers, oldest first. `--apply` first keeps the days stated in saved originals that older imports left out. |
 | `chavanni source-files set-date <file> <YYYY-MM-DD>` | Say up to which day an imported file goes, when neither the file nor its name says it. The file is recognised by its content. No figure changes. |
-| `chavanni bank-choices export <file> [--overwrite]` | Save what you decided about bank payments (categories, payee rules, investment links, loan answers, family names, HUF PANs, what repeats, insurance types, premiums of separate policies, premiums entered by hand, which answers were your own, claims and what policy papers say, rent within the family, who a loan to a friend was for and what came back in cash, your notes on payments) and your loans and the properties you loaded from a file to one JSON file. It has payees and amounts in plain text. |
+| `chavanni bank-choices export <file> [--overwrite]` | Save what you decided about bank payments (categories, payee rules, investment links, loan answers, family names, HUF PANs, what repeats, insurance types, premiums of separate policies, premiums entered by hand, which answers were your own, claims and what policy papers say, rent within the family, who a loan to a friend was for and what came back in cash, your notes on payments, the parts you split payments into) and your loans and the properties you loaded from a file to one JSON file. It has payees and amounts in plain text. |
 | `chavanni bank-choices restore <file> [--apply]` | Put them back after a rebuild. Payments are found by bank, last four digits, date, amount, balance and reference. Says what it would do unless `--apply` is given; names every entry that fits nothing, and then exits with 1. |
-| `chavanni bank-choices notes <file> [--apply]` | Save [notes on bank payments](#notes-file) from a JSON file, and say which of them read as a category other than the payment has now. It files nothing. Says what it would do unless `--apply` is given; exits with 1 if a payment isn't found. |
+| `chavanni bank-choices load <file> [--apply]` | Save [categories, splits and notes](#file-about-single-payments) on bank payments from a JSON file, as your own word. Says what it would do unless `--apply` is given; exits with 1 if a payment isn't found or can't be split so. Loading it again changes nothing. |
+| `chavanni bank-choices notes <file> [--apply]` | The same for notes only: it files nothing, and says which of them read as a category other than the payment has now. |
 | `chavanni loans list [--person <person>] [--json]` | What is owed on each loan, and net worth before and after loans. Read-only. |
 | `chavanni loans load <file> [--apply]` | Add or change properties, loans with balances and repayments, and what the bank can't say about money lent to friends, from a JSON file ([format](#loans-file)). Says what it would save unless `--apply` is given; names what didn't fit, and then exits with 1. |
 | `chavanni cash list` | Cash in and out by date, the cash in hand after each entry, and what has no known source or use. Read-only. |
@@ -228,10 +229,22 @@ All cash that came in and went out, for [Cash in and out](user-guide.md#summary-
 - `direct`, only in `in`, says where the cash went directly, past the pool: `[{ "to": "house", "amount": "5000" }, { "to": "coins" }]`, by the `id` of entries in `out`. One of them can be without an amount: it is all that the others leave. The parts can't come to more than either entry.
 - `group` puts entries in one stream. `not_tracked` keeps a bank payment out of the jar, with the reason in `note`.
 
-### Notes file
+### File about single payments
 
 ```json
 {
+  "categories": [
+    { "date": "2026-04-05", "amount": "12000", "category": "travel" }
+  ],
+  "splits": [
+    {
+      "date": "2026-04-30", "amount": "90000", "last4": "1111",
+      "parts": [
+        { "category": "salary", "amount": "65000.40" },
+        { "category": "borrowed", "amount": "24999.60", "note": "Lent by Kiran until June" }
+      ]
+    }
+  ],
   "notes": [
     { "date": "2026-04-07", "amount": "90000", "note": "Goa trip, booked by Kiran" },
     { "date": "2026-04-09", "amount": "6000", "direction": "in", "bank": "HDFC Bank", "last4": "1111", "note": "" }
@@ -239,9 +252,10 @@ All cash that came in and went out, for [Cash in and out](user-guide.md#summary-
 }
 ```
 
-- A payment is found by its date and amount. Add `direction` (`in` or `out`), `bank`, `last4` or `balance` when more than one fits.
+- A file can have any of the three lists. A payment is found by its date and amount. Add `direction` (`in` or `out`), `bank`, `last4` or `balance` when more than one fits.
+- `parts` must come to exactly the payment, each with a category of its own. They replace the parts saved before; an empty list makes the payment one again. A payment matched with an investment, or with its other side here, can't be split.
 - The note replaces the one saved on that payment, dated today. An empty `note` takes it away. It can have up to 1,000 letters, and a PAN in it is masked before it is saved.
-- The bank's own text never changes, and neither does the category. The command names each entry that reads as another category; choose it in **Bank**.
+- The bank's own text never changes, and neither does the category. The command names each note that reads as another category; choose it in **Bank**.
 
 ### Policy file
 

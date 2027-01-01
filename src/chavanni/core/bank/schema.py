@@ -286,6 +286,19 @@ _STEPS = (
         written_on TEXT NOT NULL
     ) STRICT;
     """,
+    # The parts a person told a payment apart into, which add up to it (`splits.py`).
+    """
+    CREATE TABLE bank_splits (
+        txn_id INTEGER NOT NULL REFERENCES bank_transactions(id),
+        position INTEGER NOT NULL,
+        category TEXT NOT NULL,
+        amount TEXT NOT NULL,
+        note TEXT NOT NULL,
+        split_at TEXT NOT NULL,
+        PRIMARY KEY (txn_id, position),
+        UNIQUE (txn_id, category)
+    ) STRICT;
+    """,
 )
 BANK_SCHEMA_VERSION = len(_STEPS)
 # Reading works from here on without an upgrade: later steps only add tables and columns that may be missing.

@@ -16,7 +16,9 @@ from decimal import Decimal, InvalidOperation
 from chavanni.core.bank import categories as cat
 from chavanni.core.bank import reconcile as rec
 from chavanni.core.bank.book import Txn
+from chavanni.core.bank.splits import Split
 from chavanni.core.bank.summary import BankSnapshot
+from chavanni.core.ledger.models import ZERO
 
 EXACT = "exact"
 ALL_WORDS = "all"
@@ -100,6 +102,15 @@ class Hit:
     txn: Txn | None = None
     item: rec.Item | None = None
     movement: rec.Movement | None = None
+    # When only some parts of a split payment fit, what they come to.
+    parts_fit: Decimal | None = None
+
+    @property
+    def counted(self) -> Decimal:
+        """What the totals of a search have of it."""
+        if self.parts_fit is not None:
+            return self.parts_fit
+        return self.txn.amount if self.txn else ZERO
 
     @property
     def owner_id(self) -> str:
@@ -224,14 +235,17 @@ def _judge(whole: str, terms: list[Term], r: Record) -> tuple[str, float, int] |
     return (CLOSEST, share, how_well) if share >= _MIN_SHARE and len(terms) > 1 else None
 
 
-def _txn_record(t: Txn, items: Iterable[rec.Item], labels: dict[str, str], note: str) -> Record:
+def _txn_record(
+    t: Txn, items: Iterable[rec.Item], labels: dict[str, str], note: str, parts: Split = ()
+) -> Record:
+    """`parts` are those of a split payment to look at: each fits by its own amount, category and note too."""
     moves = [m for i in items for m in i.movements]
     in_line = {
         squeeze(w) for w in re.findall(r"[A-Za-z0-9]+", t.narration)
         if sum(c.isdigit() for c in w) >= 9
     }
     return Record(
-        amounts={t.amount},
+        amounts={t.amount, *(p.amount for p in parts)},
         # The record may be dated a day or two from the payment.
         days={t.posted, *([t.value_date] if t.value_date else []), *(m.day for m in moves)},
         refs={*t.refs, *in_line, squeeze(t.reference)} - {""},
@@ -239,6 +253,7 @@ def _txn_record(t: Txn, items: Iterable[rec.Item], labels: dict[str, str], note:
             (
                 t.narration, t.reference, t.account.bank, t.account.owner_label, labels.get(t.category, ""),
                 *(f"{m.name} {m.provider}" for m in moves), t.provider.name if t.provider else "", note,
+                *(f"{labels[p.category]} {p.note}" for p in parts),
             )
         ),
         line=squeeze(t.narration),
@@ -272,8 +287,11 @@ def search(snapshot: BankSnapshot, typed: str) -> list[Hit]:
     notes = snapshot.book.notes
     for t in snapshot.book.txns:
         note = notes[t.id].text if t.id in notes else ""
-        if fit := _judge(whole, terms, _txn_record(t, by_txn.get(t.id, ()), labels, note)):
-            hits.append(Hit(*fit, t.posted, txn=t))
+        parts, items = snapshot.book.splits.get(t.id, ()), by_txn.get(t.id, ())
+        if fit := _judge(whole, terms, _txn_record(t, items, labels, note, parts)):
+            alone = [p for p in parts if _judge(whole, terms, _txn_record(t, items, labels, note, (p,))) == fit]
+            fitting = sum((p.amount for p in alone), ZERO) if 0 < len(alone) < len(parts) else None
+            hits.append(Hit(*fit, t.posted, txn=t, parts_fit=fitting))
     owners = snapshot.book.family.labels
     for item in snapshot.reconciliation.items:
         if item.payments:

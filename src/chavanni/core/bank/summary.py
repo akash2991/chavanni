@@ -164,8 +164,12 @@ class Flow:
             self.net + self.family_net + self.reversed_in - self.reversed_out
         )
 
-    def add(self, t: Txn) -> None:
+    def add(self, payment: Txn) -> None:
         self.count += 1
+        for t in payment.counted:
+            self._add(t)
+
+    def _add(self, t: Txn) -> None:
         if t.category == cat.FAMILY:
             self.family_in += t.credit
             self.family_out += t.debit
@@ -209,9 +213,10 @@ def summarize(txns: Iterable[Txn]) -> BankSummary:
     for t in txns:
         summary.total.add(t)
         summary.months.setdefault(f"{t.day:%Y-%m}", Flow()).add(t)
-        found = totals.setdefault((t.category, t.direction), CategoryTotal(t.category, t.direction))
-        found.amount += t.amount
-        found.count += 1
+        for p in t.counted:
+            found = totals.setdefault((p.category, p.direction), CategoryTotal(p.category, p.direction))
+            found.amount += p.amount
+            found.count += 1
     summary.months = dict(sorted(summary.months.items()))
     summary.categories = sorted(totals.values(), key=lambda c: (-c.amount, c.category))
     return summary

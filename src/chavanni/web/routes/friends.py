@@ -73,9 +73,14 @@ def _saved_name(f: FriendBalance) -> str:
 
 def loan_of(txns: list[Txn], name: str | None) -> store.Decisions:
     """What to save when payments were for this friend's loan; None takes them off any."""
-    categories = {t.id: None if name is None else cat.LENT if t.debit else cat.LOAN_RETURNED for t in txns}
+    if name is not None and any(t.part(*cat.FRIEND_LOANS) is None for t in txns):
+        raise HTTPException(status_code=400, detail="This payment is split, and none of its parts is a loan to a friend.")
+    # A split payment says it with one of its parts.
+    categories = {
+        t.id: None if name is None else cat.LENT if t.debit else cat.LOAN_RETURNED for t in txns if not t.parts
+    }
     return store.Decisions(
-        choices=categories, friend_rows=dict.fromkeys(categories, name),
+        choices=categories, friend_rows={t.id: name for t in txns},
         confirmed={store.payment_said(i): c for i, c in categories.items()},
     )
 
@@ -97,7 +102,8 @@ def get_friend_payments(
     """The payments of a loan to a friend, and others that may be part of it."""
     require_full_session(request, conn, get_config(request))
     book = _need_snapshot(request, conn).book
-    one, by_id = _friend_or_404(book, friend), book.by_id()
+    one = _friend_or_404(book, friend)
+    by_id = {t.id: p for t in book.txns if (p := t.part(*cat.FRIEND_LOANS))}
     found = possible_friend_payments(book, one.payee, find)
     return FriendPaymentsResponse(
         linked=[friend_payment_dto(book, by_id[i]) for i in reversed(one.txn_ids)],

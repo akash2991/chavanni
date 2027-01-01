@@ -22,6 +22,7 @@ from chavanni.core.bank.friend_store import (
     set_friend_row,
 )
 from chavanni.core.bank.narration import payee_key
+from chavanni.core.bank.splits import load_splits
 from chavanni.core.bank.store import set_choice
 from chavanni.core.clock import today_ist
 from chavanni.core.db.connect import write_tx
@@ -91,7 +92,11 @@ def load_friend(
             if txn_id in taken or txn_id in found:
                 missed.append(f"the payment of {day_of(p, 'date')} is in the file twice.")
             found[txn_id] = category
-    before = _state(conn, name)
+    before, splits = _state(conn, name), load_splits(conn)
+    missed += [
+        "a split payment has no part that is a loan to a friend." for i, category in found.items()
+        if i in splits and not any(p.category == category for p in splits[i])
+    ]
     if missed:
         return before, before, missed
     if not found and not cash and "cash" not in e:
@@ -99,7 +104,9 @@ def load_friend(
     taken.update(found)
     with write_tx(conn):
         for txn_id, category in found.items():
-            set_choice(conn, txn_id, category)
+            # A split payment says it with one of its parts.
+            if txn_id not in splits:
+                set_choice(conn, txn_id, category)
             set_friend_row(conn, txn_id, name)
         if "cash" in e:
             # All of it, so that a corrected amount never counts beside the old one.

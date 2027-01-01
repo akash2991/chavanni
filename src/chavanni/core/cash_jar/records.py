@@ -143,6 +143,9 @@ class _Payment:
         t = of.txns.get(kept[self.key])
         if t is None:
             raise GoneError("The bank payment it points to isn't in the app any more.")
+        if direction == IN:
+            # Of a split withdrawal only the cash came into the jar.
+            t = t.part(cat.CASH) or t
         category = cat.BY_KEY[t.category].label
         return Found(
             amount=t.moved, day=t.posted, proof=BANK, owner_id=t.account.owner_id, owner_label=t.account.owner_label,
@@ -332,7 +335,7 @@ class _FriendCash:
             raise GoneError("The cash this friend gave back was changed or deleted in Loans.")
         lent_by = {
             t.account.owner_id for t in of.txns.values()
-            if of.book and t.category == cat.LENT and loan_friend(of.book, t) == payee_key(e["friend"])
+            if of.book and any(p.category == cat.LENT for p in t.counted) and loan_friend(of.book, t) == payee_key(e["friend"])
         }
         owner = lent_by.pop() if len(lent_by) == 1 else None
         return Found(

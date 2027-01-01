@@ -26,6 +26,7 @@ from chavanni.core.bank.book import (
     friend_balances,
     loan_friend,
     rule_payee,
+    split_fault,
 )
 from chavanni.core.bank.broker_funds import BrokerFunds
 from chavanni.core.bank.display import masked
@@ -121,6 +122,7 @@ from chavanni.web.bank_schemas import (
     BankOverviewResponse,
     BankOwnerDto,
     BankPaidForDto,
+    BankPartDto,
     BankPaymentDto,
     BankPeriodDto,
     BankPersonStandingDto,
@@ -520,7 +522,7 @@ def _suggestion_dto(s: Suggestion | None) -> BankSuggestionDto | None:
 
 def payment_about(book: BankBook, t: Txn) -> PaymentAboutDto:
     note, offer = book.notes.get(t.id), note_suggestion(book, t)
-    loan, friend = t.category in cat.FRIEND_LOANS, loan_friend(book, t)
+    loan, friend = any(p.category in cat.FRIEND_LOANS for p in t.counted), loan_friend(book, t)
     said = loan and friend != rule_payee(t)
     name = book.friend_rows[t.id] if said else t.party.name or t.party.upi_id
     return PaymentAboutDto(
@@ -541,6 +543,13 @@ def _transaction_dto(
         reason=masked(t.reason), has_payee=bool(rule_payee(t)),
         payee_count=payees[(rule_payee(t), t.direction)], matched=matches.get(t.id),
         family_rent=_family_rent_dto(book, t), about=payment_about(book, t),
+        parts=[
+            BankPartDto(
+                category=p.category, label=cat.BY_KEY[p.category].label, amount=_text(p.amount), note=masked(p.note)
+            )
+            for p in book.splits.get(t.id, ())
+        ],
+        can_split=bool(t.parts) or not split_fault(t, matched=bool(matches.get(t.id))),
     )
 
 
@@ -567,18 +576,19 @@ def get_bank_transactions(
         if (not owner or t.account.owner_id == owner)
         and (account_id is None or t.account.id == account_id)
         and days.has(t.day)
-        and (not category or t.category == category)
+        and (not category or any(p.category == category for p in t.counted))
         and (not direction or t.direction == direction)
         and (min_amount is None or t.amount >= min_amount)
         and (max_amount is None or t.amount <= max_amount)
         and (matched is None or matches.get(t.id) is matched)
     ]
     payees = _payee_counts(snapshot)
+    amounts = [p for t in rows for p in t.counted if not category or p.category == category]
     return BankTransactionsResponse(
         rows=[_transaction_dto(snapshot.book, t, payees, matches) for t in rows[offset:offset + limit]],
         total=len(rows),
-        amount_in=_text(sum((t.credit for t in rows), ZERO)),
-        amount_out=_text(sum((t.debit for t in rows), ZERO)),
+        amount_in=_text(sum((p.credit for p in amounts), ZERO)),
+        amount_out=_text(sum((p.debit for p in amounts), ZERO)),
     )
 
 
@@ -650,8 +660,8 @@ def find_bank_transaction(
         total=len(hits),
         elsewhere=len(every) - len(hits),
         bank_rows=len(rows),
-        amount_in=_text(sum((t.credit for t in rows), ZERO)),
-        amount_out=_text(sum((t.debit for t in rows), ZERO)),
+        amount_in=_text(sum((h.counted for h in hits if h.txn and h.txn.credit), ZERO)),
+        amount_out=_text(sum((h.counted for h in hits if h.txn and h.txn.debit), ZERO)),
         same_payee=_same_payee(rows, matches),
     )
 
@@ -667,7 +677,7 @@ def _same_payee(rows: list[Txn], matches: dict[int, bool]) -> BankSamePayeeDto |
     """None when a choice would hide something better known: an investment, or the other side."""
     if len(rows) < 2 or len({(rule_payee(t), t.direction) for t in rows}) > 1 or not rule_payee(rows[0]):
         return None
-    if any(matches.get(t.id) or t.pair_id is not None for t in rows):
+    if any(matches.get(t.id) or t.pair_id is not None or t.parts for t in rows):
         return None
     return BankSamePayeeDto(
         payee=_payee_label(rows[0]), direction=rows[0].direction, txn_ids=[t.id for t in rows]
@@ -757,6 +767,8 @@ def decide_bank_category(
     snapshot = _need_snapshot(request, conn)
     txns = [_txn_or_404(snapshot, i) for i in dict.fromkeys(body.txn_ids)]
     first = txns[0]
+    if any(t.parts for t in txns):
+        raise HTTPException(status_code=400, detail="This payment is split. Remove the split to file all of it as one.")
     if body.category is not None and not all(cat.fits(body.category, t.direction) for t in txns):
         raise HTTPException(status_code=400, detail="This category doesn't fit this transaction.")
     if body.member is None and not body.always:

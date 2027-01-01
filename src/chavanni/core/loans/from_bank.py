@@ -9,7 +9,7 @@ from datetime import date
 from decimal import Decimal
 
 from chavanni.core.bank import categories as cat
-from chavanni.core.bank.book import Txn
+from chavanni.core.bank.book import Txn, counted
 from chavanni.core.ledger.models import ZERO
 from chavanni.core.loans.owed import loan_payee
 
@@ -60,7 +60,7 @@ class BankLoan:
 def loans_in_bank(txns: Iterable[Txn], linked: Collection[int]) -> list[BankLoan]:
     """Newest first. `linked` are the payments that a saved loan already counts."""
     by_lender: dict[tuple[str, str], list[Txn]] = defaultdict(list)
-    for t in txns:
+    for t in counted(txns):
         if t.category in (cat.BORROWED, cat.LOAN_REPAYMENT) and t.id not in linked:
             # One the bank names nobody on can't be put with another.
             by_lender[t.account.owner_id, loan_payee(t.narration) or f"#{t.id}"].append(t)

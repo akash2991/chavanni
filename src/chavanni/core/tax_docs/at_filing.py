@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
 
-from chavanni.core.bank.book import Txn
+from chavanni.core.bank.book import Txn, counted
 from chavanni.core.bank.categories import NEEDS_REVIEW
 from chavanni.core.tax_docs.model import ZERO, TaxDocument
 from chavanni.core.tax_docs.returns import Step, TaxYear
@@ -124,7 +124,7 @@ def _seen_on(year: TaxYear, amount: Decimal, payments: Iterable[Txn]) -> date | 
     if filed_on is None:
         return None
     same = [
-        t.posted for t in payments
+        t.posted for t in counted(payments)
         if t.debit == amount and t.account.owner_id == year.owner.id and t.category in ("tax", NEEDS_REVIEW)
         and abs(t.posted - filed_on) <= _NEAR
     ]
