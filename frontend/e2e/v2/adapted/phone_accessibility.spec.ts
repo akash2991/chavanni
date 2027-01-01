@@ -14,6 +14,7 @@ import {
   closeThemePicker,
   openThemePicker,
   optionNames,
+  stylesSettled,
 } from "../uiChecks";
 
 let defaultServer: AppServer;
@@ -354,6 +355,7 @@ test("header and sidebar controls never cover each other, and the title and menu
   const failures: string[] = [];
   for (const width of [320, 360, 640, 700, 800, 1023, 1024, 1280]) {
     await page.setViewportSize({ width, height: 800 });
+    await stylesSettled(page);
     const covered = await page.evaluate(() => {
       const boxes = [...document.querySelectorAll("header button, aside button")]
         .map((el) => ({ name: el.getAttribute("aria-label") || el.textContent, box: el.getBoundingClientRect() }))
