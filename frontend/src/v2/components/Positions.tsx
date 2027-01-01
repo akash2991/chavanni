@@ -157,6 +157,8 @@ export const Positions: React.FC<{
   onFundType: (id: string) => void;
   selectedInstrumentId: number | null;
   onSelectInstrument: (id: number) => void;
+  /** On a long page of every type: the figures of each type, or the list of holdings. Both when left out. */
+  part?: "types" | "list";
 }> = ({
   holdings,
   unmatchedSales,
@@ -171,6 +173,7 @@ export const Positions: React.FC<{
   onFundType,
   selectedInstrumentId,
   onSelectInstrument,
+  part,
 }) => {
   const view = useCurrency();
   // One chosen on another type stays chosen there.
@@ -317,9 +320,9 @@ export const Positions: React.FC<{
         />
       )}
 
-      {allGroups.length > 1 && <GroupCards groups={allGroups} totalValue={rupeeValue} privacy={privacy} />}
+      {part !== "list" && allGroups.length > 1 && <GroupCards groups={allGroups} totalValue={rupeeValue} privacy={privacy} />}
 
-      <div className="flex flex-wrap items-center gap-2">
+      {part !== "types" && <div className="flex flex-wrap items-center gap-2">
         <div className="w-full md:max-w-xs">
           <Input
             ref={searchRef}
@@ -359,7 +362,7 @@ export const Positions: React.FC<{
             {shownCount} of {holdings.length} shown
           </span>
         )}
-      </div>
+      </div>}
 
       {split.failed && (
         <LoadError title="Holdings couldn't be loaded" message={split.failed} onRetry={split.retry} />
@@ -372,7 +375,7 @@ export const Positions: React.FC<{
       {split.data && holdings.length > 0 && groups.length === 0 && (
         <p className="text-base text-ink-muted">No holdings match.</p>
       )}
-      {groups.map(({ group, rows }) => (
+      {part !== "types" && groups.map(({ group, rows }) => (
         <HoldingGroup
           key={group.id}
           group={group}

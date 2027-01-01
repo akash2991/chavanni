@@ -2,12 +2,13 @@ import { linkedBucket } from "./buckets";
 
 /**
  * What Holdings shows. Closed is on every page but cash; performance on every asset type's; money sent, dividends and fees
- * only on the two stock types; the jar of cash in and out only on cash.
+ * only on the two stock types; the jar of cash in and out only on cash. With every type together, a long
+ * list of holdings is a view of its own ("list"), after the figures of each type.
  */
-export type HoldingsView = "positions" | "closed" | "performance" | "sent" | "dividends" | "fees" | "lots" | "events" | "jar";
+export type HoldingsView = "positions" | "list" | "closed" | "performance" | "sent" | "dividends" | "fees" | "lots" | "events" | "jar";
 
 const VIEWS: readonly string[] = [
-  "positions", "closed", "performance", "sent", "dividends", "fees", "lots", "events", "jar",
+  "positions", "list", "closed", "performance", "sent", "dividends", "fees", "lots", "events", "jar",
 ] satisfies HoldingsView[];
 
 export type StockBucket = "us_stocks" | "india_stocks";
@@ -29,7 +30,9 @@ export function bucketIn(hash: string): string {
 
 /** Whether the page of this type has the view. Open lots and ledger events are on every one. */
 const hasView = (bucket: string, view: HoldingsView): boolean =>
-  view === "performance"
+  view === "list"
+    ? bucket === "all"
+    : view === "performance"
     ? bucket !== "all" && bucket !== "cash"
     : view === "sent" || view === "dividends" || view === "fees"
       ? isStockBucket(bucket)
