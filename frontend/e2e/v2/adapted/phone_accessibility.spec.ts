@@ -343,10 +343,13 @@ test("header and sidebar controls never cover each other, and the title and menu
   expect(failures).toEqual([]);
   await page.setViewportSize({ width: 390, height: 844 });
   const bar = page.getByRole("navigation", { name: "Mobile navigation" });
-  await expect(bar.locator("[aria-current=page]")).toHaveText("Holdings");
-  await bar.getByRole("button", { name: /^Tax/ }).click();
+  await expect(bar.locator("[aria-current=page]")).toHaveText("Invest");
+  await expect(page.getByRole("navigation", { name: "Investments pages" }).locator("[aria-current=page]")).toHaveText("Holdings");
+  // Tax is under More, which is then the marked one.
+  await openPage(page, "Tax");
   await expect(page).toHaveTitle("Tax · Chavanni");
-  await expect(bar.locator("[aria-current=page]")).toHaveText("Tax");
+  await expect(bar.getByRole("button", { name: "More", exact: true })).toHaveAttribute("aria-current", "true");
+  await expect(bar.locator("[aria-current=page]")).toHaveCount(0);
 });
 
 test("axe: every page and tab in light and dark has no serious or critical finding", async ({

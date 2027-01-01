@@ -316,8 +316,10 @@ test("on a phone, results and the opened item are on the screen", async ({ page 
   await page.setViewportSize({ width: 1280, height: 900 });
   const approveTop = async (name: string | RegExp) => {
     await page.getByRole("button", { name }).click();
-    await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
-    return (await page.getByRole("button", { name: "Approve" }).boundingBox())!.y;
+    const title = page.getByRole("heading", { level: 2, name });
+    await expect(title).toBeVisible();
+    // From the title, as the page may have scrolled under the strip of Files' pages.
+    return (await page.getByRole("button", { name: "Approve" }).boundingBox())!.y - (await title.boundingBox())!.y;
   };
   // Give or take a pixel of rounding.
   const [longTop, shortTop] = [await approveTop(new RegExp(long)), await approveTop(/Phone item 3/)];
