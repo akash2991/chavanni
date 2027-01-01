@@ -98,25 +98,21 @@ export async function openRow(page: Page, name: string): Promise<void> {
 export const rowOpener = (row: Locator): Locator => row.first().getByRole("button", { name: /: dates and / });
 
 /**
- * Units and cost are inside a holding's row on a wide screen, and each must be exactly this. Leaves
- * the row open or closed, as it was.
+ * A holding's units and cost on a wide screen, and each must be exactly this. An open row shows every
+ * decimal. Leaves the row open or closed, as it was.
  */
-export async function expectInside(row: Locator, figures: { units: number; invested?: string }): Promise<void> {
-  // Once open, the line inside can answer to the same name.
+export async function expectFigures(row: Locator, figures: { units: number; invested?: string }): Promise<void> {
+  // Once open, the line under it can answer to the same name.
   const main = row.first();
   const opener = rowOpener(row);
-  const inside = (name: string) =>
-    main
-      .locator("xpath=following-sibling::tr[1]")
-      .locator("dl > div")
-      .filter({ has: main.page().locator("dt").getByText(name, { exact: true }) })
-      .locator("dd");
+  const under = (heading: string) =>
+    main.locator(`xpath=td[count(ancestor::table/thead/tr/th[normalize-space()="${heading}"]/preceding-sibling::th) + 1]`);
   const wasOpen = (await opener.getAttribute("aria-expanded")) === "true";
   if (!wasOpen) await opener.click();
   await expect(opener).toHaveAttribute("aria-expanded", "true");
   const units = figures.units.toLocaleString("en-IN", { minimumFractionDigits: 4 });
-  await expect(inside("Units")).toHaveText(units);
-  if (figures.invested) await expect(inside("Invested")).toHaveText(figures.invested);
+  await expect(under("Units")).toHaveText(units);
+  if (figures.invested) await expect(under("Invested")).toHaveText(figures.invested);
   if (wasOpen) return;
   await opener.click();
   await expect(opener).toHaveAttribute("aria-expanded", "false");

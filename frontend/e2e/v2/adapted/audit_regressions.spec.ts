@@ -11,7 +11,7 @@ import {
   type AppServer,
 } from "../fixtures";
 import { ONE_PAN } from "../../testData";
-import { choose, expectInside } from "../uiChecks";
+import { choose, expectFigures } from "../uiChecks";
 
 /** IST calendar date this many days ago; dates are worked out so no year label is written here. */
 function istDaysAgo(days: number): string {
@@ -312,7 +312,7 @@ test("the corporate-action proposer adds one bonus to the Inbox, and approve and
   const holdingRow = () => page.getByRole("row").filter({ hasText: BONUS_SHARE.name }).first();
   const expectUnits = async (units: number) => {
     await goTab(page, "Holdings");
-    await expectInside(holdingRow(), { units });
+    await expectFigures(holdingRow(), { units });
   };
 
   await openSignedIn(server, page, "/#holdings");

@@ -240,13 +240,15 @@ def test_inbox_file_is_dropped_without_waiting_for_someone_reading_the_database(
     with closing(connect_rw(cfg.db_path)) as reader:
         reader.execute("BEGIN")
         reader.execute("SELECT count(*) FROM review_item_files").fetchone()
+        # Longer than a busy computer needs for the work itself, so only a wait can reach it.
+        conn.execute("PRAGMA busy_timeout = 60000")
         before = conn.execute("PRAGMA busy_timeout").fetchone()[0]
         started = time.monotonic()
         if action == "approve":
             _approve(env, item_id)
         else:
             reject_review_item(conn, item_id)
-        assert before >= 5000 and time.monotonic() - started < before / 1000
+        assert before == 60000 and time.monotonic() - started < before / 1000
         assert conn.execute("PRAGMA busy_timeout").fetchone()[0] == before
     assert conn.execute("SELECT count(*) FROM review_item_files").fetchone()[0] == 0
     assert _units(env) == (150 if action == "approve" else 100)

@@ -13,7 +13,7 @@ import {
   taxEstimate,
   taxGain,
 } from "../../testData";
-import { choose, expectInside, openAddForm, openFiles, optionNames, rowOpener } from "../uiChecks";
+import { choose, expectFigures, openAddForm, openFiles, optionNames, rowOpener } from "../uiChecks";
 
 async function disableBackgroundPrefetch(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -43,7 +43,7 @@ async function cell(row: Locator, header: RegExp): Promise<Locator> {
 async function expectHoldingRow(page: Page, units: number, open = false): Promise<void> {
   const row = page.getByRole("row", { name: new RegExp(HOLDING.name) }).first();
   const gain = holdingValue(units) - holdingCost(units);
-  await expectInside(row, { units, invested: inr(holdingCost(units), 2) });
+  await expectFigures(row, { units, invested: inr(holdingCost(units), 2) });
   await expect(await cell(row, /^Value/)).toHaveText(inr(holdingValue(units), open ? 2 : 0));
   await expect(await cell(row, /^Gain/)).toContainText(inr(gain, open ? 2 : 0));
 }
@@ -152,7 +152,7 @@ test("undo removes the trade from Ledger events and restores Holdings units", as
   await selectPan(page, panLabel(HOLDING.pan));
   await primaryNav(page).getByRole("button", { name: "Holdings" }).click();
   let holdingRow = page.getByRole("row", { name: new RegExp(HOLDING.name) });
-  await expectInside(holdingRow, { units: HOLDING.initialUnits });
+  await expectFigures(holdingRow, { units: HOLDING.initialUnits });
 
   await primaryNav(page).getByRole("button", { name: "Import & export" }).click();
   await expect(page.getByRole("heading", { name: "Import & export" })).toBeVisible();
@@ -161,7 +161,7 @@ test("undo removes the trade from Ledger events and restores Holdings units", as
   await primaryNav(page).getByRole("button", { name: "Holdings" }).click();
   holdingRow = page.getByRole("row", { name: new RegExp(HOLDING.name) });
   const newUnits = HOLDING.initialUnits + HOLDING.addUnits;
-  await expectInside(holdingRow, { units: newUnits });
+  await expectFigures(holdingRow, { units: newUnits });
 
   await primaryNav(page).getByRole("button", { name: "Import & export" }).click();
   await page.getByRole("tab", { name: "Files", exact: true }).click();
@@ -173,7 +173,7 @@ test("undo removes the trade from Ledger events and restores Holdings units", as
 
   await primaryNav(page).getByRole("button", { name: "Holdings" }).click();
   holdingRow = page.getByRole("row", { name: new RegExp(HOLDING.name) });
-  await expectInside(holdingRow, { units: HOLDING.initialUnits });
+  await expectFigures(holdingRow, { units: HOLDING.initialUnits });
   await page.getByRole("tab", { name: /Ledger events \(/ }).click();
   await expect(page.getByRole("tab", { name: "Ledger events (1)" })).toBeVisible();
   await expect(page.getByRole("row", { name: new RegExp(HOLDING.buyDate) })).toBeVisible();
@@ -274,7 +274,7 @@ test("reading a file again shows the new units as soon as an answer changes", as
   await page.getByRole("button", { name: /^Commit/ }).click();
   await expect(page.getByText(/Committed 1 file/)).toBeVisible();
   await primaryNav(page).getByRole("button", { name: "Holdings" }).click();
-  await expectInside(page.getByRole("row", { name: new RegExp(HOLDING.name) }), { units: 2 * before });
+  await expectFigures(page.getByRole("row", { name: new RegExp(HOLDING.name) }), { units: 2 * before });
 });
 
 test("matches the columns of an unknown CSV by keyboard and imports it", async ({
@@ -716,7 +716,7 @@ test("saves, edits and deletes a share merger from either company's page", async
 
   const newRow = page.getByRole("row", { name: /Chavanni E2E Result Ltd/ });
   await expect(newRow).toBeVisible();
-  await expectInside(newRow, { units: HOLDING.initialUnits });
+  await expectFigures(newRow, { units: HOLDING.initialUnits });
   await newRow.click();
   panel = page.getByRole("complementary", { name: "Chavanni E2E Result Ltd" });
   await expect(panel).toBeVisible();
@@ -736,7 +736,7 @@ test("saves, edits and deletes a share merger from either company's page", async
   await expect(editForm).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
-  await expectInside(newRow, { units: HOLDING.initialUnits * 2 });
+  await expectFigures(newRow, { units: HOLDING.initialUnits * 2 });
 
   await newRow.click();
   panel = page.getByRole("complementary", { name: "Chavanni E2E Result Ltd" });
@@ -752,7 +752,7 @@ test("saves, edits and deletes a share merger from either company's page", async
   await expect(panel).toHaveCount(0);
   await expect(newRow).toHaveCount(0);
   await expect(oldRow).toBeVisible();
-  await expectInside(oldRow, { units: HOLDING.initialUnits });
+  await expectFigures(oldRow, { units: HOLDING.initialUnits });
 });
 
 test("switching asset filter keeps page state and handles a failed load", async ({
