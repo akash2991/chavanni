@@ -70,7 +70,7 @@ const Row: React.FC<{ result: Result; startOpen: boolean; inGroup?: boolean } & 
             </span>
           </span>
           <span className="hidden min-w-0 md:block">
-            <span className={cx("block truncate text-sm", !r.explained && "text-warning")}>{digitsHidden(r.title, privacy)}</span>
+            <span className={cx("block truncate text-sm", !r.explained && "text-warning")}>{t && t.parts.length > 0 ? category : digitsHidden(r.title, privacy)}</span>
             <span className="block truncate text-sm text-ink-muted">
               {r.owner_label}, {digitsHidden(r.account, privacy)}
             </span>

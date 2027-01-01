@@ -413,6 +413,17 @@ describe("BankPage", () => {
       expect(await screen.findByText("Split into 2 parts.")).toBeTruthy();
     });
 
+    it("names its parts in a search result too", async () => {
+      const parts = [
+        { category: "food", label: "Food & groceries", amount: "1499.90", note: "" },
+        { category: "travel", label: "Travel", amount: "3000.10", note: "" },
+      ];
+      serve({ "/api/bank/find": { ...ONE, results: [{ ...PAYMENT, title: "Split into 2 parts", transaction: { ...ROW, category: "split", parts } }] } });
+      show();
+      await find("4500");
+      expect((await screen.findAllByText("Split: Food & groceries + Travel")).length).toBeGreaterThan(0);
+    });
+
     it("says so in its row, opens to its parts and can be one again", async () => {
       const row = {
         ...ROW, category: "split", source: "user",
