@@ -125,9 +125,10 @@ export const BankMatches: React.FC<{
     return (
       <>
         <SectionStrip<Part>
+          level="inner"
           label="Parts of Reconcile"
-          value={view === "units" ? "units" : "look"}
-          onChange={choose}
+          current={view === "units" ? "units" : "look"}
+          onChoose={choose}
           items={[{ value: "look", label: "Bank and investments" }, unitsItem]}
         />
         {view === "units" ? (
@@ -165,9 +166,10 @@ export const BankMatches: React.FC<{
         <Headline total={data.total} needed={data.missing.length} privacy={privacy} />
       </div>
       <SectionStrip<Part>
+        level="inner"
         label="Parts of Reconcile"
-        value={part}
-        onChange={choose}
+        current={part}
+        onChoose={choose}
         items={[
           { value: "look", label: "To look at", count: open.reduce((sum, g) => sum + g.count, 0) },
           ...(byPerson ? [{ value: "people" as const, label: "By person", count: data.people.length }] : []),

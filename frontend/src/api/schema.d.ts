@@ -2288,6 +2288,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/todo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Todo
+         * @description What was said about the rows of the To do page: done, not needed, put off, pinned.
+         */
+        get: operations["get_todo_api_todo_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/todo/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Todo
+         * @description Say one thing about a row. `open` without a pin forgets the row, which is how anything is undone.
+         */
+        put: operations["put_todo_api_todo__key__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/source-files": {
         parameters: {
             query?: never;
@@ -19715,6 +19755,65 @@ export interface components {
              */
             unsupported: boolean;
         };
+        /** TodoResponse */
+        TodoResponse: {
+            /**
+             * Today
+             * Format: date
+             * @description Today in India, which decides whether a row put off is back.
+             */
+            today: string;
+            /**
+             * Rows
+             * @description Only rows something was said about and still holds today.
+             */
+            rows: components["schemas"]["TodoRow"][];
+        };
+        /** TodoRow */
+        TodoRow: {
+            /**
+             * State
+             * @description `later` is put off until `until`; from that day the row is given as `open` again.
+             * @enum {string}
+             */
+            state: "open" | "done" | "not_needed" | "later";
+            /**
+             * Until
+             * @description The day a row put off comes back. Only with `later`.
+             */
+            until?: string | null;
+            /**
+             * Pinned
+             * @description Kept at the top of the list.
+             * @default false
+             */
+            pinned: boolean;
+            /**
+             * Key
+             * @description The step or question of PLANNING.md this is about, as the page names it.
+             */
+            key: string;
+        };
+        /** TodoSaid */
+        TodoSaid: {
+            /**
+             * State
+             * @description `later` is put off until `until`; from that day the row is given as `open` again.
+             * @enum {string}
+             */
+            state: "open" | "done" | "not_needed" | "later";
+            /**
+             * Until
+             * @description The day a row put off comes back. Only with `later`.
+             */
+            until?: string | null;
+            /**
+             * Pinned
+             * @description Kept at the top of the list.
+             * @default false
+             */
+            pinned: boolean;
+        };
         /** TradingFeesResponse */
         TradingFeesResponse: {
             range: components["schemas"]["RangeDto"];
@@ -25108,6 +25207,61 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlanningResponse"];
+                };
+            };
+        };
+    };
+    get_todo_api_todo_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TodoResponse"];
+                };
+            };
+        };
+    };
+    put_todo_api_todo__key__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TodoSaid"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TodoRow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -147,7 +147,7 @@ const sent = (mock: ReturnType<typeof serve>, url: string) =>
 const find = async (text: string) =>
   fireEvent.change(await screen.findByLabelText("Find a transaction", { selector: "input" }), { target: { value: text } });
 const openTab = async (name: string) => {
-  await screen.findByRole("tablist", { name: "Parts of Bank" });
+  await screen.findByRole("navigation", { name: "Parts of Bank" });
   openPart(name);
 };
 

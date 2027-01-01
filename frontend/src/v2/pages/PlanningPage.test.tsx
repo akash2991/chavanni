@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { forgetAnswers } from "../lib/answers";
+import { askFor } from "../lib/answerLink";
 import { PlanningPage } from "./PlanningPage";
 
 const TEXT = `# Planning for Asha
@@ -28,6 +29,10 @@ Next: Ask for two quotes
 Status: Answered
 **Yes, since 2026.**
 
+### Is the car cover enough?
+Status: Partly answered
+**Mostly.**
+
 ## Tax
 ### Old or new regime?
 Status: For the CA
@@ -41,56 +46,79 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("shows what to do first, then one category of questions with their short answers", async () => {
+const shown = () => screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+const part = (name: RegExp) => within(screen.getByRole("group", { name: "Show" })).getByRole("button", { name });
+
+it("opens on what waits for you, with a count for each part of the switch", async () => {
   answer(TEXT);
   render(<PlanningPage privacy={false} />);
-  expect(await screen.findByRole("heading", { level: 1, name: "Planning for Asha" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { level: 1, name: "Answers" })).toBeTruthy();
   expect(screen.getByText("Updated 2027-01-01")).toBeTruthy();
-  expect(screen.getByText("1 of 2 to do")).toBeTruthy();
-  const steps = screen.getAllByRole("list")[0];
-  expect(within(steps).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-    "☑DoneWrite a willWho: AshaBy 2027-02-01Nothing is written down",
-    "☐To doRaise the term coverWho: RaviBy 2027-03-31Cover is ₹50,00,000",
+  expect(within(screen.getByRole("group", { name: "Show" })).getAllByRole("button").map((b) => b.textContent)).toEqual([
+    "WaitingWaiting for you1", "CA, adviserFor the CA or adviser1", "AnsweredAnswered2",
   ]);
-  expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Insurance2", "Tax1", "All3"]);
-  expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
-    "Is the term cover enough?", "Is the health cover enough?",
-  ]);
-  expect(screen.getByText("No: cover is ₹50,00,000.")).toBeTruthy();
+  expect(part(/Waiting for you/).getAttribute("aria-pressed")).toBe("true");
+  expect(shown()).toEqual(["Is the term cover enough?"]);
   expect(screen.getByText("Needs Asha").textContent).toBe("Status: Needs Asha");
-  expect(screen.getByText("Ask for two quotes", { exact: false })).toBeTruthy();
+  expect(screen.getByText("No: cover is ₹50,00,000.")).toBeTruthy();
+  // What to do has its own page.
+  expect(screen.queryByText("Raise the term cover")).toBeNull();
+  expect(screen.getByRole("link", { name: /To do/ }).getAttribute("href")).toBe("#todo");
+  fireEvent.click(part(/Answered/));
+  expect(shown()).toEqual(["Is the health cover enough?", "Is the car cover enough?"]);
+  expect(screen.getAllByText("Status:", { exact: false }).map((el) => el.parentElement!.textContent)).toEqual(["Status: Answered", "Status: Partly"]);
+  fireEvent.click(part(/CA or adviser/));
+  expect(shown()).toEqual(["Old or new regime?"]);
+  expect(screen.getByRole("heading", { level: 2, name: "Tax" })).toBeTruthy();
+});
+
+it("opens on Answered when nothing waits for you", async () => {
+  answer("## Tax\n### Old or new regime?\nStatus: For the CA\n### Is the rent claimed?\nStatus: Answered\n### And this?\n");
+  render(<PlanningPage privacy={false} />);
+  await screen.findByRole("heading", { level: 1, name: "Answers" });
+  expect(part(/Answered/).getAttribute("aria-pressed")).toBe("true");
+  expect(shown()).toEqual(["Is the rent claimed?"]);
+  // A question without a status we know is never lost.
+  fireEvent.click(part(/No status/));
+  expect(shown()).toEqual(["And this?"]);
+});
+
+it("filters by topic and by words in questions and answers", async () => {
+  answer(TEXT);
+  render(<PlanningPage privacy={false} />);
+  const find = await screen.findByRole("searchbox", { name: "Find in questions and answers" });
+  fireEvent.change(find, { target: { value: "form 16" } });
+  expect(screen.queryAllByRole("heading", { level: 3 })).toEqual([]);
+  expect(screen.getByRole("status").textContent).toContain("Another part of the switch may have it");
+  expect(part(/CA or adviser/).textContent).toMatch(/1$/);
+  expect(part(/Answered/).textContent).toMatch(/0$/);
+  fireEvent.click(part(/CA or adviser/));
+  expect(shown()).toEqual(["Old or new regime?"]);
+});
+
+it("opens the question a link on another page asked for", async () => {
+  answer(TEXT);
+  askFor("q:old-or-new-regime");
+  render(<PlanningPage privacy={false} />);
+  await screen.findByRole("heading", { level: 1, name: "Answers" });
+  expect(part(/CA or adviser/).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("button", { name: /Old or new regime/ }).getAttribute("aria-expanded")).toBe("true");
 });
 
 it("opens the details in place, with only https links, in a new tab", async () => {
   answer(TEXT);
   const { container } = render(<PlanningPage privacy={false} />);
-  const more = await screen.findByRole("button", { name: "Details and sources" });
+  const more = await screen.findByRole("button", { name: /Is the term cover enough/ });
   expect(more.getAttribute("aria-expanded")).toBe("false");
-  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.queryByText("Ask for two quotes", { exact: false })).toBeNull();
   fireEvent.click(more);
   expect(more.getAttribute("aria-expanded")).toBe("true");
-  const links = screen.getAllByRole("link");
+  expect(screen.getByText("Ask for two quotes", { exact: false })).toBeTruthy();
+  const links = screen.getAllByRole("link").filter((a) => a.getAttribute("target"));
   expect(links.map((a) => a.getAttribute("href"))).toEqual(["https://example.com/cover", "https://example.org/terms"]);
-  for (const link of links) {
-    expect(link.getAttribute("target")).toBe("_blank");
-    expect(link.getAttribute("rel")).toContain("noopener");
-  }
+  for (const link of links) expect(link.getAttribute("rel")).toContain("noopener");
   expect(screen.getByText(/\[bad\]\(javascript:alert\(1\)\) or http:\/\/example.net <img src=x>/)).toBeTruthy();
   expect(container.querySelector("img")).toBeNull();
-});
-
-it("switches category and keeps only what needs an answer", async () => {
-  answer(TEXT);
-  render(<PlanningPage privacy={false} />);
-  fireEvent.click(await screen.findByRole("tab", { name: /Tax/ }));
-  expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Old or new regime?"]);
-  const only = screen.getByRole("button", { name: "Needs an answer (1)" });
-  fireEvent.click(only);
-  expect(only.getAttribute("aria-pressed")).toBe("true");
-  expect(screen.queryByRole("heading", { level: 3 })).toBeNull();
-  expect(screen.getByRole("status").textContent).toMatch(/needs an answer/);
-  fireEvent.click(screen.getByRole("tab", { name: /All/ }));
-  expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Is the term cover enough?"]);
 });
 
 it("hides amounts in privacy mode", async () => {

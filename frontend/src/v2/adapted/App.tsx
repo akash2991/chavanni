@@ -32,6 +32,7 @@ import { bucketIn, holdingsParams, holdingsViewIn } from "../lib/holdingsView";
 import { OriginalScreenLink } from "../components/OriginalScreenLink";
 import { useSyncOutcome } from "../hooks/useSyncOutcome";
 import { useLoaded } from "../hooks/useLoaded";
+import { useTodoCount } from "../hooks/useTodoCount";
 import type { OverviewNavigate } from "../lib/navigate";
 import {
   panById,
@@ -52,6 +53,7 @@ import { apiJson, setApiDataMode, setSignedOutHandler } from "../../lib/api";
 import { lazyPage as lazyPageFile } from "../lib/lazyPage";
 import { rememberScroll } from "../lib/scrollMemory";
 import { sectionFromAddress, useSectionInAddress } from "../lib/section";
+import { pageAt } from "../lib/menu";
 import "../styles.css";
 
 rememberScroll();
@@ -99,9 +101,7 @@ const CardsPage = lazyPage(() => import("../pages/CardsPage").then((m) => ({ def
 const LoansPage = lazyPage(() => import("../pages/LoansPage").then((m) => ({ default: m.LoansPage })));
 const MissingPage = lazyPage(() => import("../pages/MissingPage").then((m) => ({ default: m.MissingPage })));
 const PlanningPage = lazyPage(() => import("../pages/PlanningPage").then((m) => ({ default: m.PlanningPage })));
-const AttentionPage = lazyPage(() =>
-  import("../pages/AttentionPage").then((m) => ({ default: m.AttentionPage }))
-);
+const TodoPage = lazyPage(() => import("../pages/TodoPage").then((m) => ({ default: m.TodoPage })));
 const HufPanNote = lazyPage(() =>
   import("../components/bank/HufPanNote").then((m) => ({ default: m.HufPanNote }))
 );
@@ -126,7 +126,7 @@ function loadPageFile(tab: NavTab) {
   const files: Partial<Record<NavTab, { loadFile: () => Promise<unknown> }>> = {
     overview: SummaryV2,
     holdings: HoldingsV2,
-    attention: AttentionPage,
+    todo: TodoPage,
     health: QualityPage,
     tax: TaxPage,
     inbox: InboxScreen,
@@ -152,7 +152,7 @@ type RestoreResponse = components["schemas"]["RestoreResponse"];
 const TAB_LOADING_LABELS: Record<NavTab, string> = {
   overview: "Loading portfolio & computing returns…",
   holdings: "Loading holdings, lots & transactions…",
-  attention: "Checking what needs your attention…",
+  todo: "Checking what there is to do…",
   health: "Checking data quality, sources, feeds & backups…",
   tax: "Computing capital gains & income schedules…",
   inbox: "Loading your Inbox…",
@@ -250,26 +250,6 @@ const INITIAL_URL_STATE = (() => {
   return { panRef, hash: fromHash.hash, signIn: code ? signInWithCode(code) : null };
 })();
 
-const NAV_TABS: readonly NavTab[] = [
-  "overview",
-  "attention",
-  "holdings",
-  "health",
-  "tax",
-  "inbox",
-  "files",
-  "reconcile",
-  "bank",
-  "recurring",
-  "insurance",
-  "cards",
-  "loans",
-  "missing",
-  "planning",
-  "overlap",
-  "settings",
-];
-
 function isoDate(value: string | null | undefined): string | null {
   return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
 }
@@ -328,13 +308,11 @@ function initialTab(): NavTab {
   }
   if (typeof window !== "undefined" && movedTabInUrl()) return "files";
   if (bucketIn(INITIAL_URL_STATE.hash) !== "all") return "holdings";
-  const fromHash = INITIAL_URL_STATE.hash.replace("#", "").split("?")[0] as NavTab;
-  if (NAV_TABS.includes(fromHash)) return fromHash;
+  const fromHash = pageAt(INITIAL_URL_STATE.hash.replace("#", "").split("?")[0]);
+  if (fromHash) return fromHash;
   const fromPath =
-    typeof window !== "undefined"
-      ? (window.location.pathname.replace(/^\/+/, "").split("/")[0] as NavTab)
-      : null;
-  return fromPath && NAV_TABS.includes(fromPath) ? fromPath : "overview";
+    typeof window !== "undefined" ? pageAt(window.location.pathname.replace(/^\/+/, "").split("/")[0]) : null;
+  return fromPath ?? "overview";
 }
 
 // The Inbox keeps this current while it draws, also when hidden, so the browser's question stops
@@ -503,17 +481,17 @@ const AppRoot: React.FC = () => {
     setApiDataMode(dataMode);
   }, [dataMode]);
 
-  // Import & export works with the Inbox's data, the files imported so far; Attention with Summary's.
+  // Import & export works with the Inbox's data, the files imported so far; To do with Summary's.
   // Bank, Recurring, Insurance, Credit cards and Loans load their own.
   const loadsItself =
     tab === "bank" || tab === "recurring" || tab === "insurance" || tab === "cards" || tab === "loans" || tab === "missing" ||
     tab === "planning";
   const dataTab =
-    tab === "files" || loadsItself ? "inbox" : tab === "attention" ? "overview" : tab;
+    tab === "files" || loadsItself ? "inbox" : tab === "todo" ? "overview" : tab;
   const { syncFailed, setLedgerError, runSync } = useSyncOutcome(setBannerError);
   // A tax year and the levels of confidence cover every asset type, and their pages have no filter
   // to undo one chosen on another page.
-  const scopeBucket = tab === "tax" || tab === "health" ? "all" : selectedBucket;
+  const scopeBucket = tab === "tax" || tab === "health" || tab === "todo" ? "all" : selectedBucket;
   const {
     meta,
     overview,
@@ -881,7 +859,9 @@ const AppRoot: React.FC = () => {
       if (panRef) {
         pendingPanRef.current = panRef;
       }
-      const nextTab = hash.replace("#", "").split("?")[0] as NavTab;
+      const named = hash.replace("#", "").split("?")[0];
+      // An old name, such as #attention, opens the page it is part of now.
+      const nextTab = pageAt(named) ?? (named as NavTab);
       sectionFromAddress(hash);
       const inst = nextTab === "settings" ? null : hash.match(/[?&]instrument=(\d+)/);
       setSelectedInstrumentId(inst ? Number(inst[1]) : null);
@@ -910,7 +890,7 @@ const AppRoot: React.FC = () => {
       const moved = movedTab(nextTab, hashQuery?.get("tab"), hashQuery?.get("view"));
       const bucket = bucketIn(hash);
       const toHoldings = nextTab === "holdings" || bucket !== "all";
-      if (NAV_TABS.includes(nextTab)) setTab(moved ? "files" : toHoldings ? "holdings" : nextTab);
+      if (pageAt(nextTab)) setTab(moved ? "files" : toHoldings ? "holdings" : nextTab);
       if (moved || nextTab === "files") setFilesTab(moved ?? filesTabIn(hashQuery?.get("tab")));
       if (nextTab === "reconcile") setReconcileView(reconcileViewIn(hash));
       if (toHoldings) {
@@ -989,7 +969,8 @@ const AppRoot: React.FC = () => {
       if (now - gChordRef.current < 900) {
         const map: Record<string, NavTab> = {
           o: "overview",
-          a: "attention",
+          a: "todo",
+          q: "planning",
           h: "holdings",
           d: "health",
           t: "tax",
@@ -1100,28 +1081,9 @@ const AppRoot: React.FC = () => {
     const [beforeHash, hashPart = ""] = path.split("#", 2);
     const [pathPart, queryPart = ""] = beforeHash.split("?", 2);
     const clean = pathPart.replace(/^\/+/, "");
-    const map: Record<string, NavTab> = {
-      overview: "overview",
-      attention: "attention",
-      holdings: "holdings",
-      health: "health",
-      tax: "tax",
-      inbox: "inbox",
-      files: "files",
-      reconcile: "reconcile",
-      bank: "bank",
-      recurring: "recurring",
-      insurance: "insurance",
-      cards: "cards",
-      loans: "loans",
-      missing: "missing",
-      planning: "planning",
-      overlap: "overlap",
-      settings: "settings",
-    };
     const params = new URLSearchParams(queryPart || hashPart);
     const moved = movedTab(clean, params.get("tab"), params.get("view"));
-    const target = moved ? "files" : map[clean];
+    const target = moved ? "files" : pageAt(clean);
     if (!target) return;
     const pid = params.get("pan_id");
     if (pid && hasPan(pid)) setSelectedPan(pid);
@@ -1242,13 +1204,13 @@ const AppRoot: React.FC = () => {
   }, [setBannerError]);
 
   // Asked again on every page, as a page can fix something without the ledger changing.
-  const attentionQs = new URLSearchParams({ bucket: selectedBucket });
+  const attentionQs = new URLSearchParams({ bucket: scopeBucket });
   if (selectedPan) attentionQs.set("pan_id", selectedPan);
   const attention = useLoaded<components["schemas"]["AttentionResponse"]>(
     loadedTabs[dataTab] ? `/api/attention?${attentionQs}` : null,
     `${dataEpoch}|${tab}`
   );
-  const attentionCount = attention.data?.items.length ?? 0;
+  const todoNow = useTodoCount(signedIn && !sessionEnded, tab);
 
   const navBadges = useMemo<Partial<Record<NavTab, NavBadge>>>(() => {
     const out: Partial<Record<NavTab, NavBadge>> = {};
@@ -1279,9 +1241,9 @@ const AppRoot: React.FC = () => {
     if (reconcileMismatches > 0) {
       out.reconcile = { count: reconcileMismatches, tone: "warning" };
     }
-    if (attentionCount > 0) out.attention = { count: attentionCount, tone: "warning" };
+    if (todoNow > 0) out.todo = { count: todoNow, tone: "warning", label: `${todoNow} to do now` };
     return out;
-  }, [overview, reconcileRows, loadedTabs.reconcile, dataHealth, pendingReviewCount, otherAlertCount, attentionCount]);
+  }, [overview, reconcileRows, loadedTabs.reconcile, dataHealth, pendingReviewCount, otherAlertCount, todoNow]);
 
   const closeManualPanel = useCallback(() => {
     setManualPanelOpen(false);
@@ -1900,9 +1862,9 @@ const AppRoot: React.FC = () => {
             </>
           )}
 
-          {tab === "attention" && overview && (
-            <AttentionPage
-              data={overview}
+          {tab === "todo" && (
+            <TodoPage
+              data={overview ?? null}
               attention={attention}
               privacy={privacy}
               onOpenPath={(path) => leavePanel(() => navigateQualityPath(path))}

@@ -209,9 +209,10 @@ export const CardsPage: React.FC<{
             <CardMonths data={data} themeKey={themeKey} privacy={privacy} />
           </div>
           <SectionStrip
+            level="inner"
             label="Parts of Credit cards"
-            value={part}
-            onChange={setPart}
+            current={part}
+            onChoose={setPart}
             items={[
               { value: "cards", label: "Cards", count: data.cards.length },
               { value: "payments", label: "Payments", count: data.payments.length },

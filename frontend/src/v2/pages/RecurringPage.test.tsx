@@ -41,7 +41,7 @@ function serve(body: object) {
 }
 const show = (privacy = false) => render(<RecurringPage privacy={privacy} themeKey="k" owner="" />);
 const open = async (part: string) => {
-  await screen.findByRole("tablist", { name: "Parts of Recurring" });
+  await screen.findByRole("navigation", { name: "Parts of Recurring" });
   openPart(part);
 };
 

@@ -53,7 +53,7 @@ afterEach(() => {
 });
 const show = async (privacy = false, owner = "", part = "Policies") => {
   render(<InsurancePage privacy={privacy} owner={owner} onOpenHolding={vi.fn()} onOpenReconcile={vi.fn()} />);
-  await screen.findByRole("tablist", { name: "Parts of Insurance" });
+  await screen.findByRole("navigation", { name: "Parts of Insurance" });
   if (part !== "Policies") openPart(part);
 };
 const press = (group: string, name: string) => fireEvent.click(within(screen.getByLabelText(group)).getByText(name));

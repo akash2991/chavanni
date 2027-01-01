@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import path from "node:path";
 import { disposeServer, expect, REPO_ROOT, signInWithCreateSession, startServer, test, type AppServer } from "./fixtures";
 import { addAxeFailures, addOverflowFailures, openFiles } from "./uiChecks";
+import { menuEntry, openPage, pageTab } from "./menu";
 
 let server: AppServer;
 test.beforeAll(async () => {
@@ -13,7 +14,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => disposeServer(server));
 test.beforeEach(async ({ context }) => signInWithCreateSession(server, context));
 
-const nav = (page: Page) => page.getByRole("navigation", { name: "Primary" });
 const TABS = ["import", "bank", "add", "export", "files"] as const;
 
 test("no other page has a button that imports, adds, exports or syncs", async ({ page }) => {
@@ -39,11 +39,12 @@ test("the page opens from the sidebar, the keyboard, search and an old link", as
   await expect(page).toHaveURL(/files\?tab=import/);
   await expect(page.locator('input[type="file"]')).toHaveCount(1);
 
-  await nav(page).getByRole("button", { name: "Tax", exact: true }).click();
+  await openPage(page, "Tax");
   await expect(page).toHaveURL(/#tax/);
   await page.keyboard.press("g");
   await page.keyboard.press("e");
-  await expect(nav(page).getByRole("button", { name: "Import & export" })).toHaveAttribute("aria-current", "page");
+  await expect(menuEntry(page, "Import & export")).toHaveAttribute("aria-current", "page");
+  await expect(pageTab(page, "Import & export")).toHaveAttribute("aria-current", "page");
 
   await page.keyboard.press("Control+k");
   await expect(page.getByLabel("Search commands, holdings and actions")).toBeFocused();
@@ -64,9 +65,9 @@ test("a chosen file waits while another page is open", async ({ page }) => {
     name: "waiting.csv", mimeType: "text/csv", buffer: Buffer.from("a,b\n1,2\n"),
   });
   await expect(page.getByText("waiting.csv")).toBeVisible();
-  await nav(page).getByRole("button", { name: "Holdings" }).click();
+  await openPage(page, "Holdings");
   await expect(page.getByText("waiting.csv")).toBeHidden();
-  await nav(page).getByRole("button", { name: "Import & export" }).click();
+  await openPage(page, "Import & export");
   await expect(page.getByText("waiting.csv")).toBeVisible();
 });
 
@@ -82,14 +83,14 @@ test("every old way to the list of imports or the files check opens Files", asyn
     await isOpen();
   }
   for (const words of ["source files", "import history", "undo import"]) {
-    await nav(page).getByRole("button", { name: "Tax", exact: true }).click();
+    await openPage(page, "Tax");
     await page.keyboard.press("Control+k");
     await expect(page.getByLabel("Search commands, holdings and actions")).toBeFocused();
     await page.keyboard.type(words);
     await page.getByRole("dialog").getByText("Imported files", { exact: true }).click();
     await isOpen();
   }
-  await nav(page).getByRole("button", { name: /^Inbox/ }).click();
+  await openPage(page, /^Inbox/);
   await expect(page.getByRole("tab", { name: /History/ })).toHaveCount(0);
   await page.getByRole("link", { name: /Imported files/ }).click();
   await isOpen();

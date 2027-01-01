@@ -363,9 +363,10 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
       )}
 
       <SectionStrip
+        level="inner"
         label="Parts of Look-through"
-        value={part}
-        onChange={setPart}
+        current={part}
+        onChoose={setPart}
         items={[
           { value: "companies", label: "Companies", count: data.underlying_stocks.length },
           { value: "sectors", label: "Sectors and size" },

@@ -111,7 +111,7 @@ export const LoansPage: React.FC<{
           <Total label="Net worth" value={data.net_worth} privacy={privacy} />
         </div>
       )}
-      <SectionStrip label="Parts of Loans" value={part} onChange={setPart} items={parts} />
+      <SectionStrip level="inner" label="Parts of Loans" current={part} onChoose={setPart} items={parts} />
       {part === "loans" && <PlanBlock place="loans" privacy={privacy} />}
       {part === "loans" && data && data.loans.length > closed.length && cards(data.loans.filter((l) => l.how !== "closed"))}
       {part === "bank" && data && data.from_bank.length > 0 && (

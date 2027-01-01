@@ -12,8 +12,8 @@ import { TaxHarvestTab } from "../../../components/tax/TaxHarvestTab";
 import { TaxIncomeView } from "../../../components/tax/TaxIncomeView";
 import { TaxPanPicker } from "../../../components/tax/TaxPanPicker";
 import { TaxRealizedTab } from "../../../components/tax/TaxRealizedTab";
-import { Badge, buttonClass, Callout, Card, Select } from "../../../components/ui";
-import { SectionStrip } from "../../components/SectionStrip";
+import { Badge, buttonClass, Callout, Card, Select, Tabs } from "../../../components/ui";
+import { STAYS_IN_REACH, usePartStart } from "../../lib/partStart";
 import { useSection } from "../../lib/section";
 import type { EventEditPayload } from "../../../lib/eventEdit";
 import { maskPanText, panById } from "../../../lib/pan";
@@ -107,6 +107,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
   // Labels still loading for a newly picked year must not show the previous year's rates.
   const taxLabels = loadedTaxLabels?.fy === selectedFy ? loadedTaxLabels : null;
   const [savedTab, setTab] = useSection("tax", TAX_PARTS);
+  const { bar, chosen } = usePartStart<HTMLDivElement>(savedTab);
   // A link to the returns opens them once; after that the tab chosen here counts.
   const [toReturns, setToReturns] = useState(returnsFirst);
   const chosenTab = toReturns ? "returns" : savedTab;
@@ -221,10 +222,12 @@ export const TaxPage: React.FC<TaxPageProps> = ({
         </div>
       )}
 
-      <SectionStrip
+      <div ref={bar} data-testid="section-strip" className={`${STAYS_IN_REACH} -mx-1 px-1 pt-1`}>
+      <Tabs
         label="Tax views"
         value={tab}
-        onChange={(next) => {
+        onValueChange={(next) => {
+          chosen();
           setToReturns(false);
           setTab(next);
         }}
@@ -239,6 +242,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
           { value: "returns", label: "Tax returns" },
         ]}
       />
+      </div>
 
       {selectedPan && (tab === "realized" || tab === "income") && gains?.foreign_tax && (
         <ForeignTaxPanel

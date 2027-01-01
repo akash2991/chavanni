@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { openPage } from "../menu";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -144,7 +145,7 @@ test("E*TRADE wrong-file guidance, mixed-batch upload, and Data Health reminder 
   expect(desktopIssues).toEqual([]);
 
   // 4. Open Quality (Data Health) and verify missing G&L_Expanded.xlsx reminder appears
-  await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Quality" }).click();
+  await openPage(page, "Quality");
   await openOtherChecks(page);
   await expect(page.getByText(/E\*TRADE sales report missing/i)).toBeVisible({ timeout: 10000 });
 

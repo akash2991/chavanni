@@ -135,9 +135,10 @@ const Filled: React.FC<SummaryV2Props> = ({
         />
       </div>
       <SectionStrip
+        level="inner"
         label="Parts of Summary"
-        value={part}
-        onChange={setPart}
+        current={part}
+        onChoose={setPart}
         items={[
           { value: "own", label: "What you own" },
           { value: "money", label: "Money in and out" },

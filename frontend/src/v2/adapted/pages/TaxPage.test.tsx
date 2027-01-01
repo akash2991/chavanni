@@ -302,7 +302,7 @@ describe("TaxPage and the plan", () => {
       "| Send Form 16 | Ravi | 2026-12-30 | tax |\n| Collect the tickets | Ravi | 2027-01-31 | tax |\n" +
       "| Sell the coins | Ravi | 2027-01-05 | metals |\n\n## Tax planning\nPage: tax\n" +
       "### What is advance tax?\nStatus: Answered\n**Tax paid in four parts through the year.**\n\nThe dates.\n";
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ text, today: "2027-01-01" }), { status: 200 })));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ text, today: "2027-01-01", rows: [] }), { status: 200 })));
     // Earlier tests answered every address with their own page's data.
     forgetAnswers();
     renderPage(false, undefined, {}, true);
@@ -321,7 +321,7 @@ describe("TaxPage and the plan", () => {
     fireEvent.click(screen.getByRole("button", { name: "Questions and answers (1)" }));
     expect(screen.getByText("Tax paid in four parts through the year.")).toBeTruthy();
     expect(screen.getByText("Answered").textContent).toBe("Status: Answered");
-    expect(screen.getByRole("link", { name: "Full plan →" }).getAttribute("href")).toBe("#planning");
+    expect(screen.getByRole("link", { name: "All to do →" }).getAttribute("href")).toBe("#todo");
     forgetAnswers();
     vi.unstubAllGlobals();
   });

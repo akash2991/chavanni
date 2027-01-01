@@ -11,6 +11,7 @@ import {
 } from "../fixtures";
 import { ONE_PAN } from "../../testData";
 import { choose, expectFigures, optionNames } from "../uiChecks";
+import { openPage } from "../menu";
 
 const FORBIDDEN_TERMS = [
   "sqlite wal",
@@ -28,12 +29,8 @@ async function expectNoTechnicalTerms(page: Page): Promise<void> {
   }
 }
 
-function primaryNav(page: Page) {
-  return page.getByRole("navigation", { name: "Primary" });
-}
-
 async function goTab(page: Page, label: string): Promise<void> {
-  await primaryNav(page).getByRole("button", { name: label }).click();
+  await openPage(page, label);
 }
 
 async function expectMainReady(page: Page): Promise<void> {

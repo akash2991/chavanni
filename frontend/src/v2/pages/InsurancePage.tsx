@@ -104,9 +104,10 @@ export const InsurancePage: React.FC<{
         <>
           <Total data={data} owner={owner} privacy={privacy} />
           <SectionStrip
+            level="inner"
             label="Parts of Insurance"
-            value={part}
-            onChange={setPart}
+            current={part}
+            onChoose={setPart}
             items={[
               { value: "policies", label: "Policies", count: data.policies.length },
               { value: "claims", label: "Claims", count: data.claims.length },

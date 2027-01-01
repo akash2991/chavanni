@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import type { components } from "../../api/schema";
 import { apiJson } from "../../lib/api";
 import { keptAnswer } from "../lib/answers";
-import { maskPlanText, readPlan } from "../lib/planning";
+import { readPlan, readPlanMasked } from "../lib/planning";
 import { useLoaded } from "./useLoaded";
 
 type PlanNote = components["schemas"]["PlanningResponse"];
@@ -30,6 +30,6 @@ const askRarely = (url: string, init: RequestInit) => {
 export function usePlan(privacy: boolean, fresh = false) {
   const { data, failed, retry } = useLoaded<PlanNote>(PLAN_URL, KEPT, fresh ? ask : askRarely);
   const text = data?.text ?? null;
-  const plan = useMemo(() => (text === null ? null : readPlan(privacy ? maskPlanText(text) : text)), [text, privacy]);
+  const plan = useMemo(() => (text === null ? null : (privacy ? readPlanMasked : readPlan)(text)), [text, privacy]);
   return { loaded: data !== null, plan, today: data?.today ?? null, failed, retry };
 }

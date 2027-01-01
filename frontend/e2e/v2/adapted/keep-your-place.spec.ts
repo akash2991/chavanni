@@ -2,14 +2,14 @@ import type { Browser, Page } from "@playwright/test";
 import { expect, signInWithCreateSession, test, type AppServer } from "../fixtures";
 import { HOLDING } from "../../testData";
 import { choose, openAddForm } from "../uiChecks";
+import { menuEntry, openPage } from "../menu";
 
 async function open(server: AppServer, page: Page, hash: string) {
   await signInWithCreateSession(server, page.context());
   await page.goto(`${server.url}/${hash}`);
 }
 
-const menu = (page: Page, name: string) =>
-  page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name });
+const menu = (page: Page, name: string) => menuEntry(page, name);
 
 const positions = (page: Page) => page.getByRole("tab", { name: /Positions \(/ });
 
@@ -31,7 +31,7 @@ test("signing in again after the session ended keeps a typed transaction and an 
 }) => {
   test.setTimeout(120_000);
   await open(appServer, page, "#overview");
-  await menu(page, "Holdings").click();
+  await openPage(page, "Holdings");
   await expect(positions(page)).toBeVisible();
   await page.locator("tr", { hasText: HOLDING.name }).first().click();
   // This form starts filled in from the holding, so anything that resets it would show.
@@ -110,11 +110,11 @@ test("Back returns to the page before, asks about typed text and never gets stuc
   await expect(menu(page, "Summary")).toHaveAttribute("aria-current", "page");
   await expect(page).toHaveURL(/#overview$/);
   const start = await page.evaluate(() => window.history.length);
-  await menu(page, "Holdings").click();
+  await openPage(page, "Holdings");
   await expect(positions(page)).toBeVisible();
   await page.locator("tr", { hasText: HOLDING.name }).first().click();
   await expect(page.getByRole("complementary", { name: HOLDING.name })).toBeVisible();
-  await menu(page, "Tax").click();
+  await openPage(page, "Tax");
   await expect(page).toHaveURL(/#tax$/);
   expect(await page.evaluate(() => window.history.length)).toBe(start + 2);
 
@@ -283,7 +283,7 @@ test("a page not opened before still opens while the server is down, and recover
   await page.waitForResponse((res) => /assets\/TaxPage.*\.js/.test(res.url()));
   await page.waitForLoadState("networkidle");
   await page.route("**/*", (route) => route.abort("connectionrefused"));
-  await menu(page, "Reconcile").click();
+  await openPage(page, "Reconcile");
   await expect(page.getByRole("heading", { name: "Chavanni can't be reached" })).toBeVisible();
   await page.unroute("**/*");
   await page.getByRole("button", { name: "Try again" }).click();

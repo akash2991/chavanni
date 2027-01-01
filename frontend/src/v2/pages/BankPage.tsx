@@ -122,9 +122,10 @@ export const BankPage: React.FC<BankPageProps> = ({
               <TotalNotes data={data} privacy={privacy} />
             </div>
             <SectionStrip<View>
+              level="inner"
               label="Parts of Bank"
-              value={view}
-              onChange={setView}
+              current={view}
+              onChoose={setView}
               items={[
                 { value: "overview", label: "Where it went" },
                 { value: "review", label: "Needs a category", count: data.review_count },

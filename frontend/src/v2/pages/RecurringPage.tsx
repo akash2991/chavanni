@@ -119,9 +119,10 @@ export const RecurringPage: React.FC<{
             {data.items.length > 0 && <FloorSplit data={data} unit={unit} themeKey={themeKey} privacy={privacy} />}
           </div>
           <SectionStrip
+            level="inner"
             label="Parts of Recurring"
-            value={part}
-            onChange={setPart}
+            current={part}
+            onChoose={setPart}
             items={[
               { value: "months", label: "By month" },
               { value: "must", label: "Must pay", count: mustPay.length },

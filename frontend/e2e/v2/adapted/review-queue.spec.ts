@@ -7,6 +7,7 @@ import {
   test,
   type AppServer,
 } from "../fixtures";
+import { menuEntry } from "../menu";
 import { addAxeFailures, addOverflowFailures } from "../uiChecks";
 
 let server: AppServer;
@@ -121,9 +122,7 @@ test("agent submits statement & corporate action via MCP, owner reviews, approve
   await page.goto(`${server.url}/#inbox`);
   await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
   await expect(page.getByRole("tab", { name: /To review \(1\)/ })).toBeVisible();
-  const inboxNavBtn = page
-    .getByRole("navigation", { name: "Primary" })
-    .getByRole("button", { name: /Inbox/ });
+  const inboxNavBtn = menuEntry(page, /Inbox/);
   await expect(inboxNavBtn).toHaveAttribute("title", /1 item to review/);
   await expect(page.getByText("E2E Agent PPFAS").first()).toBeVisible();
   await expect(page.getByText("Transcribed by an agent")).toBeVisible();
@@ -317,8 +316,10 @@ test("on a phone, results and the opened item are on the screen", async ({ page 
   await page.setViewportSize({ width: 1280, height: 900 });
   const approveTop = async (name: string | RegExp) => {
     await page.getByRole("button", { name }).click();
-    await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
-    return (await page.getByRole("button", { name: "Approve" }).boundingBox())!.y;
+    const title = page.getByRole("heading", { level: 2, name });
+    await expect(title).toBeVisible();
+    // From the title, as the page may have scrolled under the strip of Files' pages.
+    return (await page.getByRole("button", { name: "Approve" }).boundingBox())!.y - (await title.boundingBox())!.y;
   };
   // Give or take a pixel of rounding.
   const [longTop, shortTop] = [await approveTop(new RegExp(long)), await approveTop(/Phone item 3/)];

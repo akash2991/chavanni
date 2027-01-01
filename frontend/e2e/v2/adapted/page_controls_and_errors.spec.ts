@@ -8,6 +8,7 @@ import {
   type AppServer,
 } from "../fixtures";
 import { HOLDING } from "../../testData";
+import { openPage } from "../menu";
 
 let server: AppServer;
 
@@ -207,7 +208,7 @@ test("a tab opened while the server cannot be reached says so and Try again work
   await open(page, "/overview");
   await expect(page.getByRole("region", { name: "Returns" })).toBeVisible();
   await page.route("**/api/**", (route) => route.abort());
-  await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Holdings" }).click();
+  await openPage(page, "Holdings");
   await expect(page.getByRole("heading", { name: "Chavanni can't be reached" })).toBeVisible();
   const retry = page.getByRole("button", { name: "Try again" });
   await expect(retry).toBeVisible();

@@ -109,7 +109,7 @@ describe("ReconcileV2", () => {
     expect(screen.getByText("units check")).toBeTruthy();
     expect(await screen.findByRole("region", { name: "At a glance" })).toBeTruthy();
     expect(screen.getByText("units check")).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /^Units/ }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("button", { name: /^Units/ }).getAttribute("aria-current")).toBe("true");
     expect(screen.queryByText("Missing from your records")).toBeNull();
     openPart("To look at");
     expect(onView).toHaveBeenCalledWith("bank");
@@ -118,7 +118,7 @@ describe("ReconcileV2", () => {
   it("shows the units check also when the bank comparison can't be shown", async () => {
     serve({ ...RECONCILE, has_statements: false, items: [], loops: [], missing: [] });
     show("units");
-    await waitFor(() => expect(screen.getByRole("tab", { name: "Bank and investments" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Bank and investments" })).toBeTruthy());
     expect(screen.getByText("units check")).toBeTruthy();
   });
 
@@ -164,7 +164,7 @@ describe("ReconcileV2", () => {
   it("asks for ten items at a time", async () => {
     const mock = serve({ ...RECONCILE, item_count: 25 });
     show();
-    await screen.findByRole("tablist", { name: "Parts of Reconcile" });
+    await screen.findByRole("navigation", { name: "Parts of Reconcile" });
     openPart("Everything else");
     fireEvent.click(await screen.findByRole("button", { name: /^Matched/ }));
     expect(await screen.findByText("1 to 10 of 25")).toBeTruthy();
@@ -208,9 +208,9 @@ describe("ReconcileV2", () => {
   it("shows the person chosen in the header", async () => {
     const mock = serve();
     show("bank", false, "p2");
-    await screen.findByRole("tablist", { name: "Parts of Reconcile" });
+    await screen.findByRole("navigation", { name: "Parts of Reconcile" });
     expect(String(mock.mock.calls[0][0])).toContain("owner=p2");
-    expect(screen.queryByRole("tab", { name: /^By person/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^By person/ })).toBeNull();
   });
 
   it("asks for bank statements when there are none", async () => {
@@ -223,7 +223,7 @@ describe("ReconcileV2", () => {
   it("links a chosen payment to an investment, and shows — for what can't be checked", async () => {
     const mock = serve();
     show();
-    await screen.findByRole("tablist", { name: "Parts of Reconcile" });
+    await screen.findByRole("navigation", { name: "Parts of Reconcile" });
     openPart("Statements needed");
     expect(screen.getByText("Statements still needed")).toBeTruthy();
     openPart("Everything else");

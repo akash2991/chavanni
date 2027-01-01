@@ -648,9 +648,9 @@ describe("OverlapRiskPage compact formatting", () => {
     expect(screen.getByText("₹31.69 L").getAttribute("title")).toBe("₹31,68,600");
 
     // Table rows and phone cards remain exact.
-    fireEvent.click(screen.getByRole("tab", { name: /^Not covered/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Not covered/ }));
     expect(screen.getAllByText("₹31,68,600.00").length).toBeGreaterThanOrEqual(1);
-    fireEvent.click(screen.getByRole("tab", { name: /^Companies/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Companies/ }));
     expect(screen.getAllByText("₹53,85,000").length).toBeGreaterThanOrEqual(1);
   });
 });

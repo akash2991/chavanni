@@ -11,13 +11,14 @@ const Page = ({ page = "loans" }: { page?: string }) => {
   return (
     <div>
       <SectionStrip
+        level="inner"
         label="Parts of Loans"
-        value={part}
-        onChange={setPart}
+        current={part}
+        onChoose={setPart}
         items={[
-          { value: "loans", label: "Loans", count: 4 },
-          { value: "bank", label: "Seen in the bank" },
-          { value: "friends", label: "Lent to friends" },
+          { value: "loans" as const, label: "Loans", count: 4 },
+          { value: "bank" as const, label: "Seen in the bank" },
+          { value: "friends" as const, label: "Lent to friends" },
         ]}
       />
       <p>Open: {part}</p>
@@ -40,7 +41,7 @@ describe("the open part of a page", () => {
 
   it("puts a chosen part in the address and remembers it", async () => {
     const { unmount } = render(<Page />);
-    await userEvent.click(screen.getByRole("tab", { name: "Lent to friends" }));
+    await userEvent.click(screen.getByRole("button", { name: "Lent to friends" }));
     expect(screen.queryByText("Open: friends")).toBeTruthy();
     expect(sectionParam("loans")).toBe("sec=friends");
     // Another page's address never carries it.
@@ -76,7 +77,7 @@ describe("the open part of a page", () => {
   });
 
   it("shows no strip for a page with one part", () => {
-    render(<SectionStrip label="Parts" value="a" onChange={() => undefined} items={[{ value: "a", label: "Only" }]} />);
-    expect(screen.queryByRole("tablist")).toBeNull();
+    render(<SectionStrip level="inner" label="Parts" current="a" onChoose={() => undefined} items={[{ value: "a", label: "Only" }]} />);
+    expect(screen.queryByRole("navigation")).toBeNull();
   });
 });

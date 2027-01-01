@@ -6,7 +6,7 @@ import { useAllEvents } from "../../hooks/useAllEvents";
 import { useHoldingsEvents } from "../../hooks/useHoldingsEvents";
 import { ShortfallNotice } from "../../components/common/ShortfallNotice";
 import NpsPanel from "../adapted/components/nps/NpsPanel";
-import { Button, Callout } from "../../components/ui";
+import { Button, Callout, Tabs } from "../../components/ui";
 import { ApiError, apiJson } from "../../lib/api";
 import {
   bulkDeleteSuccessMessage,
@@ -26,7 +26,7 @@ import type { OverviewNavigate } from "../lib/navigate";
 import type { components } from "../../api/schema";
 import { PlanBlock } from "../components/planning/PlanBlock";
 import { topBucket } from "../lib/buckets";
-import { SectionStrip } from "../components/SectionStrip";
+import { STAYS_IN_REACH, usePartStart } from "../lib/partStart";
 
 /** More holdings than this, of every type together, and the list is a view of its own. */
 const LONG_LIST = 15;
@@ -192,8 +192,19 @@ export const HoldingsV2: React.FC<Props> = ({
     <NpsPanel part="figures" privacy={privacy} selectedPan={selectedPan} />
   );
 
+  const { bar, chosen } = usePartStart<HTMLDivElement>(subTab);
   const tabs = !nothing && items.length > 1 && (
-    <SectionStrip label="Holdings views" value={subTab} onChange={onView} items={items} />
+    <div ref={bar} data-testid="section-strip" className={`${STAYS_IN_REACH} -mx-1 px-1 pt-1`}>
+      <Tabs
+        label="Holdings views"
+        value={subTab}
+        onValueChange={(next) => {
+          chosen();
+          onView(next);
+        }}
+        items={items}
+      />
+    </div>
   );
   const notices = (
     <>

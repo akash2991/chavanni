@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { forgetAnswers } from "../../lib/answers";
+import { forgetTodo } from "../../lib/todoStore";
 import { PlanBlock } from "./PlanBlock";
 
 const TEXT = `## Recommendations
@@ -29,13 +30,14 @@ Status: For the CA
 **Ask once Form 16 is in.**
 `;
 const answer = (body: object | null) => {
-  const get = vi.fn(async () => (body ? new Response(JSON.stringify(body), { status: 200 }) : new Response("no", { status: 500 })));
+  const get = vi.fn(async (url: string) => (url === "/api/todo" ? new Response(JSON.stringify({ today: "2027-01-01", rows: [] }), { status: 200 }) : body ? new Response(JSON.stringify(body), { status: 200 }) : new Response("no", { status: 500 })));
   vi.stubGlobal("fetch", get);
   return get;
 };
 afterEach(() => {
   cleanup();
   forgetAnswers();
+  forgetTodo();
   vi.unstubAllGlobals();
 });
 
@@ -55,9 +57,10 @@ it("shows one place's steps still to do and keeps its questions behind one row",
   expect(opener.getAttribute("aria-expanded")).toBe("true");
   expect(screen.getByRole("heading", { level: 3, name: "How much gold is enough?" })).toBeTruthy();
   expect(screen.getByText("About a tenth: ₹5,00,000.")).toBeTruthy();
-  expect(screen.getByText("Decide by March", { exact: false })).toBeTruthy();
   expect(screen.queryByText("Old or new regime?")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Details and sources" }));
+  expect(screen.queryByText("Decide by March", { exact: false })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /How much gold is enough/ }));
+  expect(screen.getByText("Decide by March", { exact: false })).toBeTruthy();
   expect(screen.getByRole("link", { name: /a link/ }).getAttribute("href")).toBe("https://example.com/gold");
 });
 
@@ -77,7 +80,7 @@ it("reads the file once for the pages that follow", async () => {
   // At once, from the first answer.
   expect(screen.getByText("Pay advance tax")).toBeTruthy();
   expect(screen.getByText("73 days left")).toBeTruthy();
-  expect(get).toHaveBeenCalledTimes(1);
+  expect(get.mock.calls.filter(([url]) => url === "/api/planning")).toHaveLength(1);
 });
 
 it.each([
