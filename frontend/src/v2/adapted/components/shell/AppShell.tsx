@@ -401,7 +401,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           </div>
         </div>
 
-        <div className={`shrink-0 space-y-2 border-b border-rule ${wideSidebar ? "p-2.5" : "flex flex-col items-center p-1.5"}`}>
+        <div className={`shrink-0 space-y-2 border-b border-rule ${wideSidebar ? "p-2.5" : "flex flex-col items-center p-1.5 [@media(max-height:850px)]:space-y-1 [@media(max-height:850px)]:py-1"}`}>
           {/* The same height on pages about the whole family, so the menu below doesn't jump. */}
           <div className={`flex w-full flex-col justify-center gap-0.5 ${wideSidebar ? "min-h-12" : "min-h-14"}`}>
             {wideSidebar && (
@@ -422,7 +422,7 @@ export const AppShell: React.FC<AppShellProps> = ({
 
         {/* The rows shrink with the window, so that every screen shows from a height of 800 px. */}
         <nav
-          className="min-h-24 flex-1 py-3 [@media(max-height:1000px)]:py-0.5 px-2 space-y-0.5 overflow-y-auto"
+          className="min-h-24 flex-1 py-3 [@media(max-height:1000px)]:py-0.5 [@media(max-height:850px)]:py-0 px-2 space-y-0.5 overflow-y-auto"
           style={{ "--nav-rows": FLAT_NAV.length } as React.CSSProperties}
           aria-label="Primary"
         >
@@ -431,11 +431,11 @@ export const AppShell: React.FC<AppShellProps> = ({
               key={group.title}
               role="group"
               aria-label={group.title}
-              className="space-y-0.5 [@media(max-height:1000px)]:space-y-0 not-first:mt-2 not-first:border-t not-first:border-rule not-first:pt-2 [@media(max-height:1000px)]:not-first:mt-0.5 [@media(max-height:1000px)]:not-first:pt-0.5"
+              className="space-y-0.5 [@media(max-height:1000px)]:space-y-0 not-first:mt-2 not-first:border-t not-first:border-rule not-first:pt-2 [@media(max-height:1000px)]:not-first:mt-0.5 [@media(max-height:1000px)]:not-first:pt-0.5 [@media(max-height:850px)]:not-first:mt-0 [@media(max-height:850px)]:not-first:pt-0"
             >
               <div
                 aria-hidden="true"
-                className="hidden px-2 pb-0.5 font-label text-2xs [@media(max-height:1000px)]:leading-none label-case tracking-label font-semibold text-ink-muted xl:block"
+                className="hidden px-2 pb-0.5 font-label text-2xs [@media(max-height:1000px)]:leading-none label-case tracking-label font-semibold text-ink-muted xl:block [@media(max-height:850px)]:hidden!"
               >
                 {group.title}
               </div>
@@ -454,7 +454,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                     }
                     onClick={() => onSelectTab(item.id)}
                     aria-current={active ? "page" : undefined}
-                    className={`cv-nav-item relative w-full flex items-center justify-between gap-2 px-2 py-1.5 [@media(max-height:1000px)]:py-[3px] min-h-6 max-h-[max(24px,calc((100dvh-520px)/var(--nav-rows)))] [@media(max-height:1000px)]:max-h-[max(24px,calc((100dvh-440px)/var(--nav-rows)))] [@media(max-height:1000px)]:xl:max-h-[max(24px,calc((100dvh-415px)/var(--nav-rows)))] text-base motion-colors ${
+                    className={`cv-nav-item relative w-full flex items-center justify-between gap-2 px-2 py-1.5 [@media(max-height:1000px)]:py-[3px] min-h-6 max-h-[max(24px,calc((100dvh-540px)/var(--nav-rows)))] [@media(max-height:1000px)]:max-h-[max(24px,calc((100dvh-440px)/var(--nav-rows)))] [@media(max-height:1000px)]:xl:max-h-[max(24px,calc((100dvh-415px)/var(--nav-rows)))] text-base motion-colors ${
                       active
                         ? "text-ink font-semibold"
                         : "text-ink-muted hover:text-ink"
