@@ -5,17 +5,19 @@ export type Block =
   | { kind: "list"; items: { text: string; done: boolean | null; nested: boolean }[] }
   | { kind: "table"; head: string[]; rows: { cells: string[]; done: boolean | null }[] };
 
-const TICK = /^\[([ x])\]\s*/;
+const TICK = /^\[([ xX])\]\s*/;
 
 const doneIn = (text: string) => {
   const tick = TICK.exec(text);
-  return tick ? tick[1] === "x" : null;
+  return tick ? tick[1] !== " " : null;
 };
+/** A tick box at the start of some text, and the text without it. */
+export const ticked = (text: string) => ({ done: doneIn(text), text: text.replace(TICK, "") });
 const cellsOf = (line: string) => line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
 
 export function readMarkdown(source: string): Block[] {
   const blocks: Block[] = [];
-  const lines = source.split("\n");
+  const lines = source.replace(/\r\n?/g, "\n").split("\n");
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const last = blocks[blocks.length - 1];
@@ -23,7 +25,7 @@ export function readMarkdown(source: string): Block[] {
     const item = /^(\s*)- (.+)$/.exec(line);
     if (heading) blocks.push({ kind: "heading", level: heading[1].length, text: heading[2] });
     else if (item) {
-      const one = { text: item[2].replace(TICK, ""), done: doneIn(item[2]), nested: item[1] !== "" };
+      const one = { ...ticked(item[2]), nested: item[1] !== "" };
       if (last?.kind === "list" && lines[i - 1].trim() !== "") last.items.push(one);
       else blocks.push({ kind: "list", items: [one] });
     } else if (line.startsWith("|") && /^\|[\s|:-]+\|$/.test(lines[i + 1] ?? "")) {

@@ -70,10 +70,10 @@ from chavanni.web.routes import (
     jewellery,
     jobs,
     loans,
-    missing_files,
     net_worth,
     nps,
     originals,
+    own_notes,
     panels,
     payment_notes,
     portfolio,
@@ -539,7 +539,7 @@ def create_app(
     app.include_router(friends.router)
     app.include_router(payment_notes.router)
     app.include_router(confidence.router)
-    app.include_router(missing_files.router)
+    app.include_router(own_notes.router)
     app.include_router(source_files.router)
     app.include_router(originals.router)
     app.include_router(tax_documents.router)

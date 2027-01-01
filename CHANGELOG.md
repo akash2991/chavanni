@@ -5,6 +5,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 ## [Unreleased]
 
 ### Added
+- **Financial planning:** a new page under **Files & Settings** shows your own planning notes from `PLANNING.md` in the data folder: what to do first, then your questions by category with a status and a short answer each, and the details a click away. The [user guide](docs/user-guide.md#financial-planning) has the layout of the file.
 - **Net worth by year:** **By year** on the net worth chart in **Summary** shows net worth at the end of each calendar or financial year and how much that year added.
 - **Property:** a fixed deposit that is really a property investment, such as an assured return from a builder, can be moved to **Property** in its details.
 - **Closed investments:** **Holdings → Closed** lists everything you have fully sold, redeemed or let mature, of every type, with what you put in, what came back, the profit or loss, how long the money was in and what it made a year.
