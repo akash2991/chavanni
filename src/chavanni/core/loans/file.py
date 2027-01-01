@@ -70,7 +70,10 @@ def export_loans(
                     {"person": people.get(owner, {"id": owner}), "share": f"{share:f}"}
                     for owner, share in t.borrowers
                 ],
+                "co_borrowers": [people.get(owner, {"id": owner}) for owner in t.co_borrowers],
                 "rate": None if t.rate is None else f"{t.rate:f}", "term_months": t.term_months,
+                "rates": [{"since": d.isoformat(), "rate": f"{r:f}"} for d, r in t.rates],
+                "monthly_rest": t.monthly_rest,
                 "emi": None if t.emi is None else f"{t.emi:.2f}",
                 "property": names.get(t.property_id) if t.property_id else None,
                 "note": t.note, "closed_on": t.closed_on.isoformat() if t.closed_on else None,
@@ -139,7 +142,10 @@ def _terms(conn: sqlite3.Connection, e: Entry, find_person: FindPerson) -> LoanT
         amount=number("amount"),
         start=None if e.get("start_date") is None else day_of(e, "start_date"),
         borrowers=tuple((person(b.get("person")), number_of(b, "share")) for b in entries_of(e, "borrowers")),
+        co_borrowers=tuple(person(named) for named in list_of(e, "co_borrowers")),
         rate=number("rate"), term_months=months,
+        rates=tuple(sorted((day_of(r, "since"), number_of(r, "rate")) for r in entries_of(e, "rates"))),
+        monthly_rest=flag_of(e, "monthly_rest", False),
         emi=number("emi"),
         property_id=None if e.get("property") is None else _property(conn, text_of(e, "property")),
         note=str(e.get("note") or ""), closed_on=None if e.get("closed_on") is None else day_of(e, "closed_on"),

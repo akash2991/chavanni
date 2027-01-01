@@ -183,6 +183,9 @@ A file can have any of the three lists. People are named by their label or id fr
 
 - Only `lender`, `kind` (`home`, `car`, `personal`, `family` or `other`), `start_date` and `borrowers` are needed. Without an `amount` or a balance, what is owed shows as not known and net worth doesn't count the loan. Shares add up to 100, and amounts go in quotes.
 - `rate` is percent a year. Use `"0"` for a loan without interest, and leave it out if you don't know it. `term_months`, `emi`, `note` and `closed_on` are optional too.
+- A floating rate has `rates` instead of `rate`, each from the day it began: `"rates": [{ "since": "2026-06-10", "rate": "7.20" }, { "since": "2026-09-01", "rate": "7.65" }]`. Nothing is worked out for days before the first one.
+- `monthly_rest: true` is for a loan whose statement says "monthly rest", as most home loans: each EMI pays the interest of the month before, its opening principal × the rate ÷ 12. Without it, interest is counted by the day.
+- `co_borrowers` names others on the loan's papers when their share isn't known: `["Ravi"]`. They owe nothing here, and what they pay to one of the `payees` repays the loan too.
 - `closed: true` says that a loan is finished. It can then be without `start_date` and `closed_on`, and without its start date or closing day it counts as owed on no day, in net worth or its history. **Loans** lists it under **Closed**.
 - `start_about` is a month or a day that is only approximate, for a finished loan without a `start_date`. It is shown as "about Apr 2025" and nothing is worked out from it.
 - `for` is what the money was for, shown as the loan's title. With it, `lender` can be left out. `store`, `price` and `down_payment` are optional; `down_payment_certain: false` marks a down payment you aren't certain of.

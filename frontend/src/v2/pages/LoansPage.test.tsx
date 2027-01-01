@@ -7,6 +7,7 @@ const loan = {
   id: 1, name: "Home loan from Sample Bank", purpose: null, lender: "Sample Bank", lender_id: null, kind: "home",
   amount: "500000.00", start_date: "2026-06-10",
   borrowers: [{ pan_id: "p1", label: "Asha", share: "60" }, { pan_id: "p2", label: "Ravi", share: "40" }],
+  co_borrowers: [], rates: [], monthly_rest: false, repayment: null,
   rate: null, term_months: null, emi: "4500.00", ends_on: null, property_id: 7, note: "", closed: false, closed_on: null, paid_in_all: null, paid_in_all_from: null, paid_in_all_complete: false,
   interest_paid: null, start_about: null, store: null, price: null, down_payment: null, down_payment_certain: true, all_payments: false, balances: [],
   owed: "500000.00", owed_here: "500000.00", lent_here: false, in_family: false, owed_as_of: "2026-06-10",
@@ -129,6 +130,48 @@ describe("LoansPage", () => {
     fireEvent.change(within(dialog).getByLabelText(/Amount/), { target: { value: "₹1,000" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Add cash" }));
     await waitFor(() => expect(sent(get)).toMatchObject({ url: "/api/friends/f1/cash", body: { amount: "1000", paid_on: null, note: "" } }));
+  });
+
+  const floating = {
+    ...loan, rate: "8.10", rates: [{ since: "2026-06-10", rate: "7.20" }, { since: "2026-09-01", rate: "7.65" }, { since: "2027-01-01", rate: "8.10" }],
+    monthly_rest: true, co_borrowers: [{ pan_id: "p3", label: "Kiran" }], ends_on: "2035-04-30",
+    repayment: {
+      principal_repaid: "3200.00", principal_pct: "0.6", interest_paid: "5800.00", ends_on: "2035-04-30",
+      first_ends_on: "2034-06-30", months_later: 10,
+      years: [
+        { year: 2026, interest: "5800.00", principal: "3200.00", planned_interest: "0.00", planned_principal: "0.00" },
+        { year: 2027, interest: "0.00", principal: "0.00", planned_interest: "30000.00", planned_principal: "24000.00" },
+      ],
+    },
+  };
+
+  it("shows a floating rate, what was repaid and how the end moved", async () => {
+    show(answer({ loans: [floating] }));
+    const card = await screen.findByRole("group", { name: "Home loan, Sample Bank" });
+    expect(card.textContent).toMatch(/Principal repaid₹3,200Still owed₹5,00,000/);
+    expect(card.textContent).toMatch(/Interest8.1% a yearwas 7.2%, then 7.65%Interest paid so far₹5,800/);
+    expect(card.textContent).toContain("Ends, estimatedApr 2035was Jun 2034, 10 months earlier");
+    expect(card.textContent).toContain("also on the papers: Kiran");
+    expect(within(card).getByRole("img", { name: /from 2026 to 2027/ })).toBeTruthy();
+    fireEvent.click(within(card).getByRole("button", { name: "Show as table: Home loan, Sample Bank" }));
+    expect(within(card).getAllByRole("row").map((r) => r.textContent)).toEqual([
+      "YearPrincipalInterest", "2026Rate 7.65%₹3,200₹5,800", "2027Rate 8.1%plan ₹24,000plan ₹30,000",
+    ]);
+  });
+
+  it("saves a change of the rate and who else is on the papers", async () => {
+    const people = [...answer().people, { pan_id: "p3", label: "Kiran" }];
+    const get = show(answer({ loans: [floating], people }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit: Home loan, Sample Bank" }));
+    expect((screen.getByLabelText(/First interest rate/) as HTMLInputElement).value).toBe("7.20");
+    fireEvent.click(screen.getByRole("button", { name: "Remove change 2" }));
+    fireEvent.change(screen.getByLabelText("New rate, %, change 1"), { target: { value: "7.5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(sent(get).body).toMatchObject({
+      rate: null, rates: [{ since: "2026-06-10", rate: "7.20" }, { since: "2026-09-01", rate: "7.5" }],
+      monthly_rest: true, co_borrowers: ["p3"],
+    });
   });
 
   it("says which bank payments the borrowed money came in by", async () => {

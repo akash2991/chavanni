@@ -5,6 +5,7 @@ import { payeeText } from "../bank/bankText";
 
 export type Loans = components["schemas"]["LoansResponse"];
 export type Loan = Loans["loans"][number];
+export type Repayment = NonNullable<Loan["repayment"]>;
 export type LoanProperty = Loans["properties"][number];
 
 export const KINDS: Record<Loan["kind"], string> = {
@@ -35,7 +36,14 @@ export function beganText(loan: Loan): string | null {
 
 /** Who owes it, with their shares when there are several. */
 export const borrowersText = (loan: Loan) =>
-  loan.borrowers.map((b) => (loan.borrowers.length > 1 ? `${b.label} ${b.share}%` : b.label)).join(", ");
+  [
+    loan.borrowers.map((b) => (loan.borrowers.length > 1 ? `${b.label} ${b.share}%` : b.label)).join(", "),
+    loan.co_borrowers.length > 0 && `also on the papers: ${loan.co_borrowers.map((b) => b.label).join(", ")}`,
+  ].filter(Boolean).join(" · ");
+
+/** The rates before today's, such as "7.2%, then 7.8%". */
+export const earlierRates = (loan: Loan) =>
+  loan.rates.slice(0, -1).map((r) => `${Number(r.rate)}%`).join(", then ");
 
 /** What the amount owed rests on, in a few words. */
 export function basis(loan: Loan): string {

@@ -23,6 +23,13 @@ class LoanBorrowerRequest(BaseModel):
     share: Percent
 
 
+class LoanRateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    since: date
+    rate: Percent
+
+
 class LoanRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -36,6 +43,15 @@ class LoanRequest(BaseModel):
     start_date: date | None = Field(default=None, description="Only a finished loan can be without one.")
     borrowers: Annotated[list[LoanBorrowerRequest], Field(min_length=1, max_length=20)] = Field(
         description="Their shares add up to 100."
+    )
+    co_borrowers: Annotated[list[Annotated[str, Field(max_length=200)]], Field(max_length=20)] = Field(
+        default=[], description="The `pan_id` of others on the loan's papers, which don't say their share."
+    )
+    rates: Annotated[list[LoanRateRequest], Field(max_length=600)] = Field(
+        default=[], description="A floating rate: each from the day it began, instead of `rate`."
+    )
+    monthly_rest: bool = Field(
+        default=False, description="Each EMI pays the interest of the month before: its opening principal x rate / 12."
     )
     rate: Percent | None = Field(
         default=None, description="Percent a year. 0 is a loan without interest; null isn't known."
@@ -92,6 +108,31 @@ class LoanBalanceDto(BaseModel):
     balance: str
 
 
+class LoanRateDto(BaseModel):
+    since: str
+    rate: str
+
+
+class LoanYearDto(BaseModel):
+    """What one year's payments are, or are planned to be. Planned is at today's rate and EMI."""
+
+    year: int
+    interest: str
+    principal: str
+    planned_interest: str
+    planned_principal: str
+
+
+class LoanRepaymentDto(BaseModel):
+    principal_repaid: str | None = Field(description="Null when a payment can be missing.")
+    principal_pct: str | None = Field(description="`principal_repaid` as a part of the amount borrowed.")
+    interest_paid: str | None = Field(description="So far. Null when a payment can be missing.")
+    ends_on: str | None = Field(description="The end of the last month with interest, at today's rate and EMI.")
+    first_ends_on: str | None = Field(description="What it was when the loan began.")
+    months_later: int | None = Field(description="From `first_ends_on` to `ends_on`. Negative is earlier.")
+    years: list[LoanYearDto]
+
+
 class LoanDto(BaseModel):
     id: int
     name: str
@@ -102,10 +143,14 @@ class LoanDto(BaseModel):
     amount: str | None = Field(description="Null when it isn't known yet.")
     start_date: str | None = Field(description="Null isn't known, for a finished loan.")
     borrowers: list[LoanBorrowerDto]
-    rate: str | None
+    co_borrowers: list[LoanPersonDto] = Field(description="On the loan's papers too, without a known share.")
+    rate: str | None = Field(description="Today's, percent a year.")
+    rates: list[LoanRateDto] = Field(description="Of a floating rate, oldest first. Empty for one rate.")
+    monthly_rest: bool
     term_months: int | None
     emi: str | None
-    ends_on: str | None = Field(description="The day it closed, or by its term. Null isn't known.")
+    ends_on: str | None = Field(description="The day it closed, by `repayment`, or by its term. Null isn't known.")
+    repayment: LoanRepaymentDto | None = Field(description="Null without interest, or when it isn't known.")
     property_id: int | None
     note: str
     closed: bool
