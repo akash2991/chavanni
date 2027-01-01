@@ -10,7 +10,6 @@ import { NetWorthChart } from "./Charts";
 import { Deposits } from "./Deposits";
 import { Flows, useMore } from "./Flows";
 import { hasPutIn, SoldAndPutIn } from "./Headline";
-import { Jewellery } from "./Jewellery";
 import { LoadError } from "./LoadError";
 
 type Overview = components["schemas"]["OverviewResponse"];
@@ -58,7 +57,6 @@ const Filled: React.FC<Props & { data: Overview }> = ({
       {bucket === "fixed" && (
         <Deposits panId={panId} refreshToken={data} themeKey={themeKey} privacy={privacy} onNavigate={onNavigate} />
       )}
-      {(bucket === "metals" || bucket === "gold") && <Jewellery panId={panId} refreshToken={data} privacy={privacy} />}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div aria-busy={overview.loading} className={`min-w-0 only:col-span-full ${overview.loading ? "opacity-60" : ""}`}>
           <NetWorthChart ofType data={data} bucket={bucket} range={overview} themeKey={themeKey} privacy={privacy} onNavigate={onNavigate} />

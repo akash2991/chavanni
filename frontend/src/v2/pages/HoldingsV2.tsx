@@ -34,6 +34,7 @@ const Fees = React.lazy(() => import("../components/stockMoney/Fees").then((m) =
 const CashView = React.lazy(() => import("../components/CashView"));
 const CashJar = React.lazy(() => import("../components/cashJar/CashJar"));
 const ClosedInvestments = React.lazy(() => import("../components/ClosedInvestments").then((m) => ({ default: m.ClosedInvestments })));
+const Jewellery = React.lazy(() => import("../components/Jewellery").then((m) => ({ default: m.Jewellery })));
 const TypePerformance = React.lazy(() => import("../components/TypePerformance"));
 const OverviewSectionEmpty = React.lazy(() =>
   import("../adapted/components/overview/OverviewSectionEmpty").then((m) => ({ default: m.OverviewSectionEmpty }))
@@ -257,9 +258,8 @@ export const HoldingsV2: React.FC<Props> = ({
       )}
     </>
   );
-  const content = (
+  const positions = (
     <>
-      {npsFirst && subTab === "positions" && npsPanel}
       {nothing && (
         <Suspense fallback={<Placeholder />}>
           {overview.data && <OverviewSectionEmpty data={overview.data} bucket={bucket} heading="h2" />}
@@ -281,6 +281,18 @@ export const HoldingsV2: React.FC<Props> = ({
             summary={summary}
             ownerByAccount={ownerByAccount}
           />
+      )}
+    </>
+  );
+  const content = (
+    <>
+      {npsFirst && subTab === "positions" && npsPanel}
+      {subTab === "positions" && (bucket === "metals" || bucket === "gold") ? (
+        <Suspense fallback={<Placeholder />}>
+          <Jewellery panId={selectedPan ?? ""} refreshToken={holdings} privacy={privacy}>{positions}</Jewellery>
+        </Suspense>
+      ) : (
+        positions
       )}
       {!npsFirst && subTab === "positions" && npsPanel}
 
