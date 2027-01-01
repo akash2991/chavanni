@@ -94,6 +94,7 @@ const InsurancePage = lazyPage(() =>
 const CardsPage = lazyPage(() => import("../pages/CardsPage").then((m) => ({ default: m.CardsPage })));
 const LoansPage = lazyPage(() => import("../pages/LoansPage").then((m) => ({ default: m.LoansPage })));
 const MissingPage = lazyPage(() => import("../pages/MissingPage").then((m) => ({ default: m.MissingPage })));
+const PlanningPage = lazyPage(() => import("../pages/PlanningPage").then((m) => ({ default: m.PlanningPage })));
 const AttentionPage = lazyPage(() =>
   import("../pages/AttentionPage").then((m) => ({ default: m.AttentionPage }))
 );
@@ -133,6 +134,7 @@ function loadPageFile(tab: NavTab) {
     cards: CardsPage,
     loans: LoansPage,
     missing: MissingPage,
+    planning: PlanningPage,
     overlap: OverlapRiskPage,
     settings: SettingsScreen,
   };
@@ -158,6 +160,7 @@ const TAB_LOADING_LABELS: Record<NavTab, string> = {
   cards: "Loading credit cards…",
   loans: "Loading loans…",
   missing: "Loading the list…",
+  planning: "Loading the plan…",
   overlap: "Computing fund overlap & look-through exposure…",
   settings: "Loading settings & access configuration…",
 };
@@ -258,6 +261,7 @@ const NAV_TABS: readonly NavTab[] = [
   "cards",
   "loans",
   "missing",
+  "planning",
   "overlap",
   "settings",
 ];
@@ -498,7 +502,8 @@ const AppRoot: React.FC = () => {
   // Import & export works with the Inbox's data, the files imported so far; Attention with Summary's.
   // Bank, Recurring, Insurance, Credit cards and Loans load their own.
   const loadsItself =
-    tab === "bank" || tab === "recurring" || tab === "insurance" || tab === "cards" || tab === "loans" || tab === "missing";
+    tab === "bank" || tab === "recurring" || tab === "insurance" || tab === "cards" || tab === "loans" || tab === "missing" ||
+    tab === "planning";
   const dataTab =
     tab === "files" || loadsItself ? "inbox" : tab === "attention" ? "overview" : tab;
   const { syncFailed, setLedgerError, runSync } = useSyncOutcome(setBannerError);
@@ -1103,6 +1108,7 @@ const AppRoot: React.FC = () => {
       cards: "cards",
       loans: "loans",
       missing: "missing",
+      planning: "planning",
       overlap: "overlap",
       settings: "settings",
     };
@@ -2066,6 +2072,8 @@ const AppRoot: React.FC = () => {
           )}
 
           {tab === "missing" && <MissingPage privacy={privacy} />}
+
+          {tab === "planning" && <PlanningPage privacy={privacy} />}
 
           {tab === "loans" && (
             <KeepsCurrency note="Loans are always in rupees.">

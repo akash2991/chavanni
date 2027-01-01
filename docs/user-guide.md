@@ -4,7 +4,7 @@ Chavanni is an end-of-day portfolio tracker and tax worksheet. It keeps an appen
 
 ## Navigation, scope and privacy
 
-- **Left rail:** **Portfolio** — Summary, Holdings; **Review** — Look-through, Quality, Attention, Inbox; **Bank & Tax** — Bank, Reconcile, Tax; **Commitments** — Recurring, Insurance, Credit cards, Loans; **Files & Settings** — Missing files, Import & export, Settings. Counts and warning badges show items needing attention.
+- **Left rail:** **Portfolio** — Summary, Holdings; **Review** — Look-through, Quality, Attention, Inbox; **Bank & Tax** — Bank, Reconcile, Tax; **Commitments** — Recurring, Insurance, Credit cards, Loans; **Files & Settings** — Missing files, Financial planning, Import & export, Settings. Counts and warning badges show items needing attention.
 - **Controls for every page:** the sidebar has the person picker and **Search** at the top, and the currency, **Privacy**, **Theme**, **Sync feeds** with its last result, keyboard shortcuts and **Sign out** at the bottom. In a window under 1280 px it shrinks to icons; point at one to see its name. On a phone, the person, search and privacy stay at the top, and the rest is under **More**.
 - **Scope:** choose **Family** or one PAN in the sidebar, and an asset filter above the page (`All`, `MFs`, `India stocks`, `US stocks`, `RSUs`, `ESOPs`, `PMS`, `NPS`, `EPF`, `PPF`, `Fixed`, `Cash`, `Metals`, `Property`). **India stocks** and **US stocks** each include their ETFs; Indian ETFs go by their exchange symbol, such as GOLDBEES; **Fixed** has deposits, bonds and other assets; **Cash** has [bank balances, cash at US brokers and cash in hand](#summary-and-look-through). **RSUs** has every share you have an RSU vest of, including ones of the same company you bought; they also stay under their stock filter. For **Property**, **ESOPs** and **PMS** (portfolio management services), choose that asset kind in **Add transaction / asset**; choosing it for a custom asset you already added, with the same name, moves it there, and so does **Asset type** in the holding itself. A PMS has no price feed: its value is the last one you entered. Its bank payments are matched with what you put in. Add only ESOP options that have vested, at what they are worth after the exercise price; their tax isn't worked out. **Metals** has gold bonds, gold and silver ETFs and funds, and gold or silver you entered by hand, with a second choice of **All**, **Gold** or **Silver**. They are only there, so **MFs** and **India stocks** leave gold and silver funds and ETFs out, and a type is worth the same on every screen. A fund holding both metals is under **All** only, and has its own **Gold & Silver** row in the asset allocation. Multi-asset funds, mining funds and company shares aren't metals. A US gold ETF is under **Metals**, but stays in the **US Stocks & ETFs** row of the allocation. Give metal you enter by hand a name that says what it is, such as “Gold jewellery” or “Silver coins”. The selection stays visible across pages. **Tax** has no asset filter: it always counts every type.
 - **Privacy:** press `P` or use the privacy button to mask every rupee amount with fixed-width `₹ •••••` placeholders. PANs are always masked to `••••••XXXX`; an eye button reveals one PAN, while privacy mode hides all of them. NPS PRANs are masked the same way. Pickers show only labels and masked PANs.
@@ -387,6 +387,37 @@ A PDF that needs a password, or is a scan without text, is listed as not read.
 - **Extensions:** manage the built-in corporate-action proposer, bundled and custom broker recipes, and sandboxed WASM plugins.
 - **Security & Secrets:** passkeys, recovery key regeneration, active sessions, and encrypted secrets (saved CAS passwords).
 - **Connected apps & AI:** create, pause, and revoke scoped Bearer tokens (default 365-day expiry, optional PAN limits) for REST and MCP clients, configure opt-in CAS auto-apply, and copy local stdio client configuration.
+
+### Financial planning
+
+**Files & Settings → Financial planning**, also linked from the bottom of **Settings**, shows your own planning notes: what to do first, then your questions by category, each with its status and short answer. **Details and sources** opens the rest in place, and **Needs an answer** keeps the questions that wait for a person. The page only reads the file `PLANNING.md` in the data folder, beside the ledger, so edit it with any text editor and reload. PANs in it are masked, and privacy mode hides amounts written with `₹`, `$`, `Rs` or `INR`, or as lakh and crore.
+
+```markdown
+# Financial planning
+Updated: 2027-01-01
+One line about the plan.
+
+## Recommendations
+| Do | Who | By | Why |
+| --- | --- | --- | --- |
+| [x] Write a will | Asha | 2027-01-15 | Two accounts have no nominee |
+| Raise the term cover | Ravi | 2027-02-28 | Cover is 4 times income |
+
+## Insurance
+### Is the term cover enough?
+Status: Needs Asha
+**No. Cover is 4 times income; the usual rule is 10 to 15 times.**
+
+Details: paragraphs, `- ` lists, tables and links such as [the insurer](https://example.com).
+
+Next: Ask two insurers for quotes
+```
+
+- **Recommendations** is a table with a `Do` column, or a list of `- [ ]` and `- [x]` lines. `[x]` marks a step as done.
+- **`##`** starts a category and **`###`** a question.
+- **`Status:`** is the first line of a question: `Answered`, `Partly answered`, `Needs` and a name, `For the CA` or `For an adviser`. Any other status is shown as written.
+- **The short answer** is the next line, in bold. **`Next:`** is the last line. Everything between them is the details.
+- Each line is its own paragraph. Only `https://` links open, in a new tab. Anything else, HTML included, is shown as the text you wrote.
 
 **Exchange rates:** foreign shares use State Bank of India's TT buying rate for US dollars, downloaded once you have a foreign trade. Under **Settings → Sync & Backups → Exchange Rates (USD → INR)** you can check the rate for a date, or type one by hand, which replaces SBI's for that date. A day with no rate uses one from up to 7 days before. For tax, if SBI's published rates don't reach the day, because it is before their first or after their latest, type the rate for the exact date the app asks for, such as a month-end.
 

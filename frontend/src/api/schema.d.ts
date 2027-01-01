@@ -2257,9 +2257,29 @@ export interface paths {
         };
         /**
          * Get Missing Files
-         * @description The list as written. It is only read, never changed.
+         * @description The list of files still to add, `MISSING.md`. Temporary: the page and this route go together.
          */
         get: operations["get_missing_files_api_missing_files_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/planning": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Planning
+         * @description The planning questions, their answers and what to do, `PLANNING.md`.
+         */
+        get: operations["get_planning_api_planning_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -14883,14 +14903,6 @@ export interface components {
             /** What To Do */
             what_to_do: string;
         };
-        /** MissingFilesResponse */
-        MissingFilesResponse: {
-            /**
-             * Text
-             * @description `MISSING.md` in the data folder, or null without one.
-             */
-            text: string | null;
-        };
         /** MissingPricesRequest */
         MissingPricesRequest: {
             /** Pan Id */
@@ -15733,6 +15745,14 @@ export interface components {
              * @description Set when a plugin that is on last ran on older data. Post to `/api/extensions/plugins/refresh` once per value to run those plugins again.
              */
             plugins_refresh_token?: string | null;
+        };
+        /** OwnNoteResponse */
+        OwnNoteResponse: {
+            /**
+             * Text
+             * @description The file in the data folder as written, PANs masked, or null without one.
+             */
+            text: string | null;
         };
         /**
          * OwnerConflictDto
@@ -25053,7 +25073,27 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MissingFilesResponse"];
+                    "application/json": components["schemas"]["OwnNoteResponse"];
+                };
+            };
+        };
+    };
+    get_planning_api_planning_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnNoteResponse"];
                 };
             };
         };

@@ -12,7 +12,7 @@ import {
   Settings,
   Upload,
 } from "../../../../components/ui/icons";
-import { CreditCard, HandCoins, Landmark, ListTodo, Repeat, ShieldCheck } from "../../../components/icons";
+import { Compass, CreditCard, HandCoins, Landmark, ListTodo, Repeat, ShieldCheck } from "../../../components/icons";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ASSET_BUCKETS, METAL_BUCKETS, topBucket, type AssetBucket } from "../../../lib/buckets";
 import { panOptionLabel } from "../../../../lib/pan";
@@ -44,6 +44,7 @@ export type NavTab =
   | "cards"
   | "loans"
   | "missing"
+  | "planning"
   | "overlap"
   | "settings";
 
@@ -139,6 +140,7 @@ const NAV_GROUPS: Array<{
     items: [
       // Temporary, with v2/pages/MissingPage.tsx.
       { id: "missing", label: "Missing files", shortLabel: "Missing", icon: ListTodo },
+      { id: "planning", label: "Financial planning", shortLabel: "Planning", icon: Compass },
       { id: "files", label: "Import & export", shortLabel: "Files", icon: Upload },
       { id: "settings", label: "Settings", shortLabel: "Settings", icon: Settings },
     ],
@@ -378,7 +380,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   );
 
   const mobilePrimaryTabs: NavTab[] = ["overview", "holdings", "health", "tax", "inbox"];
-  const mobileMoreTabs: NavTab[] = ["overlap", "attention", "bank", "reconcile", "recurring", "insurance", "cards", "loans", "missing", "files", "settings"];
+  const mobileMoreTabs: NavTab[] = ["overlap", "attention", "bank", "reconcile", "recurring", "insurance", "cards", "loans", "missing", "planning", "files", "settings"];
 
   return (
     <div
