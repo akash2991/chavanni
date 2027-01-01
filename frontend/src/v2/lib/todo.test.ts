@@ -32,6 +32,13 @@ Status: Answered
 Status: For the CA
 `;
 const items = itemsOf(readPlan(PLAN));
+it("leaves out a question whose step is already in the list", () => {
+  const settled = (key: string) => readPlan(PLAN.replace("Status: Needs Asha and Ravi", `Status: Needs Asha and Ravi\nKey: ${key}\nPage: tax`));
+  expect(itemsOf(settled("soon-must"))).toHaveLength(10);
+  expect(itemsOf(settled("no-such-step"))).toHaveLength(11);
+  const asked = settled("soon-must").categories[0].questions[0];
+  expect(asked).toMatchObject({ places: ["tax"], short: "Depends on the rent.", details: [] });
+});
 const keys = (saved: SavedByKey = {}, person: string | null = null) =>
   arrange(items, saved, TODAY, person).groups.map((g) => [g.name, g.items.map((i) => i.key.replace(/^step:/, ""))]);
 

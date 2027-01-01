@@ -48,15 +48,16 @@ export const MONTH_DAYS = 31;
 export const peopleOf = (who: string) =>
   who.split(/\s*(?:,|&|\/|\band\b)\s*/i).map((name) => name.trim()).filter(Boolean);
 
-/** Every step of the plan, and every question whose status is "Needs <a name>". */
+/** Every step of the plan, and every question whose status is "Needs <a name>", unless a step in the list settles it. */
 export function itemsOf(plan: Plan): TodoItem[] {
   const steps = plan.steps.map((step): TodoItem => ({
     key: step.key, what: step.what, who: step.who, people: peopleOf(step.who), due: step.due,
     by: step.due === null ? step.by : "", level: step.level, why: step.why, more: step.more, places: step.places,
     question: null, doneInFile: step.done,
   }));
+  const listed = new Set(steps.map((step) => step.key));
   const asked = plan.categories.flatMap((category) => category.questions)
-    .filter((q) => q.status?.kind === "needs")
+    .filter((q) => q.status?.kind === "needs" && !(q.step && listed.has(q.step)))
     .map((q): TodoItem => {
       const who = q.status!.text.replace(/^needs\s+/i, "");
       return {

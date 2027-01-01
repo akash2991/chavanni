@@ -102,7 +102,7 @@ it("keeps what it doesn't understand", () => {
   const [asked] = plan.categories[0].questions;
   expect(plan.categories[0].name).toBeNull();
   expect(asked).toEqual({
-    key: "q:asked-before-a-category", title: "Asked before a category", status: null, short: "Some text", next: null,
+    key: "q:asked-before-a-category", step: null, title: "Asked before a category", status: null, short: "Some text", next: null,
     details: [{ kind: "text", text: "Status: Answered" }], places: [], unknownPlaces: [],
   });
   expect(plan.steps.map((s) => [s.done, s.what, s.more])).toEqual([[false, "Do this", ["because"]], [true, "Did that", []]]);

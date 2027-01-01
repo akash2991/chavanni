@@ -11,7 +11,8 @@ import { useTodo } from "../hooks/useTodo";
 import { arrange, GROUP_LABELS, itemsOf, peopleIn, UNTOUCHED, type Saved, type TodoItem } from "../lib/todo";
 import { choosePerson, loadTodo, savedFor, sayTodo } from "../lib/todoStore";
 
-const EVERYONE = "";
+// A value of its own: the switch marks nothing as chosen for an empty one.
+const EVERYONE = "*";
 
 /** What a row that is away says in place of its days left. */
 function awayWord(item: TodoItem, saved: Saved, today: string) {

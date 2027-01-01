@@ -426,7 +426,7 @@ Next: Ask two insurers for quotes
 ```
 
 - **Recommendations** is a table with a `Do` column, or a list of `- [ ]` and `- [x]` lines. `[x]` marks a step as done.
-- **`Key`** is a short name of your own for a step, such as `gst`. What you mark on **To do** is saved under it, so you can reword the step and keep its state. It is never shown. Without one the key is made from the step's words, and rewording the step then starts it afresh. A question goes by its title.
+- **`Key`** is a short name of your own for a step, such as `gst`. What you mark on **To do** is saved under it, so you can reword the step and keep its state. It is never shown. Without one the key is made from the step's words, and rewording the step then starts it afresh. A question goes by its title. When a step settles a question, give the question a `Key:` line with the step's key beside `Status:`, and **To do** lists the step only.
 - **`Level`** is `Must`, `Should` or `Could`, and `Should` when left out.
 - **`Who`** may name several people, with commas, `and` or `&`.
 - **`##`** starts a category and **`###`** a question.

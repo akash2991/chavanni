@@ -11,6 +11,8 @@ export type Level = "must" | "should" | "could";
 export interface Question {
   /** What its saved state in To do goes by: made from its title. */
   key: string;
+  /** The key of the step that settles it, from its own `Key:` line. */
+  step: string | null;
   title: string;
   /** Null when the question has no `Status:` line first. */
   status: { kind: StatusKind; text: string } | null;
@@ -169,14 +171,15 @@ function shortAnswer(blocks: Block[]): { short: string | null; rest: Block[] } {
 }
 
 function question(title: string, all: Block[], inherited: string[]): Question {
-  // `Page:` is next to `Status:`, before or after it.
-  const { places, unknown, rest: blocks } = pageLines(all, 2);
+  // `Page:` and `Key:` are next to `Status:`, before or after it.
+  const named = all.slice(0, 3).find((block) => labelled(block, "Key") !== null);
+  const { places, unknown, rest: blocks } = pageLines(named ? all.filter((block) => block !== named) : all, 2);
   const written = labelled(blocks[0], "Status");
   const afterStatus = written === null ? blocks : blocks.slice(1);
   const next = labelled(afterStatus[afterStatus.length - 1], "Next");
   const { short, rest } = shortAnswer(next === null ? afterStatus : afterStatus.slice(0, -1));
   return {
-    key: `q:${keyFrom(title)}`, title, status: written === null ? null : statusOf(written), short, details: rest, next,
+    key: `q:${keyFrom(title)}`, step: named ? `step:${keyFrom(labelled(named, "Key") ?? "")}` : null, title, status: written === null ? null : statusOf(written), short, details: rest, next,
     places: places ?? inherited, unknownPlaces: unknown,
   };
 }
