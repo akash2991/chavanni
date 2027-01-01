@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { openPart } from "../testParts";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Insurance, InsuranceRow, Paper, Policy } from "../components/insurance/insuranceText";
 import { InsurancePage } from "./InsurancePage";
@@ -46,12 +47,14 @@ beforeEach(() => {
   }));
 });
 afterEach(() => {
+  localStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
 });
-const show = async (privacy = false, owner = "") => {
+const show = async (privacy = false, owner = "", part = "Policies") => {
   render(<InsurancePage privacy={privacy} owner={owner} onOpenHolding={vi.fn()} onOpenReconcile={vi.fn()} />);
-  await screen.findByRole("heading", { name: "Payments" });
+  await screen.findByRole("tablist", { name: "Parts of Insurance" });
+  if (part !== "Policies") openPart(part);
 };
 const press = (group: string, name: string) => fireEvent.click(within(screen.getByLabelText(group)).getByText(name));
 
@@ -181,20 +184,25 @@ it("hides what the papers say in privacy mode", async () => {
 });
 
 it("filters by type and by what a payment is, and doesn't call an unproven payout maturity money", async () => {
-  await show();
+  await show(false, "", "Payments");
   expect(screen.getByText(/From a life insurer · Needs a type/)).toBeTruthy();
   press("What to show", "Claims");
-  expect(screen.queryByRole("region", { name: "LIC" })).toBeNull();
   expect(screen.getByText(/Reimbursement received · Health/)).toBeTruthy();
   expect(screen.queryByText(/From a life insurer · Needs/)).toBeNull();
-  expect(screen.getByRole("region", { name: "Claims" }).textContent).toContain("Sample stay");
   press("Type of insurance", "LIC");
-  expect(screen.getByText(/No claim recorded here/)).toBeTruthy();
   expect(screen.getByText("No payment fits these filters and dates.")).toBeTruthy();
+  // The type chosen stays on for the other parts, and the strip stays where it is.
+  openPart("Claims");
+  expect(screen.getByText(/No claim recorded here/)).toBeTruthy();
+  press("Type of insurance", "All");
+  expect(screen.getByRole("region", { name: "Claims" }).textContent).toContain("Sample stay");
+  openPart("Policies");
+  expect(screen.getByRole("region", { name: "LIC" })).toBeTruthy();
+  expect(screen.queryByLabelText("What to show")).toBeNull();
 });
 
 it("saves a premium without the marks typed in its amount", async () => {
-  await show();
+  await show(false, "", "Entered by hand");
   fireEvent.click(screen.getByRole("button", { name: "Add a premium" }));
   fireEvent.change(screen.getByLabelText("Insurer"), { target: { value: "Sample Motor" } });
   fireEvent.change(screen.getByLabelText("Premium (₹)"), { target: { value: "₹11,250" } });
@@ -204,7 +212,7 @@ it("saves a premium without the marks typed in its amount", async () => {
 });
 
 it("links a suggested payment only when asked, and keeps the rest of the claim", async () => {
-  await show();
+  await show(false, "", "Claims");
   const claims = screen.getByRole("region", { name: "Claims" });
   // Nothing linked isn't nothing received.
   expect(claims.textContent).toMatch(/Received—Still waiting/);
@@ -217,5 +225,8 @@ it("links a suggested payment only when asked, and keeps the rest of the claim",
 
 it("hides amounts, insurers and account digits in privacy mode", async () => {
   await show(true);
-  expect(document.body.textContent).not.toMatch(/₹\s?\d|1111|Sample Health|Sample stay/);
+  for (const part of ["Policies", "Claims", "Payments", "Entered by hand"]) {
+    openPart(part);
+    expect(document.body.textContent).not.toMatch(/₹\s?\d|1111|Sample Health|Sample stay/);
+  }
 });

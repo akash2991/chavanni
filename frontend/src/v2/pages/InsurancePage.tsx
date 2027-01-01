@@ -16,6 +16,10 @@ import { Payments } from "../components/insurance/Payments";
 import { Policies } from "../components/insurance/Policies";
 import { useRangedReport } from "../hooks/useRangedReport";
 import { PlanBlock } from "../components/planning/PlanBlock";
+import { SectionStrip } from "../components/SectionStrip";
+import { useSection } from "../lib/section";
+
+const PARTS = ["policies", "claims", "payments", "by-hand"] as const;
 
 /** What current policies cost a year, and what that is made of. The same figure as Insurance on the Recurring page. */
 const Total: React.FC<{ data: Insurance; owner: string; privacy: boolean }> = ({ data, owner, privacy }) => {
@@ -85,6 +89,7 @@ export const InsurancePage: React.FC<{
     "insurance", `/api/bank/insurance${owner ? `?${new URLSearchParams({ owner })}` : ""}`, token
   );
   const { data, failed, retry } = report;
+  const [part, setPart] = useSection("insurance", PARTS);
   const other = data !== null && (data.policies.some((p) => p.type === "other") || data.rows.some((r) => r.type === "other"));
   const types = TYPES.filter((t) => t.value !== "other" || other);
   const unknown = data?.policies.filter((p) => p.type === null) ?? [];
@@ -93,24 +98,39 @@ export const InsurancePage: React.FC<{
   return (
     <div className="space-y-6">
       <h1 className="text-xl font-semibold tracking-tight">Insurance</h1>
-      <PlanBlock place="insurance" privacy={privacy} />
       {failed && <LoadError title="Insurance couldn't be loaded" message={failed} onRetry={retry} />}
       {!data && !failed && <Card className="h-64 animate-pulse" aria-busy="true" />}
       {data && (
         <>
           <Total data={data} owner={owner} privacy={privacy} />
-          <NeedsType rows={data.needs_type} privacy={privacy} decisions={decisions} />
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <SegmentedControl<InsuranceType | "all">
-              label="Type of insurance"
-              size="sm"
-              value={chosen}
-              onValueChange={setType}
-              items={[{ value: "all", label: "All" }, ...types]}
-            />
-            <SegmentedControl<What> label="What to show" size="sm" value={what} onValueChange={setWhat} items={WHATS} />
-          </div>
-          {(what === "all" || what === "premium") &&
+          <SectionStrip
+            label="Parts of Insurance"
+            value={part}
+            onChange={setPart}
+            items={[
+              { value: "policies", label: "Policies", count: data.policies.length },
+              { value: "claims", label: "Claims", count: data.claims.length },
+              { value: "payments", label: "Payments", count: data.rows.length },
+              { value: "by-hand", label: "Entered by hand" },
+            ]}
+          />
+          {part !== "by-hand" && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <SegmentedControl<InsuranceType | "all">
+                label="Type of insurance"
+                size="sm"
+                value={chosen}
+                onValueChange={setType}
+                items={[{ value: "all", label: "All" }, ...types]}
+              />
+              {part === "payments" && (
+                <SegmentedControl<What> label="What to show" size="sm" value={what} onValueChange={setWhat} items={WHATS} />
+              )}
+            </div>
+          )}
+          {part === "policies" && <PlanBlock place="insurance" privacy={privacy} />}
+          {part === "policies" && <NeedsType rows={data.needs_type} privacy={privacy} decisions={decisions} />}
+          {part === "policies" &&
             types.filter((t) => chosen === "all" || t.value === chosen).map((t) => {
               const own = data.policies.filter((p) => p.type === t.value);
               return (
@@ -120,40 +140,42 @@ export const InsurancePage: React.FC<{
                     <Policies name={t.label} policies={own} privacy={privacy} decisions={decisions} />
                   ) : (
                     <p className="text-sm text-ink-muted">
-                      No {t.value === "lic" ? "LIC" : t.label.toLowerCase()} premium found in the bank statements here. If it is paid by card, add it below.{" "}
+                      No {t.value === "lic" ? "LIC" : t.label.toLowerCase()} premium found in the bank statements here. If it is paid by card, add it under Entered by hand.{" "}
                       {!data.has_statements && <FilesLink tab="bank" />}
                     </p>
                   )}
                 </section>
               );
             })}
-          {(what === "all" || what === "premium") && chosen === "all" && unknown.length > 0 && (
+          {part === "policies" && chosen === "all" && unknown.length > 0 && (
             <section aria-label="Type not known" className="space-y-2">
               <h2 className="text-lg font-semibold tracking-tight">Type not known</h2>
               <Policies name="Type not known" policies={unknown} privacy={privacy} decisions={decisions} />
             </section>
           )}
-          {(what === "all" || what === "claim") && (
+          {part === "claims" && (
             <Claims
               claims={data.claims.filter((c) => chosen === "all" || c.type === chosen)}
               people={data.people} owner={owner} privacy={privacy} decisions={decisions}
             />
           )}
-          <Payments
-            claims={data.claims}
-            people={data.people}
-            rows={data.rows.filter((r) => (chosen === "all" || r.type === chosen) && fitsWhat(r, what))}
-            sums={data.sums.find((s) => s.type === chosen)}
-            days={data.range}
-            range={report}
-            filtered={chosen !== "all" || what !== "all"}
-            privacy={privacy}
-            token={token}
-            decisions={decisions}
-            onOpenReconcile={onOpenReconcile}
-            onOpenHolding={onOpenHolding}
-          />
-          <ByHand data={data} owner={owner} privacy={privacy} decisions={decisions} />
+          {part === "payments" && (
+            <Payments
+              claims={data.claims}
+              people={data.people}
+              rows={data.rows.filter((r) => (chosen === "all" || r.type === chosen) && fitsWhat(r, what))}
+              sums={data.sums.find((s) => s.type === chosen)}
+              days={data.range}
+              range={report}
+              filtered={chosen !== "all" || what !== "all"}
+              privacy={privacy}
+              token={token}
+              decisions={decisions}
+              onOpenReconcile={onOpenReconcile}
+              onOpenHolding={onOpenHolding}
+            />
+          )}
+          {part === "by-hand" && <ByHand data={data} owner={owner} privacy={privacy} decisions={decisions} />}
         </>
       )}
       <DecisionNotice decisions={decisions} />
