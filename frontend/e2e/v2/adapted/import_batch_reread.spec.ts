@@ -7,7 +7,7 @@ import {
   test,
   type AppServer,
 } from "../fixtures";
-import { choose, expectInside } from "../uiChecks";
+import { choose, expectFigures } from "../uiChecks";
 
 let server: AppServer;
 
@@ -92,7 +92,7 @@ test("a broker and demat file in one batch re-reads the later file and waits for
     .getByRole("button", { name: "Holdings" })
     .click();
   const hdfc = page.getByRole("row", { name: /HDFC Bank Ltd/ });
-  await expectInside(hdfc, { units: 3 });
+  await expectFigures(hdfc, { units: 3 });
 
   await page
     .getByRole("navigation", { name: "Primary" })

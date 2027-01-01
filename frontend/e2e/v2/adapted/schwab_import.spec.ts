@@ -10,7 +10,7 @@ import {
   test,
   type AppServer,
 } from "../fixtures";
-import { addAxeFailures, addOverflowFailures, expectInside, openAddForm, openHoldings, openOtherChecks } from "../uiChecks";
+import { addAxeFailures, addOverflowFailures, expectFigures, openAddForm, openHoldings, openOtherChecks } from "../uiChecks";
 
 const AWARDS = "EquityAwardsCenter_Transactions_20250601.csv";
 const BROKERAGE = "Individual_XXX123_Transactions_20250601.csv";
@@ -124,7 +124,7 @@ test("both Schwab files import, the missing vest is asked for, and rows not adde
 
   await expect(form).toHaveCount(0);
   await openHoldings(page);
-  await expectInside(page.getByRole("row", { name: /ACME/ }), { units: 0.5 });
+  await expectFigures(page.getByRole("row", { name: /ACME/ }), { units: 0.5 });
   await page.goto(`${server.url}/health`);
   await openOtherChecks(page);
   await expect(asked).toHaveCount(0);
