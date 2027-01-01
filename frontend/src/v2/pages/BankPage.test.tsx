@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { openPart } from "../testParts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { YEAR } from "../testRange";
 import { BankPage } from "./BankPage";
@@ -145,7 +146,10 @@ const sent = (mock: ReturnType<typeof serve>, url: string) =>
 
 const find = async (text: string) =>
   fireEvent.change(await screen.findByLabelText("Find a transaction", { selector: "input" }), { target: { value: text } });
-const openTab = async (name: string) => fireEvent.click(await screen.findByRole("tab", { name }));
+const openTab = async (name: string) => {
+  await screen.findByRole("tablist", { name: "Parts of Bank" });
+  openPart(name);
+};
 
 const page = (privacy = false, more: object = {}) => (
   <BankPage
@@ -167,6 +171,7 @@ const said = (container: HTMLElement) =>
   ].join("\n");
 
 afterEach(() => {
+  localStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -249,10 +254,11 @@ describe("BankPage", () => {
   it("has a card per account that opens its transactions", async () => {
     const mock = serve();
     show();
+    await openTab("Accounts");
     const card = await screen.findByRole("group", { name: "Asha, HDFC Bank ••1111" });
     expect(card.textContent).toContain("₹83,510");
     expect(card.textContent).toContain("Balance on 30 Jun 2025");
-    expect(card.textContent).toContain("Statements missing");
+    expect(card.textContent).toContain("Download from HDFC Bank");
     expect(await within(card).findByRole("img", { name: /balance, 28 Dec 2025 to/ })).toBeTruthy();
     fireEvent.click(within(card).getByRole("button", { name: /^Transactions/ }));
     await screen.findByText("KIRAN RAO");
@@ -277,7 +283,8 @@ describe("BankPage", () => {
     fireEvent.click(screen.getByRole("button", { name: /See them/ }));
     expect(onOpenReconcile).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /Choose categories/ }));
-    expect(document.activeElement?.textContent).toBe("Needs your help");
+    expect(await screen.findByText(/dinner/)).toBeTruthy();
+    await openTab("Where it went");
     fireEvent.click(screen.getByRole("button", { name: /See which/ }));
     expect(await screen.findByText("Balances add up")).toBeTruthy();
   });
@@ -293,6 +300,7 @@ describe("BankPage", () => {
   it("files a payee's payments with one press and can take it back", async () => {
     const mock = serve();
     show();
+    await openTab("Needs a category");
     expect(await screen.findByText(/dinner/)).toBeTruthy();
     expect(screen.getByText("Also changes 1 other payment, now Food & groceries")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Use it" }));
@@ -475,9 +483,13 @@ describe("BankPage", () => {
   it("hides amounts, names, references and account digits in privacy mode", async () => {
     serve();
     const { container } = show(true);
+    const seen = [said(container)];
+    await openTab("Needs a category");
     await screen.findByText("Use it");
     fireEvent.click(screen.getByRole("button", { name: "2 payments, show" }));
-    const seen = [said(container)];
+    seen.push(said(container));
+    await openTab("Family transfers");
+    seen.push(said(container));
     await openTab("Transactions");
     fireEvent.click(await screen.findByRole("button", { name: /Name hidden/ }));
     await screen.findByText("Paid for this investment");

@@ -5,7 +5,7 @@ import { PanelRange, rangeText } from "../PanelRange";
 import { Rupees } from "./bankShared";
 import { Badge, Button, Card } from "../../../components/ui";
 import { formatDayMonth, todayIst } from "../../../lib/istDate";
-import { accountName, accountText, dayRange, type BankAccount, type BankOverview } from "./bankText";
+import { accountText, dayRange, type BankAccount, type BankOverview } from "./bankText";
 import { TrendLine } from "../drawings";
 import { FigureCard } from "../FigureCard";
 import { SourceFile } from "./SourceFile";
@@ -102,60 +102,9 @@ const LinesHead: React.FC<{ lines: Lines; children?: React.ReactNode }> = ({ lin
   </div>
 );
 
-/** One card per account: its last balance on record, and the shape of its past. */
-export const AccountBalances: React.FC<{
-  data: BankOverview;
-  lines: Lines;
-  owner: string;
-  privacy: boolean;
-  onOpen: (accountId: number) => void;
-}> = ({ data, lines, owner, privacy, onOpen }) => {
-  const accounts = data.accounts.filter((a) => !owner || a.owner_id === owner);
-  if (accounts.length === 0) return null;
-  return (
-    <section className="min-w-0 space-y-2">
-      <LinesHead lines={lines}>
-        <h2 className="text-lg font-semibold tracking-tight">Accounts</h2>
-      </LinesHead>
-      <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
-        {accounts.map((a) => (
-          <li key={a.id} className="min-w-0">
-            <FigureCard
-              strong
-              label={accountText(a, privacy)}
-              title={
-                <span className="min-w-0">
-                  <span className="block break-words">{a.owner_label}</span>
-                  <span className="block text-xs font-normal">{accountName(a, privacy)}</span>
-                </span>
-              }
-              className="h-full"
-              figure={<Balance account={a} privacy={privacy} />}
-              drawing={<Trend account={a} lines={lines} privacy={privacy} />}
-              footer={
-                <Button
-                  variant="link"
-                  size="sm"
-                  aria-label={`Transactions: ${accountText(a, privacy)}`}
-                  onClick={() => onOpen(a.id)}
-                >
-                  Transactions →
-                </Button>
-              }
-            >
-              <BalanceDay account={a} privacy={privacy} />
-              {a.gaps.length > 0 && <p className="text-sm text-warning">Statements missing</p>}
-            </FigureCard>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-};
-
-const AccountCard: React.FC<{ account: BankAccount; lines: Lines; from: string; to: string; privacy: boolean }> = ({
-  account: a, lines, from, to, privacy,
-}) => {
+const AccountCard: React.FC<{
+  account: BankAccount; lines: Lines; from: string; to: string; privacy: boolean; onOpen: (accountId: number) => void;
+}> = ({ account: a, lines, from, to, privacy, onOpen }) => {
   const closes = a.loops.every((x) => x.closes);
   return (
     <li className="min-w-0">
@@ -166,6 +115,11 @@ const AccountCard: React.FC<{ account: BankAccount; lines: Lines; from: string; 
         figure={<Balance account={a} privacy={privacy} />}
         drawing={<Trend account={a} lines={lines} privacy={privacy} />}
         className="h-full"
+        footer={
+          <Button variant="link" size="sm" aria-label={`Transactions: ${accountText(a, privacy)}`} onClick={() => onOpen(a.id)}>
+            Transactions →
+          </Button>
+        }
       >
         <div className="space-y-3 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -218,7 +172,9 @@ export const Accounts: React.FC<{
   lines: Lines;
   owner: string;
   privacy: boolean;
-}> = ({ data, lines, owner, privacy }) => {
+  /** Show the transactions of one account. */
+  onOpen: (accountId: number) => void;
+}> = ({ data, lines, owner, privacy, onOpen }) => {
   const accounts = data.accounts.filter((a) => !owner || a.owner_id === owner);
   const starts = accounts.flatMap((a) => a.loops.map((x) => x.start)).sort();
   // One scale for all, so a gap in one account shows against the others.
@@ -232,7 +188,7 @@ export const Accounts: React.FC<{
         <LinesHead lines={lines} />
         <ul className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {accounts.map((a) => (
-            <AccountCard key={a.id} account={a} lines={lines} from={starts[0]} to={ends.at(-1)!} privacy={privacy} />
+            <AccountCard key={a.id} account={a} lines={lines} from={starts[0]} to={ends.at(-1)!} privacy={privacy} onOpen={onOpen} />
           ))}
         </ul>
         </>

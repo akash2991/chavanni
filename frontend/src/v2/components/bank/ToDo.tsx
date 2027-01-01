@@ -6,14 +6,6 @@ import { count, type BankOverview } from "./bankText";
 
 type Reconcile = components["schemas"]["BankReconcileResponse"];
 
-export const REVIEW_TITLE_ID = "bank-needs-your-help";
-
-function openReview() {
-  const title = document.getElementById(REVIEW_TITLE_ID);
-  title?.scrollIntoView?.({ block: "start" });
-  title?.focus({ preventScroll: true });
-}
-
 /** What is left to do, one line each, with the place to do it. */
 export const ToDo: React.FC<{
   data: BankOverview;
@@ -21,7 +13,8 @@ export const ToDo: React.FC<{
   refreshToken: number;
   onOpenReconcile: () => void;
   onOpenAccounts: () => void;
-}> = ({ data, owner, refreshToken, onOpenReconcile, onOpenAccounts }) => {
+  onOpenReview: () => void;
+}> = ({ data, owner, refreshToken, onOpenReconcile, onOpenAccounts, onOpenReview }) => {
   const matching = useLoaded<Reconcile>(
     `/api/bank/reconcile?limit=0${owner ? `&owner=${encodeURIComponent(owner)}` : ""}`,
     refreshToken
@@ -35,7 +28,7 @@ export const ToDo: React.FC<{
     },
     data.review_count > 0 && {
       text: `${count(data.review_count, "payment has", "payments have")} no category`,
-      action: "Choose categories", open: openReview,
+      action: "Choose categories", open: onOpenReview,
     },
     gaps > 0 && {
       text: `${count(gaps, "account is", "accounts are")} missing statements`,
