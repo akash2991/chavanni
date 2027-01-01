@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { openPart } from "../testParts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RecurringPage } from "./RecurringPage";
 
@@ -39,6 +40,10 @@ function serve(body: object) {
   }));
 }
 const show = (privacy = false) => render(<RecurringPage privacy={privacy} themeKey="k" owner="" />);
+const open = async (part: string) => {
+  await screen.findByRole("tablist", { name: "Parts of Recurring" });
+  openPart(part);
+};
 
 afterEach(() => {
   cleanup();
@@ -71,19 +76,24 @@ describe("RecurringPage", () => {
       ],
     }));
     show();
+    await open("Must pay");
     expect(await screen.findAllByText(/not seen/)).toHaveLength(1);
+    expect(screen.queryByText("Statement needed")).toBeNull();
+    openPart("Regular");
     expect(screen.getAllByText("Statement needed")).toHaveLength(1);
   });
 
   it("says why a finished policy stopped", async () => {
     serve(report({ stopped: [item({ id: 9, name: "Sample Life", group: "insurance", every: "yearly", standing: "stopped", finished: "all_paid" })] }));
     show();
+    await open("Stopped and add");
     expect(await screen.findByText(/last paid 2 Dec.* · all premiums paid/)).toBeTruthy();
   });
 
   it("counts an offered payment when told to", async () => {
     serve(report({ maybe: [item({ id: 9, name: "To Asha", group: "loan", why: "own_account" })] }));
     show();
+    await open("To confirm");
     fireEvent.click(await screen.findByRole("button", { name: /^Yes, count it: To Asha as Loan EMI/ }));
     await waitFor(() => expect(sent).toEqual([
       { url: "/api/bank/recurring", body: { txn_id: 9, kind: "loan", every: "monthly" } },
@@ -94,15 +104,20 @@ describe("RecurringPage", () => {
   it("hides amounts, payees and account digits in privacy mode", async () => {
     serve(report());
     const { container } = show(true);
+    await open("Must pay");
     const details = await screen.findByRole("button", { name: /^Details/ });
     fireEvent.click(details);
-    expect(within(container).queryByText(/Landlord|30,000|1111/)).toBeNull();
-    expect(container.innerHTML).not.toMatch(/Landlord|1111/);
+    for (const part of ["By month", "Must pay", "Regular", "To confirm", "Stopped and add"]) {
+      openPart(part);
+      expect(within(container).queryByText(/Landlord|30,000|1111/)).toBeNull();
+      expect(container.innerHTML).not.toMatch(/Landlord|1111/);
+    }
   });
 
   it("switches every cost to a month's share, and remembers it", async () => {
     serve(report({ items: [item({ latest: "4500.00", every: "quarterly", monthly_cost: "1500.00", yearly_cost: "18000.00" })] }));
     const first = show();
+    await open("Must pay");
     const card = () => screen.getByRole("group", { name: "Sample Landlord" });
     await waitFor(() => expect(card().textContent).toMatch(/₹4,500 every 3 months.*₹18,000 a year/));
     fireEvent.click(screen.getByRole("button", { name: "Per month" }));
@@ -117,6 +132,7 @@ describe("RecurringPage", () => {
     const asked = item({ id: 9, name: "Sample Life", group: "insurance", every: "yearly", standing: "stopped" });
     serve(report({ by_card: [asked], by_card_cost: cost }));
     show();
+    await open("To confirm");
     fireEvent.click(await screen.findByRole("button", { name: /^Still paying: Sample Life/ }));
     fireEvent.change(screen.getByLabelText(/Last amount/), { target: { value: "₹31,000.50" } });
     fireEvent.change(screen.getByLabelText(/Month paid/), { target: { value: "2026-01" } });
@@ -129,6 +145,7 @@ describe("RecurringPage", () => {
   it("gives a card at most one mark", async () => {
     serve(report({ items: [item({ standing: "unseen", estimated: "tax_removed", said_month: "" })] }));
     show();
+    await open("Must pay");
     expect(await screen.findByText("Estimated")).toBeTruthy();
     expect(screen.queryByText("Not seen in bank")).toBeNull();
   });
