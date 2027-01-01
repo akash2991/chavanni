@@ -1792,7 +1792,7 @@ export interface paths {
         };
         /**
          * Get Jewellery
-         * @description Each jewellery invoice, and the scheme money it used beside what the bank shows was paid in.
+         * @description Each jeweller's invoices, and the scheme money they used beside what the bank shows was paid in.
          *
          *     The gold's grams and value count in net worth through its own holding, never from here.
          */
@@ -13233,6 +13233,19 @@ export interface components {
             /** Count */
             count: number;
         };
+        /** JewelleryGainDto */
+        JewelleryGainDto: {
+            /** Cost */
+            cost: string;
+            /** Gain */
+            gain: string | null;
+            /** Gain Pct */
+            gain_pct: string | null;
+            /** Xirr Pct */
+            xirr_pct: string | null;
+            /** Xirr Annualised */
+            xirr_annualised: boolean;
+        };
         /**
          * JewelleryHoldingDto
          * @description A holding that doesn't have the gold of its invoices.
@@ -13242,8 +13255,11 @@ export interface components {
             holding: string;
             /** Grams */
             grams: string;
-            /** Gold */
-            gold: string;
+            /**
+             * Cost
+             * @description The totals of its invoices.
+             */
+            cost: string;
             /**
              * Held Grams
              * @description Null when there is no such holding.
@@ -13322,8 +13338,6 @@ export interface components {
         };
         /** JewelleryPurchaseDto */
         JewelleryPurchaseDto: {
-            /** Shop */
-            shop: string;
             /** Number */
             number: string;
             /** Day */
@@ -13341,8 +13355,13 @@ export interface components {
             money: components["schemas"]["JewelleryMoneyDto"];
             /** Items */
             items: components["schemas"]["JewelleryItemDto"][];
-            /** Paid */
+            /**
+             * Paid
+             * @description As printed.
+             */
             paid: components["schemas"]["JewelleryPaidDto"][];
+            /** Said Paid */
+            said_paid: components["schemas"]["JewellerySaidPaidDto"][];
             /** Note */
             note: string;
             /**
@@ -13354,34 +13373,61 @@ export interface components {
         /** JewelleryResponse */
         JewelleryResponse: {
             /**
-             * Purchases
-             * @description Newest first. Empty without any invoice.
+             * Shops
+             * @description Each jeweller with an invoice.
              */
-            purchases: components["schemas"]["JewelleryPurchaseDto"][];
-            total: components["schemas"]["JewelleryTotalDto"];
+            shops: components["schemas"]["JewelleryShopDto"][];
+        };
+        /**
+         * JewelleryReturnDto
+         * @description What the gold is worth now against what was paid. Stones, making charge and tax count as lost.
+         */
+        JewelleryReturnDto: {
             /**
-             * Scheme
-             * @description Newest first.
+             * Worth
+             * @description The value of the holding. Null, with every gain, without a price or when `not_as_held` is set.
              */
-            scheme: components["schemas"]["JewellerySchemeDto"][];
-            scheme_total: components["schemas"]["JewellerySchemeTotalDto"];
-            /** Not As Held */
-            not_as_held: components["schemas"]["JewelleryHoldingDto"][];
+            worth: string | null;
+            /** @description Against all that was paid. Its XIRR is the holding's. */
+            everything: components["schemas"]["JewelleryGainDto"];
+            /** @description Against what was paid for the gold alone. */
+            gold_only: components["schemas"]["JewelleryGainDto"];
+        };
+        /**
+         * JewellerySaidPaidDto
+         * @description How the person says a part was really paid, in place of what the invoice prints.
+         */
+        JewellerySaidPaidDto: {
+            /**
+             * By
+             * @enum {string}
+             */
+            by: "scheme" | "card" | "cash" | "old_gold" | "voucher";
+            /** Amount */
+            amount: string;
+            /**
+             * Instead Of
+             * @enum {string}
+             */
+            instead_of: "scheme" | "card" | "cash" | "old_gold" | "voucher";
         };
         /**
          * JewellerySchemeDto
          * @description One purchase, and the instalments paid after the one before it.
          */
         JewellerySchemeDto: {
-            /** Shop */
-            shop: string;
             /** Days */
             days: string[];
             /**
              * Used
-             * @description Scheme money on the invoices, and what was paid back.
+             * @description Scheme money that paid for it, as the person said where they did, and what was paid back.
              */
             used: string;
+            /**
+             * Rest
+             * @description How the rest of it was paid.
+             */
+            rest: components["schemas"]["JewelleryPaidDto"][];
             /** Paid Back */
             paid_back: string;
             /**
@@ -13406,6 +13452,8 @@ export interface components {
         JewellerySchemeTotalDto: {
             /** Used */
             used: string;
+            /** Rest */
+            rest: components["schemas"]["JewelleryPaidDto"][];
             /** Paid */
             paid: string | null;
             /** Difference */
@@ -13415,6 +13463,42 @@ export interface components {
              * @description Paid in since the last purchase, in no other figure here.
              */
             waiting: string;
+        };
+        /**
+         * JewellerySharesDto
+         * @description Percent of the total that was paid, to one decimal.
+         */
+        JewellerySharesDto: {
+            /** Gold */
+            gold: string;
+            /** Stones */
+            stones: string;
+            /** Making */
+            making: string;
+            /** Tax */
+            tax: string;
+            /** Other */
+            other: string;
+        };
+        /** JewelleryShopDto */
+        JewelleryShopDto: {
+            /** Name */
+            name: string;
+            /**
+             * Purchases
+             * @description Newest first.
+             */
+            purchases: components["schemas"]["JewelleryPurchaseDto"][];
+            total: components["schemas"]["JewelleryTotalDto"];
+            returns: components["schemas"]["JewelleryReturnDto"];
+            /**
+             * Scheme
+             * @description Newest first.
+             */
+            scheme: components["schemas"]["JewellerySchemeDto"][];
+            scheme_total: components["schemas"]["JewellerySchemeTotalDto"];
+            /** @description Null when the holding has this gold. */
+            not_as_held: components["schemas"]["JewelleryHoldingDto"] | null;
         };
         /** JewelleryTotalDto */
         JewelleryTotalDto: {
@@ -13433,9 +13517,15 @@ export interface components {
             /** Diamond Carats */
             diamond_carats: string;
             money: components["schemas"]["JewelleryMoneyDto"];
+            shares: components["schemas"]["JewellerySharesDto"];
+            /**
+             * Cash
+             * @description Of the total, paid in cash. This and the next two are as the person said, where they did.
+             */
+            cash: string;
             /**
              * Old Gold
-             * @description Of the total, paid with gold handed in.
+             * @description Paid with gold handed in.
              */
             old_gold: string;
             /** Vouchers */

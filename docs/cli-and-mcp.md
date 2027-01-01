@@ -257,6 +257,7 @@ Invoices of a jeweller, for the [jewellery under Metals](user-guide.md#summary-a
               "stones": [{ "kind": "diamond", "value": "20000", "carats": "0.5" }] }
           ],
           "paid": [{ "by": "scheme", "amount": "79310" }, { "by": "card", "amount": "3090" }],
+          "said_paid": [{ "by": "cash", "amount": "20000", "instead_of": "scheme" }],
           "scheme_note": "One instalment may have been paid by card."
         }
       ]
@@ -265,12 +266,12 @@ Invoices of a jeweller, for the [jewellery under Metals](user-guide.md#summary-a
 }
 ```
 
-- `person` is whose jewellery and scheme it is, whoever paid. `holding` is the name of the investment that has this gold, which you add yourself. Net worth counts that holding, never the invoices, and the app warns when its grams or cost aren't those of the invoices.
+- `person` is whose jewellery and scheme it is, whoever paid. `holding` is the name of the investment that has this gold, which you add yourself. Net worth counts that holding, never the invoices, and the app warns when its grams aren't those of the invoices, or its cost isn't the `total` of them all. Put the cost of an invoice without gold on another purchase of that holding.
 - `payees` are words by which the bank's text names the jeweller. Every payment to it from any account counts as an instalment, except those in `not_instalments`, such as a purchase paid by card in the shop. Add `last4`, the end of the account number, if two fit. Money the jeweller paid back counts as scheme money used.
 - An item's `grams` are net, without stones. Leave out `carat` when the paper doesn't print it: those grams are then in no total. A thing that isn't gold has only its price before GST, in `other`.
 - A stone is a `diamond` or `other`. `gst` is all of it, both halves. Items and GST must come to the `total` within ₹1, and what was paid within ₹10.
 - Give every figure as printed. `gold` should be `rate` times `grams`, and `gst` 3% of gold, stones and making charges less `discount` together. An invoice that misses this by more than 5 paise is named, and saved as it is.
-- `by` is `scheme`, `card`, `cash`, `old_gold`, `voucher` or `round_off`. `scheme_note` is what may explain a difference from the bank; the app marks it as not proven.
+- `by` is `scheme`, `card`, `cash`, `old_gold`, `voucher` or `round_off`, as printed. If a part was really paid another way, leave `paid` as it is and name that part in `said_paid`: `by` is how it was paid, `instead_of` what the invoice prints. The app counts what you said and still names what is printed. The parts said instead of one way can't come to more than is printed for it. `scheme_note` is what may explain a difference from the bank; the app marks it as not proven.
 
 ### File about single payments
 

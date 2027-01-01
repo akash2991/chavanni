@@ -81,17 +81,20 @@ def _list(conn: sqlite3.Connection) -> int:
         print(shop.name)
         for i in shop.invoices:
             print(f"  {i.day}  paid {i.total:.2f}  gold {i.gold:.2f}  {i.grams_22:.3f} g in 22 carat  ({i.number})")
+            for said in i.said_paid:
+                print(f"    {said.amount:.2f} paid by {said.by}, you said; the invoice says {said.instead_of}")
             for doubt in i.doubts:
                 print(f"    CHECK: {doubt}")
         print(f"  In all: paid {sum(i.total for i in shop.invoices):.2f}")
         for use in (scheme := scheme_of(shop, book)).uses:
             paid, short = ("—" if v is None else f"{v:.2f}" for v in (use.paid, use.difference))
-            print(f"  Scheme, {use.invoices[-1].day}: used {use.used:.2f}, from the bank {paid}, difference {short}")
+            rest = "".join(f", plus {amount:.2f} by {way}" for way, amount in use.rest)
+            print(f"  Scheme, {use.invoices[-1].day}: used {use.used:.2f}, from the bank {paid}, difference {short}{rest}")
         if scheme.waiting:
             print(f"  Paid in since, not used yet: {sum(t.moved for t in scheme.waiting):.2f}")
         pan = next((p.pan for p in ledger.pans.values() if p.pan_id == shop.person), None)
         check = check_holding(shop, compute_holdings(ledger, pan=pan) if pan else [])
-        print(f"  Gold: {check.grams:.4f} g in 22 carat for {check.gold:.2f}")
+        print(f"  Gold: {check.grams:.4f} g in 22 carat, for {check.cost:.2f} with all that was paid")
         if not check.same:
             held, cost = ("—" if v is None else f"{v:f}" for v in (check.held_grams, check.held_cost))
             print(f"  WARNING: “{shop.holding}” in your holdings has {held} g for {cost}")

@@ -27,7 +27,10 @@ _VERSION = 1
 SCHEME = "scheme"
 OLD_GOLD = "old_gold"
 VOUCHER = "voucher"
-PAID_BY = (SCHEME, "card", "cash", OLD_GOLD, VOUCHER, "round_off")
+CASH = "cash"
+CARD = "card"
+_ROUND_OFF = "round_off"
+PAID_BY = (SCHEME, CARD, CASH, OLD_GOLD, VOUCHER, _ROUND_OFF)
 DIAMOND = "diamond"
 STONES = (DIAMOND, "other")
 
@@ -93,6 +96,15 @@ class Item:
 
 
 @dataclass(frozen=True, slots=True)
+class SaidPaid:
+    """How the person says a part was really paid, in place of what the invoice prints."""
+
+    by: str
+    amount: Decimal
+    instead_of: str
+
+
+@dataclass(frozen=True, slots=True)
 class Invoice:
     number: str
     day: date
@@ -100,14 +112,22 @@ class Invoice:
     # GST as printed, both halves.
     gst: Decimal
     items: tuple[Item, ...]
-    # How it was paid, of PAID_BY.
+    # How it was paid, of PAID_BY, as printed.
     paid: tuple[tuple[str, Decimal], ...]
     note: str = ""
     # What may explain the scheme money the bank doesn't show. Nobody has proved it.
     scheme_note: str = ""
+    said_paid: tuple[SaidPaid, ...] = ()
+
+    def printed_by(self, how: str) -> Decimal:
+        return sum((amount for way, amount in self.paid if way == how), ZERO)
+
+    def said_instead_of(self, how: str) -> Decimal:
+        return sum((s.amount for s in self.said_paid if s.instead_of == how), ZERO)
 
     def paid_by(self, how: str) -> Decimal:
-        return sum((amount for way, amount in self.paid if way == how), ZERO)
+        """As printed, unless the person said otherwise."""
+        return self.printed_by(how) - self.said_instead_of(how) + sum((s.amount for s in self.said_paid if s.by == how), ZERO)
 
     @property
     def gold(self) -> Decimal:
@@ -237,8 +257,20 @@ def _item(e: object, where: str) -> Item:
     return item
 
 
+def _said_paid(e: object, where: str) -> SaidPaid:
+    what = f"{where}: a payment in “said_paid”"
+    e = _fields(e, what, {"by", "amount", "instead_of"}, set())
+    ways = [way for way in PAID_BY if way != _ROUND_OFF]
+    if e["by"] not in ways or e["instead_of"] not in ways or e["by"] == e["instead_of"]:
+        raise JewelleryError(f"{what}: “by” and “instead_of” are two different ones of {', '.join(ways)}.")
+    said = SaidPaid(e["by"], _number(e, "amount", what), e["instead_of"])
+    if not said.amount:
+        raise JewelleryError(f"{what}: “amount” must be above 0.")
+    return said
+
+
 def _invoice(e: object, where: str) -> Invoice:
-    e = _fields(e, where, {"number", "date", "total", "gst", "items", "paid"}, {"note", "scheme_note"})
+    e = _fields(e, where, {"number", "date", "total", "gst", "items", "paid"}, {"note", "scheme_note", "said_paid"})
     number = _text(e, "number", where)
     where = f"invoice {number}"
     paid = []
@@ -251,7 +283,11 @@ def _invoice(e: object, where: str) -> Invoice:
         number, _day(e, "date", where), _number(e, "total", where), _number(e, "gst", where),
         tuple(_item(i, f"{where}, item {n}") for n, i in enumerate(_list(e, "items", where), 1)), tuple(paid),
         _text(e, "note", where, empty=True), _text(e, "scheme_note", where, empty=True),
+        tuple(_said_paid(s, where) for s in _list(e, "said_paid", where)),
     )
+    for way in {s.instead_of for s in invoice.said_paid}:
+        if (said := invoice.said_instead_of(way)) > (printed := invoice.printed_by(way)):
+            raise JewelleryError(f"{where}: “said_paid” has {said:.2f} instead of “{way}”, which the invoice prints as {printed:.2f}.")
     if abs(invoice.tax - invoice.gst) > _ROUNDING:
         raise JewelleryError(f"{where}: its items and GST don't come to its total.")
     if abs(sum((amount for _by, amount in paid), ZERO) - invoice.total) > _PAID_ROUNDING:
@@ -298,7 +334,10 @@ def shop_json(shop: Shop, person: str) -> Json:
             {
                 "number": i.number, "date": i.day.isoformat(), "total": f"{i.total:f}", "gst": f"{i.gst:f}",
                 "items": [item(x) for x in i.items], "paid": [{"by": by, "amount": f"{amount:f}"} for by, amount in i.paid],
-                **said({"note": i.note, "scheme_note": i.scheme_note}),
+                **said({
+                    "note": i.note, "scheme_note": i.scheme_note,
+                    "said_paid": [said({"by": s.by, "amount": s.amount, "instead_of": s.instead_of}) for s in i.said_paid],
+                }),
             }
             for i in shop.invoices
         ],
