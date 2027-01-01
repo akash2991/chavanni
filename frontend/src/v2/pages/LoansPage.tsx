@@ -15,6 +15,10 @@ import { LoanPayments } from "../components/loans/LoanPayments";
 import { loanTitle, type Loan, type Loans } from "../components/loans/loanText";
 import { useLoaded } from "../hooks/useLoaded";
 import { PlanBlock } from "../components/planning/PlanBlock";
+import { SectionStrip } from "../components/SectionStrip";
+import { useSection } from "../lib/section";
+
+const PARTS = ["loans", "bank", "friends"] as const;
 
 const Total: React.FC<{ label: string; value: string | null; privacy: boolean }> = ({ label, value, privacy }) => (
   <FigureCard label={label}>
@@ -54,6 +58,15 @@ export const LoansPage: React.FC<{
   const totals = data?.loans_total;
   const empty = data && ![data.loans, data.from_bank, data.friends, data.unnamed].some((list) => list.length > 0);
   const closed = data?.loans.filter((l) => l.how === "closed") ?? [];
+  const [chosen, setPart] = useSection("loans", PARTS);
+  const friendCount = (data?.friends.length ?? 0) + (data?.unnamed.length ?? 0);
+  const parts = [
+    { value: "loans" as const, label: "Loans", count: data?.loans.length ?? 0 },
+    { value: "bank" as const, label: "Seen in the bank", count: data?.from_bank.length ?? 0 },
+    { value: "friends" as const, label: "Lent to friends", count: friendCount },
+  ].filter((p) => p.count > 0);
+  // The one the address names stays until the answer is here, so a reload doesn't jump.
+  const part = !data || parts.some((p) => p.value === chosen) ? chosen : (parts[0]?.value ?? "loans");
   const cards = (loans: Loan[]) => (
     <ul aria-label="Loans" className={GRID}>
       {loans.map((l) => (
@@ -80,7 +93,6 @@ export const LoansPage: React.FC<{
         <h1 className="text-xl font-semibold tracking-tight">Loans</h1>
         {data && !empty && add}
       </div>
-      <PlanBlock place="loans" privacy={privacy} />
       {failed && <LoadError title="Loans couldn't be loaded" message={failed} onRetry={retry} />}
       {!data && !failed && <Card className="h-64 animate-pulse" aria-busy="true" />}
       {empty && (
@@ -99,10 +111,12 @@ export const LoansPage: React.FC<{
           <Total label="Net worth" value={data.net_worth} privacy={privacy} />
         </div>
       )}
-      {data && data.loans.length > closed.length && cards(data.loans.filter((l) => l.how !== "closed"))}
-      {data && data.from_bank.length > 0 && (
+      <SectionStrip label="Parts of Loans" value={part} onChange={setPart} items={parts} />
+      {part === "loans" && <PlanBlock place="loans" privacy={privacy} />}
+      {part === "loans" && data && data.loans.length > closed.length && cards(data.loans.filter((l) => l.how !== "closed"))}
+      {part === "bank" && data && data.from_bank.length > 0 && (
         <section className="space-y-2">
-          <h2 className="text-lg font-semibold tracking-tight">Seen in the bank</h2>
+          <h2 className="sr-only">Seen in the bank</h2>
           <ul aria-label="Seen in the bank" className={GRID}>
             {data.from_bank.map((l) => (
               <li key={`${l.owner_label}-${l.name}-${l.first_day}`} className="min-w-0">
@@ -112,7 +126,7 @@ export const LoansPage: React.FC<{
           </ul>
         </section>
       )}
-      {closed.length > 0 && (
+      {part === "loans" && closed.length > 0 && (
         <details>
           <summary className="cursor-pointer text-lg font-semibold tracking-tight">Closed ({closed.length})</summary>
           <div className="pt-2">
@@ -148,7 +162,7 @@ export const LoansPage: React.FC<{
           onChanged={changed}
         />
       )}
-      {data && data.friends.length + data.unnamed.length > 0 && <Friends friends={data.friends} unnamed={data.unnamed} privacy={privacy} decisions={decisions} />}
+      {part === "friends" && data && friendCount > 0 && <Friends friends={data.friends} unnamed={data.unnamed} privacy={privacy} decisions={decisions} />}
       <DecisionNotice decisions={decisions} />
     </div>
   );
