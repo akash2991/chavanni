@@ -7,6 +7,7 @@ import { errorText, postJson } from "../bank/bankShared";
 import { count } from "../bank/bankText";
 import { FindPayments, MoreFound, PaymentLine } from "./paymentList";
 import type { Loan } from "./loanText";
+import { SaidPayments } from "./SaidPayments";
 
 type Payments = components["schemas"]["LoanPaymentsResponse"];
 type Payment = Payments["linked"][number];
@@ -26,19 +27,22 @@ export const LoanPayments: React.FC<{
   const url = `/api/loans/${loan.id}/payments`;
   const { data, failed, retry } = useLoaded<Payments>(`${url}?${new URLSearchParams({ find })}`, token);
 
-  const link = async (p: Payment, linked: boolean, always = false) => {
+  const send = async (to: string, body: unknown): Promise<boolean> => {
     setBusy(true);
     setError("");
     try {
-      await postJson(url, { txn_ids: [p.txn_id], linked, always });
+      await postJson(to, body);
       setToken((n) => n + 1);
       onChanged();
+      return true;
     } catch (err) {
       setError(errorText(err));
+      return false;
     } finally {
       setBusy(false);
     }
   };
+  const link = (p: Payment, linked: boolean, always = false) => send(url, { txn_ids: [p.txn_id], linked, always });
   const line = (p: Payment, actions: React.ReactNode) => (
     <PaymentLine key={p.txn_id} payment={p} kind={p.direction === "in" ? "Borrowed" : "Paid back"} privacy={privacy}>{actions}</PaymentLine>
   );
@@ -57,6 +61,15 @@ export const LoanPayments: React.FC<{
         {error && <Callout tone="error">{error}</Callout>}
         {data && !data.has_bank && (
           <p className="text-sm text-ink-muted">Import your bank statements first, then link the payments here.</p>
+        )}
+        {data && (
+          <SaidPayments
+            payments={data.said}
+            privacy={privacy}
+            busy={busy}
+            onAdd={(payment) => send(`/api/loans/${loan.id}/said-payments`, payment)}
+            onRemove={(id) => void send(`/api/loans/${loan.id}/said-payments/${id}/remove`, {})}
+          />
         )}
         {data?.has_bank && (
           <>

@@ -122,8 +122,9 @@ class LoanDto(BaseModel):
     estimated: bool
     explanation: str | None = Field(description="Why it is an estimate. Null when it isn't.")
     paid_pct: str | None = Field(description="`paid` as a part of `paid` and `owed` together.")
-    paid: str = Field(description="All linked bank payments, interest included.")
+    paid: str = Field(description="Everything paid back, interest included: bank payments, and what the person said.")
     paid_count: int
+    said_count: int = Field(description="How many of `paid_count` no bank row shows: only the person's word.")
     start_about: str | None = Field(description="An approximate month or day, when `start_date` is null.")
     store: str | None
     price: str | None
@@ -134,7 +135,7 @@ class LoanDto(BaseModel):
     paid_in_all_complete: bool = Field(description="False when some payments can be missing from `paid_in_all`.")
     interest_paid: str | None = Field(description="`paid_in_all` less `amount`. Null unless both are fully known.")
     paid_in_all_from: Literal["bank", "emi"] | None = Field(
-        description="bank: the linked payments. emi: the EMI for every month of the term."
+        description="bank: the payments of `paid_count`. emi: the EMI for every month of the term."
     )
     received: str | None = Field(description="Linked bank payments the borrowed money came in by. Null without one.")
     received_count: int
@@ -269,8 +270,26 @@ class LoanPaymentDto(BaseModel):
     by_payee: bool = Field(default=False, description="Linked because every payment to this payee is.")
 
 
+class SaidPaymentRequest(BaseModel):
+    """Paid back by card or in cash, which no bank row shows."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    amount: Annotated[Decimal, Field(gt=0, lt=Decimal("1e13"), decimal_places=2)]
+    paid_on: date | None = Field(default=None, description="Null when the day isn't known.")
+    note: Annotated[str, Field(max_length=1000)] = ""
+
+
+class SaidPaymentDto(BaseModel):
+    id: int
+    amount: str
+    paid_on: str | None
+    note: str
+
+
 class LoanPaymentsResponse(BaseModel):
     has_bank: bool
+    said: list[SaidPaymentDto] = Field(description="Paid back in a way no bank row shows, by the person's word.")
     linked: list[LoanPaymentDto]
     found: list[LoanPaymentDto] = Field(description="Not linked yet. At most 100, newest first.")
     found_count: int

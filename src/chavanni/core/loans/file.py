@@ -27,6 +27,9 @@ from chavanni.core.loans.owed import LoanTerms, load_loans
 from chavanni.core.loans.schema import ensure_loan_schema, loan_schema_version
 from chavanni.core.loans.store import (
     LoanError,
+    add_said_payment,
+    checked_said,
+    remove_said_payment,
     same_loans,
     save_loan,
     set_balance,
@@ -75,6 +78,13 @@ def export_loans(
                 "payees": _payees(conn, loan.id),
                 "received": _printed(payments, said, "in", True), "payments": _printed(payments, said, "out", True),
                 "not_payments": _printed(payments, said, "out", False),
+                "said_payments": [
+                    {
+                        "amount": f"{s.amount:.2f}", "date": s.paid_on and s.paid_on.isoformat(), "note": s.note,
+                        "said_on": s.said_on.isoformat(),
+                    }
+                    for s in loan.said
+                ],
             }
         )
     return out
@@ -196,7 +206,27 @@ def load_loan(
                 except LoanError as exc:
                     # The rest of the loan is still right without it.
                     missed.append(str(exc))
+        if "said_payments" in e:
+            _set_said(conn, loan_id, entries_of(e, "said_payments"))
         return before, _state(conn, loan_id), missed
+
+
+def _set_said(conn: sqlite3.Connection, loan_id: int, entries: list[Entry]) -> None:
+    """All of them, so that a corrected amount never counts beside the old one. One already here, with the
+    same amount, day and note, keeps the day it was said."""
+    here = list(next(one.said for one in load_loans(conn, today_ist()) if one.id == loan_id))
+    for s in here:
+        remove_said_payment(conn, loan_id, s.id)
+    for e in entries:
+        new = checked_said(
+            number_of(e, "amount"), None if e.get("date") is None else day_of(e, "date"), str(e.get("note") or ""),
+            today_ist() if e.get("said_on") is None else day_of(e, "said_on"),
+        )
+        same = next((s for s in here if (s.amount, s.paid_on, s.note) == (new.amount, new.paid_on, new.note)), None)
+        if same is not None:
+            here.remove(same)
+            new = same if e.get("said_on") is None else new
+        add_said_payment(conn, loan_id, new)
 
 
 def _saved(conn: sqlite3.Connection, terms: LoanTerms) -> sqlite3.Row | None:

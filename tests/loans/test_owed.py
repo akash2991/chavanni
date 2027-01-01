@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from dataclasses import replace
 from datetime import date
@@ -9,6 +10,14 @@ from decimal import Decimal
 
 import pytest
 
+from chavanni.core.bank.choices_file import (
+    export_choices,
+    read_choices,
+    restore_choices,
+    restore_loans,
+)
+from chavanni.core.bank.schema import has_table
+from chavanni.core.bank.splits import SplitPart, checked_split, set_split
 from chavanni.core.clock import today_ist
 from chavanni.core.db.connect import write_tx
 from chavanni.core.loans import schema
@@ -17,6 +26,7 @@ from chavanni.core.loans.owed import (
     LoanPayment,
     LoanTerms,
     PaidInAll,
+    SaidPayment,
     explain,
     load_loans,
     loan_payee,
@@ -172,7 +182,7 @@ def test_borrowers_shares_and_balances_are_checked(world: World) -> None:
     assert load_loans(world.conn, today_ist())[0].balances == ()
 
 
-@pytest.mark.parametrize("version", [2, 3])
+@pytest.mark.parametrize("version", [2, 3, 4])
 def test_loans_saved_by_an_older_version_are_kept(
     world: World, monkeypatch: pytest.MonkeyPatch, version: int
 ) -> None:
@@ -192,13 +202,16 @@ def test_loans_saved_by_an_older_version_are_kept(
             world.conn.execute("INSERT INTO loan_balances VALUES (?, '2025-06-01', '90000.00')", (loan_id,))
             world.conn.execute("INSERT INTO loan_payees VALUES (?, ?)", (f"PAYEE {loan_id}", loan_id))
             world.conn.execute("INSERT INTO loan_payments VALUES (?, ?, 1)", (loan_id, loan_id))
+        if version >= 4:
+            world.conn.execute("UPDATE loans SET closed = closed_on IS NOT NULL")
     # Looking at them doesn't upgrade the tables, and shows the same as afterwards.
     before = load_loans(world.conn, today_ist())
-    links = [world.conn.execute(f"SELECT * FROM {t}").fetchall() for t in schema.LOAN_TABLES[1:]]
+    tables = [t for t in schema.LOAN_TABLES[1:] if has_table(world.conn, t)]
+    links = [world.conn.execute(f"SELECT * FROM {t}").fetchall() for t in tables]
     assert schema.loan_schema_version(world.conn) == version
     ensure_loan_schema(world.conn)
     assert load_loans(world.conn, today_ist()) == before
-    assert [world.conn.execute(f"SELECT * FROM {t}").fetchall() for t in schema.LOAN_TABLES[1:]] == links
+    assert [world.conn.execute(f"SELECT * FROM {t}").fetchall() for t in tables] == links
     assert [(one.terms.amount, one.terms.closed, one.owed(today_ist()).amount) for one in before] == [
         (D(100000), False, D(90000)), (D(100000), True, D(0)),
     ]
@@ -288,3 +301,67 @@ def test_a_loan_without_a_start_date_is_finished_and_says_what_it_was_for(world:
     loans = {one.terms.purpose: one for one in load_loans(world.conn, today_ist())}
     assert list(loans) == ["Laptop", "Fridge", "TV"]
     assert loans["TV"].paid_in_all == PaidInAll(D(2000), "bank", False)
+
+
+SAID = (
+    SaidPayment(D(30000), date(2025, 5, 20), "By card, for a hotel", date(2025, 8, 1)),
+    SaidPayment(D(66000), None, "In cash", date(2025, 8, 1)),
+)
+
+
+def test_payments_no_bank_row_shows_count_by_the_persons_word() -> None:
+    known = loan("0", payments=EMIS, said=SAID)
+    # One without its day was paid by the day it was said.
+    assert [known.owed(d).amount for d in (date(2025, 5, 20), date(2025, 6, 1), date(2025, 7, 31))] == [
+        D(68000), D(66000), D(66000),
+    ]
+    over = known.owed(date(2025, 9, 1))
+    assert (over.amount, over.how, over.as_of) == (D(0), "closed", date(2025, 8, 1))
+    # A few rupees less is rounding; more than that is still owed.
+    nearly = replace(known, terms=replace(known.terms, amount=D("100000.40")))
+    assert nearly.owed(date(2025, 9, 1)).how == "closed"
+    short = replace(known, terms=replace(known.terms, amount=D(100010)))
+    assert (short.owed(date(2025, 9, 1)).amount, short.owed(date(2025, 9, 1)).how) == (D(10), "repaid")
+    finished = replace(nearly, terms=replace(nearly.terms, closed=True, all_payments=True))
+    assert finished.paid_in_all == PaidInAll(D(100000), "bank", True)
+    assert finished.interest_paid == D(0)
+
+
+PART_IN = ("2025-04-30", "NEFT CR-SAMP0000001-SAMPLE SOFTWARE PVT LTD-ASHA SHARMA-SAMPN00000000001-SALARY", "", "", "90000")
+PART_OUT = ("2025-06-05", "50100000000000-TPT-HOME", "", "12000", "")
+
+
+def split(world: World, txn_id: int, amount: int, direction: str, **parts: int) -> None:
+    given = [SplitPart(category, D(part)) for category, part in parts.items()]
+    set_split(world.conn, txn_id, checked_split(given, D(amount), direction))
+
+
+def test_a_loan_has_only_its_part_of_a_split_payment(world: World) -> None:
+    world.bank([PART_IN, PART_OUT])
+    came, back = (t.id for t in world.book().txns)
+    split(world, came, 90000, "in", salary=65000, borrowed=25000)
+    split(world, back, 12000, "out", rent=7000, gifts=5000)
+    entry = {
+        "lender": "Kiran Rao", "kind": "personal", "amount": "25000", "start_date": "2025-04-30", "rate": "0",
+        "borrowers": [{"person": "Asha", "share": "100"}], "received": [{"date": "2025-04-30", "amount": "90000"}],
+        "payments": [{"date": "2025-06-05", "amount": "12000"}],
+        "said_payments": [{"amount": "19999.50", "date": "2025-05-10", "note": "By card"}],
+    }
+    done = restore_loans(world.conn, [], [entry], [], apply=True)
+    assert "none of its parts is filed as a loan" in done.unmatched[0].why
+    split(world, back, 12000, "out", rent=7000, loan_repayment=5000)
+    assert restore_loans(world.conn, [], [entry], [], apply=True).unmatched == []
+    (one,) = load_loans(world.conn, today_ist())
+    assert [p.amount for p in (*one.received, *one.repaid)] == [D(25000), D("19999.50"), D(5000)]
+    assert (one.owed(today_ist()).how, one.owed(today_ist()).as_of) == ("closed", date(2025, 6, 5))
+    again = restore_loans(world.conn, [], [entry], [], apply=True)
+    assert (again.saved.total(), again.already["loans"]) == (0, 1)
+
+    # The whole file brings it back, and changes nothing where it already is.
+    saved = export_choices(world.conn)
+    assert saved["loans"][0]["said_payments"] == [
+        {"amount": "19999.50", "date": "2025-05-10", "note": "By card", "said_on": today_ist().isoformat()}
+    ]
+    assert restore_choices(world.conn, read_choices(json.dumps(saved).encode()), apply=True).saved.total() == 0
+    delete_loan(world.conn, one.id)
+    assert not world.conn.execute("SELECT * FROM loan_said_payments").fetchall()

@@ -201,7 +201,7 @@ def _fingerprint_and_foreign(conn: sqlite3.Connection) -> tuple[bytes, bool]:
         for table in BANK_MONEY_TABLES:
             _hash_query(h, conn, table, f'SELECT * FROM "{table}" ORDER BY id', ())
     if loan_schema_version(conn):
-        for table in LOAN_TABLES:
+        for table in (t for t in LOAN_TABLES if has_table(conn, t)):
             _hash_query(h, conn, table, f'SELECT * FROM "{table}" ORDER BY rowid', ())
         # Of a split payment only one part is a loan's.
         if has_table(conn, "bank_splits"):

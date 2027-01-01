@@ -11,13 +11,16 @@ import { beganText, borrowersText, kindAndLender, loanTitle, type Loan } from ".
 function paidFrom(loan: Loan): string {
   if (loan.paid_in_all_from === null) return "";
   if (loan.paid_in_all_from === "emi") return "EMI × months, not from the bank";
-  return `${count(loan.paid_count, "payment")} in the bank${loan.paid_in_all_complete ? "" : ", maybe not all"}`;
+  const inBank = loan.paid_count - loan.said_count;
+  const from = [inBank > 0 && `${count(inBank, "payment")} in the bank`, loan.said_count > 0 && `${loan.said_count} you said`];
+  return `${from.filter(Boolean).join(", ")}${loan.paid_in_all_complete ? "" : ", maybe not all"}`;
 }
 
 /** Such as "about Oct 2024 to 5 Mar 2025". */
 function daysText(loan: Loan): string {
   const began = beganText(loan);
-  const closed = loan.closed_on && formatDayMonth(loan.closed_on);
+  const ended = loan.closed_on ?? loan.owed_as_of;
+  const closed = ended && formatDayMonth(ended);
   return began || closed ? `${began ?? "—"} to ${closed ?? "—"}` : "—";
 }
 
@@ -68,12 +71,13 @@ export const ClosedLoans: React.FC<{
                   {from && <Under>{from}</Under>}
                   {loan.interest_paid !== null && (
                     <Under>
-                      <Money value={loan.interest_paid} privacy={privacy} /> of it interest
+                      {Number(loan.interest_paid) === 0 ? "No interest" : <><Money value={loan.interest_paid} privacy={privacy} /> of it interest</>}
                     </Under>
                   )}
                 </Fact>
                 <Fact name={loan.price !== null && loan.amount === null ? "Price" : "Borrowed"}>
                   <Money value={loan.amount ?? loan.price} privacy={privacy} />
+                  {loan.received && <Under>{count(loan.received_count, "payment")} in the bank</Under>}
                   {loan.price !== null && loan.amount !== null && (
                     <Under>
                       Price <Money value={loan.price} privacy={privacy} />

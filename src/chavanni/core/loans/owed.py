@@ -13,7 +13,7 @@ import re
 import sqlite3
 from collections import defaultdict
 from collections.abc import Collection, Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -29,6 +29,9 @@ from chavanni.core.loans.schema import loan_schema_version
 _DAYS_IN_YEAR = 365
 # HDFC Bank prints an EMI of its own loan as "EMI 000000001 CHQ ...", without a name.
 _OWN_EMI_RE = re.compile(r"\bEMI\s+(\d{6,})", re.IGNORECASE)
+
+# A loan without interest is repaid in full when less than this is left, as between friends: people round.
+SETTLED_WITHIN = Decimal(10)
 
 # How the amount owed is known.
 STATEMENT = "statement"
@@ -86,6 +89,23 @@ class LoanPayment:
 
 
 @dataclass(frozen=True, slots=True)
+class SaidPayment:
+    """Paid back in a way no bank row shows, such as by card or in cash. Only the person's word proves it."""
+
+    amount: Decimal
+    # None when the day isn't known.
+    paid_on: date | None
+    note: str
+    said_on: date
+    id: int = field(default=0, compare=False)
+
+    @property
+    def day(self) -> date:
+        """It was paid by then: without its own day, the day it was said."""
+        return self.paid_on or self.said_on
+
+
+@dataclass(frozen=True, slots=True)
 class PaidInAll:
     """What was paid on a finished loan."""
 
@@ -117,21 +137,27 @@ class Loan:
     # Oldest first.
     balances: tuple[tuple[date, Decimal], ...] = ()
     payments: tuple[LoanPayment, ...] = ()
+    said: tuple[SaidPayment, ...] = ()
     # The bank payments that the borrowed money came in by. They prove it, and change nothing that is owed.
     received: tuple[LoanPayment, ...] = ()
     # Days for which every payment is known: those the paying accounts' statements cover.
     known: tuple[tuple[date, date], ...] = ()
 
+    @property
+    def repaid(self) -> tuple[LoanPayment | SaidPayment, ...]:
+        """Everything paid back, oldest first: what the bank shows, and what the person said."""
+        return tuple(sorted((*self.payments, *self.said), key=lambda p: p.day)) if self.said else self.payments
+
     def paid(self, day: date) -> Decimal:
-        return sum((p.amount for p in self.payments if p.day <= day), ZERO)
+        return sum((p.amount for p in self.repaid if p.day <= day), ZERO)
 
     @property
     def paid_in_all(self) -> PaidInAll | None:
-        """The linked bank payments, or without any an EMI for every month."""
+        """The payments back that are known, or without any an EMI for every month."""
         t = self.terms
         every_emi = None if t.emi is None or t.term_months is None else t.emi * t.term_months
-        if self.payments:
-            paid = sum((p.amount for p in self.payments), ZERO)
+        if self.repaid:
+            paid = sum((p.amount for p in self.repaid), ZERO)
             return PaidInAll(paid, FROM_BANK, t.all_payments or (every_emi is not None and paid >= every_emi))
         if every_emi is None or t.term_months is None:
             return None
@@ -144,9 +170,9 @@ class Loan:
     def interest_paid(self) -> Decimal | None:
         """What a finished loan cost over the amount borrowed. None unless that and every payment are known."""
         paid, borrowed = self.paid_in_all, self.terms.amount
-        if paid is None or borrowed is None or not paid.complete or paid.amount < borrowed:
+        if paid is None or borrowed is None or not paid.complete or paid.amount <= borrowed - SETTLED_WITHIN:
             return None
-        return paid.amount - borrowed
+        return max(ZERO, paid.amount - borrowed)
 
     def owed(self, day: date) -> Owed | None:
         """None before the loan began, or when neither the amount borrowed nor a balance is known."""
@@ -165,13 +191,15 @@ class Loan:
                 since, base, how = on + timedelta(days=1), balance, STATEMENT
         if base is None:
             return None
-        later = [p for p in self.payments if since <= p.day <= day]
+        later = [p for p in self.repaid if since <= p.day <= day]
         start = since if how == BORROWED else since - timedelta(days=1)
         if t.rate == 0:
             left = max(ZERO, base - sum((p.amount for p in later), ZERO))
+            if later and left < SETTLED_WITHIN:
+                return Owed(ZERO, CLOSED, later[-1].day)
             return Owed(left, REPAID if later or how == BORROWED else how, day if later else start)
         until = self._known_until(since)
-        if t.rate is None or until is None or (how == BORROWED and not self.payments):
+        if t.rate is None or until is None or (how == BORROWED and not self.repaid):
             return Owed(base, how, start, len(later))
         until = min(until, day)
         counted = [p for p in later if p.day <= until]
@@ -199,7 +227,7 @@ class Loan:
 
 
 def _with_interest(
-    base: Decimal, rate: Decimal, start: date, until: date, payments: Iterable[LoanPayment]
+    base: Decimal, rate: Decimal, start: date, until: date, payments: Iterable[LoanPayment | SaidPayment]
 ) -> Decimal:
     principal, interest, last = base, ZERO, start
     for day, amount in [*((p.day, p.amount) for p in payments), (until, ZERO)]:
@@ -236,6 +264,14 @@ def load_loans(conn: sqlite3.Connection, as_of: date) -> tuple[Loan, ...]:
         (as_of.isoformat(),),
     ):
         balances[loan_id].append((date.fromisoformat(day), Decimal(balance)))
+    said: dict[int, list[SaidPayment]] = defaultdict(list)
+    for r in conn.execute(
+        "SELECT id, loan_id, amount, paid_on, note, said_on FROM loan_said_payments "
+        "WHERE COALESCE(paid_on, said_on) <= ? ORDER BY paid_on IS NULL, paid_on, id", (as_of.isoformat(),),
+    ) if version >= 5 else ():
+        said[r[1]].append(SaidPayment(
+            Decimal(r[2]), date.fromisoformat(r[3]) if r[3] else None, r[4], date.fromisoformat(r[5]), r[0],
+        ))
     # Only saving a loan upgrades the tables, so they can still be without these.
     later = "" if version >= 4 else (
         ", '' AS purpose, closed_on IS NOT NULL AS closed, '' AS start_about, '' AS store, NULL AS price, "
@@ -257,6 +293,7 @@ def load_loans(conn: sqlite3.Connection, as_of: date) -> tuple[Loan, ...]:
                 down_payment_certain=bool(r["down_payment_certain"]), all_payments=bool(r["all_payments"]),
             ),
             tuple(balances[r["id"]]),
+            said=tuple(said[r["id"]]),
         )
         for r in conn.execute(f"SELECT *{later} FROM loans ORDER BY start_date IS NULL, start_date, id")
     ]
@@ -430,7 +467,7 @@ def explain(loan: Loan, owed: Owed | None) -> str | None:
         return "This is the amount borrowed. " + (
             "The bank statements here don't cover every payment since the loan began, so add the balance on "
             "a loan statement."
-            if loan.payments
+            if loan.repaid
             else "Link the bank payments that repaid it, or add the balance on a loan statement."
         )
     if owed.how == WORKED_OUT:

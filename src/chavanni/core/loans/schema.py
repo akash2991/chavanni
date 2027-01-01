@@ -83,10 +83,22 @@ _STEPS = (
     ALTER TABLE loans ADD COLUMN down_payment_certain INTEGER NOT NULL DEFAULT 1 CHECK (down_payment_certain IN (0, 1));
     ALTER TABLE loans ADD COLUMN all_payments INTEGER NOT NULL DEFAULT 0 CHECK (all_payments IN (0, 1));
     """,
+    # Paid back in a way no bank row shows, such as by card or in cash: only the person's word. `paid_on`
+    # is NULL when the day isn't known, and `said_on` is when they said it.
+    """
+    CREATE TABLE loan_said_payments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        loan_id INTEGER NOT NULL REFERENCES loans(id),
+        amount TEXT NOT NULL,
+        paid_on TEXT,
+        note TEXT NOT NULL,
+        said_on TEXT NOT NULL
+    ) STRICT;
+    """,
 )
 LOAN_SCHEMA_VERSION = len(_STEPS)
 # Every table that can change what is owed; `loan_meta` only has the version.
-LOAN_TABLES = ("loans", "loan_borrowers", "loan_balances", "loan_payees", "loan_payments")
+LOAN_TABLES = ("loans", "loan_borrowers", "loan_balances", "loan_payees", "loan_payments", "loan_said_payments")
 
 
 class LoanSchemaError(RuntimeError):
