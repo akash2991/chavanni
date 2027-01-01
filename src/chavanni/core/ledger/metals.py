@@ -7,6 +7,7 @@ than this does, because a gold-mining fund and a gold fund can share a tax class
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 from functools import lru_cache
 
 from chavanni.core.ledger.disclosure_rows import valid_isin
@@ -47,6 +48,11 @@ _COMPANY_OR_PAPER_RE = re.compile(
     r"\b(?:ltd|limited|pvt|llp|inc|corp(?:oration)?|company|shares?|bonds?|ncds?|debentures?|"
     r"deposits?|funds?|cash)\b"
 )
+
+
+def in_22_carat(grams: Decimal, carat: Decimal) -> Decimal:
+    """Gold of any purity as the grams of 22 carat that hold as much gold: 18 carat counts as 18/22."""
+    return grams * carat / 22
 
 
 def _named(gold: bool, silver: bool) -> str | None:
