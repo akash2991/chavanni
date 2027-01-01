@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useState } from "react";
 import { Rupees } from "../bank/bankShared";
 import { EmptyState } from "../../../components/common/EmptyState";
 import { FilesLink } from "../FilesLink";
@@ -13,6 +13,11 @@ import { Fold } from "./Fold";
 import { Items } from "./Items";
 import { OpenGroups } from "./OpenGroups";
 import { STATE, type Reconcile } from "./reconcileText";
+import { SectionStrip } from "../SectionStrip";
+import { useSection } from "../../lib/section";
+
+const PARTS = ["look", "people", "missing", "rest"] as const;
+type Part = (typeof PARTS)[number] | "units";
 
 type Standing = Reconcile["total"];
 
@@ -88,12 +93,20 @@ const PersonCard: React.FC<{
 );
 
 /** Every investment against its bank payment, both ways: what matched, what is open, what is missing. */
-export const BankMatches: React.FC<{ owner: string; privacy: boolean }> = ({ owner, privacy }) => {
+export const BankMatches: React.FC<{
+  owner: string;
+  privacy: boolean;
+  /** Units is a part of this page with an older address of its own, `view=units`. */
+  view: "bank" | "units";
+  onView: (view: "bank" | "units") => void;
+  units: React.ReactNode;
+  unitMismatches?: number;
+}> = ({ owner, privacy, view, onView, units, unitMismatches }) => {
+  const [bankPart, setBankPart] = useSection("reconcile", PARTS);
   const [fy, setFy] = useState("");
   const [provider, setProvider] = useState("");
   const [person, setPerson] = useState("");
   const [refreshToken, setRefreshToken] = useState(0);
-  const openTitle = useRef<HTMLHeadingElement>(null);
   const query = { owner, fy, provider };
   const qs = new URLSearchParams({ limit: "0" });
   for (const [key, value] of Object.entries(query)) if (value) qs.set(key, value);
@@ -102,16 +115,34 @@ export const BankMatches: React.FC<{ owner: string; privacy: boolean }> = ({ own
   if (loaded && loaded !== last?.data) setLast({ owner, data: loaded });
   // Another filter loads over the old figures, dimmed; another person's figures never stay.
   const data = loaded ?? (last?.owner === owner ? last.data : null);
-  if (failed) {
-    return <LoadError title="The comparison couldn't be loaded" message={failed} onRetry={retry} />;
-  }
-  if (!data) return <Card className="h-64 animate-pulse" aria-busy="true" />;
-  if (!data.has_statements) {
+  const unitsItem = { value: "units" as const, label: "Units", count: unitMismatches || undefined };
+  const choose = (next: Part) => {
+    onView(next === "units" ? "units" : "bank");
+    if (next !== "units") setBankPart(next);
+  };
+  if (failed || !data || !data.has_statements) {
+    // Nothing of the bank's to compare, yet the units check still works.
     return (
-      <EmptyState title="No bank statements yet" action={<FilesLink tab="bank" />}>
-        Add your bank statements to check every investment and withdrawal against its payment. Nothing has
-        been checked yet, so no result is good or bad.
-      </EmptyState>
+      <>
+        <SectionStrip<Part>
+          label="Parts of Reconcile"
+          value={view === "units" ? "units" : "look"}
+          onChange={choose}
+          items={[{ value: "look", label: "Bank and investments" }, unitsItem]}
+        />
+        {view === "units" ? (
+          units
+        ) : failed ? (
+          <LoadError title="The comparison couldn't be loaded" message={failed} onRetry={retry} />
+        ) : !data ? (
+          <Card className="h-64 animate-pulse" aria-busy="true" />
+        ) : (
+          <EmptyState title="No bank statements yet" action={<FilesLink tab="bank" />}>
+            Add your bank statements to check every investment and withdrawal against its payment. Nothing has
+            been checked yet, so no result is good or bad.
+          </EmptyState>
+        )}
+      </>
     );
   }
   const chosen = data.people.find((p) => p.owner_id === person && p.to_look_at > 0);
@@ -120,29 +151,12 @@ export const BankMatches: React.FC<{ owner: string; privacy: boolean }> = ({ own
   const settled = groups.filter((g) => !g.needs_attention);
   const settledCount = settled.reduce((sum, g) => sum + g.count, 0);
   const lists = { refreshToken, privacy, onChanged: () => setRefreshToken((t) => t + 1) };
+  const byPerson = !owner && data.people.length > 1;
+  const part: Part = view === "units" ? "units" : bankPart === "people" && !byPerson ? "look" : bankPart;
+  const restCount = data.total.matched + data.total.unchecked + settledCount;
   return (
-    <div className={`space-y-6 ${loaded ? "" : "opacity-60"}`} aria-busy={!loaded}>
+    <div className={`space-y-4 ${loaded ? "" : "opacity-60"}`} aria-busy={!loaded}>
       <div className="space-y-3">
-        <div className="grid grid-cols-2 gap-2 sm:flex">
-          <Select
-            label="Financial year"
-            className="sm:w-44"
-            value={fy}
-            onValueChange={setFy}
-            options={[{ value: "", label: "All years" }, ...data.years.map((y) => ({ value: y, label: `FY ${y}` }))]}
-          />
-          <Select
-            label="Provider"
-            className="sm:w-64"
-            value={provider}
-            onValueChange={setProvider}
-            options={[
-              { value: "", label: "All providers" },
-              ...data.providers.map((p) => ({ value: p.name, label: p.name })),
-              ...(provider && !data.providers.some((p) => p.name === provider) ? [{ value: provider, label: provider }] : []),
-            ]}
-          />
-        </div>
         {data.problems.length > 0 && (
           <Callout tone="error" title="US deposits aren't compared: the saved list has a problem">
             {data.problems.join(" ")}
@@ -150,9 +164,44 @@ export const BankMatches: React.FC<{ owner: string; privacy: boolean }> = ({ own
         )}
         <Headline total={data.total} needed={data.missing.length} privacy={privacy} />
       </div>
-      {!owner && data.people.length > 1 && (
+      <SectionStrip<Part>
+        label="Parts of Reconcile"
+        value={part}
+        onChange={choose}
+        items={[
+          { value: "look", label: "To look at", count: open.reduce((sum, g) => sum + g.count, 0) },
+          ...(byPerson ? [{ value: "people" as const, label: "By person", count: data.people.length }] : []),
+          { value: "missing", label: "Statements needed", count: data.missing.length },
+          { value: "rest", label: "Everything else", count: restCount },
+          unitsItem,
+        ]}
+      />
+      {part !== "units" && (
+        <div className="grid grid-cols-2 gap-2 sm:flex">
+        <Select
+          label="Financial year"
+          className="sm:w-44"
+          value={fy}
+          onValueChange={setFy}
+          options={[{ value: "", label: "All years" }, ...data.years.map((y) => ({ value: y, label: `FY ${y}` }))]}
+        />
+        <Select
+          label="Provider"
+          className="sm:w-64"
+          value={provider}
+          onValueChange={setProvider}
+          options={[
+            { value: "", label: "All providers" },
+            ...data.providers.map((p) => ({ value: p.name, label: p.name })),
+            ...(provider && !data.providers.some((p) => p.name === provider) ? [{ value: provider, label: provider }] : []),
+          ]}
+        />
+      </div>
+      )}
+      {part === "units" && units}
+      {part === "people" && byPerson && (
         <section className="min-w-0 space-y-2">
-          <h2 className="text-lg font-semibold tracking-tight">By person</h2>
+          <h2 className="sr-only">By person</h2>
           <ul className="grid grid-cols-2 gap-3 xl:grid-cols-3">
             {data.people.map((p) => (
               <li key={p.owner_id} className="min-w-0">
@@ -163,9 +212,7 @@ export const BankMatches: React.FC<{ owner: string; privacy: boolean }> = ({ own
                   onChoose={() => {
                     const leaving = p.owner_id === chosen?.owner_id;
                     setPerson(leaving ? "" : p.owner_id);
-                    if (leaving) return;
-                    openTitle.current?.scrollIntoView?.({ block: "start" });
-                    openTitle.current?.focus({ preventScroll: true });
+                    if (!leaving) setBankPart("look");
                   }}
                 />
               </li>
@@ -173,9 +220,10 @@ export const BankMatches: React.FC<{ owner: string; privacy: boolean }> = ({ own
           </ul>
         </section>
       )}
+      {part === "look" && (
       <section className="min-w-0 space-y-2">
         <div className="flex flex-wrap items-center gap-x-3">
-          <h2 ref={openTitle} tabIndex={-1} className="scroll-mt-4 text-lg font-semibold tracking-tight">
+          <h2 className={chosen ? "text-lg font-semibold tracking-tight" : "sr-only"}>
             To look at{chosen && ` · ${chosen.owner_label}`}
           </h2>
           {chosen && (
@@ -190,9 +238,11 @@ export const BankMatches: React.FC<{ owner: string; privacy: boolean }> = ({ own
           <p className="text-sm text-ink-muted">Nothing needs a look.</p>
         )}
       </section>
-      {data.missing.length > 0 && <Missing rows={data.missing} privacy={privacy} />}
+      )}
+      {part === "missing" && (data.missing.length > 0 ? <Missing rows={data.missing} privacy={privacy} /> : <p className="text-sm text-ink-muted">No statement is missing.</p>)}
+      {part === "rest" && (
       <section className="min-w-0 space-y-2">
-        <h2 className="text-lg font-semibold tracking-tight">Everything else</h2>
+        <h2 className="sr-only">Everything else</h2>
         <Card>
           <Fold title="Matched" detail="Investments with their bank payments" end={n(data.total.matched)}>
             <Items label="Matched" query={{ ...query, show: "matched" }} {...lists} />
@@ -242,7 +292,8 @@ export const BankMatches: React.FC<{ owner: string; privacy: boolean }> = ({ own
           </Fold>
         </Card>
       </section>
-      {data.broker_funds.length > 0 && <BrokerFunds rows={data.broker_funds} privacy={privacy} />}
+      )}
+      {part === "rest" && data.broker_funds.length > 0 && <BrokerFunds rows={data.broker_funds} privacy={privacy} />}
     </div>
   );
 };
