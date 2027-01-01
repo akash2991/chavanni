@@ -186,8 +186,9 @@ export const CardsPage: React.FC<{
   const [part, setPart] = useSection("cards", PARTS);
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold tracking-tight">Credit cards</h1>
+      {/* The tab above names the page, so its title is for screen readers only. */}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <h1 className="sr-only">Credit cards</h1>
         {data && data.cards.length > 0 && <PanelRange of="Credit cards" range={report} />}
       </div>
       {failed && <LoadError title="Credit cards couldn't be loaded" message={failed} onRetry={retry} />}

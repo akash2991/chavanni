@@ -92,8 +92,9 @@ export const RecurringPage: React.FC<{
   const [part, setPart] = useSection("recurring", PARTS);
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold tracking-tight">Recurring</h1>
+      {/* The tab above names the page, so its title is for screen readers only. */}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <h1 className="sr-only">Recurring</h1>
         <SegmentedControl<Unit>
           label="Show costs"
           size="sm"

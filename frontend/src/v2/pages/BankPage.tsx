@@ -74,8 +74,9 @@ export const BankPage: React.FC<BankPageProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <h1 className="text-xl font-semibold tracking-tight">Bank</h1>
+      {/* The tab above names the page, so its title is for screen readers only. */}
+      <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
+        <h1 className="sr-only">Bank</h1>
         {data && !empty && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <p role="status" className="text-sm font-semibold">

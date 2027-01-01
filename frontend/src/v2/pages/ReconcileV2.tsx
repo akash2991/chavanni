@@ -16,9 +16,10 @@ export const ReconcileV2: React.FC<{
   owner: string;
 }> = ({ view, onView, unitMismatches, units, privacy, owner }) => (
   <div className="space-y-4">
-    <div>
-      <h1 className="text-xl font-semibold tracking-tight">Reconcile</h1>
-      <p className="text-sm text-ink-muted">Your records against your bank and your providers&apos; statements.</p>
+    {/* The tab above names the page, so its title is for screen readers only. */}
+    <div className="sr-only">
+      <h1>Reconcile</h1>
+      <p>Your records against your bank and your providers&apos; statements.</p>
     </div>
     <BankMatches key={owner} owner={owner} privacy={privacy} view={view} onView={onView} units={units} unitMismatches={unitMismatches} />
   </div>
