@@ -85,7 +85,7 @@ const open = async (privacy = false) => {
 it("lists what to do in groups, the most pressing on top, one line each", async () => {
   await open();
   expect(groups()).toEqual([
-    ["Now · 2", ["2d2 days left.Get a GST number", "8d lateOverdue by 8 days.Send the rent receipts"]],
+    ["Now · 2", ["2d2 days left.Must: Get a GST number", "8d lateOverdue by 8 days.Send the rent receipts"]],
     ["Later · 1", ["142d142 days left.Read the policy"]],
     ["No date · 2", ["—No date.Weigh the bangles", "—No date.Old or new regime?"]],
   ]);

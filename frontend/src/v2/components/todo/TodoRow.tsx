@@ -102,7 +102,9 @@ export const TodoRow: React.FC<TodoRowProps> = ({ item, saved, today, onSay }) =
             <span aria-hidden>{mark.text}</span>
             <span className="sr-only">{mark.says}.</span>
           </span>
-          <span className={cx("min-w-0 text-base", open ? "font-semibold" : "sm:truncate")}>
+          <span className={cx("min-w-0 text-base", (open || item.level === "must") && "font-semibold", !open && "sm:truncate")}>
+            {/* What matters most is above the rest of its group, so it must look different too. */}
+            {item.level === "must" && <span className="sr-only">Must: </span>}
             <Words text={item.what} />
           </span>
         </button>
