@@ -31,6 +31,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(served), { status: 200, headers: { "Content-Type": "application/json" } })));
 });
 afterEach(() => {
+  localStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
 });

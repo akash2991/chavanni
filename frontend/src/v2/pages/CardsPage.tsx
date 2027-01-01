@@ -16,6 +16,10 @@ import { type Card as CreditCard, cardKey, cardName, type Cards, cardUnknown } f
 import { CardMonths } from "../components/cards/CardMonths";
 import { PlanBlock } from "../components/planning/PlanBlock";
 import { useRangedReport } from "../hooks/useRangedReport";
+import { SectionStrip } from "../components/SectionStrip";
+import { useSection } from "../lib/section";
+
+const PARTS = ["cards", "payments"] as const;
 
 const Total: React.FC<{ data: Cards; privacy: boolean }> = ({ data, privacy }) => (
   <FigureCard
@@ -84,7 +88,7 @@ const CardList: React.FC<{ data: Cards; privacy: boolean }> = ({ data, privacy }
   const others = data.cards.filter((c) => c.count === 0);
   return (
     <section className="space-y-2">
-      <h2 className="text-lg font-semibold tracking-tight">Cards</h2>
+      <h2 className="sr-only">Cards</h2>
       {paid.length > 0 && (
         <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {paid.map((c) => (
@@ -119,8 +123,8 @@ const Payments: React.FC<{ data: Cards; token: unknown; privacy: boolean } & Pay
   const rows = data.payments.filter((p) => card === "all" || String(p.card_id) === card);
   return (
     <section className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold tracking-tight">Payments</h2>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <h2 className="sr-only">Payments</h2>
         {paid.length > 1 && (
           <Select
             label="Payments for"
@@ -179,13 +183,13 @@ export const CardsPage: React.FC<{
   const decisions = useDecisions(changed);
   const report = useRangedReport<Cards>("cards", `/api/bank/cards${owner ? `?${new URLSearchParams({ owner })}` : ""}`, token);
   const { data, failed, retry } = report;
+  const [part, setPart] = useSection("cards", PARTS);
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-semibold tracking-tight">Credit cards</h1>
         {data && data.cards.length > 0 && <PanelRange of="Credit cards" range={report} />}
       </div>
-      <PlanBlock place="cards" privacy={privacy} />
       {failed && <LoadError title="Credit cards couldn't be loaded" message={failed} onRetry={retry} />}
       {!data && !failed && <Card className="h-64 animate-pulse" aria-busy="true" />}
       {data && data.cards.length === 0 && (
@@ -204,11 +208,26 @@ export const CardsPage: React.FC<{
             <Total data={data} privacy={privacy} />
             <CardMonths data={data} themeKey={themeKey} privacy={privacy} />
           </div>
-          <CardList data={data} privacy={privacy} />
-          <Payments
-            data={data} token={token} privacy={privacy} decisions={decisions}
-            onOpenReconcile={onOpenReconcile} onOpenHolding={onOpenHolding}
+          <SectionStrip
+            label="Parts of Credit cards"
+            value={part}
+            onChange={setPart}
+            items={[
+              { value: "cards", label: "Cards", count: data.cards.length },
+              { value: "payments", label: "Payments", count: data.payments.length },
+            ]}
           />
+          {part === "cards" ? (
+            <>
+              <PlanBlock place="cards" privacy={privacy} />
+              <CardList data={data} privacy={privacy} />
+            </>
+          ) : (
+            <Payments
+              data={data} token={token} privacy={privacy} decisions={decisions}
+              onOpenReconcile={onOpenReconcile} onOpenHolding={onOpenHolding}
+            />
+          )}
         </>
       )}
       <DecisionNotice decisions={decisions} />
