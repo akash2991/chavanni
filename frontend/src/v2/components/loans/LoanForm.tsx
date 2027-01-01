@@ -4,6 +4,7 @@ import { apiJson } from "../../../lib/api";
 import { formatDayMonth, todayIst } from "../../../lib/istDate";
 import { postJson, Rupees } from "../bank/bankShared";
 import { KINDS, type Loan, type Loans } from "./loanText";
+import { RateFields, ratesOf, ratesToSave } from "./RateFields";
 import { FormEnd, givenShares, ShareFields, sharesOf, typedNumber, useSaving } from "./saving";
 
 const orNull = (text: string) => typedNumber(text) || null;
@@ -24,7 +25,7 @@ export const LoanForm: React.FC<{
     kind: loan?.kind ?? "home",
     amount: loan?.amount ?? "",
     start_date: loan?.start_date ?? "",
-    rate: loan?.rate ?? "",
+    rate: ratesOf(loan).first,
     term_months: loan?.term_months?.toString() ?? "",
     emi: loan?.emi ?? "",
     property_id: loan?.property_id?.toString() ?? "",
@@ -39,6 +40,9 @@ export const LoanForm: React.FC<{
   const [allPayments, setAllPayments] = useState(loan?.all_payments ?? false);
   const first = panId || data.people[0]?.pan_id;
   const [shares, setShares] = useState(() => (loan ? sharesOf(loan.borrowers) : first ? { [first]: "100" } : {}));
+  const [changes, setChanges] = useState(() => ratesOf(loan).changes);
+  const [monthlyRest, setMonthlyRest] = useState(loan?.monthly_rest ?? false);
+  const [others, setOthers] = useState(() => loan?.co_borrowers.map((b) => b.pan_id) ?? []);
   const [closed, setClosed] = useState(loan?.closed ?? false);
   const [removing, setRemoving] = useState(false);
   const { busy, error, save } = useSaving(onSaved);
@@ -51,6 +55,10 @@ export const LoanForm: React.FC<{
   const finished = closed || form.closed_on !== "";
   const listed = data.properties.some((p) => String(p.instrument_id) === form.property_id);
 
+  const sharing = new Set(givenShares(shares).map((s) => s.pan_id));
+  const withoutShare = data.people.filter((p) => !sharing.has(p.pan_id) && !(lenderHere && p.pan_id === lenderHere.pan_id));
+  const rated = form.rate !== "" || changes.length > 0;
+
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const months = typedNumber(form.term_months);
@@ -59,7 +67,9 @@ export const LoanForm: React.FC<{
       lender: lenderHere ? lenderHere.label : form.lender,
       lender_id: lenderHere ? lenderHere.pan_id : null,
       amount: orNull(form.amount),
-      rate: orNull(form.rate),
+      ...ratesToSave(form.rate, form.start_date, changes),
+      monthly_rest: monthlyRest,
+      co_borrowers: others.filter((id) => !sharing.has(id)),
       term_months: months ? Number(months) : null,
       emi: orNull(form.emi),
       property_id: form.property_id ? Number(form.property_id) : null,
@@ -134,7 +144,7 @@ export const LoanForm: React.FC<{
           <Field label="Start date" optional={finished}>
             <Input required={!finished} type="date" max={todayIst()} value={form.start_date} onChange={set("start_date")} />
           </Field>
-          <Field label="Interest, % a year" optional description="0 for no interest. Leave empty if you don't know it.">
+          <Field label={changes.length > 0 ? "First interest rate, % a year" : "Interest, % a year"} optional description="0 for no interest. Leave empty if you don't know it.">
             <Input inputMode="decimal" value={form.rate} onChange={set("rate")} />
           </Field>
           <Field label="EMI (₹)" optional>
@@ -174,6 +184,17 @@ export const LoanForm: React.FC<{
             </>
           )}
         </div>
+        {rated && (
+          <>
+            <RateFields from={form.start_date} rows={changes} onChange={setChanges} />
+            <Checkbox
+              checked={monthlyRest}
+              onCheckedChange={setMonthlyRest}
+              label="Interest by the month (monthly rest)"
+              description="As most home loans: an EMI pays the month before's interest, the rate ÷ 12."
+            />
+          </>
+        )}
         {form.down_payment !== "" && (
           <Checkbox checked={!downCertain} onCheckedChange={(on) => setDownCertain(!on)} label="I'm not certain of the down payment" />
         )}
@@ -193,6 +214,21 @@ export const LoanForm: React.FC<{
           />
         )}
         <ShareFields legend="Who borrowed it, % each" people={data.people} shares={shares} onChange={setShares} />
+        {withoutShare.length > 0 && (
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-semibold">Also on the loan's papers</legend>
+            <div className="flex flex-wrap gap-x-5 gap-y-2">
+              {withoutShare.map((p) => (
+                <Checkbox
+                  key={p.pan_id}
+                  checked={others.includes(p.pan_id)}
+                  onCheckedChange={(on) => setOthers(on ? [...others, p.pan_id] : others.filter((id) => id !== p.pan_id))}
+                  label={`${p.label}, share not known`}
+                />
+              ))}
+            </div>
+          </fieldset>
+        )}
         <Field label="Note" optional>
           <Textarea maxLength={1000} value={form.note} onChange={set("note")} />
         </Field>

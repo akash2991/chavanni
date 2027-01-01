@@ -102,8 +102,11 @@ def test_a_balance_is_carried_on_by_the_rate_only_as_far_as_statements_go() -> N
     known = loan("7.3", payments=EMIS, known=KNOWN, balances=((date(2025, 5, 31), D(98000)),))
     owed = known.owed(date(2025, 12, 1))
     assert owed.as_of == date(2025, 6, 30)
-    # One day on 98,000, 2,000 off, then 29 days on 96,019.60.
-    assert owed.amount == D("96576.51")
+    # One day on 98,000, then 2,000 off. Interest since then isn't due yet, so it isn't owed.
+    assert owed.amount == D("96019.60")
+    # After a month without a payment it is: 57 days on 96,019.60.
+    late = replace(known, known=((START, date(2025, 7, 28)),)).owed(date(2025, 7, 28))
+    assert late.amount == D("96019.60") + D("1094.62")
     # A gap in the statements could hide a payment, so nothing is worked out from before it.
     gap = replace(known, balances=(), known=((date(2025, 5, 20), date(2025, 6, 30)),))
     assert gap.owed(date(2025, 6, 30)).how == "borrowed"
@@ -182,7 +185,7 @@ def test_borrowers_shares_and_balances_are_checked(world: World) -> None:
     assert load_loans(world.conn, today_ist())[0].balances == ()
 
 
-@pytest.mark.parametrize("version", [2, 3, 4])
+@pytest.mark.parametrize("version", [2, 3, 4, 5])
 def test_loans_saved_by_an_older_version_are_kept(
     world: World, monkeypatch: pytest.MonkeyPatch, version: int
 ) -> None:
