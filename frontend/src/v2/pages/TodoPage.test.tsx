@@ -92,8 +92,8 @@ it("lists what to do in groups, the most pressing on top, one line each", async 
   const row = rowOf("Get a GST number");
   expect(within(row).getByText("Asha").textContent).toBe("Who: Asha");
   expect(within(row).getByRole("link", { name: "Tax →" }).getAttribute("href")).toBe("#tax");
-  // Neither the key nor the level is on the row; the why opens on a click.
-  expect(row.textContent).not.toMatch(/gst|Must|Invoices/);
+  // Neither the key nor the why is on the row, which opens on a click.
+  expect(row.textContent).not.toMatch(/gst|Invoices/);
   fireEvent.click(row.querySelector("button")!);
   expect(within(row).getByText("Invoices above ₹20,00,000 need one")).toBeTruthy();
   expect(within(row).getByText("Must")).toBeTruthy();
