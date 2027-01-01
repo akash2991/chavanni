@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { openPart } from "../testParts";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
 import { CurrencyContext } from "../lib/currency";
@@ -151,7 +152,6 @@ const props = (over: Partial<SummaryV2Props> = {}): SummaryV2Props => ({
 });
 /** The one section shows the other way to add up the same money. */
 const byAsset = () => fireEvent.click(within(screen.getByLabelText("Group by")).getByText("Asset type"));
-const more = () => screen.getByRole("button", { name: "More" });
 
 describe("SummaryV2", () => {
   it("names the shares TWR leaves out until their split date is checked", async () => {
@@ -186,7 +186,9 @@ describe("SummaryV2", () => {
       total: { key: "total", label: "Total", row, members: [] },
     };
     answers["/api/realized-profit"] = sold;
+    answers["/api/cashflows"] = { ...(answers["/api/cashflows"] as object), range: YEAR };
     const { rerender } = render(<SummaryV2 {...props()} />);
+    openPart("Money in and out");
     // One chart at a time: the switch has the other.
     fireEvent.click(await screen.findByRole("button", { name: "Realized profit" }));
     expect(screen.queryByRole("region", { name: /^Invested and taken out/ })).toBeNull();
@@ -215,6 +217,7 @@ describe("SummaryV2", () => {
   it("offers no profit chart when nothing was ever sold", async () => {
     answers["/api/cashflows"] = { ...(answers["/api/cashflows"] as object), range: YEAR };
     render(<SummaryV2 {...props()} />);
+    openPart("Money in and out");
     await screen.findByRole("region", { name: /^Invested and taken out/ });
     await waitFor(() => expect(screen.queryByRole("button", { name: "Realized profit" })).toBeNull());
   });
@@ -419,15 +422,16 @@ describe("SummaryV2", () => {
     expect(await screen.findByText("What each type and asset is made of couldn't be loaded")).toBeTruthy();
   });
 
-  it("keeps More closed until asked, and remembers it", async () => {
+  it("shows one part at a time under the net worth, and remembers which", async () => {
     const { unmount } = render(<SummaryV2 {...props()} />);
     await screen.findByRole("button", { name: "Made-up Metals: show what it is made of" });
-    expect(more().getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(more());
+    expect(screen.queryByText("Company size")).toBeNull();
+    openPart("More");
     await screen.findByText("Company size");
+    expect(screen.queryByRole("button", { name: "Made-up Metals: show what it is made of" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Net worth over time" })).toBeTruthy();
     unmount();
     render(<SummaryV2 {...props()} />);
-    expect(more().getAttribute("aria-expanded")).toBe("true");
     await screen.findByText("Company size");
     // Holdings has the wallet's breakup, and Attention the notes.
     expect(fetched.some((url) => url.startsWith("/api/us-wallet"))).toBe(false);
@@ -451,14 +455,13 @@ describe("SummaryV2", () => {
     const up = { instrument_id: 5, name: "Sample FD", market_value: "110.00", weight_pct: "100.0", unrealized_gain: "10.00", unrealized_gain_pct: "10.0" };
     const data = { ...DATA, market_cap_eligible_count: 0, top_gainers: [up], top_losers: [] } as unknown as SummaryV2Props["data"];
     const { unmount } = render(<SummaryV2 {...props({ data, bucket: "metals" })} />);
-    await screen.findByText("Biggest gains and losses and how old the prices are");
-    fireEvent.click(more());
+    openPart("More");
     await screen.findByText("Up the most");
     expect(screen.queryByText("Down the most")).toBeNull();
     unmount();
     render(<SummaryV2 {...props({ data, bucket: "fixed" })} />);
     // Nothing was sold or paid out either, so there is nothing more to open.
-    await waitFor(() => expect(screen.queryByRole("button", { name: "More" })).toBeNull());
+    await screen.findByText("Nothing more to show for this.");
     for (const title of ["Up the most", "Down the most", "Company size", "Top sectors"]) expect(screen.queryByText(title)).toBeNull();
   });
 
