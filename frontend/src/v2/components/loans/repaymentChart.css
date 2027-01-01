@@ -1,0 +1,13 @@
+/* One thin bar a year, interest standing on principal. */
+.v2-repay { display: flex; align-items: flex-end; gap: clamp(1px, 0.6%, 4px); height: 7rem; border-bottom: 1px solid var(--cv-rule-strong); }
+.v2-repay-year { display: flex; flex: 1 1 0; flex-direction: column; justify-content: flex-end; align-items: center; gap: 3px; min-width: 0; height: 100%; }
+.v2-repay-bar { display: flex; flex-direction: column; flex: 0 1 auto; width: 100%; max-width: 1.5rem; min-height: 2px; overflow: hidden; border-radius: 2px 2px 0 0; }
+.v2-repay-bar > span { flex-shrink: 1; flex-basis: 0; }
+.v2-repay-principal { background: var(--cv-chart-1); }
+.v2-repay-interest { background: var(--cv-chart-2); }
+:is(.v2-repay-principal, .v2-repay-interest)[data-planned] { opacity: 0.4; }
+.v2-repay-mark { flex: none; width: 6px; height: 6px; }
+.v2-repay-mark[data-changed] { border-radius: 999px; background: var(--cv-highlight); }
+.v2-repay-key { display: flex; align-items: center; gap: 0.375rem; }
+.v2-repay-key > span { flex: none; width: 0.5rem; height: 0.5rem; border-radius: 999px; }
+@media (forced-colors: active) { .v2-repay-bar { border: 1px solid; } }

@@ -73,8 +73,8 @@ export const Part: React.FC<{ label: string; tip?: React.ReactNode; children: Re
 );
 
 /** A short word above its figure, for the plain part of a card. */
-export const Fact: React.FC<{ name: string; children: React.ReactNode }> = ({ name, children }) => (
-  <div className="min-w-0">
+export const Fact: React.FC<{ name: string; wide?: boolean; children: React.ReactNode }> = ({ name, wide = false, children }) => (
+  <div className={`min-w-0 ${wide ? "col-span-full" : ""}`}>
     <dt className="text-xs text-ink-muted">{name}</dt>
     <dd className="tabular-nums">{children}</dd>
   </div>

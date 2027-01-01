@@ -13495,17 +13495,34 @@ export interface components {
             start_date: string | null;
             /** Borrowers */
             borrowers: components["schemas"]["LoanBorrowerDto"][];
-            /** Rate */
+            /**
+             * Co Borrowers
+             * @description On the loan's papers too, without a known share.
+             */
+            co_borrowers: components["schemas"]["LoanPersonDto"][];
+            /**
+             * Rate
+             * @description Today's, percent a year.
+             */
             rate: string | null;
+            /**
+             * Rates
+             * @description Of a floating rate, oldest first. Empty for one rate.
+             */
+            rates: components["schemas"]["LoanRateDto"][];
+            /** Monthly Rest */
+            monthly_rest: boolean;
             /** Term Months */
             term_months: number | null;
             /** Emi */
             emi: string | null;
             /**
              * Ends On
-             * @description The day it closed, or by its term. Null isn't known.
+             * @description The day it closed, by `repayment`, or by its term. Null isn't known.
              */
             ends_on: string | null;
+            /** @description Null without interest, or when it isn't known. */
+            repayment: components["schemas"]["LoanRepaymentDto"] | null;
             /** Property Id */
             property_id: number | null;
             /** Note */
@@ -13725,6 +13742,58 @@ export interface components {
             /** @description Null when it wasn't loaded from a file. */
             details: components["schemas"]["PropertyDetailsDto"] | null;
         };
+        /** LoanRateDto */
+        LoanRateDto: {
+            /** Since */
+            since: string;
+            /** Rate */
+            rate: string;
+        };
+        /** LoanRateRequest */
+        LoanRateRequest: {
+            /**
+             * Since
+             * Format: date
+             */
+            since: string;
+            /** Rate */
+            rate: number | string;
+        };
+        /** LoanRepaymentDto */
+        LoanRepaymentDto: {
+            /**
+             * Principal Repaid
+             * @description Null when a payment can be missing.
+             */
+            principal_repaid: string | null;
+            /**
+             * Principal Pct
+             * @description `principal_repaid` as a part of the amount borrowed.
+             */
+            principal_pct: string | null;
+            /**
+             * Interest Paid
+             * @description So far. Null when a payment can be missing.
+             */
+            interest_paid: string | null;
+            /**
+             * Ends On
+             * @description The end of the last month with interest, at today's rate and EMI.
+             */
+            ends_on: string | null;
+            /**
+             * First Ends On
+             * @description What it was when the loan began.
+             */
+            first_ends_on: string | null;
+            /**
+             * Months Later
+             * @description From `first_ends_on` to `ends_on`. Negative is earlier.
+             */
+            months_later: number | null;
+            /** Years */
+            years: components["schemas"]["LoanYearDto"][];
+        };
         /** LoanRequest */
         LoanRequest: {
             /**
@@ -13764,6 +13833,24 @@ export interface components {
              * @description Their shares add up to 100.
              */
             borrowers: components["schemas"]["LoanBorrowerRequest"][];
+            /**
+             * Co Borrowers
+             * @description The `pan_id` of others on the loan's papers, which don't say their share.
+             * @default []
+             */
+            co_borrowers: string[];
+            /**
+             * Rates
+             * @description A floating rate: each from the day it began, instead of `rate`.
+             * @default []
+             */
+            rates: components["schemas"]["LoanRateRequest"][];
+            /**
+             * Monthly Rest
+             * @description Each EMI pays the interest of the month before: its opening principal x rate / 12.
+             * @default false
+             */
+            monthly_rest: boolean;
             /**
              * Rate
              * @description Percent a year. 0 is a loan without interest; null isn't known.
@@ -13823,6 +13910,22 @@ export interface components {
         LoanSavedResponse: {
             /** Id */
             id: number;
+        };
+        /**
+         * LoanYearDto
+         * @description What one year's payments are, or are planned to be. Planned is at today's rate and EMI.
+         */
+        LoanYearDto: {
+            /** Year */
+            year: number;
+            /** Interest */
+            interest: string;
+            /** Principal */
+            principal: string;
+            /** Planned Interest */
+            planned_interest: string;
+            /** Planned Principal */
+            planned_principal: string;
         };
         /**
          * LoansInNetWorthDto
