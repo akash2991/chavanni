@@ -353,6 +353,7 @@ describe("LoansPage", () => {
     ), { headers: { "Content-Type": "application/json" } })));
     const { unmount } = render(<LoansPage privacy={false} panId="" onChanged={onChanged} />);
     const part = await screen.findByRole("region", { name: "To do and answers" });
+    fireEvent.click(within(part).getByRole("button", { name: "1 to do" }));
     expect(within(part).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
       "19 days leftBy 20 JanAsk for a lower rateWho: Asha",
     ]);

@@ -196,7 +196,8 @@ it("hides a step on its own page once it is done, put off or not needed", async 
   forgetTodo();
   rows = [];
   render(<PlanBlock place="tax" privacy={false} />);
-  expect(await screen.findByText("Get a GST number")).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: /^\d+ to do$/ }));
+  expect(screen.getByText("Get a GST number")).toBeTruthy();
   expect(screen.getByRole("link", { name: "All to do →" }).getAttribute("href")).toBe("#todo");
 });
 
