@@ -13,6 +13,10 @@ import { UncoveredHoldingsTable } from "../../../components/overlap/UncoveredHol
 import { UnderlyingStocksTable } from "../../../components/overlap/UnderlyingStocksTable";
 import { Badge, Button, Callout, Card, type Tone } from "../../../components/ui";
 import { FilesLink } from "../../components/FilesLink";
+import { SectionStrip } from "../../components/SectionStrip";
+import { useSection } from "../../lib/section";
+
+const PARTS = ["companies", "sectors", "funds", "uncovered"] as const;
 
 type LookThroughResponse = components["schemas"]["LookThroughResponse"];
 
@@ -34,6 +38,7 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
   const view = useCurrency();
   const [syncingMf, setSyncingMf] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [part, setPart] = useSection("overlap", PARTS);
   const sectorOption = useMemo(
     () => (tokens: ReturnType<typeof import("../../../charts/theme").readChartTokens>) => {
       const top = data.sector_allocation.slice(0, 8).reverse();
@@ -307,42 +312,6 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
         </Card>
       </div>
 
-      <UncoveredHoldingsTable data={data} privacy={privacy} />
-
-      {data.funds.length > 0 && <FundLookThroughTable data={data} privacy={privacy} />}
-
-      {/* Sector & Market-Cap Horizontal Bars */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <LedgerChart
-          title="Look-through Sector Exposure"
-          ariaSummary="Horizontal bar chart of look-through company sector exposure."
-          height={235}
-          headingLevel={2}
-          themeKey={themeKey}
-          buildOption={sectorOption}
-          tableHeaders={["Sector", `Value (${rupeeSymbol(view)})`, "Weight %"]}
-          tableRows={data.sector_allocation.map((s) => [
-            s.label,
-            tableRupees(s.value, privacy, view),
-            `${s.pct}%`,
-          ])}
-        />
-        <LedgerChart
-          title="Market Cap Allocation"
-          ariaSummary="Horizontal bar chart of Large, Mid, and Small cap split."
-          height={235}
-          headingLevel={2}
-          themeKey={themeKey}
-          buildOption={capOption}
-          tableHeaders={["Market Cap", `Value (${rupeeSymbol(view)})`, "Weight %"]}
-          tableRows={data.market_cap_allocation.map((s) => [
-            s.label,
-            tableRupees(s.value, privacy, view),
-            `${s.pct}%`,
-          ])}
-        />
-      </div>
-
       {/* Empty-disclosures prompt when user holds MFs whose disclosures haven't been synced */}
       {mfNoDisclosure.length > 0 && (
         <Callout
@@ -393,9 +362,54 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
         </Callout>
       )}
 
-      <OverlapMatrix data={data} />
+      <SectionStrip
+        label="Parts of Look-through"
+        value={part}
+        onChange={setPart}
+        items={[
+          { value: "companies", label: "Companies", count: data.underlying_stocks.length },
+          { value: "sectors", label: "Sectors and size" },
+          { value: "funds", label: "Funds", count: data.funds.length },
+          { value: "uncovered", label: "Not covered", count: data.uncovered_holdings.length },
+        ]}
+      />
 
-      <UnderlyingStocksTable data={data} privacy={privacy} />
+      {/* Sector & Market-Cap Horizontal Bars */}
+      {part === "sectors" && <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <LedgerChart
+          title="Look-through Sector Exposure"
+          ariaSummary="Horizontal bar chart of look-through company sector exposure."
+          height={235}
+          headingLevel={2}
+          themeKey={themeKey}
+          buildOption={sectorOption}
+          tableHeaders={["Sector", `Value (${rupeeSymbol(view)})`, "Weight %"]}
+          tableRows={data.sector_allocation.map((s) => [
+            s.label,
+            tableRupees(s.value, privacy, view),
+            `${s.pct}%`,
+          ])}
+        />
+        <LedgerChart
+          title="Market Cap Allocation"
+          ariaSummary="Horizontal bar chart of Large, Mid, and Small cap split."
+          height={235}
+          headingLevel={2}
+          themeKey={themeKey}
+          buildOption={capOption}
+          tableHeaders={["Market Cap", `Value (${rupeeSymbol(view)})`, "Weight %"]}
+          tableRows={data.market_cap_allocation.map((s) => [
+            s.label,
+            tableRupees(s.value, privacy, view),
+            `${s.pct}%`,
+          ])}
+        />
+      </div>}
+
+      {part === "funds" && (data.funds.length > 0 ? <FundLookThroughTable data={data} privacy={privacy} /> : <p className="text-sm text-ink-muted">No fund or ETF is held.</p>)}
+      {part === "funds" && <OverlapMatrix data={data} />}
+      {part === "uncovered" && <UncoveredHoldingsTable data={data} privacy={privacy} />}
+      {part === "companies" && <UnderlyingStocksTable data={data} privacy={privacy} />}
     </div>
   );
 };

@@ -12,7 +12,9 @@ import { TaxHarvestTab } from "../../../components/tax/TaxHarvestTab";
 import { TaxIncomeView } from "../../../components/tax/TaxIncomeView";
 import { TaxPanPicker } from "../../../components/tax/TaxPanPicker";
 import { TaxRealizedTab } from "../../../components/tax/TaxRealizedTab";
-import { Badge, buttonClass, Callout, Card, Select, Tabs } from "../../../components/ui";
+import { Badge, buttonClass, Callout, Card, Select } from "../../../components/ui";
+import { SectionStrip } from "../../components/SectionStrip";
+import { useSection } from "../../lib/section";
 import type { EventEditPayload } from "../../../lib/eventEdit";
 import { maskPanText, panById } from "../../../lib/pan";
 import { isHufPan } from "../../lib/pan";
@@ -21,6 +23,8 @@ import { GroupReturns, TaxReturns, useTaxReturns } from "../../components/TaxRet
 import { plainTaxNote } from "../../../lib/tax";
 import { FilesLink } from "../../components/FilesLink";
 import { PlanBlock } from "../../components/planning/PlanBlock";
+
+const TAX_PARTS = ["realized", "harvest", "income", "foreign", "returns"] as const;
 
 type PanDto = components["schemas"]["PanDto"];
 type GainsResponse = components["schemas"]["GainsResponse"];
@@ -102,9 +106,10 @@ export const TaxPage: React.FC<TaxPageProps> = ({
 }) => {
   // Labels still loading for a newly picked year must not show the previous year's rates.
   const taxLabels = loadedTaxLabels?.fy === selectedFy ? loadedTaxLabels : null;
-  const [chosenTab, setTab] = useState<"realized" | "harvest" | "income" | "foreign" | "returns">(
-    returnsFirst ? "returns" : "realized"
-  );
+  const [savedTab, setTab] = useSection("tax", TAX_PARTS);
+  // A link to the returns opens them once; after that the tab chosen here counts.
+  const [toReturns, setToReturns] = useState(returnsFirst);
+  const chosenTab = toReturns ? "returns" : savedTab;
   const hasForeign = !!selectedPan && !!gains?.foreign_worksheets;
   // The choice is kept while another person or year without foreign shares is on screen.
   const tab = chosenTab === "foreign" && !hasForeign ? "realized" : chosenTab;
@@ -216,10 +221,13 @@ export const TaxPage: React.FC<TaxPageProps> = ({
         </div>
       )}
 
-      <Tabs
+      <SectionStrip
         label="Tax views"
         value={tab}
-        onValueChange={setTab}
+        onChange={(next) => {
+          setToReturns(false);
+          setTab(next);
+        }}
         items={[
           {
             value: "realized",

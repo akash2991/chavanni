@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../../../api/schema";
 import { OverlapRiskPage } from "./OverlapRiskPage";
 
@@ -54,6 +54,9 @@ function lookThrough(plan: Partial<LookThroughResponse>): LookThroughResponse {
 
 const page = (plan: Partial<LookThroughResponse>) =>
   render(<OverlapRiskPage data={lookThrough(plan)} privacy={false} themeKey="light" />);
+
+// Our page shows one part at a time; these tests are about the funds, except where they open another.
+beforeEach(() => localStorage.setItem("chavanni_section_overlap", "funds"));
 
 describe("OverlapRiskPage plan audit", () => {
   it("isn't on our page, whatever plans are held", () => {
@@ -174,6 +177,7 @@ describe("OverlapRiskPage pairwise overlap views", () => {
 });
 
 describe("OverlapRiskPage per-company source breakdown", () => {
+  beforeEach(() => localStorage.removeItem("chavanni_section_overlap"));
   const sampleStocks: LookThroughResponse["underlying_stocks"] = [
     {
       isin: "INE040A01034",
@@ -644,7 +648,9 @@ describe("OverlapRiskPage compact formatting", () => {
     expect(screen.getByText("₹31.69 L").getAttribute("title")).toBe("₹31,68,600");
 
     // Table rows and phone cards remain exact.
+    fireEvent.click(screen.getByRole("tab", { name: /^Not covered/ }));
     expect(screen.getAllByText("₹31,68,600.00").length).toBeGreaterThanOrEqual(1);
+    fireEvent.click(screen.getByRole("tab", { name: /^Companies/ }));
     expect(screen.getAllByText("₹53,85,000").length).toBeGreaterThanOrEqual(1);
   });
 });
