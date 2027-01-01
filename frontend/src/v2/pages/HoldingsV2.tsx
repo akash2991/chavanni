@@ -278,6 +278,7 @@ export const HoldingsV2: React.FC<Props> = ({
       {(subTab === "positions" || subTab === "list") && !isCash && !nothing && (
           <Positions
             part={split ? (subTab === "list" ? "list" : "types") : undefined}
+            onList={() => onView("list")}
             holdings={holdings}
             unmatchedSales={unmatchedSales}
             panId={selectedPan ?? ""}

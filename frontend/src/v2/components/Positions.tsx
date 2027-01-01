@@ -33,7 +33,7 @@ import {
   type Holding,
   type Row,
 } from "./holdingFigures";
-import { GroupCards, HoldingsHeadline } from "./HoldingsCards";
+import { GroupCards, HoldingsHeadline, openGroup } from "./HoldingsCards";
 import Allocation, { byShare } from "./stockMoney/Allocation";
 import { useGroupColours } from "./stockMoney/Drawing";
 import { MOST } from "./stockMoney/drawings";
@@ -159,6 +159,8 @@ export const Positions: React.FC<{
   onSelectInstrument: (id: number) => void;
   /** On a long page of every type: the figures of each type, or the list of holdings. Both when left out. */
   part?: "types" | "list";
+  /** Opens the list from the figures of each type. */
+  onList?: () => void;
 }> = ({
   holdings,
   unmatchedSales,
@@ -174,6 +176,7 @@ export const Positions: React.FC<{
   selectedInstrumentId,
   onSelectInstrument,
   part,
+  onList,
 }) => {
   const view = useCurrency();
   // One chosen on another type stays chosen there.
@@ -182,6 +185,17 @@ export const Positions: React.FC<{
   const [sort, setSort] = useState<Sort>({ id: "value", desc: true });
   const [openIds, setOpenIds] = useState<ReadonlySet<number>>(new Set());
   const searchRef = useRef<HTMLInputElement>(null);
+  // A type pressed among the figures: its holdings are in the list, so that opens first.
+  const [wanted, setWanted] = useState<string | null>(null);
+  const toList = (groupId: string) => {
+    setWanted(groupId);
+    onList?.();
+  };
+  useEffect(() => {
+    if (part !== "list" || !wanted) return;
+    openGroup(wanted);
+    setWanted(null);
+  }, [part, wanted]);
   const qs = new URLSearchParams({ bucket });
   if (panId) qs.set("pan_id", panId);
   const split = useLoaded<HoldingsV2Response>(`/api/holdings-v2?${qs}`, holdings);
@@ -320,7 +334,9 @@ export const Positions: React.FC<{
         />
       )}
 
-      {part !== "list" && allGroups.length > 1 && <GroupCards groups={allGroups} totalValue={rupeeValue} privacy={privacy} />}
+      {part !== "list" && allGroups.length > 1 && (
+        <GroupCards groups={allGroups} totalValue={rupeeValue} privacy={privacy} onOpen={part === "types" ? toList : undefined} />
+      )}
 
       {part !== "types" && <div className="flex flex-wrap items-center gap-2">
         <div className="w-full md:max-w-xs">
