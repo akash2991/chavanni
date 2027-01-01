@@ -196,7 +196,8 @@ describe("DataChecks", () => {
     const recent = { data_date: "2026-12-26", age_days: 1 };
     const old = { data_date: "2026-12-01", age_days: 26 };
     render(
-      <DataHealthPage
+      <DataChecks
+        rated={[]}
         data={{
           ...dataWith("cost_unknown", "Cost unknown", 1),
           feeds: [
