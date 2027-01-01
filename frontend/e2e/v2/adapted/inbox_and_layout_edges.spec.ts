@@ -9,6 +9,7 @@ import {
   type AppServer,
 } from "../fixtures";
 import { addOverflowFailures, choose, openDetails } from "../uiChecks";
+import { openPage } from "../menu";
 
 let server: AppServer;
 
@@ -128,11 +129,10 @@ test("an import under review, with a very long file name, is still there after v
   expect(failures).toEqual([]);
   await page.setViewportSize({ width: 1280, height: 800 });
 
-  const nav = page.getByRole("navigation", { name: "Primary" });
-  await nav.getByRole("button", { name: "Holdings" }).click();
+  await openPage(page, "Holdings");
   await expect(page.getByRole("heading", { name: "Holdings", level: 1 })).toBeVisible();
   await expect(account).toBeHidden();
-  await nav.getByRole("button", { name: "Import & export" }).click();
+  await openPage(page, "Import & export");
   await expect(account).toHaveValue("Father Demat");
 });
 

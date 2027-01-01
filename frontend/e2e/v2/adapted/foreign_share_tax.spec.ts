@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { openPage } from "../menu";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import {
@@ -129,7 +130,7 @@ test("foreign sales are left out until residency and share kind are answered, th
   await expect(panel.getByRole("button", { name: "Yes" })).toHaveAttribute("aria-pressed", "true");
 
   // Staff shares are company shares already; the bought one could be a fund.
-  await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: /^Quality/ }).click();
+  await openPage(page, /^Quality/);
   await openOtherChecks(page);
   const question = page.getByRole("group", {
     name: "Is Example Inc a company share, or an ETF or fund?",
@@ -256,7 +257,7 @@ test("Quality opens the right person's residency question and the rate form for 
     gaps.runPython([path.resolve("e2e/prepare_dataset.py"), "--csv", csv]);
     await signInWithCreateSession(gaps, page.context());
     const openQuality = async () => {
-      await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: /^Quality/ }).click();
+      await openPage(page, /^Quality/);
       await openOtherChecks(page);
     };
 

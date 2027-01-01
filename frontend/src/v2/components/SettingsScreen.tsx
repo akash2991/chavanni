@@ -2,7 +2,6 @@ import React from "react";
 import type { components } from "../../api/schema";
 import { SettingsPage } from "../adapted/pages/SettingsPage";
 import { apiJson } from "../../lib/api";
-import { buttonClass } from "../../components/ui";
 
 type PreferencesUpdateResponse = components["schemas"]["PreferencesUpdateResponse"];
 type McpTokenCreatedResponse = components["schemas"]["McpTokenCreatedResponse"];
@@ -42,7 +41,6 @@ export const SettingsScreen: React.FC<
     onPanSaved: () => void;
   }
 > = ({ refreshData, onPanSaved, ...page }) => (
-  <>
   <SettingsPage
     {...page}
     onRefresh={refreshData}
@@ -196,9 +194,4 @@ export const SettingsScreen: React.FC<
       await refreshData();
     }}
   />
-  <p className="mt-6 text-sm text-ink-muted">
-    Your planning questions, their answers and what to do next:{" "}
-    <a href="#planning" className={buttonClass("link", "sm")}>Financial planning →</a>
-  </p>
-  </>
 );

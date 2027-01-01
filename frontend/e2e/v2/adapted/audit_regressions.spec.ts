@@ -12,6 +12,7 @@ import {
 } from "../fixtures";
 import { ONE_PAN } from "../../testData";
 import { choose, expectFigures } from "../uiChecks";
+import { openPage } from "../menu";
 
 /** IST calendar date this many days ago; dates are worked out so no year label is written here. */
 function istDaysAgo(days: number): string {
@@ -62,10 +63,7 @@ async function openSignedIn(target: AppServer, page: Page, urlPath = "/"): Promi
 }
 
 async function goTab(page: Page, label: string): Promise<void> {
-  await page
-    .getByRole("navigation", { name: "Primary" })
-    .getByRole("button", { name: label })
-    .click();
+  await openPage(page, label);
 }
 
 /** Run SQL-writing Python against the temporary test database only. */

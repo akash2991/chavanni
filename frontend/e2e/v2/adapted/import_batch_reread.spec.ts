@@ -8,6 +8,7 @@ import {
   type AppServer,
 } from "../fixtures";
 import { choose, expectFigures } from "../uiChecks";
+import { openPage } from "../menu";
 
 let server: AppServer;
 
@@ -87,17 +88,11 @@ test("a broker and demat file in one batch re-reads the later file and waits for
   await expect(page.getByText(/Committed 1 file: 0 transactions inserted/)).toBeVisible();
   await expect(page.getByText(/1 depository row settled broker trades/)).toBeVisible();
 
-  await page
-    .getByRole("navigation", { name: "Primary" })
-    .getByRole("button", { name: "Holdings" })
-    .click();
+  await openPage(page, "Holdings");
   const hdfc = page.getByRole("row", { name: /HDFC Bank Ltd/ });
   await expectFigures(hdfc, { units: 3 });
 
-  await page
-    .getByRole("navigation", { name: "Primary" })
-    .getByRole("button", { name: "Import & export" })
-    .click();
+  await openPage(page, "Import & export");
   await page.getByRole("tab", { name: "Files", exact: true }).click();
   await expect(page.getByRole("row", { name: /a_zerodha_sep\.csv/ })).toContainText("Not checked yet");
   await expect(page.getByRole("row", { name: /b_cdsl_sep\.csv/ })).toContainText("Not checked yet");

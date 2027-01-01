@@ -16,6 +16,7 @@ import {
   optionNames,
   stylesSettled,
 } from "../uiChecks";
+import { openPage } from "../menu";
 
 let defaultServer: AppServer;
 let emptyServer: AppServer;
@@ -73,8 +74,8 @@ async function waitLoaded(page: Page, path: string): Promise<void> {
     await expect(
       page.getByRole("heading", { name: "Look-through", exact: true })
     ).toBeVisible();
-  } else if (path === "/attention") {
-    await expect(page.getByRole("heading", { name: "Attention", exact: true })).toBeVisible();
+  } else if (path === "/todo") {
+    await expect(page.getByRole("heading", { name: "To do", exact: true })).toBeVisible();
   } else if (path === "/inbox") {
     await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
   } else if (path === "/files") {
@@ -135,7 +136,7 @@ function groups(server: AppServer, taxPerson?: string): Array<GroupDef & { base:
         { label: "ledger events", button: /^Ledger events \(/ },
       ],
     },
-    { base, path: "/attention", tabId: "attention", label: "Attention", tabs: [{ label: "Attention" }] },
+    { base, path: "/todo", tabId: "todo", label: "To do", tabs: [{ label: "To do" }] },
     { base, path: "/health", tabId: "health", label: "Quality", tabs: [{ label: "Quality" }] },
     { base, path: "/overlap", tabId: "overlap", label: "Look-through", tabs: [{ label: "Look-through" }] },
     {
@@ -211,10 +212,10 @@ async function visitGroup(
 }
 
 
-type NavTabId = "overview" | "attention" | "holdings" | "health" | "overlap" | "inbox" | "files" | "reconcile" | "tax" | "settings";
+type NavTabId = "overview" | "todo" | "holdings" | "health" | "overlap" | "inbox" | "files" | "reconcile" | "tax" | "settings";
 const NAV_LABELS: Record<NavTabId, string> = {
   overview: "Summary",
-  attention: "Attention",
+  todo: "To do",
   holdings: "Holdings",
   health: "Quality",
   overlap: "Look-through",
@@ -224,48 +225,13 @@ const NAV_LABELS: Record<NavTabId, string> = {
   tax: "Tax",
   settings: "Settings",
 };
-const MOBILE_LABELS: Record<NavTabId, string> = {
-  overview: "Summary",
-  attention: "Attention",
-  holdings: "Holdings",
-  health: "Quality",
-  overlap: "Look",
-  inbox: "Inbox",
-  files: "Import & export",
-  reconcile: "Reconcile",
-  tax: "Tax",
-  settings: "Settings",
-};
-const MORE_TABS: NavTabId[] = ["attention", "files", "reconcile", "overlap", "settings"];
-
-function escapeRe(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 
 async function clickFast(locator: import("@playwright/test").Locator): Promise<void> {
   await locator.evaluate((el) => (el as HTMLElement).click());
 }
 
 async function navigateTo(page: Page, tab: NavTabId): Promise<void> {
-  const width = page.viewportSize()?.width ?? 390;
-  if (width >= 768) {
-    const nav = page.getByRole("navigation", { name: "Primary" });
-    await clickFast(nav.getByRole("button", { name: new RegExp(`^${escapeRe(NAV_LABELS[tab])}`) }));
-  } else if (MORE_TABS.includes(tab)) {
-    await clickFast(
-      page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("button", { name: "More", exact: true })
-    );
-    await clickFast(
-      page
-        .getByRole("menu", { name: "More screens" })
-        .getByRole("menuitem", { name: new RegExp(`^${escapeRe(NAV_LABELS[tab])}`) })
-    );
-  } else {
-    const nav = page.getByRole("navigation", { name: "Mobile navigation" });
-    await clickFast(
-      nav.getByRole("button", { name: new RegExp(`^${escapeRe(MOBILE_LABELS[tab])}`) })
-    );
-  }
+  await openPage(page, NAV_LABELS[tab]);
 }
 
 async function ensureTheme(page: Page, theme: "light" | "dark"): Promise<void> {

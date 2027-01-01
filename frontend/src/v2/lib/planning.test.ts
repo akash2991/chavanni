@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { daysLeft, dueWithin, maskPlanText, partFor, placeLink, readPlan } from "./planning";
+import { daysLeft, keyFrom, maskPlanText, partFor, placeLink, readPlan, readPlanMasked } from "./planning";
 
 const PLAN = `# Financial planning
 Updated: 2027-01-01
@@ -52,8 +52,8 @@ it("reads the title, the date, the steps and the questions by category", () => {
   expect(plan.updated).toBe("2027-01-01");
   expect(plan.intro).toEqual([{ kind: "text", text: "Questions for Asha and Ravi." }]);
   expect(plan.steps).toEqual([
-    { done: true, what: "Write a will", who: "Asha", by: "2027-02-01", due: "2027-02-01", why: "Nothing is written down", places: [], more: ["Cost: ₹5,000"] },
-    { done: false, what: "Raise the term cover", who: "Ravi", by: "2027-03-31", due: "2027-03-31", why: "Cover is 4 times income", places: [], more: [] },
+    { key: "step:write-a-will", level: "should", done: true, what: "Write a will", who: "Asha", by: "2027-02-01", due: "2027-02-01", why: "Nothing is written down", places: [], more: ["Cost: ₹5,000"] },
+    { key: "step:raise-the-term-cover", level: "should", done: false, what: "Raise the term cover", who: "Ravi", by: "2027-03-31", due: "2027-03-31", why: "Cover is 4 times income", places: [], more: [] },
   ]);
   expect(plan.stepNotes).toEqual([{ kind: "text", text: "A note under the table." }]);
   expect(plan.categories.map((c) => [c.name, c.questions.length])).toEqual([["Insurance", 2], ["Tax", 3]]);
@@ -102,7 +102,7 @@ it("keeps what it doesn't understand", () => {
   const [asked] = plan.categories[0].questions;
   expect(plan.categories[0].name).toBeNull();
   expect(asked).toEqual({
-    title: "Asked before a category", status: null, short: "Some text", next: null,
+    key: "q:asked-before-a-category", title: "Asked before a category", status: null, short: "Some text", next: null,
     details: [{ kind: "text", text: "Status: Answered" }], places: [], unknownPlaces: [],
   });
   expect(plan.steps.map((s) => [s.done, s.what, s.more])).toEqual([[false, "Do this", ["because"]], [true, "Did that", []]]);
@@ -179,8 +179,6 @@ it("gives a page its steps still to do, the earliest first, and its questions", 
   });
   expect(partFor(plan, "ppf").questions).toHaveLength(1);
   expect(partFor(plan, "loans")).toEqual({ steps: [], questions: [] });
-  expect(dueWithin(plan, "2027-01-12", 30).map((s) => s.what)).toEqual(["Sell the coins"]);
-  expect(dueWithin(plan, "2027-02-13", 30).map((s) => s.what)).toEqual(["Sell the coins", "Pay advance tax"]);
 });
 
 it("counts the days left from the day it is given, and knows each place's address", () => {
@@ -190,4 +188,40 @@ it("counts the days left from the day it is given, and knows each place's addres
   expect(placeLink("tax")).toEqual({ label: "Tax", href: "#tax" });
   expect(placeLink("overview")).toEqual({ label: "Summary", href: "#overview" });
   expect(placeLink("funds")).toEqual({ label: "MFs", href: "#holdings?bucket=funds" });
+});
+
+const KEYED = `## Recommendations
+| Key | Level | Do | Who | By | Cost |
+| --- | --- | --- | --- | --- | --- |
+| gst | Must | Get a GST number | Asha | 2027-01-05 | ₹5,000 |
+| Adv Tax! | could | Pay ₹50,000 of advance tax | Asha | | |
+| | Maybe | Pay ₹50,000 of advance tax | Ravi | | |
+| gst | | Another with the same key | | | |
+
+## Tax
+### Old or new regime?
+Status: Needs Asha
+### Old or new regime?
+Status: Needs Ravi
+`;
+
+it("reads each step's key and level, and shows neither as leftover text", () => {
+  const { steps, categories } = readPlan(KEYED);
+  expect(steps.map((s) => [s.key, s.level, s.what, s.more])).toEqual([
+    ["step:gst", "must", "Get a GST number", ["Cost: ₹5,000"]],
+    ["step:adv-tax", "could", "Pay ₹50,000 of advance tax", []],
+    // Without a key it is made from the text; an unknown level is Should.
+    ["step:pay-50-000-of-advance-tax", "should", "Pay ₹50,000 of advance tax", []],
+    ["step:gst-2", "should", "Another with the same key", []],
+  ]);
+  expect(categories[0].questions.map((q) => q.key)).toEqual(["q:old-or-new-regime", "q:old-or-new-regime-2"]);
+  expect(keyFrom("  ••••••234F & Co.  ")).toBe("234f-co");
+  expect(keyFrom("₹ !")).toBe("unnamed");
+});
+
+it("keeps the same keys when amounts are hidden", () => {
+  const hidden = readPlanMasked(KEYED);
+  expect(hidden.steps.map((s) => s.key)).toEqual(readPlan(KEYED).steps.map((s) => s.key));
+  expect(hidden.steps[2].what).toBe("Pay ₹•••• of advance tax");
+  expect(hidden.steps[0].more).toEqual(["Cost: ₹••••"]);
 });

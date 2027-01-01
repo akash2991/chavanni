@@ -299,6 +299,18 @@ _STEPS = (
         UNIQUE (txn_id, category)
     ) STRICT;
     """,
+    # What a person said about a row of the To do page (`todo.py`). `item_key` names a step or a
+    # question of their own plan file; `until_date` is the day a row put off comes back.
+    """
+    CREATE TABLE bank_todo (
+        item_key TEXT PRIMARY KEY,
+        state TEXT NOT NULL CHECK (state IN ('open', 'done', 'not_needed', 'later')),
+        until_date TEXT,
+        pinned INTEGER NOT NULL CHECK (pinned IN (0, 1)),
+        updated_at TEXT NOT NULL,
+        CHECK ((state = 'later') = (until_date IS NOT NULL))
+    ) STRICT;
+    """,
 )
 BANK_SCHEMA_VERSION = len(_STEPS)
 # Reading works from here on without an upgrade: later steps only add tables and columns that may be missing.

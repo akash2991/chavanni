@@ -3,7 +3,8 @@ import { Badge, Button, buttonClass, Card, type Tone } from "../../../components
 import { ChevronDown, ChevronRight } from "../../../components/ui/icons";
 import { formatDayMonth } from "../../../lib/istDate";
 import { usePlan } from "../../hooks/usePlan";
-import { daysLeft, dueWithin, partFor, placeLink, type Step } from "../../lib/planning";
+import { daysLeft, partFor, type Step } from "../../lib/planning";
+import { useTodo } from "../../hooks/useTodo";
 import { Words } from "../PlainMarkdown";
 import { QuestionRow } from "./QuestionRow";
 
@@ -18,7 +19,7 @@ function due(left: number): { tone: Tone; text: string } {
 }
 
 /** One step to do: the days left and the day first, since that is what is acted on. */
-const DueRow: React.FC<{ step: Step; today: string; link?: React.ReactNode }> = ({ step, today, link }) => {
+const DueRow: React.FC<{ step: Step; today: string }> = ({ step, today }) => {
   const mark = step.due === null ? null : due(daysLeft(step.due, today));
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 text-sm sm:flex-nowrap">
@@ -34,7 +35,6 @@ const DueRow: React.FC<{ step: Step; today: string; link?: React.ReactNode }> = 
       {/* On a phone the step is the second line, under its day and who does it. */}
       <span className="order-last min-w-0 basis-full font-semibold sm:order-none sm:basis-auto sm:flex-1"><Words text={step.what} /></span>
       {step.who && <Badge><span className="sr-only">Who: </span>{step.who}</Badge>}
-      {link}
     </li>
   );
 };
@@ -45,25 +45,30 @@ const PlanLink: React.FC<{ href: string; children: React.ReactNode }> = ({ href,
 
 /**
  * The part of `PLANNING.md` that belongs to one page or asset filter: what is still to do, the earliest first, and
- * its questions behind one row. Nothing at all without a file or without anything for this place.
+ * its questions behind one row. Nothing at all without a file or without anything for this place. A step
+ * marked done, not needed or put off on To do isn't shown here either.
  */
 export const PlanBlock: React.FC<{ place: string; privacy: boolean }> = ({ place, privacy }) => {
   const { plan, today } = usePlan(privacy);
+  const { saved } = useTodo();
   const [all, setAll] = useState(false);
   const [answers, setAnswers] = useState(false);
   const id = useId();
   if (!plan || !today) return null;
-  const { steps, questions } = partFor(plan, place);
+  const part = partFor(plan, place);
+  // Until the server has said what was triaged, no step shows: one marked done must not flash up.
+  const steps = saved === null ? [] : part.steps.filter((step) => (saved[step.key]?.state ?? "open") === "open");
+  const { questions } = part;
   if (steps.length + questions.length === 0) return null;
   return (
     <Card as="section" aria-labelledby={`${id}-t`}>
       <div className="flex flex-wrap items-center justify-between gap-x-3 px-3 pt-1.5">
         <h2 id={`${id}-t`} className="cv-eyebrow">To do and answers</h2>
-        <PlanLink href="#planning">Full plan</PlanLink>
+        <PlanLink href="#todo">All to do</PlanLink>
       </div>
       {steps.length > 0 && (
         <ul aria-label="To do" className="divide-y divide-rule">
-          {(all ? steps : steps.slice(0, FIRST)).map((step, i) => <DueRow key={i} step={step} today={today} />)}
+          {(all ? steps : steps.slice(0, FIRST)).map((step) => <DueRow key={step.key} step={step} today={today} />)}
         </ul>
       )}
       {(steps.length > FIRST || questions.length > 0) && (
@@ -90,23 +95,5 @@ export const PlanBlock: React.FC<{ place: string; privacy: boolean }> = ({ place
         </ul>
       )}
     </Card>
-  );
-};
-
-/** On Attention: the plan's steps that are overdue or due within 30 days, each with the page it belongs to. */
-export const PlanDue: React.FC<{ privacy: boolean }> = ({ privacy }) => {
-  const { plan, today } = usePlan(privacy);
-  const steps = plan && today ? dueWithin(plan, today, SOON) : [];
-  if (!today || steps.length === 0) return null;
-  return (
-    <section className="min-w-0 space-y-2">
-      <h2 className="text-lg font-semibold tracking-tight">Due in the plan</h2>
-      <Card as="ul" className="divide-y divide-rule">
-        {steps.map((step, i) => {
-          const to = step.places[0] === undefined ? { label: "Full plan", href: "#planning" } : placeLink(step.places[0]);
-          return <DueRow key={i} step={step} today={today} link={<PlanLink href={to.href}>{to.label}</PlanLink>} />;
-        })}
-      </Card>
-    </section>
   );
 };

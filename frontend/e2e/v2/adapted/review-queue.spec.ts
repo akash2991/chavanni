@@ -7,6 +7,7 @@ import {
   test,
   type AppServer,
 } from "../fixtures";
+import { menuEntry } from "../menu";
 import { addAxeFailures, addOverflowFailures } from "../uiChecks";
 
 let server: AppServer;
@@ -121,9 +122,7 @@ test("agent submits statement & corporate action via MCP, owner reviews, approve
   await page.goto(`${server.url}/#inbox`);
   await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
   await expect(page.getByRole("tab", { name: /To review \(1\)/ })).toBeVisible();
-  const inboxNavBtn = page
-    .getByRole("navigation", { name: "Primary" })
-    .getByRole("button", { name: /Inbox/ });
+  const inboxNavBtn = menuEntry(page, /Inbox/);
   await expect(inboxNavBtn).toHaveAttribute("title", /1 item to review/);
   await expect(page.getByText("E2E Agent PPFAS").first()).toBeVisible();
   await expect(page.getByText("Transcribed by an agent")).toBeVisible();

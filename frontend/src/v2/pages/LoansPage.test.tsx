@@ -337,7 +337,7 @@ describe("LoansPage", () => {
     const text = "## Recommendations\n| Do | Who | By | Page |\n| --- | --- | --- | --- |\n" +
       "| Ask for a lower rate | Asha | 2027-01-20 | loans |\n| Pay advance tax | Asha | 2027-03-15 | tax |\n";
     vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(
-      url === "/api/planning" ? { text, today: "2027-01-01" } : answer()
+      url === "/api/planning" ? { text, today: "2027-01-01" } : url === "/api/todo" ? { today: "2027-01-01", rows: [] } : answer()
     ), { headers: { "Content-Type": "application/json" } })));
     const { unmount } = render(<LoansPage privacy={false} panId="" onChanged={onChanged} />);
     const part = await screen.findByRole("region", { name: "To do and answers" });
@@ -356,7 +356,7 @@ describe("LoansPage", () => {
     const get = show(answer());
     fireEvent.click(await screen.findByRole("button", { name: "Edit: Home loan, Sample Bank" }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete…" }));
-    expect(get.mock.calls.filter((call) => call[0] !== "/api/planning")).toHaveLength(1);
+    expect(get.mock.calls.filter((call) => call[0] !== "/api/planning" && call[0] !== "/api/todo")).toHaveLength(1);
     fireEvent.click(await screen.findByRole("button", { name: "Delete loan" }));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     expect(sent(get)).toEqual({ url: "/api/loans/1", method: "DELETE", body: null });

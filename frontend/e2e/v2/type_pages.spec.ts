@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import { expect, signInWithCreateSession, test } from "./fixtures";
 import { expectPrivacyHidesAmounts } from "./privacyChecks";
 import { addAxeFailures, addOverflowFailures, choiceIn, choices, choose, expectChosen, stylesSettled } from "./uiChecks";
+import { openPage } from "./menu";
 
 test.beforeEach(async ({ appServer, context, page }) => {
   await signInWithCreateSession(appServer, context);
@@ -14,8 +15,7 @@ const filter = (page: Page) => choices(page, "Asset type filter");
 const totals = (page: Page) => page.getByRole("group", { name: "Totals", exact: true });
 const title = (page: Page, name: string) => page.getByRole("heading", { level: 1, name, exact: true });
 const tab = (page: Page, name: RegExp) => page.getByRole("tab", { name });
-const nav = (page: Page, name: string) =>
-  page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name }).click();
+const nav = (page: Page, name: string) => openPage(page, name);
 const loaded = async (page: Page) => {
   await expect(totals(page).getByText("Loading")).toHaveCount(0);
   await expect(page.locator("[aria-busy=true]")).toHaveCount(0);

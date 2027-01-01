@@ -10,6 +10,7 @@ import {
 } from "../fixtures";
 import { HOLDING } from "../../testData";
 import { choose, openAddForm, openHoldings, openDetails } from "../uiChecks";
+import { openPage } from "../menu";
 
 let server: AppServer;
 
@@ -356,7 +357,7 @@ test("adds a fixed deposit, updates its details, records interest, and imports a
   await page.keyboard.press("Escape");
   await expect(fd).toHaveCount(0);
 
-  await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Import & export" }).click();
+  await openPage(page, "Import & export");
   const csv = [
     "account,pan,kind,name,event_type,trade_date,amount,fd_reference",
     `Example Rolling Bank,${owner},fixed_deposit,${name},CONTRIBUTION,2026-04-10,20000,FD-0042`,
@@ -371,7 +372,7 @@ test("adds a fixed deposit, updates its details, records interest, and imports a
   await expect(page.getByRole("heading", { name: "Diff preview: rolling-deposit.csv" })).toBeVisible();
   await page.getByRole("button", { name: "Commit 1 transaction", exact: true }).click();
   await expect(page.getByText(/Committed 1 file: 1 transaction inserted/)).toBeVisible();
-  await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Holdings" }).click();
+  await openPage(page, "Holdings");
   await expect(page.getByRole("row", { name: /Example Bank FD Rolling.*0042/ })).toContainText("₹20,410");
   await expect(page.getByText(/Current Value includes fixed-deposit snapshot balances/)).toHaveCount(0);
 });
