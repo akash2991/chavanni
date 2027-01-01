@@ -33,6 +33,9 @@ Data commands default to real data and print `Data source: real data (...)`; pas
 | `chavanni cash list` | Cash in and out by date, the cash in hand after each entry, and what has no known source or use. Read-only. |
 | `chavanni cash load <file> [--apply]` | Read all cash entries from a JSON file ([format](#cash-file)). They replace the saved ones. Says what it would add, change or remove until you add `--apply`; with one mistake in it, nothing is saved. |
 | `chavanni cash export <file> [--overwrite]` | Write them to such a file, to change or to keep before a rebuild. |
+| `chavanni jewellery list` | Each jewellery invoice with its gold in 22 carat, and the scheme money each purchase used beside what the bank shows was paid in. Read-only. |
+| `chavanni jewellery load <file> [--apply]` | Read all jewellery invoices from a JSON file ([format](#jewellery-file)). They replace the saved ones. Says what it would add, change or remove until you add `--apply`; with one mistake in it, nothing is saved. |
+| `chavanni jewellery export <file> [--overwrite]` | Write them to such a file, to change or to keep before a rebuild. |
 | `chavanni insurance import <file or folder>... [--apply]` | Save what policy papers say, one JSON file per policy ([format](#policy-file)), with their PDFs and bank payments. Says what it would save unless `--apply` is given; the same policy again replaces what was saved. Names what didn't fit, and then exits with 1. |
 | `chavanni confidence [--below <level>] [--area <area>] [--person <person>] [--limit <n>] [--json]` | How sure each figure is, from 5 Proven to 1 Unknown, in rupees for each area, then what to settle below that level (4 unless given), the largest doubts first, with the reason and what would raise it. `--json` adds counts, people and financial years, and the payments' ids. Read-only, unless `--save` keeps today's levels or `--said <ids> <category>` records that the person themself said what payments were: never use it for a guess. The web app has the same at `GET /api/confidence` and `/api/confidence/work`. |
 | `chavanni tax-documents import <folder> [--apply]` | Read every Form 26AS, AIS, TIS, ITR acknowledgment and tax computation in the folder. Says what it would save, and which documents don't add up; saves only with `--apply` |
@@ -232,6 +235,42 @@ All cash that came in and went out, for [Cash in and out](user-guide.md#summary-
 - `only_said` marks that only your word says it was cash. `unsure` says why the `day`, `amount`, `purpose` or `cash` isn't confirmed.
 - `direct`, only in `in`, says where the cash went directly, past the pool: `[{ "to": "house", "amount": "5000" }, { "to": "coins" }]`, by the `id` of entries in `out`. One of them can be without an amount: it is all that the others leave. The parts can't come to more than either entry.
 - `group` puts entries in one stream. `not_tracked` keeps a bank payment out of the jar, with the reason in `note`.
+
+### Jewellery file
+
+Invoices of a jeweller, for the [jewellery under Metals](user-guide.md#summary-and-look-through):
+
+```json
+{
+  "format": "chavanni-jewellery",
+  "version": 1,
+  "jewellers": [
+    {
+      "name": "Sample Jewellers", "person": "Asha", "holding": "Gold jewellery (22 carat)",
+      "payees": ["Sample Jewellers"],
+      "not_instalments": [{ "date": "2025-06-10", "amount": "3090" }],
+      "invoices": [
+        {
+          "number": "S-1", "date": "2025-06-10", "total": "82400", "gst": "2400",
+          "items": [
+            { "what": "Ring", "carat": "18", "grams": "11", "rate": "5000", "gold": "55000", "making": "6000", "discount": "1000",
+              "stones": [{ "kind": "diamond", "value": "20000", "carats": "0.5" }] }
+          ],
+          "paid": [{ "by": "scheme", "amount": "79310" }, { "by": "card", "amount": "3090" }],
+          "scheme_note": "One instalment may have been paid by card."
+        }
+      ]
+    }
+  ]
+}
+```
+
+- `person` is whose jewellery and scheme it is, whoever paid. `holding` is the name of the investment that has this gold, which you add yourself. Net worth counts that holding, never the invoices, and the app warns when its grams or cost aren't those of the invoices.
+- `payees` are words by which the bank's text names the jeweller. Every payment to it from any account counts as an instalment, except those in `not_instalments`, such as a purchase paid by card in the shop. Add `last4`, the end of the account number, if two fit. Money the jeweller paid back counts as scheme money used.
+- An item's `grams` are net, without stones. Leave out `carat` when the paper doesn't print it: those grams are then in no total. A thing that isn't gold has only its price before GST, in `other`.
+- A stone is a `diamond` or `other`. `gst` is all of it, both halves. Items and GST must come to the `total` within ₹1, and what was paid within ₹10.
+- Give every figure as printed. `gold` should be `rate` times `grams`, and `gst` 3% of gold, stones and making charges less `discount` together. An invoice that misses this by more than 5 paise is named, and saved as it is.
+- `by` is `scheme`, `card`, `cash`, `old_gold`, `voucher` or `round_off`. `scheme_note` is what may explain a difference from the bank; the app marks it as not proven.
 
 ### File about single payments
 

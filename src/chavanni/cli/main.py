@@ -28,6 +28,7 @@ from chavanni.cli import (
     confidence,
     export,
     insurance,
+    jewellery,
     loans,
     source_files,
     tax_documents,
@@ -455,6 +456,7 @@ def _main(argv: list[str] | None = None) -> None:
     export.add_parser(sub)
     loans.add_parser(sub)
     cash.add_parser(sub)
+    jewellery.add_parser(sub)
     insurance.add_parser(sub)
     confidence.add_parser(sub)
 
@@ -1460,10 +1462,12 @@ def _run_command(
             raise SystemExit(code)
         return
 
-    if args.command in ("loans", "confidence", "cash"):
+    if args.command in ("loans", "confidence", "cash", "jewellery"):
         # Listing only reads, so it can't create or upgrade anything.
         if args.command == "cash":
             listing = args.cash_cmd != "load"
+        elif args.command == "jewellery":
+            listing = args.jewellery_cmd != "load"
         else:
             listing = args.loans_cmd == "list" if args.command == "loans" else not confidence.writes(args)
         if listing:
@@ -1475,7 +1479,7 @@ def _run_command(
             if args.command == "confidence":
                 code = confidence.run(args, conn, cfg)
             else:
-                code = (loans if args.command == "loans" else cash).run(args, conn)
+                code = {"loans": loans, "cash": cash, "jewellery": jewellery}[args.command].run(args, conn)
         except (OSError, sqlite3.Error) as exc:
             print(f"Error: {exc}", file=sys.stderr)
             raise SystemExit(1) from exc
