@@ -10,6 +10,7 @@ import {
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { components } from "../../api/schema";
 import { ApiError, apiBlob, apiJson } from "../../lib/api";
+import { ONE_AT_A_TIME, openInHistory } from "../../lib/reviewHistory";
 import { downloadBlob } from "../../lib/download";
 import { formatDayMonth, formatIst, formatIstDate, todayIst } from "../../lib/istDate";
 import { isBalanceAsset } from "../../lib/manualAccounts";
@@ -163,14 +164,6 @@ const cameFrom: { current: number | null } = { current: null };
 
 /** A statement's rows past this many are counted, not listed. */
 const MOST_ROWS = 100;
-
-const ONE_AT_A_TIME = "(max-width: 1023.98px)";
-
-/** The request this browser history entry has open over the list. */
-const openInHistory = (): number | null => {
-  const open: unknown = (window.history.state as { reviewItem?: unknown } | null)?.reviewItem;
-  return typeof open === "number" ? open : null;
-};
 
 /** A balance's quantity can be its amount, so it is never printed as units. */
 const hasUnits = (ev: Parameters<typeof hidesEventUnitsAndPrice>[0] & { quantity: string }) =>
@@ -735,10 +728,10 @@ const InboxReviewTab: React.FC<{
     (o) =>
       !(
         detail &&
-        ownTitle &&
         csOps.length === 1 &&
         o.status === "ready" &&
-        titleSaysOperation(detail.title, o.description)
+        (detail.title === o.description ||
+          (ownTitle && titleSaysOperation(detail.title, o.description)))
       ) &&
       !(detail?.needs_details && o.message === guidance)
   );

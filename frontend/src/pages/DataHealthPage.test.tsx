@@ -220,6 +220,44 @@ describe("DataHealthPage", () => {
     expect(screen.getByText("₹39,64,270.20").getAttribute("title")).toBeNull();
   });
 
+  it("marks a switched-off feed Off, not Fresh, and still warns about missing or old data", () => {
+    const feed = {
+      data_date: null,
+      age_days: null,
+      limit_days: 4,
+      last_run_at: null,
+      last_run_status: null,
+      last_error: null,
+      last_success_at: null,
+    };
+    const recent = { data_date: "2026-12-26", age_days: 1 };
+    const old = { data_date: "2026-12-01", age_days: 26 };
+    render(
+      <DataHealthPage
+        data={{
+          ...dataWith("cost_unknown", "Cost unknown", 1),
+          feeds: [
+            { ...feed, job_name: "a", label: "Off, never run", enabled: false, stale: false },
+            { ...feed, ...recent, job_name: "b", label: "Off, recent", enabled: false, stale: false },
+            { ...feed, ...old, job_name: "c", label: "Off, old", enabled: false, stale: true },
+            { ...feed, ...recent, job_name: "d", label: "On, recent", enabled: true, stale: false },
+            { ...feed, job_name: "e", label: "On, never run", enabled: true, stale: true },
+          ],
+        }}
+        privacy={false}
+        accounts={[]}
+        onNavigate={vi.fn()}
+      />
+    );
+
+    const status = (label: string) => screen.getByText(label).nextElementSibling?.textContent;
+    expect(status("Off, never run")).toBe("Off");
+    expect(status("Off, recent")).toBe("Off");
+    expect(status("Off, old")).toBe("Old");
+    expect(status("On, recent")).toBe("Fresh");
+    expect(status("On, never run")).toBe("No data");
+  });
+
   it("displays the member label alongside the six-bullet masked PAN scope", () => {
     const scoped: DataHealthResponse = {
       ...dataWith("cost_unknown", "Cost unknown", 1),

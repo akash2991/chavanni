@@ -67,6 +67,25 @@ describe("changedEventFields, eventEditHint, and editEventChanges", () => {
     ).toBeUndefined();
   });
 
+  it("sends a changed face value, and none once the entry is no longer a principal repayment", () => {
+    const repaid = eventFormValues({
+      event_type: "PRINCIPAL_REPAYMENT",
+      trade_date: "2025-06-02",
+      quantity: "1",
+      price: "1",
+      amount: "5000.00",
+      fees: "0.00",
+      face_value_before: "1000",
+      face_value_after: "500",
+    });
+    expect(editEventChanges(repaid, { ...repaid, face_value_after: "400" })).toEqual({
+      face_value_after: "400",
+    });
+    expect(
+      editEventChanges(repaid, { ...repaid, event_type: "INTEREST", face_value_after: "400" })
+    ).toEqual({ event_type: "INTEREST" });
+  });
+
   it("matches API decimal, tolerance, bound, and error ordering rules", () => {
     expect(eventEditHint(lt, { ...lt, amount: "1,20,000" })).toBe(
       "Write the amount without commas, e.g. 120000.50."

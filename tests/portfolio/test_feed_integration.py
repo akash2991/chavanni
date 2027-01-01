@@ -13,6 +13,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import httpx
+import openpyxl
 import pytest
 import zstandard as zstd
 from fastapi.testclient import TestClient
@@ -545,6 +546,141 @@ def test_equity_metadata_fails_when_no_index_list_can_be_read(tmp_path: Path) ->
     # Classifying an ETF needs no download, so it is still saved.
     row = conn.execute("SELECT sector, market_cap FROM instruments WHERE id = ?", (etf_id,)).fetchone()
     assert tuple(row) == ("Broad Market Index (ETF)", "Large Cap")
+    conn.close()
+
+
+_NSE_CAP_LISTS = {
+    "ind_nifty100list.csv": ("Big Co Ltd", "BIGCO", "INE001Z01011"),
+    "ind_niftymidcap150list.csv": ("Shared Co Ltd", "SHAREDCO", "INE002Z01019"),
+    "ind_niftysmallcap250list.csv": ("Little Co Ltd", "LITTLECO", "INE003Z01017"),
+    "ind_niftymicrocap250_list.csv": ("Tiny Co Ltd", "TINYCO", "INE004Z01015"),
+    "ind_nifty500list.csv": ("Big Co Ltd", "BIGCO", "INE001Z01011"),
+}
+_NEWEST_AMFI_LIST = "https://portal.amfiindia.com/spages/AverageMarketCapitalization30Jun2026.xlsx"
+
+
+def _amfi_market_cap_workbook() -> bytes:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Average Market Capitalization of listed companies during the six months ended 30 June 2026"])
+    ws.append(
+        [
+            "Sr. No.",
+            "Company name",
+            "ISIN",
+            "BSE Symbol",
+            "BSE 6 month Avg Total Market Cap in (Rs. Crs.)",
+            "NSE Symbol",
+            "NSE 6 month Avg Total Market Cap (Rs. Crs.)",
+            "MSEI Symbol",
+            "MSEI 6 month Avg Total Market Cap in (Rs Crs.)",
+            "Average of All Exchanges (Rs. Cr.)",
+            "Categorization as per SEBI Circular dated Oct 6, 2017",
+        ]
+    )
+    ws.append([1, "Shared Co Ltd", "INE002Z01019", "SHAREDCO", 90.5, "SHAREDCO", 90.5, "-", None, 90.5, "Large Cap"])
+    ws.append([2, "AMFI Only Ltd", "INE005Z01012", "AMFIONLY", 1.5, "-", None, "-", None, 1.5, "Small Cap"])
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def _market_cap_sources(unavailable: str | None = None) -> httpx.Client:
+    """NSE's lists and AMFI's page and workbook; a URL containing `unavailable` answers 404."""
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if unavailable and unavailable in url:
+            return httpx.Response(404)
+        if url == "https://www.amfiindia.com/otherdata/categorisation-of-stocks":
+            old = "https://www.amfiindia.com/Themes/Theme1/downloads/AverageMarketCapitalization"
+            return httpx.Response(
+                200,
+                text=f'<a href="{old}31Dec2025.xlsx"></a><a href="{_NEWEST_AMFI_LIST}"></a>'
+                f'<script>push("\\"{old}oflistedcompaniesduringthesixmonthsended30June2022.xlsx\\"")</script>',
+            )
+        if url == _NEWEST_AMFI_LIST:
+            return httpx.Response(200, content=_amfi_market_cap_workbook())
+        listed = _NSE_CAP_LISTS.get(url.rsplit("/", 1)[-1])
+        if listed is None:
+            return httpx.Response(404)
+        name, symbol, isin = listed
+        return httpx.Response(
+            200, text=f"Company Name,Industry,Symbol,Series,ISIN Code\n{name},Energy,{symbol},EQ,{isin}\n"
+        )
+
+    return httpx.Client(transport=httpx.MockTransport(respond))
+
+
+def _unclassified_shares_held_directly_and_through_a_fund(tmp_path: Path) -> sqlite3.Connection:
+    db_path = tmp_path / "chavanni.db"
+    migrate(db_path)
+    conn = connect_rw(db_path)
+    shares = [
+        ("INE002Z01019", "SHAREDCO", "Shared Co Ltd"),
+        ("INE005Z01012", "AMFIONLY", "AMFI Only Ltd"),
+        # The ticker of a share AMFI lists, but another ISIN: AMFI is matched by ISIN alone.
+        ("INE006Z01010", "AMFIONLY", "Unlisted Co Ltd"),
+    ]
+    with write_tx(conn):
+        fund_id = conn.execute(
+            "INSERT INTO instruments (kind, isin, name) VALUES ('mutual_fund', 'INF879O01027', 'A Flexi Cap Fund')"
+        ).lastrowid
+        for isin, ticker, name in shares:
+            conn.execute(
+                "INSERT INTO instruments (kind, isin, ticker, exchange, name, currency) "
+                "VALUES ('equity', ?, ?, 'BSE', ?, 'INR')",
+                (isin, ticker, name),
+            )
+            conn.execute(
+                "INSERT INTO mf_portfolio_holdings (scheme_id, month, holding_isin, holding_name, weight, "
+                "asset_type, sector, source) VALUES (?, '2026-11', ?, ?, '5', 'equity', 'Capital Goods', 'india_mf_info')",
+                (fund_id, isin, name),
+            )
+    return conn
+
+
+def _saved_market_caps(conn: sqlite3.Connection) -> tuple[dict[str, str | None], dict[str, str | None]]:
+    direct = conn.execute("SELECT isin, market_cap FROM instruments WHERE kind = 'equity'").fetchall()
+    through_fund = conn.execute("SELECT holding_isin, market_cap FROM mf_portfolio_holdings").fetchall()
+    return dict(map(tuple, direct)), dict(map(tuple, through_fund))
+
+
+def test_amfi_market_cap_fills_only_what_nse_leaves_empty(tmp_path: Path) -> None:
+    conn = _unclassified_shares_held_directly_and_through_a_fund(tmp_path)
+    with _market_cap_sources() as http:
+        summary = sync_equity_metadata(conn, http)
+
+    assert summary["amfi_market_caps_read"] == 2
+    expected = {
+        "INE002Z01019": "Mid Cap",  # NSE's, though AMFI says Large Cap
+        "INE005Z01012": "Small Cap",  # only AMFI lists it
+        "INE006Z01010": None,  # neither does
+    }
+    assert _saved_market_caps(conn) == (expected, expected)
+    sectors = dict(map(tuple, conn.execute("SELECT isin, sector FROM instruments WHERE kind = 'equity'")))
+    assert sectors == {"INE002Z01019": "Energy", "INE005Z01012": None, "INE006Z01010": None}
+    conn.close()
+
+
+@pytest.mark.parametrize(
+    ("unavailable", "error", "shared_cap"),
+    [
+        ("categorisation-of-stocks", "AMFI's market-cap list.*HTTP 404", "Mid Cap"),
+        ("30Jun2026.xlsx", "AMFI's market-cap list.*HTTP 404", "Mid Cap"),
+        # AMFI's Large Cap must not be saved for a share whose NSE list is only down for now.
+        ("ind_niftymidcap150list.csv", "NSE's ind_niftymidcap150list.csv.*HTTP 404", None),
+    ],
+)
+def test_a_missing_market_cap_list_is_reported_and_leaves_the_gap(
+    tmp_path: Path, unavailable: str, error: str, shared_cap: str | None
+) -> None:
+    conn = _unclassified_shares_held_directly_and_through_a_fund(tmp_path)
+    with _market_cap_sources(unavailable) as http, pytest.raises(RuntimeError, match=error):
+        sync_equity_metadata(conn, http)
+
+    expected = {"INE002Z01019": shared_cap, "INE005Z01012": None, "INE006Z01010": None}
+    assert _saved_market_caps(conn) == (expected, expected)
     conn.close()
 
 

@@ -73,6 +73,7 @@ from chavanni.core.ledger.quality import (
     FD_BALANCE_ESTIMATED,
     FD_SNAPSHOT_ONLY,
     GIFT_MATCH_AMBIGUOUS,
+    PRINCIPAL_REPAYMENT_UNMATCHED,
     PURCHASE_DATE_UNKNOWN,
     RETURN_LEFT_OUT_LABELS,
     TWR_LEFT_OUT_REASONS,
@@ -929,6 +930,9 @@ def compute_overview(
     n_gift_ambiguous = sum(
         n for code, n in totals.left_out_counts if code == GIFT_MATCH_AMBIGUOUS
     )
+    n_repayment = sum(
+        n for code, n in totals.left_out_counts if code == PRINCIPAL_REPAYMENT_UNMATCHED
+    )
     from chavanni.core.ledger.quality import FX_RATE_MISSING
 
     n_fx_excluded = sum(
@@ -949,6 +953,7 @@ def compute_overview(
         - n_price_missing
         - n_provident
         - n_gift_ambiguous
+        - n_repayment
         - n_fd_excluded
         - n_fx_excluded
         - len(all_periods_split),
@@ -985,6 +990,11 @@ def compute_overview(
             f" XIRR and TWR also leave out {n_gift_ambiguous} instrument"
             f"{'s' if n_gift_ambiguous != 1 else ''} whose transfers between family members "
             "could not be matched clearly."
+        )
+    if n_repayment > 0:
+        lead += (
+            f" XIRR and TWR also leave out {n_repayment} bond{'s' if n_repayment != 1 else ''} "
+            "with a principal repayment that doesn't match the units held."
         )
     if n_price_missing > 0:
         lead += (

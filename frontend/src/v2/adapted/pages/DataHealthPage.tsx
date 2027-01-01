@@ -544,6 +544,8 @@ const HealthFacts: React.FC<{
                       <AlertTriangle />
                       <span>{feed.data_date ? "Old" : "No data"}</span>
                     </Badge>
+                  ) : !feed.enabled ? (
+                    <Badge>Off</Badge>
                   ) : (
                     <Badge tone="gain">
                       <CheckCircle2 />

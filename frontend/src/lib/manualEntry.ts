@@ -84,6 +84,13 @@ const FIXED_DEPOSIT_AMOUNT_LABELS: Record<string, string> = {
   INTEREST: "Interest credited to the deposit (₹)",
 };
 
+/** Money that a holding pays without any of its units leaving. */
+const CASH_ONLY_AMOUNT_LABELS: Record<string, string> = {
+  DIVIDEND: "Dividend amount",
+  INTEREST: "Interest amount",
+  PRINCIPAL_REPAYMENT: "Principal received",
+};
+
 /** The fields and labels that fit one asset kind, event type, and currency. */
 export function manualFieldPlan(
   kind: string,
@@ -109,13 +116,14 @@ export function manualFieldPlan(
     };
   }
 
-  if (ev === "DIVIDEND" || (kind === "sgb" && ev === "INTEREST")) {
+  const cashLabel = CASH_ONLY_AMOUNT_LABELS[ev];
+  if (cashLabel) {
     return {
       mode: "amount",
       showQuantity: false,
       showPrice: false,
       quantityLabel: "Quantity",
-      amountLabel: ev === "DIVIDEND" ? `Dividend amount (${sym})` : `Interest amount (${sym})`,
+      amountLabel: `${cashLabel} (${sym})`,
       amountRequired: true,
       amountPlaceholder: "0.00",
       showComputedTotal: false,
@@ -145,6 +153,23 @@ export function manualFieldPlan(
     amountPlaceholder: kind === "custom" ? "Enter amount" : "Auto qty × price",
     showComputedTotal: kind !== "custom",
   };
+}
+
+/** The label of an entry's date, and what it means when that isn't plain. */
+export function eventDateField(eventType: string): { label: string; description?: string } {
+  switch (eventType) {
+    case "DIVIDEND":
+      return { label: "Payment date" };
+    case "RSU_VEST":
+      return { label: "Allotment / vest date" };
+    case "PRINCIPAL_REPAYMENT":
+      return {
+        label: "Date the face value fell",
+        description: "The first day it traded at the lower face value. The money can reach you later.",
+      };
+    default:
+      return { label: "Trade date" };
+  }
 }
 
 /** Whether the same entry can be added on several dates at once; the server checks the same. */

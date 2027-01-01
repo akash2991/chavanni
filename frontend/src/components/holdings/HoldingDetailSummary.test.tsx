@@ -44,6 +44,39 @@ function detail(qualityNote: string | null): Detail {
 }
 
 describe("HoldingDetailSummary", () => {
+  it.each([
+    ["USD", null, false],
+    ["EUR", null, false],
+    ["INR", "US0378331005", false],
+    ["INR", null, true],
+  ] as const)("offers listing actions for %s with ISIN %s only when eligible", (currency, isin, eligible) => {
+    const share = detail(null);
+    render(
+      <HoldingDetailSummary
+        detail={{
+          ...share,
+          holding: { ...share.holding, name: "Example", kind: "equity", bucket: "equity", currency, isin },
+          listing_status: "not_listed_in_india",
+          indian_listed: false,
+        }}
+        privacy={false}
+        isSoldOut={false}
+        unmatchedSales={[]}
+        fmvMissingDetail={false}
+        taxClassRef={{ current: null }}
+        fmvRef={{ current: null }}
+        fmvEditSignal={0}
+        onSgbDetailsChanged={vi.fn(async () => {})}
+        onTaxClassChanged={vi.fn(async () => {})}
+        onFmvChanged={vi.fn(async () => {})}
+        onQuickAddTransaction={vi.fn()}
+      />
+    );
+    for (const name of ["Listed in India", "Reset"]) {
+      expect(Boolean(screen.queryByRole("button", { name }))).toBe(eligible);
+    }
+  });
+
   it("shows the note about two stated balances of one day", () => {
     const note =
       "Stated balances on 2025-03-31: 250 (last entered or imported) counts; 200 is ignored.";

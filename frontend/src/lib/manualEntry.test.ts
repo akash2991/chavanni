@@ -55,6 +55,18 @@ describe("manualEntry field rules", () => {
       mode: "amount",
       amountLabel: "Dividend amount (₹)",
     });
+    expect(manualFieldPlan("equity", "INTEREST")).toMatchObject({
+      mode: "amount",
+      showQuantity: false,
+      amountLabel: "Interest amount (₹)",
+    });
+    expect(manualFieldPlan("custom", "PRINCIPAL_REPAYMENT")).toMatchObject({
+      mode: "amount",
+      showQuantity: false,
+      showPrice: false,
+      amountLabel: "Principal received (₹)",
+      amountRequired: true,
+    });
   });
 
   it("keeps units and a stated value for custom valuations", () => {

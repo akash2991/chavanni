@@ -781,6 +781,7 @@ def get_gains(
                     actual_cost=_s(r.actual_cost),
                     sale_consideration=_s(r.sale_consideration),
                     gain=_s(getattr(r, "gain", None)),
+                    principal_repayment=r.principal_repayment,
                     figures_note=r.figures_note,
                     transfer_expenses=_s(r.transfer_expenses),
                     stt=_s(r.stt) or "0.00",

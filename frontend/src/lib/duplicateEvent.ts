@@ -19,7 +19,7 @@ export function duplicateDisabledReason(
   accounts: AccountDto[]
 ): string | undefined {
   if (kind === "nps") return "Add NPS contributions under NPS in Holdings";
-  if (!KINDS.includes(kind) || !TYPES.includes(ev.event_type) || !eventTypesForKind(kind).includes(ev.event_type)) {
+  if (!KINDS.includes(kind) || !TYPES.includes(ev.event_type) || !eventTypesForKind(kind, isin).includes(ev.event_type)) {
     return "This kind of transaction can't be duplicated";
   }
   const account = { pan: ev.owner_pan ?? "", kind, isin: isin ?? "", account_id: String(ev.account_id ?? "") };
@@ -35,8 +35,7 @@ function plain(value: string): string {
 
 /**
  * The form for a new entry like this one, a month later. It copies only what can be the same on
- * another day: never a price, and for a mutual fund not the units either. Fees are left out
- * because the form doesn't show them.
+ * another day: never the price or brokerage, and for a mutual fund not the units either.
  */
 export function duplicateForm(
   ev: RecentEventDto,

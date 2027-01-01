@@ -613,6 +613,9 @@ class RecentEventDto(BaseModel):
     instrument_kind: str | None = Field(
         default=None, description="Instrument kind, so edit forms know when to show EPF amounts."
     )
+    instrument_isin: str | None = Field(
+        default=None, description="Instrument ISIN, so edit forms know a bond from a share."
+    )
     account_id: int | None = Field(
         default=None, description="The account the row is in, so a copy of it lands in the same one."
     )
@@ -641,6 +644,14 @@ class RecentEventDto(BaseModel):
     tds: str | None = Field(
         default=None,
         description="Tax (TDS) a bank held back from a fixed deposit's WITHDRAWAL, in INR, when recorded.",
+    )
+    face_value_before: str | None = Field(
+        default=None,
+        description="Face value per unit before a PRINCIPAL_REPAYMENT, when recorded.",
+    )
+    face_value_after: str | None = Field(
+        default=None,
+        description="Face value per unit after a PRINCIPAL_REPAYMENT, when recorded.",
     )
     rsu_vest_key: str | None = Field(
         default=None,
@@ -1732,6 +1743,26 @@ class FixedDepositChangeResponse(BaseModel):
     instrument_id: int
 
 
+class SameSecurityOptionDto(BaseModel):
+    isin: str
+    name: str
+    symbol_matches: bool
+
+
+class SameSecurityLinkDto(BaseModel):
+    link_id: int
+    name: str
+    ticker: str | None
+
+
+class SameSecurityProposalRequest(BaseModel):
+    same_as_isin: str
+
+
+class SameSecurityProposalResponse(BaseModel):
+    review_item_id: int
+
+
 class HoldingDetailResponse(BaseModel):
     holding: HoldingDto
     fixed_deposits: list[FixedDepositDto] = Field(default_factory=list)
@@ -1784,6 +1815,14 @@ class HoldingDetailResponse(BaseModel):
         default=None,
         exclude_if=lambda value: value is None,
         description="For a foreign share: company_share | fund | unknown. Only company shares are worked out for tax.",
+    )
+    same_security_options: list[SameSecurityOptionDto] = Field(
+        default_factory=list,
+        description="For a holding without an ISIN: holdings with one that it could be linked to.",
+    )
+    same_security_links: list[SameSecurityLinkDto] = Field(
+        default_factory=list,
+        description="Holdings without an ISIN that are linked to this one as the same security.",
     )
     reconcile_corporate_action_hint: str | None = Field(
         default=None,
@@ -1953,6 +1992,7 @@ class DataHealthSourceDto(BaseModel):
 class DataHealthFeedDto(BaseModel):
     job_name: str
     label: str
+    enabled: bool = Field(description="False when this feed is switched off, so Sync feeds skips it too.")
     data_date: str | None = Field(description="Date of the data fetched (trading/NAV date), not the run time.")
     age_days: int | None
     limit_days: int
@@ -2391,6 +2431,10 @@ class IncompleteGainRowDto(BaseModel):
         default=None,
         exclude_if=lambda value: value is None,
         description="Gain when both cost and sale amount are known (a custom asset sale left out for tax).",
+    )
+    principal_repayment: bool = Field(
+        default=False,
+        description="Principal repaid on a bond whose units are still held, not a sale of them.",
     )
     figures_note: str | None = Field(
         default=None,
@@ -3785,6 +3829,14 @@ class ManualEventRequest(BaseModel):
         default=None,
         description="Optional tax (TDS) held back from a fixed deposit's WITHDRAWAL, in INR (<= amount, which is before tax).",
     )
+    face_value_before: str | None = Field(
+        default=None,
+        description="Face value per unit before a PRINCIPAL_REPAYMENT, which needs both face values.",
+    )
+    face_value_after: str | None = Field(
+        default=None,
+        description="Face value per unit left after a PRINCIPAL_REPAYMENT.",
+    )
     rsu_vest_key: str | None = Field(
         default=None,
         description="Optional stable source key for an RSU_VEST (auto-generated for manual vests when omitted).",
@@ -3870,8 +3922,10 @@ class ManualEventRequest(BaseModel):
     amount: str | None = Field(
         default=None,
         description=(
-            "Cash amount or cost. A zero or missing amount is cost unknown for costly "
-            "acquisitions (unless cost_known is true); bonus rows stay nil."
+            "Cash amount or cost. For manual trades, a blank total is calculated from the "
+            "entered quantity and price, rounded half up to two decimals. Custom assets need "
+            "an explicit amount. A zero or missing cost stays unknown for costly acquisitions "
+            "unless cost_known is true; bonus rows stay nil."
         ),
     )
     fees: str = "0"
@@ -4874,6 +4928,12 @@ class EventUpdateRequest(BaseModel):
     tds: str | None = Field(
         default=None,
         description="Tax (TDS) held back from a fixed deposit's WITHDRAWAL, in INR; empty string clears it.",
+    )
+    face_value_before: str | None = Field(
+        default=None, description="Face value per unit before a PRINCIPAL_REPAYMENT."
+    )
+    face_value_after: str | None = Field(
+        default=None, description="Face value per unit left after a PRINCIPAL_REPAYMENT."
     )
     vested_shares: str | None = Field(
         default=None,

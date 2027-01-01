@@ -8,13 +8,14 @@ from __future__ import annotations
 import json
 import random
 import re
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from chavanni.core import clock
 from chavanni.core.config import Config
 from chavanni.core.db.connect import connect_rw
 from chavanni.core.db.migrate import migrate
@@ -28,7 +29,9 @@ PAN = "ABCDE1234F"
 
 
 @pytest.fixture
-def demo(tmp_path: Path):
+def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    # Demo purchases are dated back from today; the sales here need them to come first.
+    monkeypatch.setattr(clock, "now_utc", lambda: datetime(2026, 12, 10, 6, 0, tzinfo=UTC))
     cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
     cfg.ensure_dirs()
     migrate(cfg.db_path)

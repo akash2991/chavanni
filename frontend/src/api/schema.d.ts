@@ -3126,6 +3126,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/holdings/{instrument_id}/same-security": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Same Security Link
+         * @description Queue a link from a holding without an ISIN to the same security with one, for review.
+         */
+        post: operations["propose_same_security_link_api_holdings__instrument_id__same_security_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/same-security-links/{link_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Same Security Link */
+        delete: operations["remove_same_security_link_api_same_security_links__link_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/corporate-actions/{action_id}": {
         parameters: {
             query?: never;
@@ -9049,6 +9086,11 @@ export interface components {
             /** Label */
             label: string;
             /**
+             * Enabled
+             * @description False when this feed is switched off, so Sync feeds skips it too.
+             */
+            enabled: boolean;
+            /**
              * Data Date
              * @description Date of the data fetched (trading/NAV date), not the run time.
              */
@@ -9937,6 +9979,16 @@ export interface components {
              * @description Tax (TDS) held back from a fixed deposit's WITHDRAWAL, in INR; empty string clears it.
              */
             tds?: string | null;
+            /**
+             * Face Value Before
+             * @description Face value per unit before a PRINCIPAL_REPAYMENT.
+             */
+            face_value_before?: string | null;
+            /**
+             * Face Value After
+             * @description Face value per unit left after a PRINCIPAL_REPAYMENT.
+             */
+            face_value_after?: string | null;
             /**
              * Vested Shares
              * @description Gross shares vested on an RSU_VEST; empty string clears it.
@@ -11626,6 +11678,16 @@ export interface components {
              */
             foreign_company_share?: string | null;
             /**
+             * Same Security Options
+             * @description For a holding without an ISIN: holdings with one that it could be linked to.
+             */
+            same_security_options?: components["schemas"]["SameSecurityOptionDto"][];
+            /**
+             * Same Security Links
+             * @description Holdings without an ISIN that are linked to this one as the same security.
+             */
+            same_security_links?: components["schemas"]["SameSecurityLinkDto"][];
+            /**
              * Reconcile Corporate Action Hint
              * @description Read-only clean-ratio hint when a statement unit mismatch matches a split, bonus, or consolidation ratio.
              */
@@ -12492,6 +12554,12 @@ export interface components {
              * @description Gain when both cost and sale amount are known (a custom asset sale left out for tax).
              */
             gain?: string | null;
+            /**
+             * Principal Repayment
+             * @description Principal repaid on a bond whose units are still held, not a sale of them.
+             * @default false
+             */
+            principal_repayment: boolean;
             /**
              * Figures Note
              * @description Which exchange rate is behind the rupee figures, when they aren't tax figures.
@@ -13926,6 +13994,16 @@ export interface components {
              */
             tds?: string | null;
             /**
+             * Face Value Before
+             * @description Face value per unit before a PRINCIPAL_REPAYMENT, which needs both face values.
+             */
+            face_value_before?: string | null;
+            /**
+             * Face Value After
+             * @description Face value per unit left after a PRINCIPAL_REPAYMENT.
+             */
+            face_value_after?: string | null;
+            /**
              * Rsu Vest Key
              * @description Optional stable source key for an RSU_VEST (auto-generated for manual vests when omitted).
              */
@@ -14036,7 +14114,7 @@ export interface components {
             price: string;
             /**
              * Amount
-             * @description Cash amount or cost. A zero or missing amount is cost unknown for costly acquisitions (unless cost_known is true); bonus rows stay nil.
+             * @description Cash amount or cost. For manual trades, a blank total is calculated from the entered quantity and price, rounded half up to two decimals. Custom assets need an explicit amount. A zero or missing cost stays unknown for costly acquisitions unless cost_known is true; bonus rows stay nil.
              */
             amount?: string | null;
             /**
@@ -16430,6 +16508,11 @@ export interface components {
              */
             instrument_kind?: string | null;
             /**
+             * Instrument Isin
+             * @description Instrument ISIN, so edit forms know a bond from a share.
+             */
+            instrument_isin?: string | null;
+            /**
              * Account Id
              * @description The account the row is in, so a copy of it lands in the same one.
              */
@@ -16472,6 +16555,16 @@ export interface components {
              * @description Tax (TDS) a bank held back from a fixed deposit's WITHDRAWAL, in INR, when recorded.
              */
             tds?: string | null;
+            /**
+             * Face Value Before
+             * @description Face value per unit before a PRINCIPAL_REPAYMENT, when recorded.
+             */
+            face_value_before?: string | null;
+            /**
+             * Face Value After
+             * @description Face value per unit after a PRINCIPAL_REPAYMENT, when recorded.
+             */
+            face_value_after?: string | null;
             /**
              * Rsu Vest Key
              * @description Stable source key identifying an RSU_VEST lot, when recorded.
@@ -17964,6 +18057,34 @@ export interface components {
              * @default
              */
             note: string;
+        };
+        /** SameSecurityLinkDto */
+        SameSecurityLinkDto: {
+            /** Link Id */
+            link_id: number;
+            /** Name */
+            name: string;
+            /** Ticker */
+            ticker: string | null;
+        };
+        /** SameSecurityOptionDto */
+        SameSecurityOptionDto: {
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /** Symbol Matches */
+            symbol_matches: boolean;
+        };
+        /** SameSecurityProposalRequest */
+        SameSecurityProposalRequest: {
+            /** Same As Isin */
+            same_as_isin: string;
+        };
+        /** SameSecurityProposalResponse */
+        SameSecurityProposalResponse: {
+            /** Review Item Id */
+            review_item_id: number;
         };
         /** SavedColumnMappingDto */
         SavedColumnMappingDto: {
@@ -26011,6 +26132,72 @@ export interface operations {
                 "application/json": components["schemas"]["CorporateActionRequest"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorporateActionSavedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    propose_same_security_link_api_holdings__instrument_id__same_security_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                instrument_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SameSecurityProposalRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SameSecurityProposalResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_same_security_link_api_same_security_links__link_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

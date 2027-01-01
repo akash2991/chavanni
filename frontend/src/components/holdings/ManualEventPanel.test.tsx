@@ -116,7 +116,7 @@ describe("ManualEventPanel", () => {
       "WITHDRAWAL",
     ]);
     fireEvent.change(kind, { target: { value: "custom" } });
-    expect(options()).toEqual(["BUY", "SELL", "OPENING_LOT", "DIVIDEND", "VALUATION"]);
+    expect(options()).toEqual(["BUY", "SELL", "OPENING_LOT", "DIVIDEND", "INTEREST", "VALUATION"]);
     expect(eventType.value).toBe("BUY");
   });
 
@@ -306,6 +306,42 @@ describe("ManualEventPanel form layout and conditional fields", () => {
     return onAddManualEvent;
   };
 
+  it.each([
+    ["1.005", "1"],
+    ["999999999999999", "999999999999"],
+  ])("leaves the blank total for %s × %s to the server", async (quantity, price) => {
+    const save = renderPanel();
+    fireEvent.change(screen.getByLabelText("Instrument name"), { target: { value: "Example" } });
+    fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: quantity } });
+    fireEvent.change(screen.getByLabelText("Price / NAV"), { target: { value: price } });
+    fireEvent.click(screen.getByRole("button", { name: "Save transaction" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0][0]).toMatchObject({ quantity, price, fees: "0" });
+    expect(save.mock.calls[0][0].amount).toBeUndefined();
+  });
+
+  it("previews half a paisa exactly and clears brokerage on a currency change", () => {
+    renderPanel();
+    fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "0.29" } });
+    fireEvent.change(screen.getByLabelText("Price / NAV"), { target: { value: "0.5" } });
+    expect(screen.getByText("₹0.15")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Fees \/ brokerage/), { target: { value: "5" } });
+    fireEvent.change(screen.getByLabelText("Currency"), { target: { value: "USD" } });
+    expect((screen.getByLabelText(/Fees \/ brokerage/) as HTMLInputElement).value).toBe("");
+  });
+
+  it("keeps an entered total and brokerage on a sale", async () => {
+    const save = renderPanel();
+    fireEvent.change(screen.getByLabelText("Event type"), { target: { value: "SELL" } });
+    fireEvent.change(screen.getByLabelText("Instrument name"), { target: { value: "Example" } });
+    fireEvent.change(screen.getByLabelText("Price / NAV"), { target: { value: "1.005" } });
+    fireEvent.change(screen.getByLabelText("Total amount (₹)"), { target: { value: "1.00" } });
+    fireEvent.change(screen.getByLabelText(/Fees \/ brokerage/), { target: { value: "0.02" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save transaction" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0][0]).toMatchObject({ amount: "1.00", fees: "0.02" });
+  });
+
   it("puts asset kind and event type above catalog search", () => {
     renderPanel();
     const kind = screen.getByLabelText("Asset kind");
@@ -410,6 +446,48 @@ describe("ManualEventPanel form layout and conditional fields", () => {
     expect(payload.ticker).toBeUndefined();
   });
 
+  it("saves a bond's principal repayment with the face values on either side of it", async () => {
+    const onAdd = renderPanel(vi.fn(async () => ({ account_label: "Manual · NCD-1" })));
+    const eventType = screen.getByLabelText("Event type") as HTMLSelectElement;
+    const options = () => Array.from(eventType.options).map((o) => o.value);
+    expect(options()).not.toContain("PRINCIPAL_REPAYMENT");
+    fireEvent.change(screen.getByLabelText("Instrument name"), {
+      target: { value: "Made Up Capital NCD" },
+    });
+    fireEvent.change(screen.getByLabelText("ISIN (optional)"), {
+      target: { value: "INE583D07174" },
+    });
+    expect(options()).toEqual(expect.arrayContaining(["INTEREST", "PRINCIPAL_REPAYMENT"]));
+    fireEvent.change(eventType, { target: { value: "PRINCIPAL_REPAYMENT" } });
+    expect(screen.queryByLabelText("Quantity")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Principal received (₹)"), {
+      target: { value: "5000" },
+    });
+    fireEvent.change(screen.getByLabelText("Face value before (₹)"), {
+      target: { value: "1000" },
+    });
+    fireEvent.change(screen.getByLabelText("Face value after (₹)"), { target: { value: "500" } });
+
+    // A share's ISIN doesn't turn the entry into something else behind the user's back.
+    fireEvent.change(screen.getByLabelText("ISIN (optional)"), {
+      target: { value: "INE467B01029" },
+    });
+    expect(eventType.value).toBe("PRINCIPAL_REPAYMENT");
+    fireEvent.change(screen.getByLabelText("ISIN (optional)"), {
+      target: { value: "INE583D07174" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save transaction" }));
+    await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(1));
+    expect((onAdd.mock.calls[0] as unknown as [Record<string, unknown>])[0]).toMatchObject({
+      isin: "INE583D07174",
+      event_type: "PRINCIPAL_REPAYMENT",
+      amount: "5000",
+      face_value_before: "1000",
+      face_value_after: "500",
+    });
+  });
+
   it("sends price equal to amount for an EPF opening balance", async () => {
     const onAdd = renderPanel(vi.fn(async () => ({ account_label: "Manual · EPF-1" })));
     fireEvent.change(screen.getByLabelText("Asset kind"), { target: { value: "epf" } });
@@ -452,7 +530,9 @@ describe("ManualEventPanel form layout and conditional fields", () => {
     fireEvent.change(screen.getByLabelText("Total amount (₹)"), {
       target: { value: "600" },
     });
+    fireEvent.change(screen.getByLabelText(/Fees \/ brokerage/), { target: { value: "5" } });
     fireEvent.change(screen.getByLabelText("Event type"), { target: { value: "DIVIDEND" } });
+    expect(screen.queryByLabelText(/Fees \/ brokerage/)).toBeNull();
     expect(screen.queryByLabelText("Quantity")).toBeNull();
     expect(screen.queryByLabelText("Price / NAV")).toBeNull();
     expect((screen.getByLabelText("Dividend amount (₹)") as HTMLInputElement).value).toBe("");
@@ -466,6 +546,7 @@ describe("ManualEventPanel form layout and conditional fields", () => {
       quantity: "1",
       price: "1",
       amount: "250",
+      fees: "0",
     });
 
     fireEvent.change(screen.getByLabelText("Asset kind"), { target: { value: "epf" } });

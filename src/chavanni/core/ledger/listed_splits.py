@@ -16,7 +16,7 @@ from datetime import date
 from fractions import Fraction
 
 from chavanni.core.feeds.ca_ratios import SAME_ACTION_DAYS, parse_nse_purpose
-from chavanni.core.ledger.models import CorporateAction, Instrument, ListedSplit
+from chavanni.core.ledger.models import CorporateAction, FaceValueCut, Instrument, ListedSplit
 
 # `instruments.metadata`: ex-date -> units after for one before, for the splits Yahoo lists.
 YAHOO_LISTED_SPLITS_KEY = "yahoo_listed_splits"
@@ -117,6 +117,7 @@ def _against_recorded(
     listing: _Listing,
     actions: Sequence[CorporateAction],
     declined: Sequence[tuple[date, Fraction]],
+    cuts: Sequence[FaceValueCut],
 ) -> ListedSplit | None:
     """The listing with what is recorded of it, or None when it turns out to be no split."""
 
@@ -164,7 +165,10 @@ def _against_recorded(
             # Yahoo lists a split and bonus as one event, sometimes with only one of the ratios.
             missing, matched = Fraction(1), [item[0] for item in near]
     if missing != 1:
-        if guessed and _near(listing.day, [ca.ex_date for ca in actions if ca.action_kind == "DEMERGER"]):
+        # Neither a demerger nor a bond's repaid principal is a split, though the price falls.
+        price_falls = [ca.ex_date for ca in actions if ca.action_kind == "DEMERGER"]
+        price_falls += [cut.on for cut in cuts]
+        if guessed and _near(listing.day, price_falls):
             return None
         if any(
             distance(day) <= SAME_ACTION_DAYS and (listing.inferred or ratio in (missing, factor))
@@ -217,6 +221,7 @@ def load_listed_splits(
     instrument_rows: Mapping[int, sqlite3.Row],
     survivor: Callable[[int], int],
     corporate_actions: Mapping[int, Sequence[CorporateAction]],
+    face_value_cuts: Mapping[int, Sequence[FaceValueCut]],
     as_of: date,
 ) -> dict[int, tuple[ListedSplit, ...]]:
     """Per share, its listed splits and bonuses up to `as_of`, oldest first.
@@ -257,7 +262,10 @@ def load_listed_splits(
             for listing in sorted(found, key=lambda x: x.day)
             if (
                 split := _against_recorded(
-                    listing, corporate_actions.get(iid, ()), declined.get(iid, ())
+                    listing,
+                    corporate_actions.get(iid, ()),
+                    declined.get(iid, ()),
+                    face_value_cuts.get(iid, ()),
                 )
             )
         ]

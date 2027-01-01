@@ -63,7 +63,8 @@ export const TaxIncompleteSection: React.FC<{
                     <div className="min-w-[12rem] flex-1">
                       <div className="font-semibold text-base">{r.instrument_name}</div>
                       <div className="text-sm text-ink-muted">
-                        Sold <span className="font-mono-figure">{r.sell_date}</span> · {r.account_label}
+                        {r.principal_repayment ? "Principal repaid" : "Sold"}{" "}
+                        <span className="font-mono-figure">{r.sell_date}</span> · {r.account_label}
                         {r.acq_date ? ` · bought ${r.acq_date}` : ""}
                       </div>
 
@@ -71,7 +72,7 @@ export const TaxIncompleteSection: React.FC<{
                     <div className="text-base tabular-nums text-right">
                       <div>{r.units == null ? "—" : formatUnits(r.units, 3)} units</div>
                       <div className="text-ink-muted">
-                        Proceeds{" "}
+                        {r.principal_repayment ? "Received" : "Proceeds"}{" "}
                         {r.sale_consideration == null ? (
                           <span title="No sale price is known">unknown</span>
                         ) : (
@@ -104,7 +105,7 @@ export const TaxIncompleteSection: React.FC<{
                     )}
                     <QualityBadge
                       quality={r.quality}
-                      subject={`Sale of ${r.instrument_name} on ${r.sell_date}`}
+                      subject={`${r.principal_repayment ? "Principal repayment" : "Sale"} of ${r.instrument_name} on ${r.sell_date}`}
                     />
                     {r.status === "needs_earlier_purchase" ? (
                       <span className="text-sm text-ink-muted max-w-[14rem]">

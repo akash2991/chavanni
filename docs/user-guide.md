@@ -111,6 +111,17 @@ The views:
 
 **Import & export → Add by hand → Add transaction / asset** records buys, sells, opening balances, dividends, interest, splits, bonuses, EPF/PPF deposits and withdrawals, SGB issues, transfers, and stated balances. Forms show only event types valid for the chosen asset kind. Numbers use plain ASCII decimals; dates are `YYYY-MM-DD` and not in the future (IST).
 
+### Bonds and debentures
+
+Choose **Stock** and enter the bond's Indian ISIN. **Event type** then also offers:
+
+- **Interest:** enter what you received.
+- **Principal repayment:** for a bond that pays back part of its principal by cutting the face value of each unit, such as from ₹1,000 to ₹500. Enter the first day it traded at the lower face value, the principal you received, and the face value of one unit before and after. Your units and purchase dates stay the same, and the cost of each purchase falls in the same proportion. If two people or two demat accounts hold the bond, add what each one received. For units transferred in after a repayment, enter only the cost left after it.
+
+If the issuer took back some of your units instead, or repaid the bond in full, add a **Sell**. Chavanni lists repayments and sales of bonds under **Tax → Realized gains** with their cost and gain, but you need to work out the tax yourself.
+
+In a **Chavanni CSV**, use `event_type=PRINCIPAL_REPAYMENT` with `amount`, `face_value_before` and `face_value_after`.
+
 ### Shares in US dollars
 
 For a US share or ETF, choose **Currency: USD ($)** and give its ticker, so its price can be fetched.
@@ -142,6 +153,8 @@ Open a summary FD from **Holdings → Fixed** to see the reported balance, date,
 If an entry, edit, or delete would leave a sale larger than the recorded holdings on that date, the app shows the shortfall and asks for confirmation. You can store it anyway and import the missing purchase later. Each open form uses an idempotency key, so retrying a save after a lost connection is safe.
 
 **Corporate actions** are recorded on a holding: bonus, split/consolidation, demerger, merger (shares only), and ISIN change. **NPS** has a dedicated panel on Holdings; see [NPS](nps.md).
+
+**Same security, shown twice:** a broker file without ISINs saves a bond or share as its own holding, so a statement that has the ISIN adds a second one. Open the holding without an ISIN, choose **Same security → Link to a holding with an ISIN**, pick the other one, and check the units and cost before and after in **Inbox → To review**. Approving shows them as one holding and changes no transaction. You can undo it from the Inbox or from the holding's details. If both already have the same trade in the same account, delete one copy first.
 
 ## Loans
 

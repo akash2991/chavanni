@@ -48,7 +48,7 @@ async function expectHoldingRow(page: Page, units: number, open = false): Promis
   await expect(await cell(row, /^Gain/)).toContainText(inr(gain, open ? 2 : 0));
 }
 
-/** Plain numbers drawn in a chart, such as the prices on its axis. */
+/** Plain numbers drawn in a chart, such as the prices on its axis. The date axis marks a new year as "2027". */
 async function chartNumbers(scope: Locator): Promise<string[]> {
   const labels = await scope.locator("svg text").allTextContents();
   // A year without a comma is the date axis: where a new year starts, it says only that.

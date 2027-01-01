@@ -1,5 +1,5 @@
 {
-  "pulled": "bfd1570b6245efcb247216e3a213a4c94cb5e48c",
+  "pulled": "5c45d2693a9591d4e51b1d87f9029c97063042fb",
   "reviewed": "9720c6057b894e17012f4ad0c60ab037cef554ba",
   "stands_for": {
     "v2/pages/HoldingsV2.tsx": [
@@ -152,6 +152,22 @@
     "a5717db472d630832de6a76f1b5dbe8e1de22758": {
       "decision": "carried",
       "reason": "Our Look-through opens each fund and ETF too."
+    },
+    "b3723e688c807507d7b7a7e7a47fd6cdc7dd062f": {
+      "decision": "carried",
+      "reason": "Our holding panel hides the Indian listing question for foreign holdings too."
+    },
+    "ac5a63954443b5b8ae0bec726348db1d932b6a87": {
+      "decision": "carried",
+      "reason": "The form for adding a transaction and the NPS form are upstream's own, so totals and fees work the same."
+    },
+    "07028cc2a29fd410f90a77f14e1c4f673f54839b": {
+      "decision": "carried",
+      "reason": "Our Quality shows a switched-off feed as Off."
+    },
+    "8b789fe9308a34646ec6b0eab7044980660c3f49": {
+      "decision": "carried",
+      "reason": "Our holding panel has the same link and undo, and opens the request in our Inbox."
     }
   },
   "changed": {

@@ -488,6 +488,7 @@ def _event_dto(ledger: Ledger, ev: LedgerEvent, *, replay=None) -> RecentEventDt
         event_type=ev.event_type,
         instrument_id=inst.id,
         instrument_name=inst.display_name,
+        instrument_isin=inst.isin,
         account_id=acc.id,
         account_label=format_account_label(acc.institution, acc.external_id, acc.kind),
         owner_pan=acc.owner_pan,
@@ -508,6 +509,8 @@ def _event_dto(ledger: Ledger, ev: LedgerEvent, *, replay=None) -> RecentEventDt
             else None
         ),
         tds=_raw_money(DEPOSIT_TDS_KEY),
+        face_value_before=_raw_money("face_value_before"),
+        face_value_after=_raw_money("face_value_after"),
         rsu_vest_key=(
             str(raw_detail["rsu_vest_key"]) if raw_detail.get("rsu_vest_key") else None
         ),

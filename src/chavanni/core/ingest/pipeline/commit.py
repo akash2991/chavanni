@@ -83,11 +83,13 @@ from chavanni.core.ingest.pipeline.common import (
     rows_cancelled_by_statement,
 )
 from chavanni.core.ledger.fixed_deposits import create_deposit, deposit_identity, deposit_terms
-from chavanni.core.ledger.isin_history import link_resolution
+from chavanni.core.ledger.isin_history import canonical_instrument_id, link_resolution
 from chavanni.core.ledger.models import Account
 from chavanni.core.ledger.mutations import (
+    check_principal_repayment,
     list_ignored_instruments,
 )
+from chavanni.core.ledger.principal_repayment import PRINCIPAL_REPAYMENT
 from chavanni.core.ledger.quality import (
     folio_parts,
 )
@@ -238,6 +240,12 @@ def _upsert_instrument(
                     (clean_in, int(row["id"])),
                 ).fetchone()
                 if conflict is None:
+                    if canonical_instrument_id(conn, int(row["id"])) != int(row["id"]):
+                        raise IngestionError(
+                            f"{row['name']} is linked to another holding as the same security, so "
+                            f"it can't also be {clean_in}. Undo that link in the holding's details "
+                            "first, or answer that this is a different holding."
+                        )
                     conn.execute(
                         "UPDATE instruments SET isin = ? WHERE id = ?",
                         (clean_in, int(row["id"])),
@@ -1816,6 +1824,8 @@ def _import_transaction(
         _validate_committed_nps(
             conn, preview, inserted_event_ids, replaced_here, replaying=not record
         )
+        if record:
+            _check_principal_repayments(conn, preview, inserted_event_ids)
 
     if record and not dry_run:
         _store_skipped_conflict_decisions(
@@ -1998,6 +2008,22 @@ def _validate_committed_nps(
                 "rows of the change (both rows for a pair)."
             )
         raise IngestionError(f"Import refused: {message} Nothing was saved.") from exc
+
+
+def _check_principal_repayments(
+    conn: sqlite3.Connection, preview: ImportPreview, inserted_event_ids: Mapping[int, int]
+) -> None:
+    for diff in preview.diff_events:
+        event_id = inserted_event_ids.get(diff.row_index)
+        if event_id is None or diff.event.event_type != PRINCIPAL_REPAYMENT:
+            continue
+        try:
+            check_principal_repayment(conn, event_id, units_needed=False)
+        except ValueError as exc:
+            raise IngestionError(
+                f"Import refused: the principal repayment of {diff.instrument_name} on "
+                f"{diff.event.trade_date.isoformat()} can't be added. {exc} Nothing was saved."
+            ) from exc
 
 
 def _check_new_rows_are_still_new(

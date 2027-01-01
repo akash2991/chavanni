@@ -1,6 +1,6 @@
 import React from "react";
 import type { components } from "../../api/schema";
-import { beforeEpfTaxableStart } from "../../lib/eventEdit";
+import { beforeEpfTaxableStart, manualTotalPreview } from "../../lib/eventEdit";
 import {
   chosenAccountId,
   eventTypesForKind,
@@ -9,6 +9,7 @@ import {
 import {
   canRepeatMonthly,
   currencySymbol,
+  eventDateField,
   INR_ONLY_KINDS,
   instrumentNamePlaceholder,
   manualFieldPlan,
@@ -24,6 +25,7 @@ import { formatDayMonth, todayIst } from "../../lib/istDate";
 import { X } from "../ui/icons";
 import { Button, Field, Input, NativeSelect } from "../ui";
 import { eventTypeLabel } from "../../lib/labels";
+import { FaceValueFields } from "./FaceValueFields";
 
 type PanDto = components["schemas"]["PanDto"];
 type AccountDto = components["schemas"]["AccountDto"];
@@ -47,6 +49,8 @@ export interface ManualFormState {
   dividend_tax_date: string;
   dividend_tax_country: string;
   tds: string;
+  face_value_before: string;
+  face_value_after: string;
   rsu_tax_mode: "none" | "withheld" | "sell_to_cover";
   withheld_shares: string;
   employer_tax_inr_per_share: string;
@@ -80,7 +84,6 @@ export const ManualEventFields: React.FC<{
   lockedCurrency?: boolean;
   customPanMode: boolean;
   setCustomPanMode: React.Dispatch<React.SetStateAction<boolean>>;
-  computedAmount: number | null;
   privacy: boolean;
   searchSlot?: React.ReactNode;
   onKindChange: (nextKind: string) => void;
@@ -99,7 +102,6 @@ export const ManualEventFields: React.FC<{
   lockedCurrency = false,
   customPanMode,
   setCustomPanMode,
-  computedAmount,
   privacy,
   searchSlot,
   onKindChange,
@@ -115,18 +117,17 @@ export const ManualEventFields: React.FC<{
   const plan = manualFieldPlan(mForm.kind, mForm.event_type, currency);
 
   const isRsuVest = mForm.event_type === "RSU_VEST";
+  const computedAmount = plan.showComputedTotal && !isRsuVest && !mForm.amount.trim()
+    ? manualTotalPreview(mForm.quantity, mForm.price, currency)
+    : null;
+
+  const dateField = eventDateField(mForm.event_type);
+  const eventTypes = eventTypesForKind(mForm.kind, mForm.isin);
 
   const tradeDate = (
     <Field
-      label={
-        repeatDates.length > 0
-          ? "First date"
-          : mForm.event_type === "DIVIDEND"
-          ? "Payment date"
-          : isRsuVest
-          ? "Allotment / vest date"
-          : "Trade date"
-      }
+      label={repeatDates.length > 0 ? "First date" : dateField.label}
+      description={dateField.description}
     >
       <Input
         required
@@ -143,10 +144,13 @@ export const ManualEventFields: React.FC<{
       ...prev,
       event_type: nextEvent,
       amount: "",
+      fees: "",
       foreign_tax_withheld: nextEvent === "DIVIDEND" ? prev.foreign_tax_withheld : "",
       dividend_tax_date: nextEvent === "DIVIDEND" ? prev.dividend_tax_date : "",
       dividend_tax_country: nextEvent === "DIVIDEND" ? prev.dividend_tax_country : "",
       tds: takesTds(prev.kind, nextEvent) ? prev.tds : "",
+      face_value_before: "",
+      face_value_after: "",
       rsu_tax_mode: nextEvent === "RSU_VEST" ? prev.rsu_tax_mode : "none",
       withheld_shares: nextEvent === "RSU_VEST" ? prev.withheld_shares : "",
       employer_tax_inr_per_share:
@@ -198,7 +202,8 @@ export const ManualEventFields: React.FC<{
               value={mForm.event_type}
               onChange={(e) => handleEventTypeChange(e.target.value)}
             >
-              {eventTypesForKind(mForm.kind).map((t) => (
+              {/* Correcting the ISIN must not change the kind of entry unseen. */}
+              {[...new Set([...eventTypes, mForm.event_type])].map((t) => (
                 <option key={t} value={t}>
                   {eventTypeLabel(t)}
                 </option>
@@ -214,6 +219,7 @@ export const ManualEventFields: React.FC<{
                   ...prev,
                   currency: e.target.value,
                   price: "",
+                  fees: "",
                   amount: "",
                 }))
               }
@@ -416,6 +422,14 @@ export const ManualEventFields: React.FC<{
                 />
               </Field>
             </div>
+            <Field label={`Fees / brokerage (${sym})`} optional>
+              <Input
+                inputMode="decimal"
+                value={mForm.fees}
+                onChange={(e) => setMForm({ ...mForm, fees: e.target.value })}
+                placeholder="0.00"
+              />
+            </Field>
           </>
         )}
 
@@ -604,6 +618,10 @@ export const ManualEventFields: React.FC<{
           </div>
         )}
 
+        {mForm.event_type === "PRINCIPAL_REPAYMENT" && (
+          <FaceValueFields values={mForm} onChange={(next) => setMForm({ ...mForm, ...next })} />
+        )}
+
         {canRepeatMonthly(mForm.kind, mForm.event_type) && (
           <>
             <Field label="Repeat every month until" optional>
@@ -664,16 +682,13 @@ export const ManualEventFields: React.FC<{
           </p>
         )}
 
-        {plan.showComputedTotal && !isRsuVest && !mForm.amount && computedAmount !== null && (
+        {computedAmount !== null && (
           <div className="text-xs text-ink-muted">
             Computed total:{" "}
             <span className="font-semibold font-mono-figure text-ink">
               {privacy
                 ? `${sym} •••••`
-                : `${sym}${computedAmount.toLocaleString(isInr ? "en-IN" : "en-US", {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}`}
+                : `${sym}${computedAmount}`}
             </span>
           </div>
         )}

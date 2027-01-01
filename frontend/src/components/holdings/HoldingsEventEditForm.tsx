@@ -102,6 +102,7 @@ export const HoldingsEventEditForm: React.FC<{
               )}
               <EventEditFields
                 kind={editingEv.instrument_kind}
+                isin={editingEv.instrument_isin}
                 currency={editingEv.currency}
                 draft={editDraft}
                 setDraft={setEditDraft}

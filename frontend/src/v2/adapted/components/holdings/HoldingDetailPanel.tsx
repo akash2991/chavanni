@@ -17,6 +17,7 @@ import { HoldingDetailLots } from "../../../../components/holdings/HoldingDetail
 import { HoldingDetailPriceChart } from "./HoldingDetailPriceChart";
 import { HoldingDetailSummary } from "./HoldingDetailSummary";
 import { HoldingDetailTransactions, type DeleteShortfallState } from "./HoldingDetailTransactions";
+import { SameSecurity } from "../../../../components/holdings/SameSecurity";
 import { instrumentKindLabel } from "../../../../lib/labels";
 import { duplicateDisabledReason } from "../../../../lib/duplicateEvent";
 import { holdingFixIn, needsCostOrDate, type HoldingFix } from "../../../../lib/holdingsPanel";
@@ -46,6 +47,8 @@ export interface HoldingDetailPanelProps {
   onEnterValue: (holding: HoldingDto, accountId: number | null) => void;
   onFixedDepositChanged: (instrumentId: number) => Promise<void>;
   onCorporateActionsChanged: () => Promise<void>;
+  /** Open this request in the Inbox. */
+  onOpenReviewItem: (reviewItemId: number) => void;
   onEditEvent: (eventId: number, payload: EventEditPayload) => Promise<void>;
   onDeleteEvent: (eventId: number, confirmShortfall?: boolean) => Promise<void>;
   onBulkDeleteEvents: (eventIds: number[], confirmShortfall?: boolean) => Promise<void>;
@@ -107,6 +110,7 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
   onEnterValue,
   onFixedDepositChanged,
   onCorporateActionsChanged,
+  onOpenReviewItem,
   onEditEvent,
   onDeleteEvent,
   onBulkDeleteEvents,
@@ -440,6 +444,13 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
               onChanged={onCorporateActionsChanged}
             />
           </KeepsCurrency>
+
+          <SameSecurity
+            key={`same-security:${detail.holding.instrument_id}`}
+            detail={detail}
+            onReview={onOpenReviewItem}
+            onChanged={onCorporateActionsChanged}
+          />
 
           <HoldingDetailLots
             detail={detail}

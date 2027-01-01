@@ -51,7 +51,13 @@ from chavanni.core.ledger.epf_passbook import apply_passbook_rows
 from chavanni.core.ledger.exit_loads import load_fund_exit_loads
 from chavanni.core.ledger.expense_ratios import load_fund_expense_ratios
 from chavanni.core.ledger.fmv_2018 import listed_fmv_for_isin
-from chavanni.core.ledger.isin_history import link_resolution
+from chavanni.core.ledger.isin_history import (
+    SAME_SECURITY_DATE,
+    active_link_rows,
+    dated_links,
+    instrument_on_date,
+    link_resolution,
+)
 from chavanni.core.ledger.models import (
     CONVERTED_DETAIL_MONEY_KEYS,
     EMPLOYEE_COST_EMPLOYER_VALUE,
@@ -69,6 +75,7 @@ from chavanni.core.ledger.models import (
     CashBalanceState,
     ClosedLotMatch,
     CorporateAction,
+    FaceValueCut,
     ForeignHoldingBreakdown,
     FyInterestSplit,
     HoldingSummary,
@@ -83,6 +90,7 @@ from chavanni.core.ledger.models import (
     PricePoint,
     ReconcileAccountPart,
     ReconcileRow,
+    RepaidPrincipal,
     ReplayResult,
     SchemeClassRow,
     ShareActionEffect,
@@ -116,6 +124,7 @@ from chavanni.core.ledger.moves import (
 from chavanni.core.ledger.moves import match_fund_mergers as match_fund_mergers
 from chavanni.core.ledger.moves import match_own_transfers as match_own_transfers
 from chavanni.core.ledger.moves import split_fill_value as _split_fill_value
+from chavanni.core.ledger.principal_repayment import face_value_cuts
 from chavanni.core.ledger.quality import (
     ACQUIRED_ON_KEY,
     COST_KNOWN_KEY,
@@ -1475,6 +1484,18 @@ def load_ledger(
         listed = listed_fmv_for_isin(row["isin"])
         if listed is not None:
             fmv_by_stored[stored] = listed
+    # A value typed on a holding that had no ISIN belongs to the ISIN its security had that day,
+    # unless that one has its own saved value.
+    all_links = dated_links(
+        (r["old_instrument_id"], r["new_instrument_id"], r["changed_on"])
+        for r in active_link_rows(conn)
+    )
+    undated_ids = {old_id for old_id, _new_id, day in all_links if day == date.min}
+    # In the order the values were entered, as for the holding's own value above.
+    for old_id in [stored for stored in per_stored_nav if stored in undated_ids]:
+        named = instrument_on_date(all_links, old_id, FMV_REFERENCE_DATE)
+        if named not in per_stored_nav:
+            per_stored_nav[named] = fmv_by_stored[named] = per_stored_nav[old_id]
 
     snapshots: list[StatementSnapshot] = []
     if loaded_ids:
@@ -1673,12 +1694,14 @@ def load_ledger(
     from chavanni.core.ledger.listed_splits import load_listed_splits
 
     lookups_enabled = per_holding_lookups_enabled(conn)
+    repaid_cuts = face_value_cuts(events, accounts)
     listed_splits = load_listed_splits(
         conn,
         instruments=instruments,
         instrument_rows=all_rows,
         survivor=_canon,
         corporate_actions=corporate_actions,
+        face_value_cuts=repaid_cuts,
         as_of=effective_as_of,
     )
     ledger = Ledger(
@@ -1696,6 +1719,7 @@ def load_ledger(
         snapshots=snapshots,
         mf_holdings=mf_holdings,
         import_latest_dates=import_latest_dates,
+        face_value_cuts=repaid_cuts,
         fund_expense_ratios=load_fund_expense_ratios(conn, instruments.values()),
         fund_exit_loads=load_fund_exit_loads(conn, instruments.values()),
         import_coverage=import_coverage,
@@ -1704,7 +1728,11 @@ def load_ledger(
         settlement_matches=settled.matches,
         link_resolution=resolution,
         instrument_links=tuple(
-            (int(r["old_instrument_id"]), int(r["new_instrument_id"]), str(r["changed_on"]))
+            (
+                int(r["old_instrument_id"]),
+                int(r["new_instrument_id"]),
+                str(r["changed_on"] or SAME_SECURITY_DATE),
+            )
             for r in resolution_links
         ),
         instrument_isins={
@@ -1863,6 +1891,9 @@ def isin_for_sale(
         _stored_instrument_of_event(ledger, sell_event_id) if sell_event_id is not None else None
     )
     current = stored if stored is not None else int(instrument_id)
+    if any(old == current and day == SAME_SECURITY_DATE for old, _new, day in links):
+        # Its file gave no ISIN, so this is the one its security had that day.
+        current = instrument_on_date(dated_links(links), current, sell_date)
     # Follow active links forward up to the sale date.
     seen: set[int] = set()
     while current not in seen:
@@ -2579,35 +2610,7 @@ def _isin_instrument_on_reference(ledger: Ledger, stored_iid: int) -> int:
     links = ledger.instrument_links or ledger.memo.get("_instrument_links")
     if not links:
         return int(stored_iid)
-    parsed: list[tuple[int, int, date]] = []
-    for old_id, new_id, changed_on in links:
-        try:
-            changed = (
-                changed_on
-                if isinstance(changed_on, date)
-                else date.fromisoformat(str(changed_on))
-            )
-        except ValueError:
-            continue
-        parsed.append((int(old_id), int(new_id), changed))
-    current = int(stored_iid)
-    for _ in range(len(parsed) + 2):
-        moved = False
-        for old_id, new_id, changed in parsed:
-            if new_id == current and changed > FMV_REFERENCE_DATE:
-                current = old_id
-                moved = True
-                break
-        if moved:
-            continue
-        for old_id, new_id, changed in parsed:
-            if old_id == current and changed <= FMV_REFERENCE_DATE:
-                current = new_id
-                moved = True
-                break
-        if not moved:
-            break
-    return current
+    return instrument_on_date(dated_links(links), stored_iid, FMV_REFERENCE_DATE)
 
 
 def _lot_fmv_total(
@@ -3605,6 +3608,30 @@ def _apply_corporate_action(
                     if lot.remaining_units > ZERO
                     else ZERO
                 )
+
+
+def _apply_face_value_cut(
+    lots: Iterable[OpenLot], cut: FaceValueCut, account_id: int, instrument_id: int, *, held: bool
+) -> RepaidPrincipal | None:
+    """Take the repaid part out of each lot's cost; its units and purchase date stay as they are."""
+    units = cost = ZERO
+    cost_known = True
+    for lot in lots:
+        if lot.remaining_units <= ZERO or lot.acq_date >= cut.on:
+            continue
+        units += lot.remaining_units
+        # Whole paise, so that this and the sales that follow add up to the cost paid.
+        cost_out, fees_out = _allocate_cost_and_fees(
+            lot.remaining_cost, lot.remaining_fees, cut.before - cut.after, cut.before
+        )
+        lot.remaining_cost -= cost_out
+        lot.remaining_fees -= fees_out
+        lot.unit_cost = lot.remaining_cost / lot.remaining_units
+        cost += cost_out + fees_out
+        cost_known = cost_known and lot.cost_known
+    if units <= ZERO:
+        return None
+    return RepaidPrincipal(account_id, instrument_id, cut.on, units, cost, cost_known, held)
 
 
 def _event_keys_map(
@@ -6213,6 +6240,7 @@ def _replay_core(
     statement_bonus_credit_remaining_units: dict[int, Decimal] = {}
     statement_bonus_credit_totals_by_action: dict[tuple[int, int], Decimal] = {}
     share_action_effects: list[ShareActionEffect] = []
+    repaid_principal: list[RepaidPrincipal] = []
     matched_statement_share_credits: dict[int, int] = {}
     statement_share_credit_remaining_units: dict[int, Decimal] = {}
     statement_share_credit_totals_by_action: dict[tuple[int, int], Decimal] = {}
@@ -6955,6 +6983,22 @@ def _replay_core(
         }
 
         ca_idx = 0
+        due_cuts = [
+            cut for cut in ledger.face_value_cuts.get(instrument_id, ()) if cut.on <= cutoff
+        ]
+
+        def _record_cut(
+            lots: Iterable[OpenLot],
+            cut: FaceValueCut,
+            aid: int,
+            *,
+            held: bool,
+            iid: int = instrument_id,
+        ) -> None:
+            repaid = _apply_face_value_cut(lots, cut, aid, iid, held=held)
+            if repaid is not None:
+                repaid_principal.append(repaid)
+
         lots_by_acc: dict[int, deque[OpenLot]] = {aid: deque() for aid in all_account_ids}
         lot_cps: dict[int, list[Checkpoint]] = {aid: [] for aid in all_account_ids}
         # Cost of a charge that cancelled every unit, waiting for the next contribution in this
@@ -7143,6 +7187,7 @@ def _replay_core(
         timeline_dates = sorted(
             {ev.trade_date for ev in events_all}
             | {step.on for step in action_steps}
+            | {cut.on for cut in due_cuts}
             | {entry[0] for entry in group_produced}
             | set(group_seg_dates.keys())
             | (cps_set if n_cps else set())
@@ -7289,6 +7334,10 @@ def _replay_core(
             for step in due_steps:
                 if step.action.action_kind not in SHARE_CORPORATE_ACTION_KINDS:
                     _run_action_step(step)
+            for cut in due_cuts:
+                if cut.on == day:
+                    for aid in all_account_ids:
+                        _record_cut(lots_by_acc[aid], cut, aid, held=True)
             while produced_idx < len(group_produced) and group_produced[produced_idx][0] <= day:
                 arrived_on, incoming_lot, _aid, _sid = group_produced[produced_idx]
                 produced_idx += 1
@@ -7587,6 +7636,10 @@ def _replay_core(
                                 match_kind=matches.kinds.get(out_ev.id, "own_transfer"),
                                 next_lot_id=next_lot_id,
                             )
+                            for cut in due_cuts:
+                                # The units were between two accounts when the face value fell.
+                                if out_ev.trade_date < cut.on <= day:
+                                    _record_cut(source_lots, cut, aid, held=False)
                             new_lots.extend(source_lots)
                         if instrument_kind == "nps":
                             if len(sources) > 1:
@@ -7656,6 +7709,11 @@ def _replay_core(
                             lots_by_acc,
                             corporate_action_effects,
                         )
+                    if ev.event_type == "OPENING_LOT" and facts.acquired_known:
+                        # The cost entered is what was paid, before any principal came back.
+                        for cut in due_cuts:
+                            if cut.on <= day:
+                                _record_cut(new_lots, cut, aid, held=False)
                     if (ledger.instrument_links or ledger.memo.get("_instrument_links")) or any(
                         lot.fmv_2018_source_instrument_id is not None for lot in new_lots
                     ):
@@ -8499,6 +8557,7 @@ def _replay_core(
             corporate_action_effects=corporate_action_effects,
             pending_bonus_credits=pending_bonus_credits,
             share_action_effects=share_action_effects,
+            repaid_principal=repaid_principal,
             matched_moves=matched_moves,
             matched_statement_bonus_credits=matched_statement_bonus_credits,
             statement_bonus_credit_linked_units=statement_bonus_credit_linked_units,
@@ -8825,6 +8884,8 @@ def _prepare_simple_group(
     group_events: list[LedgerEvent],
 ) -> tuple[list[LedgerEvent], list[int], dict[int, FillRemainder], list[CorporateAction]] | None:
     """Validate a simple BUY/SELL share group (bonuses allowed); None when a full replay is needed."""
+    if any(iid in ledger.face_value_cuts for iid in instruments):
+        return None
     bonus_actions = []
     for iid in instruments:
         for ca in ledger.corporate_actions.get(iid, ()):
@@ -10556,7 +10617,7 @@ def price_per_share_today(ledger: Ledger, pt: PricePoint) -> Decimal | None:
     splits = ledger.listed_splits.get(pt.instrument_id, ())
     if pt.source != "manual" and any(s.first_day <= pt.as_of < s.last_day for s in splits):
         return None
-    price = pt.price * per_unit_factor(ledger, pt.instrument_id, pt.as_of, ledger.as_of)
+    price = pt.price * _price_factor(ledger, pt.instrument_id, pt.as_of, ledger.as_of)
     for s in splits:
         if not s.recorded and pt.as_of < s.day:
             price = price * s.missing.denominator / s.missing.numerator
@@ -10580,8 +10641,17 @@ def per_unit_factor(ledger: Ledger, instrument_id: int, start: date, target: dat
     return factor
 
 
+def _price_factor(ledger: Ledger, instrument_id: int, start: date, target: date) -> Decimal:
+    """`per_unit_factor`, and the principal repaid in between, which leaves units alone."""
+    factor = per_unit_factor(ledger, instrument_id, start, target)
+    for cut in ledger.face_value_cuts.get(instrument_id, ()):
+        if start < cut.on <= target:
+            factor = factor * cut.after / cut.before
+    return factor
+
+
 def _per_unit_on(ledger: Ledger, pt: PricePoint, target: date) -> PricePoint:
-    factor = per_unit_factor(ledger, pt.instrument_id, pt.as_of, target)
+    factor = _price_factor(ledger, pt.instrument_id, pt.as_of, target)
     if factor == ONE:
         return pt
     return replace(
@@ -10784,6 +10854,15 @@ def price_on(
     return pt
 
 
+def _before_later_cuts(ledger: Ledger, pt: PricePoint, on_date: date) -> PricePoint:
+    """A later price with the principal repaid since `on_date` put back."""
+    price = pt.price
+    for cut in ledger.face_value_cuts.get(pt.instrument_id, ()):
+        if on_date < cut.on <= pt.as_of:
+            price = price * cut.before / cut.after
+    return pt if price == pt.price else replace(pt, price=price)
+
+
 def price_after_status(
     ledger: Ledger,
     instrument_id: int,
@@ -10800,7 +10879,9 @@ def price_after_status(
         )
         if raw_pt is None:
             return None, None
-        return _convert_price_point(ledger, raw_pt, raw_pt.as_of, adjust_per_unit=False)
+        return _convert_price_point(
+            ledger, _before_later_cuts(ledger, raw_pt, on_date), raw_pt.as_of, adjust_per_unit=False
+        )
     window = _price_window(ledger, instrument_id, on_date, pan=pan, account_id=account_id)
     stored = _first_fitting(ledger.prices_by_inst.get(instrument_id, []), on_date, window)
     trade = _trade_price_after(ledger, instrument_id, on_date, pan, window)
@@ -10828,7 +10909,9 @@ def price_after_status(
     if not candidates:
         return None, None
     _day, _rank, chosen = min(candidates, key=lambda item: (item[0], -item[1]))
-    return _convert_price_point(ledger, chosen, chosen.as_of, adjust_per_unit=False)
+    return _convert_price_point(
+        ledger, _before_later_cuts(ledger, chosen, on_date), chosen.as_of, adjust_per_unit=False
+    )
 
 
 def price_after(
@@ -12650,7 +12733,7 @@ def _reconcile_rows(
 
 
 def _ex_date_prev_close_multiplier(ledger: Ledger, inst_id: int, price_date: date) -> Decimal:
-    """Unit multiplier from approved SPLIT/BONUS actions effective on `price_date`.
+    """Unit multiplier from SPLIT/BONUS actions and face value cuts effective on `price_date`.
 
     Exchange bhavcopy `prev_close` on an ex-date is published unadjusted (pre-split/pre-bonus).
     Dividing `prev_close` by this multiplier aligns it with the post-action close price so day
@@ -12664,6 +12747,9 @@ def _ex_date_prev_close_multiplier(ledger: Ledger, inst_id: int, price_date: dat
             mult *= ca.ratio_num / ca.ratio_den
         elif ca.action_kind == "BONUS" and ca.ratio_den > ZERO and ca.ratio_num > ZERO:
             mult *= (ca.ratio_num + ca.ratio_den) / ca.ratio_den
+    for cut in ledger.face_value_cuts.get(inst_id, ()):
+        if cut.on == price_date:
+            mult *= cut.before / cut.after
     return mult
 
 

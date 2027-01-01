@@ -711,6 +711,47 @@ def test_expense_ratios_are_stale_ten_days_after_the_last_good_download(
     conn.close()
 
 
+def test_switched_off_feeds_are_not_enabled_but_a_paused_schedule_is(tmp_path: Path) -> None:
+    cfg, conn = _setup(tmp_path)
+    _pan(conn, PAN_A, "Person A", primary=True)
+    acc = _account(conn, PAN_A)
+    inst = _inst(conn, isin="INE000A01001", ticker="SMPL", name="Sample Share")
+    _event(conn, acc, inst, "BUY", "2025-01-10", "10", "100", "1000.00")
+    with write_tx(conn):
+        conn.execute(
+            "INSERT INTO job_runs (job_name, status, started_at, finished_at, summary) "
+            "VALUES ('sync-nav', 'ok', ?, ?, ?)",
+            (TODAY.isoformat(), TODAY.isoformat(), json.dumps({"data_date": TODAY.isoformat()})),
+        )
+    optional = {"sync-corporate-actions", "sync-fund-costs"}
+
+    def feeds(client: TestClient) -> dict[str, dict[str, Any]]:
+        d = client.get("/api/data-health").json()
+        assert _mcp(cfg, "get_data_health", {}) == _shared(d)
+        return {f["job_name"]: f for f in d["feeds"]}
+
+    with _client(cfg, conn) as client:
+        on = feeds(client)
+        assert all(f["enabled"] for f in on.values())
+        assert all(on[job]["stale"] for job in optional)
+
+        set_app_settings(
+            conn,
+            {
+                "sched_sync_corporate_actions_enabled": "false",
+                "sched_sync_fund_costs_enabled": "false",
+                "sched_sync_nav_enabled": "false",
+            },
+        )
+        off = feeds(client)
+        assert {job for job, f in off.items() if not f["enabled"]} == optional
+        for job in optional:
+            assert (off[job]["data_date"], off[job]["stale"]) == (None, False)
+        # Sync feeds still downloads NAVs while their own schedule is paused.
+        assert off["sync-nav"]["stale"] is False
+    conn.close()
+
+
 def test_feeds_show_data_date_last_run_and_error(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     _pan(conn, PAN_A, "Person A", primary=True)
@@ -1232,6 +1273,57 @@ def test_price_and_fmv_reason_links_go_to_auto_sync_and_backups(tmp_path: Path) 
     conn.close()
 
 
+def test_old_price_suggests_a_merger_only_for_indian_shares(tmp_path: Path) -> None:
+    cfg, conn = _setup(tmp_path)
+    _pan(conn, PAN_A, primary=True)
+    acc = _account(conn, PAN_A)
+    share = _inst(conn, isin="INE000A01001", ticker="IN", name="Old Indian Share")
+    fund = _inst(conn, kind="mutual_fund", isin="INF000A01001", ticker="MF", name="Old Fund")
+    foreign = _inst(conn, isin="US0000000001", ticker="US", name="Old US Share")
+    with write_tx(conn):
+        conn.execute(
+            "INSERT INTO fx_rates (base, quote, as_of, source, rate) VALUES "
+            "('USD', 'INR', '2025-01-10', 'manual', '85'), ('USD', 'INR', '2026-11-02', 'manual', '85'), "
+            "('USD', 'INR', '2026-12-18', 'manual', '85')"
+        )
+    for inst in (share, fund):
+        _event(conn, acc, inst, "BUY", "2025-01-10", "10", "100", "1000.00")
+        _price(conn, inst, "2026-11-02", "120")
+    with write_tx(conn):
+        conn.execute("UPDATE instruments SET currency = 'USD' WHERE id = ?", (foreign,))
+        conn.execute(
+            "INSERT INTO ledger_events (event_type, account_id, instrument_id, trade_date, quantity, "
+            "price, amount, fees, currency, source_kind, dedup_key, detail, created_at) VALUES "
+            "('BUY', ?, ?, '2025-01-10', '10', '100', '1000.00', '0', 'USD', 'manual', 'us-buy', '{}', "
+            "'2026-12-18')",
+            (acc, foreign),
+        )
+        conn.execute(
+            "INSERT INTO prices (instrument_id, as_of, source, price, currency) "
+            "VALUES (?, '2026-11-02', 'yahoo_us', '120', 'USD')",
+            (foreign,),
+        )
+    with _client(cfg, conn) as client:
+        for lookups, instruction in (
+            ("true", "Run the price sync."),
+            ("false", "Enter a newer price by hand"),
+        ):
+            set_app_settings(conn, {"per_holding_lookups_enabled": lookups})
+            hs = client.get(f"/api/holdings?pan_id={_pid(conn)}").json()
+            details = {
+                h["ticker"]: r["note"]
+                for h in hs
+                for r in h["quality"]["reasons"]
+                if r["code"] == "price_stale"
+            }
+            assert set(details) == {"IN", "MF", "US"}
+            assert all(instruction in detail for detail in details.values())
+            suggests = {t for t, detail in details.items() if "whether the company merged" in detail}
+            assert suggests == {"IN"}
+            assert "Corporate actions" in details["IN"]
+    conn.close()
+
+
 def test_item_keys_include_person_and_feed_errors_are_pan_masked(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     _pan(conn, PAN_A, "Person A", primary=True)
@@ -1289,6 +1381,10 @@ def test_new_epf_and_sgb_reasons_appear_with_working_links(tmp_path: Path) -> No
     sgb = _inst(conn, kind="sgb", isin="IN0020999999", ticker="SGBUNK", name="Unknown SGB")
     _event(conn, acc, sgb, "BUY", "2024-02-01", "10", "1000", "10000.00")
     _price(conn, sgb, "2026-12-17", "1020", source="nse_bhavcopy")
+    demat = _account(conn, PAN_A, "DEMAT-SGB", kind="demat")
+    demat_sgb = _inst(conn, kind="sgb", isin="IN0020888888", ticker="SGBDMT", name="Demat SGB")
+    _event(conn, demat, demat_sgb, "BUY", "2024-02-01", "10", "1000", "10000.00")
+    _price(conn, demat_sgb, "2026-12-17", "1020", source="nse_bhavcopy")
 
     with _client(cfg, conn) as client:
         d = client.get(f"/api/data-health?pan_id={_pid(conn)}").json()
@@ -1313,11 +1409,16 @@ def test_new_epf_and_sgb_reasons_appear_with_working_links(tmp_path: Path) -> No
         assert split_item["link_path"].startswith("/holdings?")
         assert f"instrument={epf2}" in split_item["link_path"]
 
-        sgb_item = by_code["sgb_price_estimated"][0]
-        assert sgb_item["subject"] == "Unknown SGB"
+        sgb_item = next(i for i in by_code["sgb_price_estimated"] if i["subject"] == "Unknown SGB")
         assert sgb_item["value"] == "10200.00"
         assert sgb_item["link_path"].startswith("/holdings?")
         assert f"instrument={sgb}" in sgb_item["link_path"]
+
+        reading = next(
+            i for i in by_code["holding_period_unverified"] if i["subject"] == "Demat SGB"
+        )
+        assert "gold bond held in demat" in reading["detail"]
+        assert "docs/" not in json.dumps(items)
         assert _mcp(cfg, "get_data_health", {"pan": PAN_A}) == _shared(d)
     conn.close()
 

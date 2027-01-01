@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { apiJson } from "../../lib/api";
+import { checkPlainDecimal } from "../../lib/eventEdit";
 import { accountNameWithOwner } from "../../lib/pan";
 import { makeSaveKey } from "../../lib/saveKey";
 import { Button, Field, Input, Select } from "../ui";
@@ -58,9 +59,13 @@ export const NpsContributionForm: React.FC<NpsContributionFormProps> = ({
       onSubmit={async (e) => {
         e.preventDefault();
         if (!selected) return;
-        const amt =
-          form.amount.trim() ||
-          (Number(form.quantity || "0") * Number(form.price || "0")).toFixed(2);
+        for (const [value, label] of [[form.quantity, "units"], [form.price, "NAV"]]) {
+          const checked = checkPlainDecimal(value, label);
+          if (!checked.ok) {
+            onError(checked.error);
+            return;
+          }
+        }
         const payload: Record<string, string> = {
           pan: selected.owner_pan,
           account_id: String(selected.id),
@@ -70,10 +75,10 @@ export const NpsContributionForm: React.FC<NpsContributionFormProps> = ({
           trade_date: form.trade_date,
           quantity: form.quantity,
           price: form.price,
-          amount: amt,
           fees: form.fees || "0",
           save_key: saveKey,
         };
+        if (form.amount.trim()) payload.amount = form.amount.trim();
         if (form.name.trim()) payload.name = form.name.trim();
         for (const key of ["employee_amount", "employer_amount", "voluntary_amount"] as const) {
           if (form[key].trim()) payload[key] = form[key].trim();

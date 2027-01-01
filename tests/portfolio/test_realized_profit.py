@@ -334,3 +334,26 @@ def test_rows_follow_an_edit(world: World) -> None:
     assert client.get("/api/realized-profit").json()["total"] is None
     world.event(world.acc_a, share, "SELL", "2024-05-02", "10", "130")
     assert client.get("/api/realized-profit").json()["total"]["row"]["lifetime"]["inr"]["gain"] == "30.00"
+
+
+def test_principal_a_bond_repaid_counts_less_the_cost_it_took_out(world: World) -> None:
+    bond = world.instrument("custom", "Sample Bond", "INE000A07018")
+    world.event(world.acc_a, bond, "BUY", "2025-01-10", "10", "9500")
+    faces = {"face_value_before": "1000", "face_value_after": "800"}
+    world.event(world.acc_a, bond, "PRINCIPAL_REPAYMENT", "2025-06-10", "1", "2000", detail=faces)
+
+    repaid = world.lifetime()
+    assert (repaid.sale_value, repaid.cost, repaid.gain) == (D("2000"), D("1900"), D("100"))
+    world.event(world.acc_a, bond, "SELL", "2025-09-10", "10", "8100")
+    # Everything that came back, less everything paid.
+    assert world.lifetime().gain == D("2000") + D("8100") - D("9500")
+
+
+def test_a_repayment_that_does_not_match_the_units_is_left_out(world: World) -> None:
+    bond = world.instrument("custom", "Sample Bond", "INE000A07018")
+    world.event(world.acc_a, bond, "BUY", "2025-01-10", "10", "9500")
+    faces = {"face_value_before": "1000", "face_value_after": "800"}
+    world.event(world.acc_a, bond, "PRINCIPAL_REPAYMENT", "2025-06-10", "1", "500", detail=faces)
+
+    total = world.lifetime()
+    assert (total.sale_value, total.cost, total.unknown_count) == (D("0"), D("0"), 1)

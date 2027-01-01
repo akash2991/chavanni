@@ -104,7 +104,9 @@ from chavanni.core.ledger.mutations import (
     QUANTITY_REQUIRED_EVENT_TYPES,
     ShortfallRequiredError,
     check_new_shortfalls,
+    check_principal_repayment,
     custom_valuation_price,
+    derive_trade_amount,
     edit_event,
     format_event_decimal,
     insert_manual_event,
@@ -118,6 +120,7 @@ from chavanni.core.ledger.mutations import (
     validate_epf_opening_balance,
     validate_event_values,
 )
+from chavanni.core.ledger.principal_repayment import PRINCIPAL_REPAYMENT
 from chavanni.core.ledger.quality import (
     UNITS_MISMATCH,
     event_quality,
@@ -130,6 +133,11 @@ from chavanni.core.ledger.quality import (
     quality_payload,
     reasons_except,
     statement_display_amount,
+)
+from chavanni.core.ledger.same_security import (
+    same_security_links,
+    same_security_options,
+    undo_same_security_link,
 )
 from chavanni.core.ledger.save_keys import (
     SAVE_GONE_MESSAGE,
@@ -145,6 +153,7 @@ from chavanni.core.ledger.save_keys import (
 from chavanni.core.ledger.us_wallet import us_wallet_reasons
 from chavanni.core.log_redaction import redact_text
 from chavanni.core.pans import pan_id_for as _pan_id_for
+from chavanni.core.review_queue import ReviewQueueError, propose_same_security
 from chavanni.core.secrets import mask_pran
 from chavanni.core.settings import effective_staleness_days
 from chavanni.core.sgb import (
@@ -227,6 +236,10 @@ from chavanni.web.schemas import (
     RecentEventDto,
     RemoveInstrumentRequest,
     RemoveInstrumentResponse,
+    SameSecurityLinkDto,
+    SameSecurityOptionDto,
+    SameSecurityProposalRequest,
+    SameSecurityProposalResponse,
     SgbDetailsDto,
     SgbDetailsUpdateRequest,
     SqliteId,
@@ -263,6 +276,7 @@ _ALLOWED_MANUAL_EVENTS = frozenset(
         "SWITCH_IN_MERGER",
         "SEGREGATION",
         "VALUATION",
+        PRINCIPAL_REPAYMENT,
     }
 )
 
@@ -1067,6 +1081,14 @@ def get_holding_detail(
             fmv_2018_applicable=instrument_fmv_2018_applicable(ledger, rep, instrument_id),
             fmv_2018_split=fmv_2018_split_label(ledger, instrument_id),
             reconcile_corporate_action_hint=reconcile_ca_hint,
+            same_security_options=[
+                SameSecurityOptionDto(**dataclasses.asdict(option))
+                for option in same_security_options(conn, instrument_id)
+            ],
+            same_security_links=[
+                SameSecurityLinkDto(**dataclasses.asdict(link))
+                for link in same_security_links(conn, instrument_id)
+            ],
         )
 
     return ledger_cache.derived(ledger, key, build, key_check=key_check)
@@ -1373,6 +1395,8 @@ def patch_event(
             "dividend_tax_date",
             "dividend_tax_country",
             "tds",
+            "face_value_before",
+            "face_value_after",
             "vested_shares",
             "withheld_shares",
             "salary_tax_withheld",
@@ -1462,6 +1486,8 @@ def patch_event(
             dividend_tax_date=body.dividend_tax_date,
             dividend_tax_country=body.dividend_tax_country,
             tds=body.tds,
+            face_value_before=body.face_value_before,
+            face_value_after=body.face_value_after,
             vested_shares=body.vested_shares,
             withheld_shares=body.withheld_shares,
             salary_tax_withheld=body.salary_tax_withheld,
@@ -1889,6 +1915,8 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
             "dividend_tax_date",
             "dividend_tax_country",
             "tds",
+            "face_value_before",
+            "face_value_after",
             "rsu_vest_key",
             "linked_vest_key",
             "vested_shares",
@@ -2240,10 +2268,16 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
             validate_custom_amount_present(
                 event_type=ev_type, instrument_kind=kind, amount_text=body.amount
             )
-        if (costly_acq and not raw_amount_text) or (
-            kind == "custom"
-            and ev_type in ("TRANSFER_IN", "TRANSFER_OUT")
-            and not raw_amount_text
+        # Never use the request's default quantity or price as a cost.
+        derive_total = (
+            not raw_amount_text
+            and kind in ("equity", "etf", "mutual_fund", "sgb", "nps")
+            and ev_type in ("BUY", "SELL", "OPENING_LOT", "TRANSFER_IN", "TRANSFER_OUT", "SGB_ISSUE")
+            and {"quantity", "price"} <= body.model_fields_set
+            and body.cost_known is not False
+        )
+        if not raw_amount_text and (
+            derive_total or costly_acq or (kind == "custom" and ev_type in ("TRANSFER_IN", "TRANSFER_OUT"))
         ):
             amt_d = ZERO
         else:
@@ -2267,6 +2301,8 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
             px_d = custom_valuation_price(amt_d, qty_d)
         else:
             px_d = parse_event_decimal("price", body.price)
+        if derive_total:
+            amt_d = derive_trade_amount(qty_d, px_d)
         # When an RSU vest sends shares and per-share FMV without an explicit amount string,
         # derive the exact Decimal amount on the server so JS float drift never enters the ledger.
         if (
@@ -2403,6 +2439,7 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
         from chavanni.core.ledger.mutations import (
             validate_deposit_tds,
             validate_foreign_dividend_fields,
+            validate_principal_repayment,
         )
 
         epf_detail.update(
@@ -2417,6 +2454,17 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
         epf_detail.update(
             validate_deposit_tds(
                 event_type=ev_type, instrument_kind=kind, amount=amt_d, tds=body.tds
+            )
+        )
+        epf_detail.update(
+            validate_principal_repayment(
+                event_type=ev_type,
+                instrument_kind=kind,
+                isin=isin_value,
+                amount=amt_d,
+                fees=fees_d,
+                face_value_before=body.face_value_before,
+                face_value_after=body.face_value_after,
             )
         )
         rsu_payload = {
@@ -2762,6 +2810,8 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
                     detail=cover_detail,
                 )
                 event_ids.append(cover_id)
+            if ev_type == PRINCIPAL_REPAYMENT:
+                check_principal_repayment(conn, event_ids[0])
             if before_unmatched is not None:
                 check_new_shortfalls(conn, [inst_id], before_unmatched)
     except ShortfallRequiredError as exc:
@@ -2846,6 +2896,37 @@ def _require_new_company_isin(row: sqlite3.Row, payload: dict) -> None:
             detail="An ISIN change needs the new ISIN. An edit can't clear it; delete this "
             "action and add it again.",
         )
+
+
+@actions_router.post(
+    "/api/holdings/{instrument_id}/same-security",
+    response_model=SameSecurityProposalResponse,
+    tags=["portfolio"],
+)
+def propose_same_security_link(
+    instrument_id: SqliteId, body: SameSecurityProposalRequest, request: Request, conn: DbDep
+) -> SameSecurityProposalResponse:
+    """Queue a link from a holding without an ISIN to the same security with one, for review."""
+    require_full_session(request, conn, get_config(request))
+    try:
+        item_id = propose_same_security(conn, instrument_id, body.same_as_isin)
+    except (ReviewQueueError, ChangeSetValidationError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return SameSecurityProposalResponse(review_item_id=item_id)
+
+
+@actions_router.delete(
+    "/api/same-security-links/{link_id}",
+    response_model=CorporateActionSavedResponse,
+    tags=["portfolio"],
+)
+def remove_same_security_link(
+    link_id: SqliteId, request: Request, conn: DbDep
+) -> CorporateActionSavedResponse:
+    require_full_session(request, conn, get_config(request))
+    with _corporate_action_errors():
+        undo_same_security_link(conn, link_id)
+    return CorporateActionSavedResponse(id=link_id, status="deleted")
 
 
 @actions_router.post("/api/corporate-actions", response_model=CorporateActionSavedResponse, tags=["portfolio"])

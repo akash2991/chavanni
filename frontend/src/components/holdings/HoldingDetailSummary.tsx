@@ -778,7 +778,7 @@ export const HoldingDetailSummary: React.FC<{
             </Button>
           )}
 
-          {detail.listing_status && detail.listing_status !== "not_applicable" && (
+          {!isForeign && detail.listing_status && detail.listing_status !== "not_applicable" && (
             <IndianListingControl
               instrumentId={detail.holding.instrument_id}
               isin={detail.holding.isin ?? null}

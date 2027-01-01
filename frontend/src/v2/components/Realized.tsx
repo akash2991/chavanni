@@ -36,6 +36,7 @@ const SALE_TYPES: Record<string, string> = {
   DIVIDEND: "Dividend",
   DIVIDEND_REINVEST: "Dividend, reinvested",
   INTEREST: "Interest",
+  PRINCIPAL_REPAYMENT: "Principal repaid",
 };
 const WITHOUT_UNITS = new Set(["WITHDRAWAL", "DIVIDEND", "DIVIDEND_REINVEST", "INTEREST"]);
 

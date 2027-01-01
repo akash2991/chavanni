@@ -340,7 +340,16 @@ def test_state_fingerprint_ignores_price_and_nav_refresh_writes(tmp_path: Path) 
             "UPDATE instruments SET metadata = json_set(metadata, '$.coupon_pct', '2.5') WHERE isin = ?",
             (ig.HDFC,),
         )
-    assert state_fingerprint(conn) != before
+    with_metadata = state_fingerprint(conn)
+    assert with_metadata != before
+    with write_tx(conn):
+        conn.execute(
+            "INSERT INTO instrument_links (old_instrument_id, new_instrument_id, new_isin, source, "
+            "created_at) SELECT n.id, h.id, h.isin, 'manual', '2026-12-18' FROM instruments n, "
+            "instruments h WHERE n.isin = 'INE000Z99999' AND h.isin = ?",
+            (ig.HDFC,),
+        )
+    assert state_fingerprint(conn) != with_metadata
     conn.execute("ROLLBACK") if conn.in_transaction else None
 
     # Restore a clean baseline and check a user FMV entry and a setting change.

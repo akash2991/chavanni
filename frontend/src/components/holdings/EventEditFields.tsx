@@ -2,14 +2,16 @@ import React from "react";
 import { beforeEpfTaxableStart, type EventFormValues } from "../../lib/eventEdit";
 import { eventTypeLabel } from "../../lib/labels";
 import { editEventTypesForKind } from "../../lib/manualAccounts";
-import { currencySymbol, manualFieldPlan } from "../../lib/manualEntry";
+import { currencySymbol, eventDateField, manualFieldPlan } from "../../lib/manualEntry";
 import { EMPLOYER_VALUE_HELP, EMPLOYER_VALUE_LABEL } from "../../lib/tax";
 import { TdsField } from "../../v2/components/TdsField";
 import { Field, Input, Select } from "../ui";
+import { FaceValueFields } from "./FaceValueFields";
 
 /** Shared transaction-edit form fields used by both the holding detail panel and the events table. */
 export const EventEditFields: React.FC<{
   kind: string | null | undefined;
+  isin?: string | null;
   currency?: string | null;
   draft: EventFormValues;
   setDraft: React.Dispatch<React.SetStateAction<EventFormValues>>;
@@ -22,6 +24,7 @@ export const EventEditFields: React.FC<{
   rsuVestOptions?: Array<{ key: string; label: string }>;
 }> = ({
   kind,
+  isin,
   currency = "INR",
   draft,
   setDraft,
@@ -35,6 +38,7 @@ export const EventEditFields: React.FC<{
   const cleanCurrency = (currency || "INR").toUpperCase();
   const sym = currencySymbol(cleanCurrency);
   const plan = manualFieldPlan(kind ?? "", draft.event_type, cleanCurrency);
+  const dateField = eventDateField(draft.event_type);
   return (
     <div className={gridClassName}>
       <Field label="Event type">
@@ -46,11 +50,12 @@ export const EventEditFields: React.FC<{
           options={editEventTypesForKind(
             kind,
             originalEventType,
-            isStatementOpening
+            isStatementOpening,
+            isin
           ).map((t) => ({ value: t, label: eventTypeLabel(t) }))}
         />
       </Field>
-      <Field label={draft.event_type === "DIVIDEND" ? "Payment date" : "Trade date"}>
+      <Field label={dateField.label} description={dateField.description}>
         <Input
           size="sm"
           type="date"
@@ -149,6 +154,13 @@ export const EventEditFields: React.FC<{
             </Field>
           </>
         )}
+      {draft.event_type === "PRINCIPAL_REPAYMENT" && (
+        <FaceValueFields
+          size="sm"
+          values={draft}
+          onChange={(next) => setDraft({ ...draft, ...next })}
+        />
+      )}
       {draft.event_type === "BUY" && cleanCurrency !== "INR" && (
         <Field label={EMPLOYER_VALUE_LABEL} description={EMPLOYER_VALUE_HELP}>
           <Input

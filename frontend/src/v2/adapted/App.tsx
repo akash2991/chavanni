@@ -42,6 +42,7 @@ import {
   splitPanFromHash,
   splitPanFromSearch,
 } from "../../lib/pan";
+import { pushReviewItem } from "../../lib/reviewHistory";
 import { signInCode, signInWithCode } from "../../lib/signInLink";
 import { buildSameOriginUrl } from "../../lib/url";
 import type { ReconcileView } from "../pages/ReconcileV2";
@@ -1501,6 +1502,16 @@ const AppRoot: React.FC = () => {
           await refreshData();
         }}
         onCorporateActionsChanged={refreshData}
+        onOpenReviewItem={(id) =>
+          leavePanel(() => {
+            pushReviewItem(id);
+            setSelectedInstrumentId(null);
+            setPendingFix(null);
+            setInboxSubTab("review");
+            setInboxSubTabExplicit(true);
+            setTab("inbox");
+          })
+        }
         onEditEvent={handleEditEvent}
         onDeleteEvent={handleDeleteEvent}
         onBulkDeleteEvents={handleBulkDeleteEvents}

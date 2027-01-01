@@ -38,6 +38,9 @@ export interface EventEditPayload {
   dividend_tax_country?: string;
   /** Tax (TDS) held back from a fixed deposit WITHDRAWAL; "" clears it. */
   tds?: string;
+  /** Face value per unit before and after a PRINCIPAL_REPAYMENT. */
+  face_value_before?: string;
+  face_value_after?: string;
   /** Gross shares vested on an RSU_VEST; "" clears it. */
   vested_shares?: string;
   /** Shares withheld for tax on an RSU_VEST; "" clears it. */
@@ -67,6 +70,8 @@ export interface EventFormValues {
   dividend_tax_date: string;
   dividend_tax_country: string;
   tds?: string;
+  face_value_before?: string;
+  face_value_after?: string;
   vested_shares?: string;
   withheld_shares?: string;
   employer_tax_inr_per_share?: string;
@@ -88,6 +93,8 @@ export interface EventFormSource {
   dividend_tax_date?: string | null;
   dividend_tax_country?: string | null;
   tds?: string | null;
+  face_value_before?: string | null;
+  face_value_after?: string | null;
   vested_shares?: string | null;
   withheld_shares?: string | null;
   employer_tax_inr_per_share?: string | null;
@@ -121,6 +128,8 @@ export function eventFormValues(ev: EventFormSource): EventFormValues {
     dividend_tax_date: ev.dividend_tax_date ?? "",
     dividend_tax_country: ev.dividend_tax_country ?? "",
     tds: ev.tds ?? "",
+    face_value_before: ev.face_value_before ?? "",
+    face_value_after: ev.face_value_after ?? "",
     vested_shares: ev.vested_shares ?? "",
     withheld_shares: ev.withheld_shares ?? "",
     employer_tax_inr_per_share: ev.employer_tax_inr_per_share ?? "",
@@ -150,7 +159,7 @@ function canonicalDecimal(text: string): string {
 }
 
 /** Validate one numeric field with exactly the API's plain-decimal rules. */
-function checkPlainDecimal(text: string, field: string): NumberCheck {
+export function checkPlainDecimal(text: string, field: string): NumberCheck {
   const trimmed = text.trim();
   if (!trimmed) {
     return { ok: false, error: `The ${field} must be a number, e.g. 120000.50.` };
@@ -294,6 +303,10 @@ export function editEventChanges(
     delete out.dividend_tax_country;
   }
   if (!takesTds(kind, evType)) delete out.tds;
+  if (evType !== "PRINCIPAL_REPAYMENT") {
+    delete out.face_value_before;
+    delete out.face_value_after;
+  }
   if (evType !== "RSU_VEST") {
     delete out.vested_shares;
     delete out.withheld_shares;
@@ -381,6 +394,18 @@ const times = (a: Dec, b: Dec): Dec => ({
   digits: a.digits * b.digits,
   scale: a.scale + b.scale,
 });
+
+/** Display only. The server works out the saved total from the two original strings. */
+export function manualTotalPreview(quantity: string, price: string, currency: string): string | null {
+  const q = checkPlainDecimal(quantity, "quantity");
+  const p = checkPlainDecimal(price, "price");
+  if (!q.ok || !p.ok || !q.value || !p.value) return null;
+  const { digits, scale } = times(toDec(quantity), toDec(price));
+  const divisor = pow10(scale);
+  const cents = (digits * 100n + divisor / 2n) / divisor;
+  const whole = (cents / 100n).toLocaleString(currency === "INR" ? "en-IN" : "en-US");
+  return whole + "." + String(cents % 100n).padStart(2, "0");
+}
 
 function minus(a: Dec, b: Dec): Dec {
   const scale = Math.max(a.scale, b.scale);

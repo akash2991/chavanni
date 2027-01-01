@@ -488,7 +488,7 @@ def test_patch_event_rejects_disallowed_kind_event_type_transitions(tmp_path: Pa
         ("fixed_income", "epf", "CONTRIBUTION", ["BUY", "SELL", "DIVIDEND", "TRANSFER_IN", "SWITCH_IN", "REDEMPTION", "SGB_ISSUE", "RSU_VEST", "SEGREGATION"]),
         ("fixed_income", "ppf", "CONTRIBUTION", ["BUY", "SELL", "DIVIDEND", "TRANSFER_OUT", "REDEMPTION"]),
         ("fixed_income", "fixed_deposit", "CONTRIBUTION", ["BUY", "SELL", "DIVIDEND", "VALUATION", "OPENING_LOT"]),
-        ("fixed_income", "custom", "BUY", ["CONTRIBUTION", "WITHDRAWAL", "SWITCH_IN", "REDEMPTION", "DIVIDEND_REINVEST", "INTEREST", "SGB_ISSUE", "RSU_VEST", "SEGREGATION"]),
+        ("fixed_income", "custom", "BUY", ["CONTRIBUTION", "WITHDRAWAL", "SWITCH_IN", "REDEMPTION", "DIVIDEND_REINVEST", "PRINCIPAL_REPAYMENT", "SGB_ISSUE", "RSU_VEST", "SEGREGATION"]),
         ("nps", "nps", "BUY", ["SELL", "INTEREST", "DIVIDEND", "CONTRIBUTION", "WITHDRAWAL", "TRANSFER_IN", "TRANSFER_OUT"]),
     ]
 

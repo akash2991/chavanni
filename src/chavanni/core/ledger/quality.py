@@ -65,6 +65,7 @@ NPS_SCHEME_CHANGE = "nps_scheme_change"
 PROVIDENT_INVESTED_UNKNOWN = "provident_invested_unknown"
 # More than one matching of transfers between family members fits, so a return would be a guess.
 GIFT_MATCH_AMBIGUOUS = "gift_match_ambiguous"
+PRINCIPAL_REPAYMENT_UNMATCHED = "principal_repayment_unmatched"
 # The app has no tax rule for the asset sold; each sale is left out, to be worked out by hand.
 CUSTOM_ASSET_TAX_UNSUPPORTED = "custom_asset_tax_unsupported"
 # A foreign-currency dividend or interest payment left out of Indian tax totals.
@@ -346,6 +347,7 @@ RETURN_LEFT_OUT_LABELS = {
     FD_SNAPSHOT_ONLY: "a fixed deposit has reported balances without transaction history",
     GIFT_MATCH_AMBIGUOUS: "a transfer between family members could not be matched clearly",
     PROPERTY_NOT_VALUED: "a property is still at the price paid for it",
+    PRINCIPAL_REPAYMENT_UNMATCHED: "a bond's principal repayment and the units held don't match up",
 }
 # Reasons that also leave an instrument out of TWR: the units left without a value, or with no
 # purchase behind them. An unknown cost is not one: TWR values those units at market.
@@ -363,6 +365,7 @@ TWR_LEFT_OUT_REASONS = frozenset(
         FD_SNAPSHOT_ONLY,
         GIFT_MATCH_AMBIGUOUS,
         PROPERTY_NOT_VALUED,
+        PRINCIPAL_REPAYMENT_UNMATCHED,
     }
 )
 
@@ -1062,6 +1065,16 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
         "/holdings",
         "Open holding",
     ),
+    PRINCIPAL_REPAYMENT_UNMATCHED: ReasonSpec(
+        PRINCIPAL_REPAYMENT_UNMATCHED,
+        "Principal repayment doesn't match the units held",
+        "Part of this bond's principal was repaid. Either this person held it then and the money "
+        "they got isn't recorded, or the money is recorded without the purchase of the units it "
+        "was paid on. Add whichever is missing in Holdings.",
+        INCOMPLETE,
+        "/holdings",
+        "Open holding",
+    ),
     BONUS_STRIPPING: ReasonSpec(
         BONUS_STRIPPING,
         "Bonus stripping",
@@ -1177,6 +1190,7 @@ REASON_ORDER: tuple[str, ...] = (
     EPF_SPLIT_UNKNOWN,
     PROVIDENT_INVESTED_UNKNOWN,
     GIFT_MATCH_AMBIGUOUS,
+    PRINCIPAL_REPAYMENT_UNMATCHED,
     BONUS_STRIPPING,
     NO_DISCLOSURE,
     DISCLOSURE_STALE,
@@ -3375,6 +3389,10 @@ def holding_quality(
             and price_source != "ledger"
             and price_is_stale(kind, price_date, ledger.as_of, staleness_days=staleness_days)
         ):
+            # No sync brings a newer price for a share that no longer trades. Only Indian shares: a
+            # merger into a foreign company can't be recorded as one paid only in shares.
+            indian_share = kind == "equity" and getattr(inst_obj, "currency", None) == "INR"
+            stopped_trading = f" {_IF_PRICE_STAYS_OLD}" if indian_share else ""
             if can_enter_price and not lookups_on:
                 reasons.append(
                     make_reason(
@@ -3383,13 +3401,20 @@ def holding_quality(
                         detail=(
                             f"Latest price is from {price_date.isoformat()}. "
                             "Enter a newer price by hand, or turn on Per-holding price lookups."
+                            f"{stopped_trading}"
                         ),
                         link_path=f"/holdings?instrument={h.instrument_id}&fix=price",
                         link_label="Enter price",
                     )
                 )
             else:
-                reasons.append(make_reason(PRICE_STALE, value=market_value))
+                reasons.append(
+                    make_reason(
+                        PRICE_STALE,
+                        value=market_value,
+                        detail=f"{_REASON_SPECS[PRICE_STALE].explanation}{stopped_trading}",
+                    )
+                )
         if price is not None and sgb_price_estimated_for(ledger, h.instrument_id, price_source):
             reasons.append(make_reason(SGB_PRICE_ESTIMATED, value=market_value))
 
@@ -3461,6 +3486,10 @@ def holding_quality(
 
 
 _PRICE_BY_HAND_KINDS = ("equity", "etf", "mutual_fund", "sgb")
+_IF_PRICE_STAYS_OLD = (
+    "If the price stays old, check whether the company merged or stopped trading. "
+    "Record a merger paid only in shares under Corporate actions in the holding."
+)
 
 
 def _price_missing_reason(

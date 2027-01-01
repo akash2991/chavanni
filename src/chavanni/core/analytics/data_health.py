@@ -49,6 +49,7 @@ from chavanni.core.config import Config
 from chavanni.core.db import restore as restore_mod
 from chavanni.core.installation import installation_id
 from chavanni.core.jobs import latest_feed_check, latest_feed_data_date, latest_feed_run
+from chavanni.core.labels import without_rule_refs
 from chavanni.core.ledger.engine import (
     compute_holdings,
     compute_reconcile,
@@ -305,8 +306,8 @@ def _item(
         "count": max(1, int(count)),
         "value": _s(value),
         "value_unknown": value is None,
-        "explanation": explanation,
-        "detail": detail,
+        "explanation": without_rule_refs(explanation),
+        "detail": without_rule_refs(detail) if detail else detail,
         "link_path": link_path,
         "link_label": link_label,
     }
@@ -495,15 +496,18 @@ def _feed_facts(
     from chavanni.core.settings import get_app_settings
 
     settings = get_app_settings(conn)
-    ca_sync_enabled = settings.get("sched_sync_corporate_actions_enabled", "true") == "true"
     fx_needed = has_foreign_trades(conn)
-    fx_sync_enabled = settings.get("sched_sync_fx_rates_enabled", "true") == "true"
     ledger, replay = everyones or (None, None)
     us_prices_needed = has_us_equity_holdings(
         conn, open_only=True, as_of=today, ledger=ledger, replay=replay
     )
-    us_prices_enabled = us_price_feed_enabled(conn)
-    fund_costs_enabled = settings.get("sched_sync_fund_costs_enabled", "true") == "true"
+    # Only these feeds can be off: Sync feeds still runs the others when their schedule is paused.
+    switches = {
+        "sync-corporate-actions": settings.get("sched_sync_corporate_actions_enabled", "true") == "true",
+        "sync-fx-rates": settings.get("sched_sync_fx_rates_enabled", "true") == "true",
+        "sync-us-prices": us_price_feed_enabled(conn),
+        "sync-fund-costs": settings.get("sched_sync_fund_costs_enabled", "true") == "true",
+    }
     feeds: list[dict[str, Any]] = []
     items: list[dict[str, Any]] = []
     for job_name, label in FEED_LABELS.items():
@@ -514,13 +518,8 @@ def _feed_facts(
         data_date = latest_feed_data_date(conn, job_name)
         age = (today - data_date).days if data_date else None
         limit = _feed_stale_limit(job_name, limits)
-        if job_name == "sync-corporate-actions" and not ca_sync_enabled and data_date is None:
-            stale = False
-        elif job_name == "sync-fx-rates" and not fx_sync_enabled:
-            stale = False
-        elif job_name == "sync-us-prices" and not us_prices_enabled:
-            stale = False
-        elif job_name == "sync-fund-costs" and not fund_costs_enabled:
+        enabled = switches.get(job_name, True)
+        if not enabled and (job_name != "sync-corporate-actions" or data_date is None):
             stale = False
         else:
             stale = age is None or age > limit
@@ -531,6 +530,7 @@ def _feed_facts(
             {
                 "job_name": job_name,
                 "label": label,
+                "enabled": enabled,
                 "data_date": data_date.isoformat() if data_date else None,
                 "age_days": age,
                 "limit_days": limit,

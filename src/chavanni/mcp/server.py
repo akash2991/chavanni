@@ -88,6 +88,7 @@ from chavanni.core.ledger.mutations import (
     ALLOWED_EDIT_EVENT_TYPES,
     format_event_decimal,
 )
+from chavanni.core.ledger.principal_repayment import FACE_VALUE_AFTER_KEY, FACE_VALUE_BEFORE_KEY
 from chavanni.core.ledger.quality import (
     ACQUIRED_ON_KEY,
     KNOWN,
@@ -2143,6 +2144,8 @@ def create_ext_read_service(
                         if raw_detail.get("dividend_tax_country")
                         else None
                     ),
+                    "face_value_before": plain_detail_decimal(raw_detail, FACE_VALUE_BEFORE_KEY),
+                    "face_value_after": plain_detail_decimal(raw_detail, FACE_VALUE_AFTER_KEY),
                     "rsu_vest_key": (
                         redact_text(str(raw_detail.get("rsu_vest_key")))
                         if raw_detail.get("rsu_vest_key")
@@ -3023,9 +3026,14 @@ def create_mcp_server(
     mcp = MCPServer(
         "Chavanni",
         instructions=(
-            f"Access to the {source} Chavanni data set. Read tools are strictly read-only; "
-            "write tools (`submit_statement`, `propose_corporate_action`, "
-            "`propose_transaction_changes`) only queue items for owner approval in Inbox. "
+            f"Access to the {source} Chavanni data set. "
+            + (
+                "All tools are strictly read-only. "
+                if read_only
+                else "Read tools are strictly read-only; "
+                "write tools (`submit_statement`, `propose_corporate_action`, "
+                "`propose_transaction_changes`) only queue items for owner approval in Inbox. "
+            )
             + (
                 "The CLI and MCP use the real installation unless --sample is passed."
                 if not initial_cfg.sample_mode
@@ -3058,6 +3066,10 @@ def create_mcp_server(
                 raise ToolError(DATABASE_BUSY) from exc
 
         return mcp.tool()(wrapped)
+
+    def _write_tool(fn):
+        """Register a write tool, unless this server is read-only and would refuse every call."""
+        return fn if read_only else _tool(fn)
 
     # Over HTTP every request carries a token scope, set by the middleware. `create_http_mcp_asgi`
     # turns this on; a request that reaches a tool without one is refused rather than served in full.
@@ -3136,7 +3148,7 @@ def create_mcp_server(
         _require_any_permission("read", "submit")
         return statement_v1_json_schema()
 
-    @_tool
+    @_write_tool
     def submit_statement(
         statement: dict[str, Any],
         retry_key: str | None = None,
@@ -3165,7 +3177,7 @@ def create_mcp_server(
         finally:
             conn.close()
 
-    @_tool
+    @_write_tool
     def propose_corporate_action(
         operations: list[dict[str, Any]],
         evidence: dict[str, Any] | list[dict[str, Any]] | None = None,
@@ -3192,6 +3204,12 @@ def create_mcp_server(
         - `allotment_date`: `BONUS` only, when the bonus shares were credited later
 
         A split that also changes the ISIN is two entries: `SPLIT`, then `ISIN_CHANGE`.
+
+        A bond or share that a broker file saved without an ISIN is not an `ISIN_CHANGE`. When it
+        is the same security as a holding that has one, propose only
+        `{"op": "same_security", "instrument_id": 12, "same_as_isin": "IN0020150101"}`, where
+        `instrument_id` is the holding without an ISIN. Say in `evidence` why they are the same,
+        and never rely on the name alone.
 
         `evidence`: one object or a list, each with `source` and optional `url` and `quote`.
         `choices`: when the terms are uncertain, 1 to 10 alternatives for the owner to pick from,
@@ -3220,7 +3238,7 @@ def create_mcp_server(
         finally:
             conn.close()
 
-    @_tool
+    @_write_tool
     def propose_transaction_changes(
         changes: list[dict[str, Any]],
         evidence: dict[str, Any] | list[dict[str, Any]] | None = None,
@@ -3235,7 +3253,7 @@ def create_mcp_server(
 
         Each entry in `changes` (1..200 items, unique `event_id`) must specify:
         - `op`: `"transaction_edit"` or `"transaction_delete"`
-        - `event_id`: positive integer ID from `list_events`
+        - `event_id`: the row's `id` from `list_events` (a positive integer)
         - `expected`: snapshot of the current stored row with 6 mandatory fields (`event_type`,
           `trade_date`, and `quantity`, `price`, `amount`, `fees` as the exact plain decimal
           strings in `list_events` `exact_*` fields) plus optional detail fields (`cost_known`,
@@ -3250,7 +3268,8 @@ def create_mcp_server(
           `taxable_corpus`, `vested_shares`, `withheld_shares`, `salary_tax_withheld`,
           `employer_tax_inr_per_share`, `rsu_vest_key`, `linked_vest_key`, `grant_number`,
           `vest_date`). A foreign dividend's tax (`foreign_tax_withheld`, `dividend_tax_date`,
-          `dividend_tax_country`) and a deposit's `tds` can't be edited this way.
+          `dividend_tax_country`), a deposit's `tds` and a principal repayment's `face_value_before` and
+          `face_value_after` can't be edited this way.
         """
         conn, scope = _open_rw_for_write("propose")
         try:

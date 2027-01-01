@@ -39,7 +39,7 @@ Data commands default to real data and print `Data source: real data (...)`; pas
 | `chavanni bank-statements import <file or folder>... [--owner <person>] [--names <file>] [--apply] [--json]` | Read bank and Zerodha funds statements, oldest first, with the same checks as the **Bank & tax papers** tab. Says what it would save unless `--apply` is given; exits with 1 if a file has a problem, though the others are still saved. `--owner` says whose Zerodha account it is; `--names` is a JSON file of spellings a bank prints, such as `{"ASHA SHRMA": "Asha"}`. `--json` adds each file's totals and balances. |
 | `chavanni export <what> <file or folder> [--person <person>] [--fy 2025-26] [--overwrite] [--json]` | Save `transactions`, `archive`, `income`, `schedule-112a` or `tax-pack`: the same files as the **Export** tab. `recurring` saves the payments on **Recurring** as CSV. An export only reads your data. `schedule-112a` and `tax-pack` need `--person`, a name or id from `chavanni pans`. Without `--fy`, it's this financial year. The files have personal data in plain text; only you can read them. |
 | `chavanni backfill-corporate-actions --from YYYY-MM-DD --to YYYY-MM-DD [--delay 0.25]` | Owner-started historical backfill of NSE PR corporate-action archives (requires corporate-action data sync to be enabled; on by default; refuses `--sample`). |
-| `chavanni secret set <name>` / `chavanni secret list` | Store a secret from an interactive prompt (AES-256-GCM encrypted) or list secret names. `list` is read-only. |
+| `chavanni secret set <name>` / `chavanni secret list` / `chavanni secret delete <name>` | Store a secret (AES-256-GCM encrypted), list secret names, or delete one. `set` asks for the value without showing it, or reads one line when input is piped. Names can use letters, digits, `.`, `_` and `-`. `list` is read-only. |
 | `chavanni auth bootstrap` | Issue a 15-minute single-use token for registering a passkey. |
 | `chavanni auth create-session` | Print a link that signs you in once, within 15 minutes. With `--id`, print a session ID for a script instead. |
 | `chavanni ext test <folder>` | Check a plugin's `manifest.toml` and run it on sample data. |
@@ -327,8 +327,8 @@ AI agents can never mutate your ledger directly. Write tools only queue items in
 | Tool | Permission | Purpose |
 | --- | --- | --- |
 | `get_statement_schema` | `read` or `submit` | Returns the machine-readable `statement-v1` JSON Schema and 4 runnable examples (equity/MF, EPF, PPF, NPS). |
-| `submit_statement` | `submit` | Validates and queues a `statement-v1` JSON payload (up to 5 MiB; decimal strings only; supports optional `currency` (`INR` default, `USD`), foreign dividend fields `foreign_tax_withheld`/`dividend_tax_date`/`dividend_tax_country`, `tds` held back from a fixed deposit's withdrawal, and explicit closing `snapshots`). Returns an opaque `{submission_id, state: "queued", deduplicated}` receipt. |
-| `propose_corporate_action` | `propose` | Validates and queues one or more corporate actions (`SPLIT`, `BONUS`, `DEMERGER`, `MERGER`, `ISIN_CHANGE`, including multi-op sets like `SPLIT` + `ISIN_CHANGE` and optional `evidence` / `choices`). Returns an opaque `{submission_id, state: "queued", deduplicated}` receipt. |
+| `submit_statement` | `submit` | Validates and queues a `statement-v1` JSON payload (up to 5 MiB; decimal strings only; supports optional `currency` (`INR` default, `USD`), foreign dividend fields `foreign_tax_withheld`/`dividend_tax_date`/`dividend_tax_country`, `tds` held back from a fixed deposit's withdrawal, `face_value_before`/`face_value_after` for a `PRINCIPAL_REPAYMENT`, and explicit closing `snapshots`). Returns an opaque `{submission_id, state: "queued", deduplicated}` receipt. |
+| `propose_corporate_action` | `propose` | Validates and queues one or more corporate actions (`SPLIT`, `BONUS`, `DEMERGER`, `MERGER`, `ISIN_CHANGE`, including multi-op sets like `SPLIT` + `ISIN_CHANGE` and optional `evidence` / `choices`), or one [same-security link](#same-security-links). Returns an opaque `{submission_id, state: "queued", deduplicated}` receipt. |
 | `propose_transaction_changes` | `propose` | Validates and queues up to **200** bulk transaction edits (`"transaction_edit"`) or deletions (`"transaction_delete"`). Each entry names a row by `event_id`, says what it holds now in `expected` and, for an edit, what to change in `changes` ([fields](#transaction-change-fields)). Returns an opaque `{submission_id, state: "queued", deduplicated}` receipt. |
 
 #### Corporate-action fields
@@ -360,15 +360,25 @@ A split that also changes the ISIN is two entries, `SPLIT` and `ISIN_CHANGE`. `e
 }
 ```
 
+#### Same-security links
+
+A broker file without ISINs can save a second holding for a bond or share you already have. To propose that they are one security, send this as the only entry in `operations`:
+
+```json
+{"operations": [{"op": "same_security", "instrument_id": 12, "same_as_isin": "IN0020150101"}]}
+```
+
+`instrument_id` is the holding without an ISIN and `same_as_isin` belongs to a holding you already have. Both must have the same currency and a compatible kind. The link has no date and changes no transaction. For a holding whose ISIN changed, use `ISIN_CHANGE`.
+
 #### Transaction-change fields
 
-`propose_transaction_changes` and `POST /api/ext/propose/transaction-changes` take the same body: `changes`, and optional `evidence`, `retry_key` and `title`. Each entry in `changes` has `op` (`transaction_edit` or `transaction_delete`), `event_id` from `list_events`, `expected`, an optional `reason` and, for an edit, `changes`.
+`propose_transaction_changes` and `POST /api/ext/propose/transaction-changes` take the same body: `changes`, and optional `evidence`, `retry_key` and `title`. Each entry in `changes` has `op` (`transaction_edit` or `transaction_delete`), `event_id` (the row's `id` from `list_events` or `GET /api/ext/events`), `expected`, an optional `reason` and, for an edit, `changes`.
 
 - **`expected`** is the row as it is stored now. It needs `event_type`, `trade_date`, and `quantity`, `price`, `amount` and `fees` copied from `exact_quantity`, `exact_price`, `exact_amount` and `exact_fees`. It may also have `cost_known`, `acquired_on`, `employee_amount`, `employer_amount`, `voluntary_amount` and `taxable_corpus`.
 - **`changes`** takes any of these 20 fields. Changing a trade's quantity, price or amount can recalculate its price or amount.
   - Can't be cleared: `event_type`, `trade_date`, `quantity`, `price`, `amount`, `fees`, `cost_known`.
   - `""` or `null` clears: `acquired_on`, `employee_amount`, `employer_amount`, `voluntary_amount`, `taxable_corpus`, `vested_shares`, `withheld_shares`, `salary_tax_withheld`, `employer_tax_inr_per_share`, `rsu_vest_key`, `linked_vest_key`, `grant_number`, `vest_date`.
-- A foreign dividend's tax (`foreign_tax_withheld`, `dividend_tax_date`, `dividend_tax_country`) and the TDS on a deposit's withdrawal (`tds`) can't be edited this way.
+- A foreign dividend's tax (`foreign_tax_withheld`, `dividend_tax_date`, `dividend_tax_country`), the TDS on a deposit's withdrawal (`tds`) and a principal repayment's face values (`face_value_before`, `face_value_after`) can't be edited this way.
 
 ### Permission presets & restore safety
 
@@ -379,7 +389,7 @@ A split that also changes the ISIN is two entries, `SPLIT` and `ISIN_CHANGE`. `e
 
 ### stdio vs HTTP
 
-- **stdio (`chavanni mcp`):** runs as your user and defaults to `read, submit, propose` (pass `--read-only` to restrict to `read`). It has no token or PAN restriction and sees the whole household.
+- **stdio (`chavanni mcp`):** runs as your user and defaults to `read, submit, propose` (pass `--read-only` to restrict to `read`, which also leaves the three write tools out of the tool list). It has no token or PAN restriction and sees the whole household.
 - **HTTP (`/mcp` on `chavanni web`, or `chavanni mcp --http`):** requires `Authorization: Bearer chv_...`. Tokens can expire, be paused/resumed, be scoped to selected PANs, and be restricted by permission preset. Expired and revoked tokens return `401`; paused tokens return `403`.
 - `chavanni mcp --http` binds `127.0.0.1` by default and speaks plain HTTP. Binding it elsewhere sends Bearer tokens and portfolio data unencrypted and prints a warning; put a TLS proxy in front or serve `/mcp` through `chavanni web` behind Caddy.
 

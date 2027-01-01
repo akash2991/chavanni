@@ -5,6 +5,7 @@ so that realized + unrealized of an investment is its value + money back - money
 
 - sales, less what the units cost and the charges on both, where the file with the trades gives them;
 - withdrawals from a deposit or provident fund, less the part of the money paid in that they took;
+- principal that a bond repaid, less the part of its cost that the repayment took out;
 - dividends and paid-out interest. Interest added to a deposit counts once it is withdrawn.
 
 What a property investment paid out counts, once it is closed, on the day its money came back: until
@@ -38,10 +39,12 @@ from chavanni.core.ledger.models import (
     Instrument,
     Ledger,
     LedgerEvent,
+    RepaidPrincipal,
     ReplayResult,
     normalize_currency,
     require_rupee_ledger,
 )
+from chavanni.core.ledger.principal_repayment import counted_repayments, is_underpaid
 from chavanni.core.ledger.quality import fx_missing_reason
 from chavanni.core.ledger.reported_sales import unmatched_sale_note
 from chavanni.core.nps import is_nps_internal_move
@@ -49,6 +52,7 @@ from chavanni.core.rounding import to_paisa
 from chavanni.core.tax.gains import MERGER_FRACTION_NOTE, SALE_PRICE_NOTE
 
 _COST_UNKNOWN_NOTE = "What these units cost isn't known. Enter it in Holdings."
+_REPAYMENT_UNMATCHED_NOTE = "This principal repayment doesn't match the units held that day."
 _PAID_IN_UNKNOWN_NOTE = "How much of this withdrawal was money paid in isn't known."
 
 
@@ -271,12 +275,50 @@ def _sales_in(ledger: Ledger, rep: ReplayResult, wanted: Callable[[int, int], bo
                 s.figures.leave_out(ZERO, fx_missing_reason(inst.currency, ev.fx_missing_date).detail)
             else:
                 s.figures.income = to_paisa(_received(ev))
+    _add_repaid_principal(ledger, rep, wanted, sale)
     for s in found.values():
         # Rounded once per sale, so that every sum adds up to the sales listed under it.
         s.figures.sale_value = to_paisa(s.figures.sale_value)
         s.figures.cost = to_paisa(s.figures.cost)
     _count_property_payments_at_the_end(ledger, rep, found)
     return found
+
+
+def _add_repaid_principal(
+    ledger: Ledger,
+    rep: ReplayResult,
+    wanted: Callable[[int, int], bool],
+    sale: Callable[[int, str, int, int, date], _Found],
+) -> None:
+    """One row per person, bond and day: the money can be recorded in another account than the units."""
+    paid: dict[tuple[str | None, int, date], list[LedgerEvent]] = defaultdict(list)
+    for ev in counted_repayments(ledger.events, ledger.accounts):
+        if ev.trade_date <= ledger.as_of and wanted(ev.account_id, ev.instrument_id):
+            paid[ledger.accounts[ev.account_id].owner_pan, ev.instrument_id, ev.trade_date].append(ev)
+    if not paid:
+        return
+    parts: dict[tuple[str | None, int, date], list[RepaidPrincipal]] = defaultdict(list)
+    for part in rep.repaid_principal:
+        parts[ledger.accounts[part.account_id].owner_pan, part.instrument_id, part.on].append(part)
+    for key, events in paid.items():
+        _owner, instrument_id, day = key
+        first = events[0]
+        s = sale(first.id, first.event_type, instrument_id, first.account_id, day)
+        units = sum((part.units for part in parts[key]), ZERO)
+        underpaid = any(
+            cut.on == day and is_underpaid(cut, parts[key], [ev.amount for ev in events])
+            for cut in ledger.face_value_cuts.get(instrument_id, ())
+        )
+        if units <= ZERO or underpaid:
+            s.figures.leave_out(units, _REPAYMENT_UNMATCHED_NOTE)
+        elif not all(part.cost_known for part in parts[key]):
+            s.figures.leave_out(units, _COST_UNKNOWN_NOTE)
+        else:
+            s.figures.add(
+                units,
+                sum((ev.amount for ev in events), ZERO),
+                sum((part.cost for part in parts[key]), ZERO),
+            )
 
 
 def _count_property_payments_at_the_end(

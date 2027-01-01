@@ -1,12 +1,12 @@
 import { Search } from "../ui/icons";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { components } from "../../api/schema";
 import { ApiError, apiFetch, type Shortfall } from "../../lib/api";
 import { todayIst } from "../../lib/istDate";
 import { makeSaveKey } from "../../lib/saveKey";
 import { ShortfallNotice } from "../common/ShortfallNotice";
 import { RightPanel } from "../shell/RightPanel";
-import { chosenAccountId, eventTypeForKind } from "../../lib/manualAccounts";
+import { chosenAccountId, eventTypeForKind, eventTypesForKind } from "../../lib/manualAccounts";
 import {
   canRepeatMonthly,
   catalogSearchPlaceholder,
@@ -78,11 +78,13 @@ function emptyForm(pan: string): ManualFormState {
     quantity: "1",
     price: "",
     amount: "",
-    fees: "0",
+    fees: "",
     foreign_tax_withheld: "",
     dividend_tax_date: "",
     dividend_tax_country: "",
     tds: "",
+    face_value_before: "",
+    face_value_after: "",
     rsu_tax_mode: "none",
     withheld_shares: "",
     employer_tax_inr_per_share: "",
@@ -182,6 +184,7 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
           isin: prefill.isin,
           ticker: prefill.ticker,
           price: prefill.price,
+          fees: "",
           foreign_tax_withheld: "",
           dividend_tax_date: "",
           dividend_tax_country: "",
@@ -193,7 +196,9 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
           cover_sale_shares: "",
           cover_sale_price: "",
           cover_sale_fees: "0",
-          event_type: eventTypeForKind(prefill.kind, prefill.eventType ?? "BUY"),
+          face_value_before: "",
+          face_value_after: "",
+          event_type: eventTypeForKind(prefill.kind, prefill.eventType ?? "BUY", prefill.isin),
           fd_reference: "",
           fd_rate_pct: "",
           fd_maturity_date: "",
@@ -257,15 +262,6 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
     };
   }, [open, searchQuery, mForm.kind, mForm.currency]);
 
-  const computedAmount = useMemo(() => {
-    const q = Number(mForm.quantity || "0");
-    const p = Number(mForm.price || "0");
-    if (Number.isFinite(q) && Number.isFinite(p) && q > 0 && p > 0) {
-      return q * p;
-    }
-    return null;
-  }, [mForm.quantity, mForm.price]);
-
   // They say nothing once the entry is for something else.
   const original = prefill?.duplicate;
   const isLikeOriginal = (["account_id", "event_type", "kind", "name"] as const).every(
@@ -290,20 +286,6 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
       mForm.amount,
       mForm.price
     );
-    let amt: string;
-    if (plan.mode === "units") {
-      const q = Number(mForm.quantity || "1");
-      const p = Number(mForm.price || "0");
-      // Custom assets name their amount explicitly; a blank amount is refused by the API with a
-      // plain message instead of being filled in from a price.
-      amt =
-        mForm.kind === "custom"
-          ? mForm.amount
-          : mForm.amount ||
-            (Number.isFinite(q) && Number.isFinite(p) ? (q * p).toFixed(2) : "0.00");
-    } else {
-      amt = mForm.amount;
-    }
     const cleanCurrency = (mForm.currency || "INR").toUpperCase();
     const isRsuVest = mForm.event_type === "RSU_VEST";
     const payload: ManualPayload = isRsuVest
@@ -316,7 +298,7 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
           name: mForm.name,
           vested_shares: mForm.quantity.trim(),
           price: mForm.price.trim(),
-          fees: mForm.fees,
+          fees: "0",
         }
       : {
           pan: mForm.pan,
@@ -327,8 +309,8 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
           name: mForm.name,
           quantity,
           price,
-          amount: amt,
-          fees: mForm.fees,
+          ...(plan.amountRequired || mForm.amount.trim() ? { amount: mForm.amount } : {}),
+          fees: plan.mode === "units" ? mForm.fees.trim() || "0" : "0",
         };
     if (mForm.asset_type) payload.asset_type = mForm.asset_type;
     if (
@@ -361,6 +343,10 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
       if (mForm.dividend_tax_country.trim()) {
         payload.dividend_tax_country = mForm.dividend_tax_country.trim();
       }
+    }
+    if (mForm.event_type === "PRINCIPAL_REPAYMENT") {
+      payload.face_value_before = mForm.face_value_before.trim();
+      payload.face_value_after = mForm.face_value_after.trim();
     }
     if (showsInstrumentIdentifiers(mForm.kind)) {
       payload.isin = mForm.isin;
@@ -434,10 +420,13 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
         quantity: "1",
         price: "",
         amount: "",
+        fees: "",
         foreign_tax_withheld: "",
         dividend_tax_date: "",
         dividend_tax_country: "",
         tds: "",
+        face_value_before: "",
+        face_value_after: "",
         employee_amount:
           nextKind === "epf" && nextEvent === "CONTRIBUTION" ? prev.employee_amount : "",
         employer_amount:
@@ -471,6 +460,9 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
         isin: "",
         price: "",
         amount: "",
+        fees: "",
+        face_value_before: "",
+        face_value_after: "",
         employee_amount: "",
         employer_amount: "",
         taxable_corpus: "",
@@ -585,10 +577,12 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
                     ticker: item.ticker || "",
                     price: item.latest_price || "",
                     amount: "",
+                    fees: "",
                     event_type:
-                      item.kind === prev.kind
+                      item.kind === prev.kind &&
+                      eventTypesForKind(item.kind, item.isin).includes(prev.event_type)
                         ? prev.event_type
-                        : eventTypeForKind(item.kind, prev.event_type),
+                        : eventTypeForKind(item.kind, prev.event_type, item.isin),
                   };
                   if (!chosenAccountId(accounts, next)) next.account_id = "";
                   return next;
@@ -639,7 +633,6 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
           setMForm={setMForm}
           customPanMode={customPanMode}
           setCustomPanMode={setCustomPanMode}
-          computedAmount={computedAmount}
           privacy={privacy}
           searchSlot={searchSlot}
           onKindChange={changeKind}
