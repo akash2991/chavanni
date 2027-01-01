@@ -566,3 +566,23 @@ def test_a_finished_personal_loan_and_a_purchase_as_far_as_they_are_known(
     assert restore_choices(again.conn, read_choices(json.dumps(kept).encode()), apply=True).saved["loans"] == 2
     assert [one.interest_paid for one in load_ledger(again.conn).loans] == [D(6500), None]
     again.conn.close()
+
+
+def test_a_payment_back_by_card_is_said_and_taken_away(world: World, client: TestClient) -> None:
+    one = save(client, loan(world, amount="5000", rate="0"))
+    url = f"/api/loans/{one}/said-payments"
+    for wrong in {"amount": "0"}, {"amount": "1.005"}, {"amount": "1", "paid_on": "2999-01-01"}:
+        assert client.post(url, headers=ORIGIN, json=wrong).status_code in (400, 422)
+    day = today_ist().isoformat()
+    for more in {"amount": "3000", "paid_on": day, "note": " By  card "}, {"amount": "1995"}:
+        assert client.post(url, headers=ORIGIN, json=more).status_code == 200
+    (shown,) = client.get("/api/loans").json()["loans"]
+    assert (shown["paid"], shown["paid_count"], shown["said_count"]) == ("4995.00", 2, 2)
+    assert (shown["how"], shown["owed"], shown["owed_as_of"]) == ("closed", "0.00", day)
+    assert shown["last_paid_on"] is None
+    said = client.get(f"/api/loans/{one}/payments").json()["said"]
+    assert [(p["amount"], p["paid_on"], p["note"]) for p in said] == [("3000.00", day, "By card"), ("1995.00", None, "")]
+    remove = f"{url}/{said[0]['id']}/remove"
+    assert client.post(remove, headers=ORIGIN).status_code == 200
+    assert client.post(remove, headers=ORIGIN).status_code == 400
+    assert client.get("/api/loans").json()["loans"][0]["owed"] == "3005.00"

@@ -18,7 +18,7 @@ export const KINDS: Record<Loan["kind"], string> = {
 /** Such as "Home loan, Sample Bank". A lender outside the family can be a private person. */
 export const kindAndLender = (loan: Loan, privacy: boolean) =>
   `${KINDS[loan.kind]}, ${
-    loan.lender ? payeeText(loan.lender, privacy && loan.kind === "family" && !loan.in_family) : "lender not known"
+    loan.lender ? payeeText(loan.lender, privacy && (loan.kind === "family" || loan.kind === "personal") && !loan.in_family) : "lender not known"
   }`;
 
 /** The loan's name where nothing stands under it: what it was for comes first, when that is known. */

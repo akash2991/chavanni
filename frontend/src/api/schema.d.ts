@@ -2010,6 +2010,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/loans/{loan_id}/said-payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Said Payment
+         * @description A payment back that no bank row shows, such as by card or in cash.
+         */
+        post: operations["add_said_payment_api_loans__loan_id__said_payments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/loans/{loan_id}/said-payments/{payment_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove Said Payment */
+        post: operations["remove_said_payment_api_loans__loan_id__said_payments__payment_id__remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/friends/{friend}/payments": {
         parameters: {
             query?: never;
@@ -13275,11 +13312,16 @@ export interface components {
             paid_pct: string | null;
             /**
              * Paid
-             * @description All linked bank payments, interest included.
+             * @description Everything paid back, interest included: bank payments, and what the person said.
              */
             paid: string;
             /** Paid Count */
             paid_count: number;
+            /**
+             * Said Count
+             * @description How many of `paid_count` no bank row shows: only the person's word.
+             */
+            said_count: number;
             /**
              * Start About
              * @description An approximate month or day, when `start_date` is null.
@@ -13315,7 +13357,7 @@ export interface components {
             interest_paid: string | null;
             /**
              * Paid In All From
-             * @description bank: the linked payments. emi: the EMI for every month of the term.
+             * @description bank: the payments of `paid_count`. emi: the EMI for every month of the term.
              */
             paid_in_all_from: ("bank" | "emi") | null;
             /**
@@ -13382,6 +13424,11 @@ export interface components {
         LoanPaymentsResponse: {
             /** Has Bank */
             has_bank: boolean;
+            /**
+             * Said
+             * @description Paid back in a way no bank row shows, by the person's word.
+             */
+            said: components["schemas"]["SaidPaymentDto"][];
             /** Linked */
             linked: components["schemas"]["LoanPaymentDto"][];
             /**
@@ -17888,6 +17935,35 @@ export interface components {
             link_path: string;
             /** Link Label */
             link_label: string;
+        };
+        /** SaidPaymentDto */
+        SaidPaymentDto: {
+            /** Id */
+            id: number;
+            /** Amount */
+            amount: string;
+            /** Paid On */
+            paid_on: string | null;
+            /** Note */
+            note: string;
+        };
+        /**
+         * SaidPaymentRequest
+         * @description Paid back by card or in cash, which no bank row shows.
+         */
+        SaidPaymentRequest: {
+            /** Amount */
+            amount: number | string;
+            /**
+             * Paid On
+             * @description Null when the day isn't known.
+             */
+            paid_on?: string | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
         };
         /** SavedColumnMappingDto */
         SavedColumnMappingDto: {
@@ -23979,6 +24055,73 @@ export interface operations {
                 "application/json": components["schemas"]["LoanPaymentsRequest"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanSavedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_said_payment_api_loans__loan_id__said_payments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaidPaymentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanSavedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_said_payment_api_loans__loan_id__said_payments__payment_id__remove_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: number;
+                payment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

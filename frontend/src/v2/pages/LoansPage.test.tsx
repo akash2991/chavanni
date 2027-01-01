@@ -11,7 +11,7 @@ const loan = {
   interest_paid: null, start_about: null, store: null, price: null, down_payment: null, down_payment_certain: true, all_payments: false, balances: [],
   owed: "500000.00", owed_here: "500000.00", lent_here: false, in_family: false, owed_as_of: "2026-06-10",
   how: "borrowed", estimated: true, explanation: "EMIs paid aren't taken off.",
-  paid_pct: "1.8", paid: "9000.00", paid_count: 2, received: null, received_count: 0, last_paid_on: "2026-08-10",
+  paid_pct: "1.8", paid: "9000.00", paid_count: 2, said_count: 0, received: null, received_count: 0, last_paid_on: "2026-08-10",
 };
 const details = {
   price: "1000000.00", owners: loan.borrowers, paid: "1000000.00", costs_total: "70000.00",
@@ -235,6 +235,34 @@ describe("LoansPage", () => {
     expect(await row("Laptop: Loan, lender not known")).toContain("1 payment in the bank, maybe not all");
   });
 
+  it("says which payments back only you said, and that a loan cost nothing", async () => {
+    show(answer({ loans: [{
+      ...loan, kind: "personal", lender: "Kiran Rao", how: "closed", owed: "0.00", owed_here: "0.00", owed_as_of: null,
+      received: "500000.00", received_count: 2, paid_count: 5, said_count: 2,
+      paid_in_all: "499999.00", paid_in_all_from: "bank", paid_in_all_complete: true, interest_paid: "0.00",
+    }] }));
+    const row = await screen.findByRole("group", { name: "Personal loan, Kiran Rao", hidden: true });
+    expect(row.textContent).toMatch(/3 payments in the bank, 2 you saidNo interestBorrowed₹5,00,0002 payments in the bank/);
+  });
+
+  it("adds a payment back that no bank row shows, and takes it away", async () => {
+    const said = [{ id: 9, amount: "2500.00", paid_on: null, note: "By card, for a hotel" }];
+    const get = show({ ...answer(), has_bank: false, said, linked: [], found: [], found_count: 0 });
+    fireEvent.click(await screen.findByRole("button", { name: "Payments: Home loan, Sample Bank" }));
+    const part = await screen.findByRole("region", { name: "Paid back by card or in cash" });
+    expect(part.textContent).toContain("By card, for a hotel— (day not known) · You said so₹2,500");
+    fireEvent.click(within(part).getByRole("button", { name: "Add one" }));
+    fireEvent.change(within(part).getByLabelText("Amount (₹)"), { target: { value: "1,200.50" } });
+    fireEvent.change(within(part).getByLabelText(/^Note/), { target: { value: "In cash" } });
+    fireEvent.click(within(part).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(within(part).queryByRole("form")).toBeNull());
+    expect(sent(get)).toMatchObject({
+      url: "/api/loans/1/said-payments", body: { amount: "1200.50", paid_on: null, note: "In cash" },
+    });
+    fireEvent.click(within(part).getByRole("button", { name: /^Remove/ }));
+    await waitFor(() => expect(get.mock.calls.map(([url]) => url)).toContain("/api/loans/1/said-payments/9/remove"));
+  });
+
   it("saves a finished loan without its dates", async () => {
     const get = show(answer());
     fireEvent.click(await screen.findByRole("button", { name: "Add a loan" }));
@@ -302,7 +330,7 @@ describe("LoansPage", () => {
       txn_id: 5, day: "2026-07-10", account: "Sample Bank 1234", owner_label: "Asha", payee: "EMI 000000123",
       amount: "4500.00", direction: "out", can_always: true, payee_count: 2, by_payee: false,
     };
-    const get = show({ ...answer(), has_bank: true, linked: [], found: [payment, { ...payment, txn_id: 4 }], found_count: 2 });
+    const get = show({ ...answer(), has_bank: true, said: [], linked: [], found: [payment, { ...payment, txn_id: 4 }], found_count: 2 });
     fireEvent.click(await screen.findByRole("button", { name: "Payments: Home loan, Sample Bank" }));
     const list = await screen.findByRole("region", { name: "Find payments" });
     expect(within(list).getAllByRole("button", { name: "Link" })).toHaveLength(2);

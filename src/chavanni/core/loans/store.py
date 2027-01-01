@@ -10,12 +10,13 @@ from datetime import date
 from decimal import Decimal
 
 from chavanni.core.bank import categories as cat
+from chavanni.core.bank.notes import NoteError, checked_note
 from chavanni.core.bank.splits import load_splits
 from chavanni.core.clock import today_ist
 from chavanni.core.db.connect import write_tx
 from chavanni.core.ledger.asset_types import PROPERTY, save_asset_type
 from chavanni.core.ledger.models import HUNDRED, ZERO
-from chavanni.core.loans.owed import LoanTerms
+from chavanni.core.loans.owed import LoanTerms, SaidPayment
 from chavanni.core.loans.schema import LOAN_TABLES, ensure_loan_schema
 
 KINDS = {"home": "Home loan", "car": "Car loan", "personal": "Personal loan", "family": "Family loan", "other": "Loan"}
@@ -248,3 +249,38 @@ def set_payments(
                 "ON CONFLICT(txn_id) DO UPDATE SET loan_id = excluded.loan_id, linked = excluded.linked",
                 (txn_id, loan_id, int(linked)),
             )
+
+
+def checked_said(amount: Decimal, paid_on: date | None, note: str, said_on: date) -> SaidPayment:
+    """A payment back that only the person's word proves, as it is saved."""
+    check_amount(amount, "The amount paid back")
+    if max(paid_on or said_on, said_on) > today_ist():
+        raise LoanError("The day it was paid back can't be in the future.")
+    try:
+        text = checked_note(note, said_on)
+    except NoteError as exc:
+        raise LoanError(str(exc)) from exc
+    return SaidPayment(amount, paid_on, text.text if text else "", said_on)
+
+
+def add_said_payment(conn: sqlite3.Connection, loan_id: int, said: SaidPayment) -> None:
+    """`said` is from `checked_said`."""
+    with write_tx(conn):
+        start = _need(conn, loan_id)["start_date"]
+        if start is not None and said.paid_on is not None and said.paid_on.isoformat() < start:
+            raise LoanError("This payment is from before the loan began.")
+        conn.execute(
+            "INSERT INTO loan_said_payments (loan_id, amount, paid_on, note, said_on) VALUES (?, ?, ?, ?, ?)",
+            (
+                loan_id, f"{said.amount:.2f}", said.paid_on.isoformat() if said.paid_on else None, said.note,
+                said.said_on.isoformat(),
+            ),
+        )
+
+
+def remove_said_payment(conn: sqlite3.Connection, loan_id: int, payment_id: int) -> None:
+    with write_tx(conn):
+        _need(conn, loan_id)
+        gone = conn.execute("DELETE FROM loan_said_payments WHERE id = ? AND loan_id = ?", (payment_id, loan_id))
+        if not gone.rowcount:
+            raise LoanError("This payment isn't here any more.")

@@ -55,6 +55,8 @@ from chavanni.web.loan_schemas import (
     PropertyOwnersRequest,
     PropertyPartDto,
     PropertyValueRequest,
+    SaidPaymentDto,
+    SaidPaymentRequest,
 )
 from chavanni.web.presenters import _s, _scope_pan
 from chavanni.web.routes.bank import bank_snapshot, friend_dtos
@@ -117,7 +119,7 @@ def _loan_dto(part: LoanPart, ledger: Ledger, labels: dict[str, str]) -> LoanDto
         owed_as_of=owed.as_of.isoformat() if owed and owed.as_of else None, how=owed.how if owed else UNKNOWN,
         estimated=owed is not None and owed.estimated, explanation=explain(loan, owed),
         paid_pct=_paid_pct(paid, owed.amount) if owed else None, paid=_s(paid) or "0.00",
-        paid_count=len(loan.payments),
+        paid_count=len(loan.repaid), said_count=len(loan.said),
         start_about=t.start_about or None, store=masked(t.store) or None, price=_s(t.price),
         down_payment=_s(t.down_payment), down_payment_certain=t.down_payment_certain, all_payments=t.all_payments,
         paid_in_all=_s(in_all and in_all.amount), paid_in_all_from=in_all and in_all.how,
@@ -319,8 +321,15 @@ def get_loan_payments(
     ledger = cache.get(today_ist())
     loan = _need_loan(ledger, loan_id)
     snapshot = bank_snapshot(cache, conn)
+    said = [
+        SaidPaymentDto(
+            id=s.id, amount=_s(s.amount) or "0.00", paid_on=s.paid_on.isoformat() if s.paid_on else None,
+            note=masked(s.note),
+        )
+        for s in loan.said
+    ]
     if snapshot is None:
-        return LoanPaymentsResponse(has_bank=False, linked=[], found=[], found_count=0)
+        return LoanPaymentsResponse(has_bank=False, said=said, linked=[], found=[], found_count=0)
     # Of a split payment, the part that is the loan's.
     by_id = {t.id: p for t in snapshot.book.txns if (p := t.part(cat.BORROWED, cat.LOAN_REPAYMENT))}
     singles = {
@@ -329,7 +338,7 @@ def get_loan_payments(
     }
     found = possible_payments(snapshot.book, loan.terms, _in_a_loan(ledger), find)
     return LoanPaymentsResponse(
-        has_bank=True,
+        has_bank=True, said=said,
         linked=_payment_dtos([by_id[p.txn_id] for p in reversed((*loan.received, *loan.payments)) if p.txn_id in by_id], singles),
         found=_payment_dtos(found)[:_MOST_FOUND],
         found_count=len(found),
@@ -356,4 +365,21 @@ def link_loan_payments(
             store.set_payee(conn, loan_id, payees.pop(), body.linked)
         else:
             store.set_payments(conn, loan_id, body.txn_ids, body.linked)
+    return LoanSavedResponse(id=loan_id)
+
+
+@router.post("/api/loans/{loan_id}/said-payments", response_model=LoanSavedResponse)
+def add_said_payment(loan_id: SqliteId, body: SaidPaymentRequest, request: Request, conn: DbDep) -> LoanSavedResponse:
+    """A payment back that no bank row shows, such as by card or in cash."""
+    require_full_session(request, conn, get_config(request))
+    with _explained():
+        store.add_said_payment(conn, loan_id, store.checked_said(body.amount, body.paid_on, body.note, today_ist()))
+    return LoanSavedResponse(id=loan_id)
+
+
+@router.post("/api/loans/{loan_id}/said-payments/{payment_id}/remove", response_model=LoanSavedResponse)
+def remove_said_payment(loan_id: SqliteId, payment_id: SqliteId, request: Request, conn: DbDep) -> LoanSavedResponse:
+    require_full_session(request, conn, get_config(request))
+    with _explained():
+        store.remove_said_payment(conn, loan_id, payment_id)
     return LoanSavedResponse(id=loan_id)
