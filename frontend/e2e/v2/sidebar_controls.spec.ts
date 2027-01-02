@@ -101,7 +101,7 @@ test("every screen in the menu shows without scrolling from a height of 800 px, 
     await expect(menu).toBeVisible();
     // A theme's own buttons load after the page, and in some themes they are taller.
     await page.waitForLoadState("networkidle");
-    for (const [width, height] of [[1280, 800], [1280, 900], [1500, 1000], [1500, 1001], [1000, 800], [1000, 1001]]) {
+    for (const [width, height] of [[1280, 800], [1280, 840], [1280, 860], [1280, 900], [1500, 1000], [1500, 1001], [1000, 800], [1000, 1001]]) {
       await page.setViewportSize({ width, height });
       await stylesSettled(page);
       const over = await menu.evaluate((el) => el.scrollHeight - el.clientHeight);

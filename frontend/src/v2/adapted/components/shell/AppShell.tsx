@@ -84,7 +84,7 @@ const SCOPE_TABS = new Set<NavTab>(["todo", "overview", "holdings", "health", "t
  * sidebar and ten 24 px pages, or the open entry's four in a short window. Lime's other controls are taller.
  */
 const WIDE_ROW =
-  "max-h-[max(24px,calc((100dvh-575px)/10))] in-data-[look=lime]:max-h-[max(24px,calc((100dvh-700px)/10))]";
+  "max-h-[max(24px,calc((100dvh-610px)/10))] in-data-[look=lime]:max-h-[max(24px,calc((100dvh-725px)/10))]";
 
 export const AppShell: React.FC<AppShellProps> = ({
   activeTab,
@@ -410,7 +410,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               </button>
               {/* The pages under an entry, by name. A short window lists those of the open entry only. */}
               {wideSidebar && item.tabs && (
-                <ul aria-label={`Pages in ${item.label}`} className={active ? undefined : "[@media(max-height:839px)]:hidden"}>
+                <ul aria-label={`Pages in ${item.label}`} className={active ? undefined : "[@media(max-height:839px)]:hidden [@media(max-height:879px)]:in-data-[look=lime]:hidden"}>
                   {item.tabs.map((tab) => (
                     <li key={tab.id}>
                       <button
