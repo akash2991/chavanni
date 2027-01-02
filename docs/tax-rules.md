@@ -349,6 +349,20 @@ If a person (1) buys securities or units within **3 months before** the record d
 - **Unverified** for tax year 2026-27: return forms for the 2025 Act are not notified; same method kept.
 - App (`_set_off()` in `core/tax/gains.py`): tax estimate, exemption used, taxable 112A gain, and 112A headroom all come from one function, labelled "not verified". Order of gains: equity LTCG (112A, including exempt part), then s.112 and s.111A by lowest rate first, then slab-rate gains (including s.50AA; assumed highest slab and not in estimate). Short-term and long-term loss orders are both tried and the higher tax shown. The exemption is applied after losses to the lowest-rate 112A gain first; in FY 2024-25 the exemption-order note attaches only when both rate sides have net 112A gains and exemption runs out. Headroom adds a 112A gain and finds the largest amount where estimated tax doesn't rise and no slab gain is left uncovered. Brought-forward losses are not used; estimate leaves out surcharge, cess, slab-rate gains, brought-forward losses, basic-exemption adjustment, STT conditions, unsupported indexation before 23 Jul 2024, FY 2017-18 loss bar, and TDS/advance tax.
 
+<a id="rebate-line"></a>
+## Rebate line of the new regime and tax-free gains (s.87A / s.156)
+
+- In the new regime, from FY 2025-26, a resident individual with **total income up to ₹12,00,000** pays no tax on income taxed at slab rates: the rebate takes the whole of it. Slabs: nil to ₹4 lakh, then 5%, 10%, 15%, 20% and 25% for each further ₹4 lakh, and 30% over ₹24 lakh; cess 4%.
+- **Total income includes capital gains**, also a long-term equity gain inside the yearly s.112A exemption that itself carries no tax. Such a gain can take total income over the line, and the rebate on the other income goes.
+- Just over the line, **marginal relief** keeps the tax to no more than the income over ₹12,00,000.
+- Example: other income ₹12,05,000 alone pays ₹5,200 (₹5,000 and cess). With a tax-free gain of ₹1,00,000 beside it, ₹63,180 (slab tax ₹60,750 and cess). Other income ₹10,00,000 with that gain stays under the line.
+
+**Sections:** 1961 s.87A, s.115BAC(1A); 2025 s.156, s.202. **Checked:** not against the Acts.
+
+**Evidence.**
+- **Unverified:** all of the above. It follows the Finance Act 2025 figures as commonly described; whether a gain inside the s.112A exemption counts towards the line, and how marginal relief applies beside special-rate income, were not checked against the Acts or a return form.
+- App (`core/tax/rebate.py`, used only by **Rebalance** on Mutual funds): nothing is worked out unless the person gives their other income. Without it the page says to check the line. With it, the extra income tax is shown apart from the capital gains tax, the same income is taken for the next tax year, and the old regime is not considered.
+
 <a id="dividends-and-interest"></a>
 ## Dividends, SGB interest and PPF interest
 

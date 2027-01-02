@@ -28,6 +28,8 @@ describe("the address of Holdings", () => {
     expect(viewFor("cash", "closed")).toBe("positions");
     expect(viewFor("cash", "jar")).toBe("jar");
     expect(viewFor("all", "jar")).toBe("positions");
+    expect(viewFor("funds", "rebalance")).toBe("rebalance");
+    expect(viewFor("india_stocks", "rebalance")).toBe("positions");
     expect(holdingsParams("funds", "fees")).toEqual(["bucket=funds"]);
   });
 });

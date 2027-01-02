@@ -1,0 +1,33 @@
+/* What the money of a fund does. The same colour marks a band, its line in the fund's box and the key. */
+.rb-this_year { --rb: var(--cv-chart-1); }
+.rb-next_year { --rb: var(--cv-chart-2); }
+.rb-waits { --rb: var(--cv-ink-muted); }
+.rb-open { --rb: var(--cv-chart-4); }
+.rb-stays { --rb: var(--cv-rule-strong); }
+.rb-missing { --rb: var(--cv-warning); }
+
+.rb-band { fill: var(--rb); opacity: 0.62; }
+.rb-band.rb-waits { fill: url(#rb-hatch); opacity: 1; }
+.rb-band.rb-stays { opacity: 0.8; }
+.rb-band:hover { opacity: 1; }
+.rb-hatch-line { stroke: var(--cv-ink-muted); stroke-width: 1.5; }
+
+.rb-mark {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  flex: none;
+  border-radius: 2px;
+  background: var(--rb);
+}
+.rb-mark.rb-waits {
+  background: repeating-linear-gradient(135deg, var(--cv-ink-muted) 0 1.5px, transparent 1.5px 4px);
+  outline: 1px solid var(--cv-ink-muted);
+  outline-offset: -1px;
+}
+.rb-mark.rb-missing { background: transparent; }
+
+@media (forced-colors: active) {
+  .rb-band { fill: CanvasText; }
+  .rb-mark { forced-color-adjust: none; }
+}

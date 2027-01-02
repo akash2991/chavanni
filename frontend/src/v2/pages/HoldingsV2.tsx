@@ -27,7 +27,7 @@ import type { components } from "../../api/schema";
 import { PlanBlock } from "../components/planning/PlanBlock";
 import { usePlan } from "../hooks/usePlan";
 import { partFor } from "../lib/planning";
-import { topBucket } from "../lib/buckets";
+import { FUNDS_BUCKET, topBucket } from "../lib/buckets";
 import { STAYS_IN_REACH, usePartStart } from "../lib/partStart";
 
 /** More holdings than this, of every type together, and the list is a view of its own. */
@@ -35,6 +35,7 @@ const LONG_LIST = 15;
 
 type StockViews = components["schemas"]["StockViewsResponse"];
 type Overview = components["schemas"]["OverviewResponse"];
+type Split = components["schemas"]["HoldingsV2Response"];
 
 const MoneySent = React.lazy(() => import("../components/stockMoney/MoneySent").then((m) => ({ default: m.MoneySent })));
 const Dividends = React.lazy(() => import("../components/stockMoney/Dividends").then((m) => ({ default: m.Dividends })));
@@ -44,6 +45,7 @@ const CashJar = React.lazy(() => import("../components/cashJar/CashJar"));
 const ClosedInvestments = React.lazy(() => import("../components/ClosedInvestments").then((m) => ({ default: m.ClosedInvestments })));
 const Jewellery = React.lazy(() => import("../components/Jewellery").then((m) => ({ default: m.Jewellery })));
 const PlanReview = React.lazy(() => import("../components/planning/PlanReview").then((m) => ({ default: m.PlanReview })));
+const Rebalance = React.lazy(() => import("../components/rebalance/Rebalance"));
 const TypePerformance = React.lazy(() => import("../components/TypePerformance"));
 const OverviewSectionEmpty = React.lazy(() =>
   import("../adapted/components/overview/OverviewSectionEmpty").then((m) => ({ default: m.OverviewSectionEmpty }))
@@ -116,6 +118,10 @@ export const HoldingsV2: React.FC<Props> = ({
   const { plan, loaded: planLoaded } = usePlan(privacy);
   // The tab in view stays until the plan is there, so a reload doesn't jump.
   const reviewed = bucket !== "all" && (planLoaded ? plan !== null && partFor(plan, place).questions.length > 0 : view === "review");
+  // The same answer Positions reads, for how many funds of Indian shares there are.
+  const funds = useLoaded<Split>(bucket === FUNDS_BUCKET ? `/api/holdings-v2?${scope}` : null, holdings);
+  // The tab in view stays until the answer is there, so a reload doesn't jump.
+  const rebalanced = bucket === FUNDS_BUCKET && (funds.data ? funds.data.equity_fund_count >= 2 : !funds.failed && view === "rebalance");
   const items: Array<{ value: HoldingsView; label: string }> = [
     // Bank accounts are in the cash too, but not in this count.
     ...(split
@@ -124,6 +130,7 @@ export const HoldingsV2: React.FC<Props> = ({
     ...(isCash ? [{ value: "jar" as const, label: "Cash in and out" }] : [{ value: "closed" as const, label: "Closed" }]),
     ...(isType ? [{ value: "performance" as const, label: "Performance" }] : []),
     ...(reviewed ? [{ value: "review" as const, label: "Review" }] : []),
+    ...(rebalanced ? [{ value: "rebalance" as const, label: "Rebalance" }] : []),
     ...money.map(([value, label]) => ({ value, label })),
     ...((isType || isCash) && lots.length === 0 ? [] : [{ value: "lots" as const, label: `Open lots (${lots.length})` }]),
     ...((isType || isCash) && eventTotal === 0 ? [] : [{ value: "events" as const, label: `Ledger events (${eventTotal})` }]),
@@ -355,6 +362,11 @@ export const HoldingsV2: React.FC<Props> = ({
       {subTab === "review" && (
         <Suspense fallback={<Placeholder />}>
           <PlanReview place={place} privacy={privacy} />
+        </Suspense>
+      )}
+      {subTab === "rebalance" && (
+        <Suspense fallback={<Placeholder />}>
+          <Rebalance panId={selectedPan ?? ""} token={holdings} privacy={privacy} />
         </Suspense>
       )}
       {stocks && (

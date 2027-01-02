@@ -1,15 +1,15 @@
-import { linkedBucket } from "./buckets";
+import { FUNDS_BUCKET, linkedBucket } from "./buckets";
 
 /**
  * What Holdings shows. Closed is on every page but cash; performance on every asset type's; money sent, dividends and fees
  * only on the two stock types; the jar of cash in and out only on cash. With every type together, a long
  * list of holdings is a view of its own ("list"), after the figures of each type. Review has what the plan
- * says of one type, where it says anything.
+ * says of one type, where it says anything. Rebalance is only on mutual funds.
  */
-export type HoldingsView = "positions" | "list" | "closed" | "performance" | "sent" | "dividends" | "fees" | "lots" | "events" | "jar" | "review";
+export type HoldingsView = "positions" | "list" | "closed" | "performance" | "sent" | "dividends" | "fees" | "lots" | "events" | "jar" | "review" | "rebalance";
 
 const VIEWS: readonly string[] = [
-  "positions", "list", "closed", "performance", "sent", "dividends", "fees", "lots", "events", "jar", "review",
+  "positions", "list", "closed", "performance", "sent", "dividends", "fees", "lots", "events", "jar", "review", "rebalance",
 ] satisfies HoldingsView[];
 
 export type StockBucket = "us_stocks" | "india_stocks";
@@ -35,6 +35,8 @@ const hasView = (bucket: string, view: HoldingsView): boolean =>
     ? bucket === "all"
     : view === "review"
     ? bucket !== "all"
+    : view === "rebalance"
+    ? bucket === FUNDS_BUCKET
     : view === "performance"
     ? bucket !== "all" && bucket !== "cash"
     : view === "sent" || view === "dividends" || view === "fees"

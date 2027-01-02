@@ -311,6 +311,28 @@ _STEPS = (
         CHECK ((state = 'later') = (until_date IS NOT NULL))
     ) STRICT;
     """,
+    # Which fund a person keeps of a group of funds with much the same shares, and the name they
+    # gave the group (`fund_choices.py`). `group_key` and `fund` are ISINs, so a rebuild finds them.
+    # And what each person said of their income of the year, by the person's opaque id, for the rebate line.
+    """
+    CREATE TABLE bank_fund_choices (
+        group_key TEXT PRIMARY KEY,
+        keep TEXT CHECK (keep IN ('fund', 'new', 'all')),
+        fund TEXT,
+        new_name TEXT NOT NULL,
+        label TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        CHECK ((keep IS 'fund') = (fund IS NOT NULL)),
+        CHECK ((keep IS 'new') = (new_name <> ''))
+    ) STRICT;
+    CREATE TABLE bank_fund_incomes (
+        person TEXT PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('above', 'amount')),
+        amount TEXT,
+        updated_at TEXT NOT NULL,
+        CHECK ((kind = 'amount') = (amount IS NOT NULL))
+    ) STRICT;
+    """,
 )
 BANK_SCHEMA_VERSION = len(_STEPS)
 # Reading works from here on without an upgrade: later steps only add tables and columns that may be missing.

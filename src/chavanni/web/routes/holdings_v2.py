@@ -13,6 +13,7 @@ from chavanni.core.analytics.closed import (
     closed_investments,
     closed_total,
 )
+from chavanni.core.analytics.fund_moves import is_equity_fund
 from chavanni.core.analytics.fund_types import FUND_TYPES, fund_type
 from chavanni.core.analytics.holdings_split import (
     GROUP_LABELS,
@@ -127,6 +128,9 @@ class HoldingsV2Response(BaseModel):
     fund_types: list[FundTypeDto] = Field(
         description="The types of mutual fund held, in the order to show."
     )
+    equity_fund_count: int = Field(
+        description="Mutual funds of Indian shares in view. Rebalance has something to show from two."
+    )
     xirr: ReturnDto = Field(description="XIRR of everything in view, as on Summary.")
     totals: HoldingsTotalsDto
 
@@ -208,6 +212,7 @@ def get_holdings_v2(
         by_owner = {owner: held_by(owner) for owner in owners}
 
         type_of = {i: fund_type(ledger, i) for i in whole}
+        funds_in_view = [i for i, kind in type_of.items() if kind]
         funds: dict[str, list[HoldingSummary]] = {}
         for i, (h, _native) in whole.items():
             if kind := type_of[i]:
@@ -288,6 +293,7 @@ def get_holdings_v2(
                 for kind, label in FUND_TYPES.items()
                 if kind in funds
             ],
+            equity_fund_count=sum(1 for i in funds_in_view if is_equity_fund(ledger, i)),
             xirr=_return_dto(total.xirr, total.xirr_excluded_count),
             totals=added([h for h, _native in whole.values()]),
         )

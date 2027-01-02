@@ -23,6 +23,17 @@ from typing import Any
 from chavanni.core.bank import categories as cat
 from chavanni.core.bank.book import split_fault
 from chavanni.core.bank.family_rent import RentRuleError, checked_rule
+from chavanni.core.bank.fund_choices import (
+    FundChoiceError,
+    checked_choice,
+    checked_income,
+    elss_moves_out,
+    load_fund_choices,
+    load_incomes,
+    set_elss_moves_out,
+    set_fund_choice,
+    set_income,
+)
 from chavanni.core.bank.huf_links import HufLinkError, link_huf
 from chavanni.core.bank.insurance import shape_fault
 from chavanni.core.bank.insurance_claims import Claim, checked_claim, load_claims, save_claim
@@ -113,6 +124,7 @@ FRIENDS = "friends"
 NOTES = "notes"
 SPLITS = "splits"
 TODO = "todo"
+FUND_CHOICES = "fund_choices"
 FAMILY_RENT = "family_rent"
 RENT_RULES = "family_rent_rules"
 INSURANCE = "insurance"
@@ -137,6 +149,7 @@ LABELS = {
     PROPERTIES: "Properties", LOANS: "Loans you owe", FRIENDS: "Loans to friends",
     NOTES: "Notes on payments", SPLITS: "Payments split into parts",
     TODO: "To do: done, put off, not needed and pinned",
+    FUND_CHOICES: "Rebalance: the fund each group keeps",
 }
 
 Entry = dict[str, Any]
@@ -394,6 +407,20 @@ def _choices(conn: sqlite3.Connection) -> Entry:
             {"key": key, "state": said.state, "until": said.until and said.until.isoformat(), "pinned": said.pinned}
             for key, said in load_todo(conn).items()
         ],
+        FUND_CHOICES: [
+            # Only said when it is off: on is what a file without it means.
+            *([] if elss_moves_out(conn) else [{"move_elss_out": False}]),
+            *(
+                {"group": key, "keep": said.keep, "fund": said.fund, "new_name": said.new_name, "label": said.label}
+                for key, said in load_fund_choices(conn).items()
+            ),
+            # A person's id is made anew by a rebuild, so they are named as elsewhere in this file.
+            *(
+                {"income_of": people[person]["label"], "income": said.kind, "amount": said.amount and str(said.amount)}
+                for person, said in load_incomes(conn).items()
+                if person in people
+            ),
+        ],
     }
 
 
@@ -412,7 +439,7 @@ def read_choices(raw: bytes) -> Entry:
         raise ChoicesFileError("Another version of Chavanni wrote this file, in a form this one can't read.")
     later = (
         RECURRING, LOANS, PROPERTIES, FAMILY_RENT, RENT_RULES, INSURANCE, INSURERS, PREMIUMS, PARTS, CLAIMS,
-        POLICIES, SAID_PAYMENTS, SAID_PAYEES, FRIENDS, NOTES, SPLITS, TODO,
+        POLICIES, SAID_PAYMENTS, SAID_PAYEES, FRIENDS, NOTES, SPLITS, TODO, FUND_CHOICES,
     )
     for name in later:
         data.setdefault(name, [])
@@ -489,6 +516,7 @@ def restore_choices(conn: sqlite3.Connection, data: Entry, *, apply: bool) -> Re
             _links(conn, data, done, payments)
         _loans(conn, data[PROPERTIES], data[LOANS], data[FRIENDS], done)
         _todo(conn, data, done)
+        _fund_choices(conn, data, done)
     return done
 
 
@@ -507,6 +535,37 @@ def _todo(conn: sqlite3.Connection, data: Entry, done: Restored) -> None:
             continue
         if done.note(TODO, saved.get(str(key)), said):
             set_todo(conn, str(key), said)
+
+
+def _fund_choices(conn: sqlite3.Connection, data: Entry, done: Restored) -> None:
+    saved = load_fund_choices(conn)
+    for n, e in enumerate(data[FUND_CHOICES], 1):
+        if "move_elss_out" in e:
+            on = e["move_elss_out"] is not False
+            if done.note(FUND_CHOICES, elss_moves_out(conn), on):
+                set_elss_moves_out(conn, on)
+            continue
+        if "income_of" in e:
+            try:
+                person = find_person(conn, str(e["income_of"]))[1]
+                income = checked_income(str(e.get("income")), e.get("amount"))
+            except ValueError:
+                done.miss(FUND_CHOICES, n, "nobody here has that name, or the entry is damaged")
+                continue
+            if done.note(FUND_CHOICES, load_incomes(conn).get(person), income):
+                set_income(conn, person, income)
+            continue
+        key, fund = e.get("group"), e.get("fund")
+        try:
+            said = checked_choice(
+                str(key), None if e.get("keep") is None else str(e["keep"]), None if fund is None else str(fund),
+                str(e.get("new_name") or ""), str(e.get("label") or ""),
+            )
+        except FundChoiceError:
+            done.miss(FUND_CHOICES, n, "the entry is damaged")
+            continue
+        if done.note(FUND_CHOICES, saved.get(str(key)), said):
+            set_fund_choice(conn, str(key), said)
 
 
 def restore_loans(

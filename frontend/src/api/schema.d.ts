@@ -2328,6 +2328,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/fund-moves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Fund Moves
+         * @description Equity funds grouped by the shares they have in common, when each person's units can move, and the tax.
+         *
+         *     Which fund a group keeps is the person's own choice, saved with `PUT /api/fund-moves/groups/{key}`.
+         */
+        get: operations["get_fund_moves_api_fund_moves_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/fund-moves/groups/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Fund Choice
+         * @description Say which fund a group keeps, or name the group. Nothing chosen and no name forgets the group.
+         */
+        put: operations["put_fund_choice_api_fund_moves_groups__key__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/fund-moves/setting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Fund Moves Setting
+         * @description Whether tax-saving money is moved out as it unlocks. On until the person says otherwise.
+         */
+        put: operations["put_fund_moves_setting_api_fund_moves_setting_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/fund-moves/income/{pan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Fund Moves Income
+         * @description A person's income of the year besides these gains, to see whether a tax-free gain costs them the rebate.
+         */
+        put: operations["put_fund_moves_income_api_fund_moves_income__pan_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/source-files": {
         parameters: {
             query?: never;
@@ -10946,6 +11028,56 @@ export interface components {
             /** Found Count */
             found_count: number;
         };
+        /** FundChoiceBody */
+        FundChoiceBody: {
+            /**
+             * Keep
+             * @description `fund`: a fund held, named by `fund`. `new`: one not held, named `new_name`. None takes the choice back.
+             */
+            keep?: ("fund" | "new" | "all") | null;
+            /**
+             * Fund
+             * @description The `key` of the fund to keep.
+             */
+            fund?: string | null;
+            /**
+             * New Name
+             * @default
+             */
+            new_name: string;
+            /**
+             * Label
+             * @description The person's own name for the group.
+             * @default
+             */
+            label: string;
+        };
+        /** FundChoiceSaved */
+        FundChoiceSaved: {
+            /**
+             * Keep
+             * @description `fund`: a fund held, named by `fund`. `new`: one not held, named `new_name`. None takes the choice back.
+             */
+            keep?: ("fund" | "new" | "all") | null;
+            /**
+             * Fund
+             * @description The `key` of the fund to keep.
+             */
+            fund?: string | null;
+            /**
+             * New Name
+             * @default
+             */
+            new_name: string;
+            /**
+             * Label
+             * @description The person's own name for the group.
+             * @default
+             */
+            label: string;
+            /** Key */
+            key: string;
+        };
         /** FundContributionRowDto */
         FundContributionRowDto: {
             /** Pan Id */
@@ -11042,6 +11174,91 @@ export interface components {
              * @description Disclosed share-sector mix inside this fund or ETF (% of fund value).
              */
             sector_breakdown?: components["schemas"]["BreakdownSliceDto"][];
+        };
+        /** FundMovesResponse */
+        FundMovesResponse: {
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            /**
+             * Year End
+             * Format: date
+             */
+            year_end: string;
+            /**
+             * Next Year Start
+             * Format: date
+             */
+            next_year_start: string;
+            /**
+             * Elss Out
+             * @description Tax-saving (ELSS) money leaves for a fund without a lock-in as it unlocks.
+             */
+            elss_out: boolean;
+            /**
+             * Any List
+             * @description False when no fund has a list of its shares, so nothing can be grouped.
+             */
+            any_list: boolean;
+            /** Same Shares Pct */
+            same_shares_pct: string;
+            /** Funds Now */
+            funds_now: number;
+            /**
+             * Funds After
+             * @description None while a group waits for a choice.
+             */
+            funds_after: number | null;
+            /** To Choose */
+            to_choose: number;
+            /**
+             * Moving Value
+             * @description Free units of the funds that move.
+             */
+            moving_value: string;
+            /** No Tax Value */
+            no_tax_value: string | null;
+            /** Tax At Once */
+            tax_at_once: string | null;
+            /** Tax Split */
+            tax_split: string | null;
+            /**
+             * Not Known
+             * @description People the three figures above leave out, and why.
+             */
+            not_known: components["schemas"]["PersonNoteDto"][];
+            /**
+             * Line Unchecked
+             * @description People with a gain that moves who haven't said their other income: a tax-free gain may still cost them the rebate.
+             */
+            line_unchecked: components["schemas"]["PersonNoteDto"][];
+            /**
+             * Incomes
+             * @description What each person in view said of their income besides these gains.
+             */
+            incomes: components["schemas"]["IncomeDto"][];
+            /** Rebate Line */
+            rebate_line: string;
+            /** Losses */
+            losses: components["schemas"]["LossKeptDto"][];
+            /** Free Limit */
+            free_limit: string;
+            /** Rebate Note */
+            rebate_note: string;
+            /** Groups */
+            groups: components["schemas"]["MoveGroupDto"][];
+            /** Steps */
+            steps: components["schemas"]["StepDto"][];
+        };
+        /** FundMovesSetting */
+        FundMovesSetting: {
+            /**
+             * Elss Out
+             * @description Tax-saving (ELSS) money leaves for a fund without a lock-in as it unlocks.
+             */
+            elss_out: boolean;
         };
         /** FundTopHoldingDto */
         FundTopHoldingDto: {
@@ -12221,6 +12438,11 @@ export interface components {
              * @description The types of mutual fund held, in the order to show.
              */
             fund_types: components["schemas"]["FundTypeDto"][];
+            /**
+             * Equity Fund Count
+             * @description Mutual funds of Indian shares in view. Rebalance has something to show from two.
+             */
+            equity_fund_count: number;
             /** @description XIRR of everything in view, as on Summary. */
             xirr: components["schemas"]["ReturnDto"];
             totals: components["schemas"]["HoldingsTotalsDto"];
@@ -12404,6 +12626,31 @@ export interface components {
             recipe?: components["schemas"]["AppliedRecipeDto"] | null;
             /** @description Set by Read this file again: what undo+import shows and the saved starting choices. */
             reread?: components["schemas"]["RereadPreviewDto"] | null;
+        };
+        /** IncomeBody */
+        IncomeBody: {
+            /**
+             * Kind
+             * @description `above`: well over the rebate line. `amount`: `amount` rupees. `unknown` forgets what was said.
+             * @enum {string}
+             */
+            kind: "unknown" | "above" | "amount";
+            /** Amount */
+            amount?: string | null;
+        };
+        /** IncomeDto */
+        IncomeDto: {
+            /** Pan Id */
+            pan_id: string;
+            /** Label */
+            label: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "unknown" | "above" | "amount";
+            /** Amount */
+            amount: string | null;
         };
         /** IncomeEventDto */
         IncomeEventDto: {
@@ -14289,6 +14536,28 @@ export interface components {
             /** @description Where the ratios shown in plan_audit come from, and their oldest and newest dates; null when none is shown. */
             expense_ratio_source: components["schemas"]["ExpenseRatioSourceDto"] | null;
         };
+        /** LossKeptDto */
+        LossKeptDto: {
+            /** Pan Id */
+            pan_id: string;
+            /** Label */
+            label: string;
+            /**
+             * Loss
+             * @description Realised this year and not yet set off.
+             */
+            loss: string;
+            /**
+             * Used
+             * @description What the sales placed in this year use up.
+             */
+            used: string;
+            /**
+             * Used At Once
+             * @description What would be used up if everything free were sold this year.
+             */
+            used_at_once: string;
+        };
         /** LostEditDto */
         LostEditDto: {
             /**
@@ -15010,6 +15279,154 @@ export interface components {
              * @default 0.00
              */
             unknown_interest: string;
+        };
+        /** MoveFundDto */
+        MoveFundDto: {
+            /** Instrument Id */
+            instrument_id: number;
+            /**
+             * Key
+             * @description What names the fund in a choice.
+             */
+            key: string;
+            /** Name */
+            name: string;
+            /**
+             * Value
+             * @description Of the people in view.
+             */
+            value: string | null;
+            /**
+             * Gain
+             * @description Not realised, on every unit in view.
+             */
+            gain: string | null;
+            /** Lock In */
+            lock_in: boolean | null;
+            /** Cost Pct */
+            cost_pct: string | null;
+            /** Cost A Year */
+            cost_a_year: string | null;
+            /**
+             * In Common Pct
+             * @description Shares in common with the other funds of its group, on average.
+             */
+            in_common_pct: string | null;
+            /**
+             * Shares Month
+             * @description The month of its list of shares.
+             */
+            shares_month: string | null;
+            /** Shares Old */
+            shares_old: boolean;
+            /** Can Keep */
+            can_keep: boolean;
+            /**
+             * Parts
+             * @description Empty when nobody in view holds it.
+             */
+            parts: components["schemas"]["MovePartDto"][];
+        };
+        /** MoveGroupDto */
+        MoveGroupDto: {
+            /** Key */
+            key: string;
+            /**
+             * Facts
+             * @description The name the facts give the group.
+             */
+            facts: string;
+            /**
+             * Label
+             * @description The person's own name for it, or empty.
+             */
+            label: string;
+            /** Value */
+            value: string | null;
+            /** Free Value */
+            free_value: string | null;
+            /** In Common Pct */
+            in_common_pct: string | null;
+            /** Note */
+            note: string | null;
+            /**
+             * Keep
+             * @description None while the person hasn't chosen.
+             */
+            keep: ("fund" | "new" | "all") | null;
+            /** To Fund */
+            to_fund: number | null;
+            /** To Name */
+            to_name: string | null;
+            /** Can Keep All */
+            can_keep_all: boolean;
+            /**
+             * Chosen
+             * @description Whether the person said something that can be taken back.
+             */
+            chosen: boolean;
+            /**
+             * Other Funds
+             * @description Funds of other groups that may be chosen too.
+             */
+            other_funds: components["schemas"]["MoveFundDto"][];
+            /** Funds */
+            funds: components["schemas"]["MoveFundDto"][];
+        };
+        /**
+         * MovePartDto
+         * @description One person's units of one fund.
+         */
+        MovePartDto: {
+            /** Pan Id */
+            pan_id: string;
+            /** Label */
+            label: string;
+            /** Value */
+            value: string | null;
+            /**
+             * Free Value
+             * @description Unlocked and long-term today. None with `missing`.
+             */
+            free_value: string | null;
+            /**
+             * Gain
+             * @description On the free units, as a sale today would be taxed.
+             */
+            gain: string | null;
+            /** Waits */
+            waits: components["schemas"]["MoveWaitDto"][];
+            /**
+             * Missing
+             * @description Why a figure isn't known.
+             */
+            missing: string | null;
+            /**
+             * When
+             * @description Of the free units. None when there are none, or while the fund may yet be the one kept.
+             */
+            when: ("stays" | "this_year" | "next_year") | null;
+        };
+        /** MoveWaitDto */
+        MoveWaitDto: {
+            /**
+             * Reason
+             * @description `lock`: tax-saving units inside their three years. `short`: units a sale would tax as short-term.
+             * @enum {string}
+             */
+            reason: "lock" | "short";
+            /**
+             * First
+             * Format: date
+             */
+            first: string;
+            /**
+             * Last
+             * Format: date
+             */
+            last: string;
+            /** Value */
+            value: string;
         };
         /** NetWorthNotesResponse */
         NetWorthNotesResponse: {
@@ -16018,6 +16435,15 @@ export interface components {
             bonus_stripping_adjustment: string;
             /** Bonus Stripping Note */
             bonus_stripping_note?: string | null;
+        };
+        /** PersonNoteDto */
+        PersonNoteDto: {
+            /** Pan Id */
+            pan_id: string;
+            /** Label */
+            label: string;
+            /** Why */
+            why: string;
         };
         /** PersonPayload */
         PersonPayload: {
@@ -19116,6 +19542,65 @@ export interface components {
              * @default
              */
             note: string;
+        };
+        /** StepDto */
+        StepDto: {
+            /**
+             * When
+             * @enum {string}
+             */
+            when: "this_year" | "next_year" | "later" | "unknown";
+            /** People */
+            people: components["schemas"]["StepPersonDto"][];
+        };
+        /** StepFundDto */
+        StepFundDto: {
+            /** Instrument Id */
+            instrument_id: number;
+            /** Name */
+            name: string;
+            /** To Name */
+            to_name: string | null;
+            /** Value */
+            value: string;
+            /** Gain */
+            gain: string | null;
+            /** First */
+            first: string | null;
+            /** Last */
+            last: string | null;
+            /** Reason */
+            reason: string | null;
+        };
+        /** StepPersonDto */
+        StepPersonDto: {
+            /** Pan Id */
+            pan_id: string;
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+            /** Gain */
+            gain: string | null;
+            /** Tax */
+            tax: string | null;
+            /** Missing */
+            missing: string | null;
+            /** Loss Used */
+            loss_used: string | null;
+            /**
+             * Income
+             * @description What the person said of their other income. `unknown`: the rebate line isn't checked.
+             * @enum {string}
+             */
+            income: "unknown" | "above" | "amount";
+            /**
+             * Rebate Tax
+             * @description More income tax because these gains take total income over the rebate line. None unless an amount was given.
+             */
+            rebate_tax: string | null;
+            /** Funds */
+            funds: components["schemas"]["StepFundDto"][];
         };
         /**
          * StockAmountDto
@@ -25253,6 +25738,140 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TodoRow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_fund_moves_api_fund_moves_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FundMovesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_fund_choice_api_fund_moves_groups__key__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FundChoiceBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FundChoiceSaved"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_fund_moves_setting_api_fund_moves_setting_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FundMovesSetting"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FundMovesSetting"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_fund_moves_income_api_fund_moves_income__pan_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IncomeBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomeBody"];
                 };
             };
             /** @description Validation Error */
