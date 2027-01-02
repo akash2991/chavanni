@@ -72,7 +72,7 @@ export const PlanBlock: React.FC<{ place: string; privacy: boolean }> = ({ place
             <span className="min-w-0 truncate"><Words text={next.what} /></span>
           </span>
         )}
-        <span className="ml-auto flex shrink-0 flex-wrap items-center">
+        <span className="ml-auto flex flex-wrap items-center sm:shrink-0">
           {steps.length > 0 && (
             <Button
               variant="ghost" size="sm" aria-expanded={all} aria-controls={`${id}-s`}
@@ -85,10 +85,13 @@ export const PlanBlock: React.FC<{ place: string; privacy: boolean }> = ({ place
           {questions.length > 0 && (
             <Button
               variant="ghost" size="sm" aria-expanded={answers} aria-controls={`${id}-q`}
+              aria-label={`Questions and answers (${questions.length})`}
               icon={answers ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
               onClick={() => setAnswers((was) => !was)}
             >
-              Questions and answers ({questions.length})
+              {/* On a phone the whole name would push the link past the edge. */}
+              <span className="sm:hidden">Answers ({questions.length})</span>
+              <span className="max-sm:hidden">Questions and answers ({questions.length})</span>
             </Button>
           )}
           <PlanLink href="#todo">All to do</PlanLink>
