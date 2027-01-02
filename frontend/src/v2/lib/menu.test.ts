@@ -15,6 +15,7 @@ it("has ten entries, To do first, and every page under exactly one", () => {
 
 it("knows the entry and the name of each page", () => {
   expect(entryOf("recurring").label).toBe("Bank");
+  expect(entryOf("cards").label).toBe("Loans");
   expect(entryOf("overlap").label).toBe("Investments");
   expect(entryOf("inbox").label).toBe("Files");
   expect(entryOf("tax").tabs).toBeUndefined();
@@ -37,7 +38,7 @@ it("adds up what waits on the pages of an entry", () => {
   expect(entryBadge(bank, { reconcile: { count: 2, tone: "warning", label: "2 mismatches" } })).toEqual({
     count: 2, tone: "warning", label: "2 mismatches",
   });
-  expect(entryBadge(bank, { reconcile: { count: 2, tone: "info" }, cards: { count: 3, tone: "warning" }, tax: { count: 9, tone: "warning" } })).toEqual({
+  expect(entryBadge(bank, { reconcile: { count: 2, tone: "info" }, recurring: { count: 3, tone: "warning" }, tax: { count: 9, tone: "warning" } })).toEqual({
     count: 5, tone: "warning",
   });
   expect(entryBadge(entryOf("files"), { inbox: { count: 4, tone: "info" }, missing: { count: 0, tone: "warning" } })).toEqual({

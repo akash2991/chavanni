@@ -111,6 +111,19 @@ test("every screen in the menu shows without scrolling from a height of 800 px, 
   expect(hidden).toEqual([]);
 });
 
+test("the menu names the pages under each entry, and opens them", async ({ page }) => {
+  await open(page, 1440, 900);
+  const menu = page.getByRole("navigation", { name: "Primary" });
+  for (const name of ["Look-through", "Credit cards", "Missing files"]) {
+    await menu.getByRole("button", { name, exact: true }).click();
+    await expect(menu.getByRole("button", { name, exact: true })).toHaveAttribute("aria-current", "true");
+  }
+  // A short window keeps those of the open entry.
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await expect(menu.getByRole("button", { name: "Inbox" })).toBeVisible();
+  await expect(menu.getByRole("button", { name: "Credit cards" })).toBeHidden();
+});
+
 test("in a short window the screens scroll and the other controls stay reachable", async ({ page }) => {
   await open(page, 1280, 440);
   await expect(rail(page).getByRole("button", { name: "Sign out" })).toBeInViewport({ ratio: 1 });

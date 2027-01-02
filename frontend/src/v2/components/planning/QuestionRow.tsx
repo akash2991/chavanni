@@ -54,8 +54,14 @@ export function statusWord(asked: Question): string {
  * One question: its status as a shape, a colour and a word, the question, and the short answer in a line
  * or two. A click opens the whole answer, the next step and the sources in place.
  */
-export const QuestionRow: React.FC<{ asked: Question; startOpen?: boolean }> = ({ asked, startOpen = false }) => {
-  const [open, setOpen] = useState(startOpen);
+export const QuestionRow: React.FC<{
+  asked: Question;
+  /** Open, and scrolled to. */
+  startOpen?: boolean;
+  /** Open where it is. */
+  unfolded?: boolean;
+}> = ({ asked, startOpen = false, unfolded = false }) => {
+  const [open, setOpen] = useState(startOpen || unfolded);
   const id = useId();
   const row = useRef<HTMLLIElement>(null);
   useEffect(() => {

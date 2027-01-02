@@ -3,7 +3,8 @@ import type { Locator, Page } from "@playwright/test";
 /** The menu entry each page is under, when it isn't an entry itself. Its own name is then a tab of the strip. */
 const UNDER: Record<string, string> = {
   Holdings: "Investments", "Look-through": "Investments", Quality: "Investments",
-  Payments: "Bank", Recurring: "Bank", "Credit cards": "Bank", Reconcile: "Bank",
+  Payments: "Bank", Recurring: "Bank", Reconcile: "Bank",
+  "Credit cards": "Loans",
   "Import & export": "Files", "Missing files": "Files", Inbox: "Files",
 };
 const ENTRIES = ["To do", "Summary", "Investments", "Bank", "Loans", "Insurance", "Tax", "Answers", "Files", "Settings"];

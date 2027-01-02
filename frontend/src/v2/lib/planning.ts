@@ -271,7 +271,9 @@ export const openSteps = (steps: Step[]) =>
 /** The part of the plan that one page or asset filter shows. */
 export const partFor = (plan: Plan, place: string) => ({
   steps: openSteps(plan.steps.filter((step) => step.places.includes(place))),
-  questions: plan.categories.flatMap((category) => category.questions).filter((asked) => asked.places.includes(place)),
+  // Those about this place first, then those that only touch it.
+  questions: plan.categories.flatMap((category) => category.questions).filter((asked) => asked.places.includes(place))
+    .sort((a, b) => Number(b.places[0] === place) - Number(a.places[0] === place)),
 });
 
 /**

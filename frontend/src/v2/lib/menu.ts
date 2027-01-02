@@ -49,11 +49,16 @@ export const MENU: readonly MenuEntry[] = [
     tabs: [
       { id: "bank", label: "Payments" },
       { id: "recurring", label: "Recurring" },
-      { id: "cards", label: "Credit cards" },
       { id: "reconcile", label: "Reconcile" },
     ],
   },
-  { id: "loans", label: "Loans", shortLabel: "Loans" },
+  {
+    id: "loans", label: "Loans", shortLabel: "Loans",
+    tabs: [
+      { id: "loans", label: "Loans" },
+      { id: "cards", label: "Credit cards" },
+    ],
+  },
   { id: "insurance", label: "Insurance", shortLabel: "Insurance" },
   { id: "tax", label: "Tax", shortLabel: "Tax" },
   { id: "planning", label: "Answers", shortLabel: "Answers" },

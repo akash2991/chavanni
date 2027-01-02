@@ -25,6 +25,8 @@ import { isStockBucket, viewFor, type HoldingsView } from "../lib/holdingsView";
 import type { OverviewNavigate } from "../lib/navigate";
 import type { components } from "../../api/schema";
 import { PlanBlock } from "../components/planning/PlanBlock";
+import { usePlan } from "../hooks/usePlan";
+import { partFor } from "../lib/planning";
 import { topBucket } from "../lib/buckets";
 import { STAYS_IN_REACH, usePartStart } from "../lib/partStart";
 
@@ -41,6 +43,7 @@ const CashView = React.lazy(() => import("../components/CashView"));
 const CashJar = React.lazy(() => import("../components/cashJar/CashJar"));
 const ClosedInvestments = React.lazy(() => import("../components/ClosedInvestments").then((m) => ({ default: m.ClosedInvestments })));
 const Jewellery = React.lazy(() => import("../components/Jewellery").then((m) => ({ default: m.Jewellery })));
+const PlanReview = React.lazy(() => import("../components/planning/PlanReview").then((m) => ({ default: m.PlanReview })));
 const TypePerformance = React.lazy(() => import("../components/TypePerformance"));
 const OverviewSectionEmpty = React.lazy(() =>
   import("../adapted/components/overview/OverviewSectionEmpty").then((m) => ({ default: m.OverviewSectionEmpty }))
@@ -109,6 +112,10 @@ export const HoldingsV2: React.FC<Props> = ({
   const nothing = isType && holdings.length === 0 && lots.length === 0 && eventTotal === 0 && unmatchedSales.length === 0;
   // Every type together is a long page: each type's figures first, and the holdings as a list of their own.
   const split = bucket === "all" && holdings.length > LONG_LIST;
+  const place = topBucket(bucket);
+  const { plan, loaded: planLoaded } = usePlan(privacy);
+  // The tab in view stays until the plan is there, so a reload doesn't jump.
+  const reviewed = bucket !== "all" && (planLoaded ? plan !== null && partFor(plan, place).questions.length > 0 : view === "review");
   const items: Array<{ value: HoldingsView; label: string }> = [
     // Bank accounts are in the cash too, but not in this count.
     ...(split
@@ -116,6 +123,7 @@ export const HoldingsV2: React.FC<Props> = ({
       : [{ value: "positions" as const, label: isCash ? "Accounts" : `${bucket === "all" ? "Positions" : "Holdings"} (${holdings.length})` }]),
     ...(isCash ? [{ value: "jar" as const, label: "Cash in and out" }] : [{ value: "closed" as const, label: "Closed" }]),
     ...(isType ? [{ value: "performance" as const, label: "Performance" }] : []),
+    ...(reviewed ? [{ value: "review" as const, label: "Review" }] : []),
     ...money.map(([value, label]) => ({ value, label })),
     ...((isType || isCash) && lots.length === 0 ? [] : [{ value: "lots" as const, label: `Open lots (${lots.length})` }]),
     ...((isType || isCash) && eventTotal === 0 ? [] : [{ value: "events" as const, label: `Ledger events (${eventTotal})` }]),
@@ -193,6 +201,8 @@ export const HoldingsV2: React.FC<Props> = ({
   );
 
   const { bar, chosen } = usePartStart<HTMLDivElement>(subTab);
+  // A type without tabs keeps its answers in the plan's own row.
+  const onReview = !nothing && reviewed ? () => onView("review") : undefined;
   // Every type together: the totals come first and stay, and the views go under them.
   const totalsFirst = bucket === "all" && !nothing && holdings.length > 0;
   const inPositions = subTab === "positions" || subTab === "list";
@@ -342,6 +352,11 @@ export const HoldingsV2: React.FC<Props> = ({
           />
         </Suspense>
       )}
+      {subTab === "review" && (
+        <Suspense fallback={<Placeholder />}>
+          <PlanReview place={place} privacy={privacy} />
+        </Suspense>
+      )}
       {stocks && (
         <Suspense fallback={<Placeholder />}>
           {subTab === "sent" && <MoneySent panId={selectedPan ?? ""} refreshToken={holdings} privacy={privacy} />}
@@ -380,7 +395,7 @@ export const HoldingsV2: React.FC<Props> = ({
           privacy={privacy}
           onNavigate={open}
           onChanged={onDataChanged}
-          tabs={<>{tabs}{subTab === "positions" && <PlanBlock place={bucket} privacy={privacy} />}{notices}</>}
+          tabs={<>{tabs}{subTab === "positions" && <PlanBlock place={place} privacy={privacy} onReview={onReview} />}{notices}</>}
         >
           {subTab === "jar" ? (
             <CashJar panId={selectedPan ?? ""} token={holdings} privacy={privacy} onNavigate={open} />
@@ -400,7 +415,7 @@ export const HoldingsV2: React.FC<Props> = ({
           <h1 className="sr-only">Holdings</h1>
         )}
         {!totalsFirst && tabs}
-        {isType && subTab === "positions" && <PlanBlock place={topBucket(bucket)} privacy={privacy} />}
+        {isType && subTab === "positions" && <PlanBlock place={place} privacy={privacy} onReview={onReview} />}
         {notices}
         {content}
       </div>

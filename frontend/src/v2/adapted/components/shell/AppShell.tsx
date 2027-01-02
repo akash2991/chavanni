@@ -79,6 +79,13 @@ const badgeTitle = (label: string, badge: NavBadge | undefined) =>
 
 const SCOPE_TABS = new Set<NavTab>(["todo", "overview", "holdings", "health", "tax", "reconcile", "overlap"]);
 
+/**
+ * The tallest an entry may be beside the pages under it: what is left of the window after the rest of the
+ * sidebar and ten 24 px pages, or the open entry's four in a short window. Lime's other controls are taller.
+ */
+const WIDE_ROW =
+  "max-h-[max(24px,calc((100dvh-575px)/10))] in-data-[look=lime]:max-h-[max(24px,calc((100dvh-700px)/10))]";
+
 export const AppShell: React.FC<AppShellProps> = ({
   activeTab,
   onSelectTab,
@@ -346,20 +353,20 @@ export const AppShell: React.FC<AppShellProps> = ({
           <SearchButton layout={wideSidebar ? "wide" : "icon"} onClick={onOpenCommandPalette} />
         </div>
 
-        <nav className="min-h-24 flex-1 space-y-0.5 overflow-y-auto px-2 py-3" aria-label="Primary">
+        <nav className="min-h-24 flex-1 space-y-0.5 overflow-y-auto px-2 py-3 xl:py-1.5" aria-label="Primary">
           {MENU.map((item, at) => {
             const Icon = ICONS[item.id]!;
             const active = current === item;
             const badge = entryBadge(item, badges);
             return (
+              <div key={item.id}>
               <button
-                key={item.id}
                 type="button"
                 title={badgeTitle(item.label, badge)}
                 onClick={() => onSelectTab(item.id)}
                 aria-current={active ? "page" : undefined}
-                // One cap for a short window: Lime's rows are 40 px, and ten of them must show at a height of 800 px.
-                className={`cv-nav-item relative w-full flex items-center justify-between gap-2 px-2 py-1.5 min-h-6 max-h-[max(24px,calc((100dvh-430px)/10))] text-base motion-colors ${
+                // Rows shrink in a short window, so that the whole menu shows from a height of 800 px.
+                className={`cv-nav-item relative w-full flex items-center justify-between gap-2 px-2 py-1.5 min-h-6 text-base motion-colors ${wideSidebar ? WIDE_ROW : "max-h-[max(24px,calc((100dvh-430px)/10))]"} ${
                   active ? "text-ink font-semibold" : "text-ink-muted hover:text-ink"
                 }`}
               >
@@ -401,6 +408,26 @@ export const AppShell: React.FC<AppShellProps> = ({
                   </>
                 )}
               </button>
+              {/* The pages under an entry, by name. A short window lists those of the open entry only. */}
+              {wideSidebar && item.tabs && (
+                <ul aria-label={`Pages in ${item.label}`} className={active ? undefined : "[@media(max-height:839px)]:hidden"}>
+                  {item.tabs.map((tab) => (
+                    <li key={tab.id}>
+                      <button
+                        type="button"
+                        onClick={() => onSelectTab(tab.id)}
+                        aria-current={activeTab === tab.id ? "true" : undefined}
+                        className={`flex min-h-6 w-full items-center truncate py-0.5 pl-[34px] in-data-[look=lime]:pl-[42px] pr-2 text-left text-sm motion-colors ${
+                          activeTab === tab.id ? "font-semibold text-ink" : "text-ink-muted hover:text-ink"
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              </div>
             );
           })}
         </nav>

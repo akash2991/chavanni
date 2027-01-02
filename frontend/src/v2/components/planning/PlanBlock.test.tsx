@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { forgetAnswers } from "../../lib/answers";
 import { forgetTodo } from "../../lib/todoStore";
 import { PlanBlock } from "./PlanBlock";
+import { PlanReview } from "./PlanReview";
 
 const TEXT = `## Recommendations
 | Do | Who | By | Page |
@@ -96,4 +97,19 @@ it.each([
   await waitFor(() => expect(get).toHaveBeenCalled());
   await new Promise((done) => setTimeout(done, 0));
   expect(container.innerHTML).toBe("");
+});
+
+it("opens the Review tab instead where a page has one, which shows the first answer open", async () => {
+  answer({ text: TEXT, today: "2027-01-01" });
+  const onReview = vi.fn();
+  const { unmount } = render(<PlanBlock place="metals" privacy={false} onReview={onReview} />);
+  const opener = await screen.findByRole("button", { name: "Questions and answers (1)" });
+  fireEvent.click(opener);
+  expect(onReview).toHaveBeenCalledOnce();
+  expect(opener.getAttribute("aria-expanded")).toBeNull();
+  expect(screen.queryByText("How much gold is enough?")).toBeNull();
+  unmount();
+  render(<PlanReview place="metals" privacy={false} />);
+  expect(await screen.findByText("How much gold is enough?")).toBeTruthy();
+  expect(screen.getByText("Decide by March", { exact: false })).toBeTruthy();
 });

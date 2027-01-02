@@ -47,7 +47,7 @@ const PlanLink: React.FC<{ href: string; children: React.ReactNode }> = ({ href,
  * its questions behind one row. Nothing at all without a file or without anything for this place. A step
  * marked done, not needed or put off on To do isn't shown here either.
  */
-export const PlanBlock: React.FC<{ place: string; privacy: boolean }> = ({ place, privacy }) => {
+export const PlanBlock: React.FC<{ place: string; privacy: boolean; /** Where the answers have a tab of their own, this opens it. */ onReview?: () => void }> = ({ place, privacy, onReview }) => {
   const { plan, today } = usePlan(privacy);
   const { saved } = useTodo();
   const [all, setAll] = useState(false);
@@ -84,10 +84,11 @@ export const PlanBlock: React.FC<{ place: string; privacy: boolean }> = ({ place
           )}
           {questions.length > 0 && (
             <Button
-              variant="ghost" size="sm" aria-expanded={answers} aria-controls={`${id}-q`}
+              variant="ghost" size="sm"
+              aria-expanded={onReview ? undefined : answers} aria-controls={onReview ? undefined : `${id}-q`}
               aria-label={`Questions and answers (${questions.length})`}
               icon={answers ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
-              onClick={() => setAnswers((was) => !was)}
+              onClick={onReview ?? (() => setAnswers((was) => !was))}
             >
               {/* On a phone the whole name would push the link past the edge. */}
               <span className="sm:hidden">Answers ({questions.length})</span>
