@@ -27,6 +27,8 @@ test("every tab fits a phone and a desktop, and passes the accessibility checks"
       };
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`${server.url}/bank`);
+      // The page opens on the part that was open last, which the round before left on Accounts.
+      await openPart(page, "Where it went");
       await expect(page.getByRole("heading", { name: "Where the money went" })).toBeVisible();
       await expect(page.getByRole("heading", { name: "Needs attention" })).toBeVisible();
       await check("Where it went");

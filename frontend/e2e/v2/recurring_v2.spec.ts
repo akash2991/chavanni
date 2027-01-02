@@ -67,11 +67,11 @@ test("privacy mode hides amounts and payees", async ({ page }) => {
   }
 });
 
-test("a phone finds it under More", async ({ page }) => {
+test("a phone finds it under Bank", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto(server.url);
-  await page.locator("button[aria-haspopup=menu]", { hasText: "More" }).click();
-  await page.getByRole("menuitem", { name: "Recurring" }).click();
+  await page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("button", { name: "Bank" }).click();
+  await page.getByRole("navigation", { name: "Bank pages" }).getByRole("button", { name: "Recurring" }).click();
   await expect(page.getByRole("group", { name: /^Minimum a/ })).toBeVisible();
 });
 

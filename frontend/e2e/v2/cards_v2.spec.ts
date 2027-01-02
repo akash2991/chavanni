@@ -2,6 +2,7 @@
 
 import path from "node:path";
 import { disposeServer, expect, REPO_ROOT, signInWithCreateSession, startServer, test, type AppServer } from "./fixtures";
+import { openPage } from "./menu";
 import { expectPrivacyHidesAmounts } from "./privacyChecks";
 import { addAxeFailures, addOverflowFailures, choiceIn, openPart } from "./uiChecks";
 
@@ -21,6 +22,8 @@ test("it fits a phone and a desktop, and passes the accessibility checks", async
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 5000 });
       await page.goto(`${server.url}/cards`);
+      // The page opens on the part that was open last, which the round before left on Payments.
+      await openPart(page, "Cards");
       await expect(page.getByRole("group", { name: /^HDFC Bank ••7890/ })).toBeVisible();
       await addOverflowFailures(page, `Cards at ${width}, ${colorScheme}`, failures);
       await addAxeFailures(page, `Cards at ${width}, ${colorScheme}`, failures);
@@ -36,7 +39,7 @@ test("it fits a phone and a desktop, and passes the accessibility checks", async
 
 test("the dates change the total, and the menu opens the page beside Loans", async ({ page }) => {
   await page.goto(server.url);
-  await page.getByRole("navigation").getByRole("button", { name: "Credit cards" }).click();
+  await openPage(page, "Credit cards");
   const total = page.getByRole("group", { name: "Card bills paid" });
   await expect(total).toBeVisible();
   const before = await total.innerText();

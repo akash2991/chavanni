@@ -79,7 +79,8 @@ test("our Holdings works on a phone and a desktop, and gives way to the original
   await page.getByRole("button", { name: "Show original screen" }).click();
   await expect(page.getByText("Current Value", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Show new screens" }).click();
-  await expect(page.getByRole("heading", { name: /^Mutual funds/ }).first()).toBeVisible();
+  // The original has no pages by type, so ours opens on every type again: the figures of each first.
+  await expect(page.getByRole("group", { name: "Mutual funds" })).toBeVisible();
 });
 
 test("the totals keep their whole figures beside an open holding", async ({ appServer, context, page }) => {
