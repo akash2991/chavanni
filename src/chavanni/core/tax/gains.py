@@ -1138,6 +1138,26 @@ def _raw_groups(rows: list[RealizedGainRow]) -> dict[_Group, Decimal]:
     return groups
 
 
+def left_out_gain_apart(incomplete: Sequence[IncompleteGainRow]) -> Decimal | None:
+    """The gain in the sales the totals leave out, when it is known and no part of it is an equity gain or a loss.
+
+    That is so when each is a sale the app leaves to be worked out by hand with its cost and proceeds
+    on record, that can't fall under s.112A. Such a gain takes none of the s.112A limit, and in
+    `_set_off` it meets another gain only through a loss. None when any sale could be otherwise:
+    a missing cost may hide a loss, which is set off against the lowest-taxed gain first.
+    """
+    total = ZERO
+    for r in incomplete:
+        if NPS_TAX_UNSUPPORTED in r.reasons:
+            continue  # Not a capital gain, and not counted among the sales left out.
+        if not r.left_by_hand or r.possibly_112a or r.order_uncertain or r.fx_missing_date is not None:
+            return None
+        if r.gain is None or r.gain < ZERO:
+            return None
+        total += r.gain
+    return total
+
+
 def _gain_groups(rows: list[RealizedGainRow]) -> dict[_Group, Decimal]:
     """Net gain per (bucket, rate), netted as Schedule CG of Form ITR-2 does. Negative is a loss.
 

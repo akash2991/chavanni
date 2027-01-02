@@ -339,6 +339,7 @@ const Steps: React.FC<{ moves: Moves; family: boolean; privacy: boolean }> = ({ 
                       {". Gain "}<ShortMoney value={person.gain} privacy={privacy} signed />{", "}
                       <TaxWords person={person} line={line} privacy={privacy} />
                       {person.loss_used && <>{". Uses up "}<ShortMoney value={person.loss_used} privacy={privacy} />{" of this year's loss before the tax-free limit"}</>}
+                      {person.note && <>. {person.note}</>}
                     </span>
                   )}
                 </li>
@@ -359,17 +360,25 @@ const Steps: React.FC<{ moves: Moves; family: boolean; privacy: boolean }> = ({ 
 };
 
 /** One line per person: what they earn in the year besides these gains, which decides whether a tax-free gain costs the rebate. */
-const IncomeLine: React.FC<{ said: IncomeSaid; line: string; privacy: boolean; busy: boolean; save: (kind: string, amount: string | null) => void }> = ({
-  said, line, privacy, busy, save,
-}) => {
+const IncomeLine: React.FC<{
+  said: IncomeSaid;
+  line: string;
+  from: string;
+  privacy: boolean;
+  busy: boolean;
+  save: (kind: string, amount: string | null, nextAmount: string | null) => void;
+}> = ({ said, line, from, privacy, busy, save }) => {
   const [kind, setKind] = useState(said.kind);
   const [amount, setAmount] = useState(said.amount ?? "");
+  const [later, setLater] = useState(said.next_amount ?? "");
+  // Hidden amounts can't be typed over, so what is saved stays.
+  const next = privacy ? said.next_amount : later.trim() || null;
   return (
     <form
       className="flex flex-wrap items-center gap-2 text-sm"
       onSubmit={(e) => {
         e.preventDefault();
-        save(kind, kind === "amount" ? amount : null);
+        save(kind, kind === "amount" ? amount : null, next);
       }}
     >
       <span className="w-16 shrink-0 truncate font-semibold" title={said.label}>{said.label}</span>
@@ -380,22 +389,26 @@ const IncomeLine: React.FC<{ said: IncomeSaid; line: string; privacy: boolean; b
         value={kind}
         disabled={busy}
         onChange={(e) => {
-          const next = e.target.value as IncomeSaid["kind"];
-          setKind(next);
-          if (next !== "amount") save(next, null);
+          const chosen = e.target.value as IncomeSaid["kind"];
+          setKind(chosen);
+          if (chosen !== "amount") save(chosen, null, next);
         }}
       >
         <option value="unknown">Not known</option>
         <option value="amount">About this much</option>
         <option value="above">Well above {line}</option>
       </NativeSelect>
-      {kind === "amount" && (
-        privacy ? <span className="text-ink-muted">Amount hidden</span> : (
-          <>
+      {privacy ? (kind === "amount" || said.next_amount !== null) && <span className="text-ink-muted">Amount hidden</span> : (
+        <>
+          {kind === "amount" && (
             <Input size="sm" className="w-32" inputMode="numeric" aria-label={`Rupees a year, ${said.label}`} placeholder="Rupees a year" value={amount} onChange={(e) => setAmount(e.target.value)} />
-            <Button size="sm" type="submit" disabled={busy || !amount.trim()}>Save</Button>
-          </>
-        )
+          )}
+          <label className="flex items-center gap-2 text-ink-muted">
+            From {from}
+            <Input size="sm" className="w-32" inputMode="numeric" aria-label={`Rupees a year from ${from}, ${said.label}`} placeholder="The same" value={later} onChange={(e) => setLater(e.target.value)} />
+          </label>
+          <Button size="sm" type="submit" disabled={busy || (kind === "amount" && !amount.trim())}>Save</Button>
+        </>
       )}
     </form>
   );
@@ -493,7 +506,7 @@ const Rebalance: React.FC<{ panId: string; token: unknown; privacy: boolean }> =
       )}
       {data.not_known.length > 0 && (
         <p className="text-xs text-warning">
-          The figures leave out {data.not_known.map((p) => p.label).join(" and ")}: {data.not_known[0].why.replace(/^\d+ of this year's sales have/, "some sales of this year have")} The
+          The figures leave out {data.not_known.map((p) => p.label).join(" and ")}: {data.not_known[0].why.replace(/^\d+ of this year's sales (have|are)/, "some sales of this year $1")} The
           Tax page lists them.
         </p>
       )}
@@ -533,17 +546,18 @@ const Rebalance: React.FC<{ panId: string; token: unknown; privacy: boolean }> =
         {incomeOpen && (
           <div id={incomeId} className="space-y-2 rounded-card border border-rule p-3">
             <p className="text-xs text-ink-muted">
-              Income this year besides these gains, for each person. It decides whether a tax-free gain takes them over the {line} line. The
-              same income is taken for next year.
+              Income this year besides these gains, for each person. It decides whether a tax-free gain takes them over the {line} line.
+              Give next year's only where it differs.
             </p>
             {data.incomes.map((said) => (
               <IncomeLine
-                key={`${said.pan_id}:${said.kind}:${said.amount}`}
+                key={`${said.pan_id}:${said.kind}:${said.amount}:${said.next_amount}`}
                 said={said}
                 line={line}
+                from={day(data.next_year_start)}
                 privacy={privacy}
                 busy={busy}
-                save={(kind, amount) => void put(`/api/fund-moves/income/${encodeURIComponent(said.pan_id)}`, { kind, amount })}
+                save={(kind, amount, next_amount) => void put(`/api/fund-moves/income/${encodeURIComponent(said.pan_id)}`, { kind, amount, next_amount })}
               />
             ))}
           </div>

@@ -2400,7 +2400,7 @@ export interface paths {
         get?: never;
         /**
          * Put Fund Moves Income
-         * @description A person's income of the year besides these gains, to see whether a tax-free gain costs them the rebate.
+         * @description A person's income besides these gains, this year and from 1 April, to see whether a tax-free gain costs them the rebate.
          */
         put: operations["put_fund_moves_income_api_fund_moves_income__pan_id__put"];
         post?: never;
@@ -12637,6 +12637,11 @@ export interface components {
             kind: "unknown" | "above" | "amount";
             /** Amount */
             amount?: string | null;
+            /**
+             * Next Amount
+             * @description Rupees a year from the next 1 April. None or empty: the same as this year.
+             */
+            next_amount?: string | null;
         };
         /** IncomeDto */
         IncomeDto: {
@@ -12651,6 +12656,11 @@ export interface components {
             kind: "unknown" | "above" | "amount";
             /** Amount */
             amount: string | null;
+            /**
+             * Next Amount
+             * @description Rupees a year from the next 1 April. None: the same as this year.
+             */
+            next_amount: string | null;
         };
         /** IncomeEventDto */
         IncomeEventDto: {
@@ -19599,6 +19609,11 @@ export interface components {
              * @description More income tax because these gains take total income over the rebate line. None unless an amount was given.
              */
             rebate_tax: string | null;
+            /**
+             * Note
+             * @description Why the sales are in this year, where that needs saying.
+             */
+            note: string | null;
             /** Funds */
             funds: components["schemas"]["StepFundDto"][];
         };

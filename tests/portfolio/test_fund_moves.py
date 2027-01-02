@@ -14,7 +14,13 @@ from pathlib import Path
 import pytest
 
 from chavanni.core import clock
-from chavanni.core.analytics.fund_moves import MoveGroup, MovesReport, fund_moves, group_by_shares
+from chavanni.core.analytics.fund_moves import (
+    MoveGroup,
+    MovesReport,
+    _set_off_of,
+    fund_moves,
+    group_by_shares,
+)
 from chavanni.core.bank.choices_file import (
     FUND_CHOICES,
     export_choices,
@@ -36,7 +42,11 @@ from chavanni.core.bank.fund_choices import (
 )
 from chavanni.core.db.connect import write_tx
 from chavanni.core.ledger.engine import load_ledger
-from chavanni.core.tax.rebate import rebate_lost_to_gains, tax_on_other_income
+from chavanni.core.tax.rebate import (
+    rebate_lost_to_gains,
+    tax_on_other_income,
+    unused_basic_exemption,
+)
 from tests.support.app import client_for, fresh_db
 
 ASHA = "ABCDE1234F"
@@ -103,6 +113,15 @@ class Family:
                 "VALUES (?, ?, ?, ?, ?, ?, ?, '0', 'INR', 'manual', ?, 0, '{}', ?)",
                 (event_type, self.folio[who], self.funds[isin], day, units, price, str(Decimal(units) * Decimal(price)), f"k{self.seq}", NOW),
             )
+
+    def other_asset(self, who: str, bought_at: str, sold_at: str) -> None:
+        """100 units of something the app leaves to be worked out by hand, bought in 2021 and sold this year."""
+        with write_tx(self.conn):
+            self.funds["plot"] = self.conn.execute(
+                "INSERT INTO instruments (kind, name, currency) VALUES ('custom', 'Sample Plot', 'INR')"
+            ).lastrowid
+        self.trade(who, "plot", "2021-06-01", "100", bought_at)
+        self.trade(who, "plot", "2026-06-01", "100", sold_at, event_type="SELL")
 
     def moves(self, choices: dict[str, FundChoice] | None = None, **more: object) -> MovesReport:
         return fund_moves(load_ledger(self.conn), choices or {}, **more)  # type: ignore[arg-type]
@@ -237,9 +256,89 @@ def test_what_is_not_known_is_said_and_never_a_zero(family: Family) -> None:
     assert (blind.value, blind.parts[0].value, blind.parts[0].free_value) == (None, None, None)
     assert blind.parts[0].missing
     assert [pan for pan, _why in report.not_known] == [RAVI]
-    ravi = next(p for s in report.steps if s.when == "this_year" for p in s.people if p.pan == RAVI)
-    assert ravi.tax is None and ravi.missing
     assert "unknown" in {s.when for s in report.steps}
+    # Ravi's gain of 1,00,000 is inside next year's limit whatever this year holds, so it waits for April.
+    ravi = [(s.when, p.tax, p.note) for s in report.steps for p in s.people if p.pan == RAVI]
+    assert ravi == [("next_year", Decimal("0.00"), "Placed here because this year's tax isn't known")]
+
+    # A second such fund doesn't fit in next year's limit too: its tax this year stays unknown.
+    family.fund(INDEX[:-1] + "9", "Third Flexi Cap Fund - Direct Growth", "ELSS", shares={PHARMA: "100"})
+    family.trade(RAVI, INDEX[:-1] + "9", "2021-06-01", "10000", "10")
+    both = {s.when: p for s in family.moves(pan=RAVI).steps for p in s.people}
+    assert (both["this_year"].tax, both["next_year"].tax) == (None, Decimal("0.00"))
+    assert both["this_year"].missing and both["this_year"].note is None
+
+
+def test_a_sale_worked_out_by_hand_blocks_the_tax_only_where_it_could_change_it(family: Family) -> None:
+    # A gain of 50,000 outside s.112A: it takes none of the limit, and with no loss about it meets no other gain.
+    family.other_asset(RAVI, "1000", "1500")
+    report = family.moves(pan=RAVI)
+    assert report.not_known == ()
+    assert [(s.when, s.people[0].tax, s.people[0].note) for s in report.steps] == [("this_year", Decimal("0.00"), None)]
+    # With an income given it counts towards the rebate line: known while all of it stays under the line.
+    under = family.moves(pan=RAVI, incomes={RAVI: Income("amount", Decimal(1000000))})
+    assert (under.not_known, under.steps[0].people[0].rebate_tax) == ((), Decimal(0))
+    over = family.moves(pan=RAVI, incomes={RAVI: Income("amount", Decimal(1100000))})
+    assert [pan for pan, _why in over.not_known] == [RAVI]
+
+
+def test_by_the_set_off_a_gain_outside_112a_changes_an_equity_gains_tax_only_through_a_loss() -> None:
+    limit, rate = Decimal(125000), Decimal("12.5")
+    short: tuple[str, Decimal | None] = ("111A", Decimal(20))
+
+    def tax_of_selling(sold: Decimal, *others: dict[tuple[str, Decimal | None], Decimal]) -> Decimal:
+        return _set_off_of(limit, *others, {("112A", rate): sold})[0] - _set_off_of(limit, *others)[0]
+
+    for left_out in (("112", rate), ("SLAB", None), short):
+        hidden = {left_out: Decimal(70000)}
+        for own in ({}, {("112A", rate): Decimal(90000)}, {short: Decimal(50000), ("112", rate): Decimal(10000)}):
+            for sold in (Decimal(0), Decimal(100000), Decimal(400000)):
+                assert tax_of_selling(sold, own, hidden) == tax_of_selling(sold, own)
+    # A loss of the year would go to the gain left out and no longer to the equity gain.
+    loss = {("112", rate): Decimal(-50000)}
+    assert (tax_of_selling(Decimal(200000), loss), tax_of_selling(Decimal(200000), loss, {("112", rate): Decimal(70000)})) == (
+        Decimal("3125.00"), Decimal("9375.00"),
+    )
+
+
+def test_a_loss_worked_out_by_hand_keeps_the_tax_unknown(family: Family) -> None:
+    # It might be set off against the fund's gain, so this year's tax is not guessed.
+    family.other_asset(RAVI, "1000", "500")
+    report = family.moves(pan=RAVI)
+    assert [why for _pan, why in report.not_known] == [
+        "1 of this year's sales are left for you to work out, and with them a loss or the rebate line could change this tax."
+    ]
+    assert [s.when for s in report.steps] == ["next_year"]
+
+
+def test_income_from_april_decides_next_years_tax(family: Family) -> None:
+    for n, name in enumerate(("Third", "Fourth")):
+        family.fund(f"INF000A0106{n}", f"{name} ELSS Tax Saver Fund - Direct Growth", "ELSS", shares={PHARMA: "100"})
+        family.trade(RAVI, f"INF000A0106{n}", "2021-06-01", "10000", "10")
+    # Three gains of 1,00,000. At 11,50,000 in both years, either year's gain costs the rebate: 57,200 of
+    # income tax comes back, beside 21,875 on the gains over the limit, if all are sold in one year.
+    same = family.moves(pan=RAVI, incomes={RAVI: Income("amount", Decimal(1150000))})
+    assert same.tax_split == Decimal("79075.00")
+    # From April the income is 3,00,000: under the rebate line, and 1,00,000 of the basic exemption
+    # is unused, so 2,25,000 of gain is free. The rest, 75,000, is taxed at 12.5%.
+    falls = family.moves(pan=RAVI, incomes={RAVI: Income("amount", Decimal(1150000), Decimal(300000))})
+    assert [(s.when, len(s.people[0].funds), s.people[0].tax, s.people[0].rebate_tax) for s in falls.steps] == [
+        ("next_year", 3, Decimal("9375.00"), Decimal(0))
+    ]
+    assert (falls.tax_split, falls.no_tax_value) == (Decimal("9375.00"), Decimal("400000.00"))
+    # Only next year's income is said: both years are free of gains tax, and this year's line stays unchecked.
+    only = family.moves(pan=RAVI, incomes={RAVI: Income(next_amount=Decimal(0))})
+    assert [(s.when, s.people[0].income, s.people[0].tax) for s in only.steps] == [
+        ("this_year", "unknown", Decimal("0.00")), ("next_year", "amount", Decimal("0.00")),
+    ]
+    assert only.line_unchecked == (RAVI,)
+
+
+def test_the_basic_exemption_a_low_income_leaves_unused() -> None:
+    assert unused_basic_exemption(Decimal(300000), "2027-28") == Decimal(100000)
+    assert unused_basic_exemption(Decimal(0), "2026-27") == Decimal(400000)
+    assert unused_basic_exemption(Decimal(400000), "2026-27") == 0
+    assert unused_basic_exemption(Decimal(0), "2024-25") == 0
 
 
 def test_the_rebate_line_of_the_new_regime() -> None:
@@ -281,6 +380,18 @@ def test_choices_are_checked_saved_and_taken_back(family: Family) -> None:
     assert load_incomes(conn) == {"p1": Income("amount", Decimal(1150000))}
     set_income(conn, "p1", checked_income("unknown", None))
     assert load_incomes(conn) == {}
+    # From April, beside this year's or alone; empty means the same as this year.
+    set_income(conn, "p1", checked_income("above", None, "3,00,000"))
+    assert load_incomes(conn) == {"p1": Income("above", None, Decimal(300000))}
+    assert load_incomes(conn)["p1"].next_year() == Income("amount", Decimal(300000))
+    set_income(conn, "p1", checked_income("unknown", None, "0"))
+    assert load_incomes(conn) == {"p1": Income(next_amount=Decimal(0))}
+    set_income(conn, "p1", checked_income("above", None, " "))
+    assert load_incomes(conn) == {"p1": Income("above")}
+    assert Income("above").next_year() == Income("above")
+    set_income(conn, "p1", checked_income("unknown", None))
+    with pytest.raises(FundChoiceError):
+        checked_income("above", None, "less")
     for kind, amount in (("amount", "a lot"), ("amount", "-5"), ("rich", None)):
         with pytest.raises(FundChoiceError):
             checked_income(kind, amount)
@@ -290,7 +401,7 @@ def test_a_rebuild_gets_the_choices_back(family: Family, tmp_path: Path) -> None
     ravi = str(family.conn.execute("SELECT pan_id FROM pans WHERE pan = ?", (RAVI,)).fetchone()[0])
     set_fund_choice(family.conn, LARGE, checked_choice(LARGE, "fund", INDEX, "", "Core"))
     set_elss_moves_out(family.conn, False)
-    set_income(family.conn, ravi, checked_income("amount", "1150000"))
+    set_income(family.conn, ravi, checked_income("amount", "1150000", "300000"))
     data = read_choices(json.dumps(export_choices(family.conn)).encode())
     assert len(data[FUND_CHOICES]) == 3
 
@@ -299,8 +410,13 @@ def test_a_rebuild_gets_the_choices_back(family: Family, tmp_path: Path) -> None
     assert done.saved[FUND_CHOICES] == 3
     assert load_fund_choices(again.conn) == {LARGE: FundChoice("fund", INDEX, "", "Core")}
     assert elss_moves_out(again.conn) is False
-    assert list(load_incomes(again.conn).values()) == [Income("amount", Decimal(1150000))]
+    assert list(load_incomes(again.conn).values()) == [Income("amount", Decimal(1150000), Decimal(300000))]
     assert restore_choices(again.conn, data, apply=True).already[FUND_CHOICES] == 3
+    # A file of an earlier version says nothing of next year: the same as this year.
+    for entry in data[FUND_CHOICES]:
+        entry.pop("next_amount", None)
+    assert restore_choices(again.conn, data, apply=True).saved[FUND_CHOICES] == 1
+    assert list(load_incomes(again.conn).values()) == [Income("amount", Decimal(1150000))]
 
 
 def _ids(conn: sqlite3.Connection) -> dict[str, str]:
@@ -333,6 +449,11 @@ def test_the_page_reads_and_saves_over_the_api(family: Family) -> None:
         assert [(i["label"], i["kind"], i["amount"]) for i in own["incomes"]] == [("Ravi", "amount", "1150000")]
         assert own["steps"][0]["people"][0]["rebate_tax"] == "52000.00"
         assert own["line_unchecked"] == []
+        later = {"kind": "amount", "amount": "1150000", "next_amount": "3,00,000"}
+        assert client.put(f"/api/fund-moves/income/{ids[RAVI]}", json=later).json()["next_amount"] == "300000"
+        own = client.get(f"/api/fund-moves?pan_id={ids[RAVI]}").json()
+        assert [(i["amount"], i["next_amount"]) for i in own["incomes"]] == [("1150000", "300000")]
+        assert [(s["when"], s["people"][0]["tax"], s["people"][0]["rebate_tax"]) for s in own["steps"]] == [("next_year", "0.00", "0.00")]
 
         assert client.put("/api/fund-moves/setting", json={"elss_out": False}).status_code == 200
         off = client.get("/api/fund-moves").json()

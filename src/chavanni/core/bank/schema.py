@@ -333,6 +333,14 @@ _STEPS = (
         CHECK ((kind = 'amount') = (amount IS NOT NULL))
     ) STRICT;
     """,
+    # A person's income from the next 1 April, where they said it differs from this year's.
+    """
+    CREATE TABLE bank_fund_next_incomes (
+        person TEXT PRIMARY KEY,
+        amount TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    ) STRICT;
+    """,
 )
 BANK_SCHEMA_VERSION = len(_STEPS)
 # Reading works from here on without an upgrade: later steps only add tables and columns that may be missing.

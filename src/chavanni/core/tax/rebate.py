@@ -26,6 +26,8 @@ NEW_REGIME_SLABS: tuple[tuple[Decimal | None, Decimal], ...] = (
 )
 CESS_PCT = Decimal(4)
 _FIRST_FY_START = 2025
+# The income the new regime's slabs leave untaxed.
+BASIC_EXEMPTION = Decimal("400000")
 
 
 def slab_tax(income: Decimal) -> Decimal:
@@ -64,3 +66,15 @@ def rebate_lost_to_gains(
     before = tax_on_other_income(other_income, gains_before, fy)
     after = tax_on_other_income(other_income, gains_after, fy)
     return None if before is None or after is None else max(ZERO, after - before)
+
+
+def unused_basic_exemption(income_besides: Decimal, fy: str) -> Decimal:
+    """The part of the new regime's basic exemption a resident's income leaves for a long-term gain.
+
+    `income_besides` is total income without that gain: the other income and every other capital gain.
+    The gain is lowered by what comes back, before its own free limit. Not verified; see
+    docs/tax-rules.md#basic-exemption-and-gains. Nothing for a year before these slabs.
+    """
+    if _fy_start_year(fy) < _FIRST_FY_START:
+        return ZERO
+    return max(ZERO, BASIC_EXEMPTION - max(ZERO, income_besides))

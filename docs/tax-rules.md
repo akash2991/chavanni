@@ -361,7 +361,26 @@ If a person (1) buys securities or units within **3 months before** the record d
 
 **Evidence.**
 - **Unverified:** all of the above. It follows the Finance Act 2025 figures as commonly described; whether a gain inside the s.112A exemption counts towards the line, and how marginal relief applies beside special-rate income, were not checked against the Acts or a return form.
-- App (`core/tax/rebate.py`, used only by **Rebalance** on Mutual funds): nothing is worked out unless the person gives their other income. Without it the page says to check the line. With it, the extra income tax is shown apart from the capital gains tax, the same income is taken for the next tax year, and the old regime is not considered.
+- App (`core/tax/rebate.py`, used only by **Rebalance** on Mutual funds): nothing is worked out unless the person gives their other income. Without it the page says to check the line. With it, the extra income tax is shown apart from the capital gains tax, and the old regime is not considered. The next tax year takes the same income unless the person gives another **From 1 April**.
+
+<a id="basic-exemption-and-gains"></a>
+### Unused basic exemption against a long-term gain
+
+- A resident individual whose total income without the long-term gain is under the basic exemption (new regime: ₹4,00,000) lowers the gain by the shortfall, before the ₹1,25,000 limit of s.112A. Other capital gains of the year count as income here, so they use the basic exemption first.
+- Example: other income ₹3,00,000 and a long-term equity gain of ₹3,00,000. ₹1,00,000 of the basic exemption is unused and ₹1,25,000 is the limit, so ₹75,000 is taxed at 12.5%: ₹9,375.
+
+**Sections:** 1961 proviso to s.112A(2), proviso to s.112(1); 2025 s.198, s.197. **Checked:** not against the Acts.
+
+**Evidence.**
+- **Unverified:** all of the above, the 2025 Act's section numbers, and that the new regime's ₹4,00,000 is the amount meant.
+- App (`unused_basic_exemption()` in `core/tax/rebate.py`, used only by **Rebalance**): applied only to a year whose other income the person gave, and not for a person who answered that they weren't resident that year. The Tax page's estimate still leaves it out.
+
+<a id="left-out-sales-and-rebalance"></a>
+### Sales left out of the totals, on Rebalance
+
+- A sale of this year with no cost or date on record may hide a loss, and a loss is set off against the lowest-taxed gain first ([Loss set-off](#loss-set-off)). **Rebalance** then shows no tax for this year, and places what next year taxes at nil in next year.
+- It still shows the tax where every such sale is one the app leaves to be worked out by hand (a custom asset, a foreign-listed share or ETF) with cost and proceeds on record, none at a loss and none that could fall under s.112A, and the year has no loss among its results or the funds to be sold. Such a gain takes none of the s.112A limit and, without a loss, `_set_off()` never brings it together with an equity gain. With an income given, it must also leave total income under the rebate line, since above it the gain's class would decide the income tax.
+- **Unverified**, as the set-off order is (`left_out_gain_apart()` in `core/tax/gains.py`).
 
 <a id="dividends-and-interest"></a>
 ## Dividends, SGB interest and PPF interest

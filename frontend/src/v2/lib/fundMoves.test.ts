@@ -9,7 +9,7 @@ const part = (over: Partial<Part>): Part => ({
 const lock = { reason: "lock" as const, first: "2028-02-10", last: "2028-02-10", value: "10000.00" };
 const step = (when: Step["when"], tax: string | null, income: "unknown" | "amount", rebate: string | null = null): Step => ({
   when,
-  people: [{ pan_id: "p1", label: "Asha", value: "20000.00", gain: "10000.00", tax, missing: null, loss_used: null, income, rebate_tax: rebate, funds: [] }],
+  people: [{ pan_id: "p1", label: "Asha", value: "20000.00", gain: "10000.00", tax, missing: null, loss_used: null, income, rebate_tax: rebate, note: null, funds: [] }],
 });
 
 describe("a fund's name", () => {

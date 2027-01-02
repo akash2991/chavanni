@@ -49,11 +49,14 @@ test("a group's money flows to the fund that is chosen, and the steps follow", a
   await page.reload();
   await expect(group.getByText("Goes to", { exact: true })).toBeVisible();
 
-  // With the income said, the warning goes for that person.
+  // With the income said, the warning goes for that person. Next year's is given beside it, and kept.
   await page.getByRole("button", { name: "Income" }).click();
   const income = page.getByRole("combobox", { name: /^Income of / });
+  const later = page.getByRole("textbox", { name: /^Rupees a year from 1 Apr / }).first();
+  await later.fill("3,00,000");
   await income.first().selectOption("above");
   await expect(income.first()).toHaveValue("above");
+  await expect(later).toHaveValue("300000");
 
   await expectPrivacyHidesAmounts(page, /₹12 lakh/g);
 

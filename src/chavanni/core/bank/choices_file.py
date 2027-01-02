@@ -416,7 +416,11 @@ def _choices(conn: sqlite3.Connection) -> Entry:
             ),
             # A person's id is made anew by a rebuild, so they are named as elsewhere in this file.
             *(
-                {"income_of": people[person]["label"], "income": said.kind, "amount": said.amount and str(said.amount)}
+                {
+                    "income_of": people[person]["label"], "income": said.kind, "amount": None if said.amount is None else str(said.amount),
+                    # Only said when it differs: a file without it means the same as this year.
+                    **({} if said.next_amount is None else {"next_amount": str(said.next_amount)}),
+                }
                 for person, said in load_incomes(conn).items()
                 if person in people
             ),
@@ -548,7 +552,7 @@ def _fund_choices(conn: sqlite3.Connection, data: Entry, done: Restored) -> None
         if "income_of" in e:
             try:
                 person = find_person(conn, str(e["income_of"]))[1]
-                income = checked_income(str(e.get("income")), e.get("amount"))
+                income = checked_income(str(e.get("income")), e.get("amount"), e.get("next_amount"))
             except ValueError:
                 done.miss(FUND_CHOICES, n, "nobody here has that name, or the entry is damaged")
                 continue
