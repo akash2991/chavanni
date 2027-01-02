@@ -88,16 +88,32 @@ export async function openOtherChecks(page: Page): Promise<void> {
   if ((await button.getAttribute("aria-expanded")) === "false") await button.click();
 }
 
+/** The tab of Holdings that lists the holdings: "Positions", or "All holdings" once a long list is a part of its own. */
+export const positionsTab = (page: Page): Locator => page.getByRole("tab", { name: /^(Positions|All holdings) \(/ });
+
+/** Waits for Holdings and shows its holdings: a long list is the part after the figures of each type. */
+export async function showHoldings(page: Page): Promise<void> {
+  const tab = positionsTab(page);
+  await expect(tab).toBeVisible();
+  if ((await tab.getAttribute("aria-selected")) !== "true") await tab.click();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+}
+
 /** Goes to Holdings without loading the app again, for a form that was opened from another page. */
 export async function openHoldings(page: Page): Promise<void> {
   await page.evaluate(() => (window.location.hash = "#holdings"));
-  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+  await showHoldings(page);
 }
 
 /** On a phone a holding is one short row, and its Details button shows once the row is open. */
 export async function openRow(page: Page, name: string): Promise<void> {
   const phone = page.getByRole("article", { name });
-  await expect(phone.or(page.getByRole("row", { name: new RegExp(name) })).first()).toBeVisible();
+  const row = phone.or(page.getByRole("row", { name: new RegExp(name) })).first();
+  // A long list of every type's holdings is the part after the figures of each type.
+  const list = page.getByRole("tab", { name: /^All holdings \(/ });
+  await expect(row.or(list).first()).toBeVisible();
+  if ((await list.count()) && (await list.getAttribute("aria-selected")) !== "true") await list.click();
+  await expect(row).toBeVisible();
   if (await phone.isVisible()) await phone.getByRole("button", { expanded: false }).first().click();
 }
 

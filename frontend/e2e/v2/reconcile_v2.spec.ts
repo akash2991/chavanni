@@ -26,6 +26,8 @@ test("every view fits a phone and a desktop, and passes the accessibility checks
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`${server.url}/reconcile?view=bank`);
       await expect(page.getByRole("region", { name: "At a glance" })).toBeVisible();
+      // The page opens on the part that was open last, which the round before left elsewhere.
+      await openPart(page, "To look at");
       await page.getByRole("button", { name: /^Mutual funds/ }).first().click();
       await expect(page.getByText(/, HDFC Bank ••/).first()).toBeVisible();
       await check("To look at");

@@ -23,7 +23,8 @@ const SCREENS: Array<[string, RegExp, string?]> = [
   ["/loans", /^Loans/],
   ["/loans", /^Loans/, "Add a loan"],
   ["/#holdings?view=list", /^Mutual funds/, "Sample Flat"],
-  ["/#tax", /^Tax & Schedule/, "Tax returns"],
+  // Once its returns were opened, Tax opens on them, under their own title.
+  ["/#tax", /^Tax (& Schedule|returns)/, "Tax returns"],
 ];
 
 const LOOKS = [

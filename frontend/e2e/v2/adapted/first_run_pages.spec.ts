@@ -10,7 +10,7 @@ import {
   type AppServer,
 } from "../fixtures";
 import { ONE_PAN } from "../../testData";
-import { choose, expectFigures, optionNames } from "../uiChecks";
+import { choose, expectFigures, optionNames, showHoldings } from "../uiChecks";
 import { openPage } from "../menu";
 
 const FORBIDDEN_TERMS = [
@@ -198,6 +198,7 @@ test("two PANs: every page loads and Tax keeps the family picker", async ({ page
   await expectNoTechnicalTerms(page);
 
   await goTab(page, "Holdings");
+  await showHoldings(page);
   await expect(page.getByRole("row").filter({ hasText: /HDFCBANK|HDFC Bank/ }).first()).toBeVisible();
   await expectNoTechnicalTerms(page);
 

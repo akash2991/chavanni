@@ -7,7 +7,7 @@ import {
   test,
   type AppServer,
 } from "../fixtures";
-import { choose, openAddForm, openOtherChecks, optionNames } from "../uiChecks";
+import { choose, openAddForm, openOtherChecks, optionNames, showHoldings } from "../uiChecks";
 
 let server: AppServer;
 
@@ -35,7 +35,7 @@ test("opening every page normally shows no alert", async ({ page }) => {
   await open(page, "/overview");
   const pages: Array<[string, () => Promise<void>]> = [
     ["/overview", async () => { await expect(page.getByRole("region", { name: "Returns" })).toBeVisible(); }],
-    ["/holdings", async () => { await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible(); }],
+    ["/holdings", async () => { await showHoldings(page); }],
     ["/health", async () => { await expect(page.getByRole("heading", { name: "Quality" }).first()).toBeVisible(); }],
     ["/tax", async () => { await expect(page.getByRole("heading", { name: "Tax & Schedule 112A" })).toBeVisible(); }],
     ["/inbox", async () => { await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible(); }],
@@ -123,7 +123,7 @@ test("a failed refresh hides old figures after a scope change and shows a Try ag
 
   // Same scope, after a save whose refresh fails: bar stays visible with the old figures.
   await page.goto(`${server.url}/holdings`);
-  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+  await showHoldings(page);
   // From the holding's own panel, so Holdings is the page that has old figures to keep.
   await page.locator("table.cv-ledger-table").getByText("Infosys Ltd").first().click();
   await page.getByRole("button", { name: "Record transaction for this holding" }).click();
@@ -136,18 +136,18 @@ test("a failed refresh hides old figures after a scope change and shows a Try ag
   const banner = page.getByRole("alert").filter({ hasText: /Showing figures from the last successful load/ });
   await expect(banner).toBeVisible();
   await expect(banner.getByRole("button", { name: "Try again" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+  await showHoldings(page);
   await page.unroute("**/api/holdings**");
   await banner.getByRole("button", { name: "Try again" }).click();
   await expect(banner).toHaveCount(0);
-  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+  await showHoldings(page);
 });
 
 test("Tab reaches every control in the holding panel with an unknown cost", async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   await open(page, "/holdings");
-  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+  await showHoldings(page);
   const holding = await page.evaluate(async () => {
     const res = await fetch("/api/holdings");
     const rows = (await res.json()) as Array<{
@@ -267,7 +267,7 @@ test("the ISIN link button confirms a link and reloads Quality", async ({ page }
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   await open(page, "/holdings");
-  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+  await showHoldings(page);
   const oldIsin = "INE123A01012";
   const newIsin = "INE124A01010";
   const created = { oldId: 1, newId: 2 };
@@ -337,11 +337,11 @@ test("one manual form open in two tabs saves one entry per tab with different ke
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   await open(page, "/holdings");
-  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+  await showHoldings(page);
   const page2 = await page.context().newPage();
   await page2.setViewportSize({ width: 1280, height: 900 });
   await page2.goto(`${server.url}/holdings`);
-  await expect(page2.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+  await showHoldings(page2);
   const keys: string[] = [];
   for (const p of [page, page2]) {
     p.on("request", (req) => {
@@ -414,7 +414,7 @@ test("new person, lost answer, data refresh, save again adds one purchase", asyn
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1500, height: 900 });
   await open(page, "/holdings");
-  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+  await showHoldings(page);
   let manualPosts = 0;
   await page.route("**/api/manual-events", async (route) => {
     if (route.request().method() !== "POST") {

@@ -8,7 +8,7 @@ import {
   test,
   type AppServer,
 } from "../fixtures";
-import { addOverflowFailures, choose, openDetails } from "../uiChecks";
+import { addOverflowFailures, choose, openDetails, openPart, showHoldings } from "../uiChecks";
 import { openPage } from "../menu";
 
 let server: AppServer;
@@ -357,6 +357,7 @@ test("on a phone the sign-in theme menu stays on screen, with light and dark in 
 test("at 390px the sector chart's percentages don't run into each other", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openApp(page, "/#overlap");
+  await openPart(page, "Sectors and size");
   const chart = page.getByRole("img", { name: /company sector exposure/ });
   const ticks = chart.locator("svg text").filter({ hasText: /^\d+%$/ });
   await expect(ticks.first()).toBeAttached();
@@ -387,8 +388,11 @@ test("on a laptop Holdings and NPS show every column without scrolling, in every
   const holdings = page.locator("table").filter({ has: page.getByRole("columnheader", { name: "Share" }) });
   const nps = page.getByRole("region", { name: "NPS holdings" });
   const npsTable = nps.locator("table");
-  await expect(holdings.first()).toBeVisible();
+  // NPS is with the figures of each type, and the holdings are the part after them.
+  const byType = page.getByRole("tab", { name: "By type" });
   await expect(npsTable).toBeVisible();
+  await showHoldings(page);
+  await expect(holdings.first()).toBeVisible();
   for (const theme of THEMES) {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.getByRole("button", { name: /^Theme:/ }).click();
@@ -396,17 +400,21 @@ test("on a laptop Holdings and NPS show every column without scrolling, in every
     await expect(page.locator("html")).toHaveAttribute("data-look", theme.id);
     await page.keyboard.press("Escape");
     await expect.poll(() => hidden(holdings), { message: `${theme.name} Holdings at 1280` }).toBeLessThanOrEqual(1);
+    await byType.click();
     await expect.poll(() => hidden(npsTable), { message: `${theme.name} NPS at 1280` }).toBeLessThanOrEqual(1);
     // The details panel sits beside the page from here on, so NPS has about half the width.
     await page.setViewportSize({ width: 1440, height: 900 });
+    await showHoldings(page);
     await holdings.first().locator("tbody tr").first().click();
     const panel = page.getByRole("complementary").filter({ hasText: "Record transaction for this holding" });
     await expect(panel).toBeVisible();
+    await byType.click();
     await expect.poll(() => hidden(npsTable), { message: `${theme.name} NPS beside the panel` }).toBeLessThanOrEqual(1);
     await expect(npsTable.getByText(/^Gain/).filter({ visible: true }).first()).toBeVisible();
     await expect(npsTable.getByText(/^XIRR/).filter({ visible: true }).first()).toBeVisible();
     await expect(npsTable.getByText(/\d{4}-\d{2}-\d{2}/).filter({ visible: true }).first()).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(panel).toHaveCount(0);
+    await showHoldings(page);
   }
 });

@@ -22,7 +22,8 @@ function place(name: string | RegExp): { entry: string; tab: string | null } {
 
 /** The entry of the sidebar that the page called `name` is under. */
 export function menuEntry(page: Page, name: string | RegExp): Locator {
-  return page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: starts(place(name).entry) });
+  // A wide sidebar lists each entry's pages after it, and Loans has a page of the same name.
+  return page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: starts(place(name).entry) }).first();
 }
 
 /** The tab of the strip at the top for a page that shares its menu entry. */

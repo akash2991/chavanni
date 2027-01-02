@@ -9,7 +9,7 @@ import {
   type AppServer,
 } from "../fixtures";
 import { HOLDING } from "../../testData";
-import { choose, openAddForm, openHoldings, openDetails } from "../uiChecks";
+import { choose, openAddForm, openHoldings, openDetails, showHoldings } from "../uiChecks";
 import { openPage } from "../menu";
 
 let server: AppServer;
@@ -99,7 +99,7 @@ test("at 390px the holding Transactions delete button stays in view without side
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openApp(page, "/holdings");
-  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+  await showHoldings(page);
   await openDetails(page, HOLDING.name);
   const panel = page.getByRole("complementary", { name: HOLDING.name });
   await expect(panel).toBeVisible();
@@ -172,7 +172,7 @@ for (const width of [360, 390]) {
       });
     });
     await openApp(page, "/holdings");
-    await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+    await showHoldings(page);
     await openDetails(page, HOLDING.name);
     const panel = page.getByRole("complementary", { name: HOLDING.name });
     await expect(panel).toBeVisible();
@@ -216,7 +216,7 @@ for (const width of [390, 1280]) test(`Transactions fit at ${width}px for every 
   test.setTimeout(180_000);
   await page.setViewportSize({ width, height: 844 });
   await openApp(page, "/holdings");
-  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+  await showHoldings(page);
   const holdings = (await page.evaluate(async () => {
     const res = await fetch("/api/holdings");
     return (await res.json()) as Array<{ instrument_id: number; name: string; display_name?: string | null }>;
@@ -262,7 +262,7 @@ test("resizing across 1440px keeps focus, even in a form field, and Esc returns 
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await openApp(page, "/holdings");
-  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+  await showHoldings(page);
   const table = page
     .locator("table.cv-ledger-table")
     .filter({ has: page.getByRole("row", { name: new RegExp(HOLDING.name) }) })
@@ -294,7 +294,7 @@ test("opening a second row with the keyboard and pressing Esc returns focus to t
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1600, height: 900 });
   await openApp(page, "/holdings");
-  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+  await showHoldings(page);
   const table = page
     .locator("table.cv-ledger-table")
     .filter({ has: page.getByRole("row", { name: new RegExp(HOLDING.name) }) })

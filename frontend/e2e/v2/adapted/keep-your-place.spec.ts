@@ -1,7 +1,7 @@
 import type { Browser, Page } from "@playwright/test";
 import { expect, signInWithCreateSession, test, type AppServer } from "../fixtures";
 import { HOLDING } from "../../testData";
-import { choose, openAddForm } from "../uiChecks";
+import { choose, openAddForm, positionsTab, showHoldings } from "../uiChecks";
 import { menuEntry, openPage } from "../menu";
 
 async function open(server: AppServer, page: Page, hash: string) {
@@ -11,7 +11,7 @@ async function open(server: AppServer, page: Page, hash: string) {
 
 const menu = (page: Page, name: string) => menuEntry(page, name);
 
-const positions = (page: Page) => page.getByRole("tab", { name: /Positions \(/ });
+const positions = positionsTab;
 
 /** Signs out every other browser, as Settings → Security does. */
 async function signOutOthers(server: AppServer, browser: Browser) {
@@ -32,7 +32,7 @@ test("signing in again after the session ended keeps a typed transaction and an 
   test.setTimeout(120_000);
   await open(appServer, page, "#overview");
   await openPage(page, "Holdings");
-  await expect(positions(page)).toBeVisible();
+  await showHoldings(page);
   await page.locator("tr", { hasText: HOLDING.name }).first().click();
   // This form starts filled in from the holding, so anything that resets it would show.
   await page.getByRole("button", { name: "Record transaction for this holding" }).click();
@@ -111,12 +111,14 @@ test("Back returns to the page before, asks about typed text and never gets stuc
   await expect(page).toHaveURL(/#overview$/);
   const start = await page.evaluate(() => window.history.length);
   await openPage(page, "Holdings");
-  await expect(positions(page)).toBeVisible();
+  // The figures of each type come first; the list of holdings is a place of its own, which Back returns to.
+  await expect(page.getByRole("tab", { name: "By type" })).toHaveAttribute("aria-selected", "true");
+  await showHoldings(page);
   await page.locator("tr", { hasText: HOLDING.name }).first().click();
   await expect(page.getByRole("complementary", { name: HOLDING.name })).toBeVisible();
   await openPage(page, "Tax");
   await expect(page).toHaveURL(/#tax$/);
-  expect(await page.evaluate(() => window.history.length)).toBe(start + 2);
+  expect(await page.evaluate(() => window.history.length)).toBe(start + 3);
 
   await page.goBack();
   await expect(positions(page)).toBeVisible();
@@ -130,8 +132,10 @@ test("Back returns to the page before, asks about typed text and never gets stuc
   await expect(page).toHaveURL(/#files\?tab=add/);
   await page.goBack();
   await question.getByRole("button", { name: "Discard" }).click();
-  await expect(positions(page)).toBeVisible();
+  await expect(positions(page)).toHaveAttribute("aria-selected", "true");
   await expect(panel).toHaveCount(0);
+  await page.goBack();
+  await expect(page.getByRole("tab", { name: "By type" })).toHaveAttribute("aria-selected", "true");
   await page.goBack();
   await expect(menu(page, "Summary")).toHaveAttribute("aria-current", "page");
   await expect(page).toHaveURL(/#overview$/);
@@ -200,7 +204,7 @@ test("a refresh keeps a holding open for the chosen person, and choosing another
   await open(appServer, page, "#holdings");
   const scope = page.getByLabel("PAN scope");
   const holding = page.getByRole("complementary", { name: HOLDING.name });
-  await expect(positions(page)).toBeVisible();
+  await showHoldings(page);
   await choose(scope, new RegExp(HOLDING.pan.slice(-4)));
   await page.locator("tr", { hasText: HOLDING.name }).first().click();
   await expect(holding.getByRole("heading", { name: /^Transactions \(/ })).toBeVisible();
@@ -208,7 +212,8 @@ test("a refresh keeps a holding open for the chosen person, and choosing another
   await page.reload();
   await expect(scope).toContainText(HOLDING.pan.slice(-4));
   await expect(holding.getByRole("heading", { name: /^Transactions \(/ })).toBeVisible();
-  await expect(page).toHaveURL(/#holdings\?instrument=\d+$/);
+  // With every person together the list was a part of its own, and the address still says so.
+  await expect(page).toHaveURL(/#holdings\?instrument=\d+(&view=list)?$/);
 
   await choose(scope, /Family/);
   await expect(holding).toHaveCount(0);
@@ -220,7 +225,7 @@ test("in sample data, ✕ closes a holding after scrolling, and the page stays w
 }) => {
   test.setTimeout(120_000);
   await open(appServer, page, "#holdings");
-  await expect(positions(page)).toBeVisible();
+  await showHoldings(page);
   await page.evaluate(() => fetch("/api/sample-data/enter", { method: "POST" }));
   await page.reload();
   const bar = page.getByRole("status", { name: "Sample data" });
@@ -249,7 +254,7 @@ test("a contribution can be repeated every month, and the holding opens again wi
   appServer,
   page,
 }) => {
-  await open(appServer, page, "#holdings");
+  await open(appServer, page, "#holdings?view=list");
   await page.evaluate(() => fetch("/api/sample-data/enter", { method: "POST" }));
   await page.reload();
   const epf = "Employees' Provident Fund (Aarav)";

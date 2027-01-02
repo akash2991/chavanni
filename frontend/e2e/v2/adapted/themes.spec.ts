@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { disposeServer, expect, signInWithCreateSession, startServer, test, type AppServer } from "../fixtures";
-import { addAxeFailures, addOverflowFailures, openAddForm } from "../uiChecks";
+import { addAxeFailures, addOverflowFailures, openAddForm, showHoldings } from "../uiChecks";
 
 let server: AppServer;
 test.beforeAll(async () => {
@@ -31,7 +31,7 @@ const privacyButton = (page: Page) => page.getByRole("button", { name: /^(Privac
 
 test("letters typed on a dropdown choose from it and never reach the page shortcuts", async ({ page }) => {
   await openWith(page, "passbook", "light", "/#holdings");
-  await expect(page.getByRole("tab", { name: /^Positions/ })).toBeVisible();
+  await showHoldings(page);
   const masked = await privacyButton(page).getAttribute("aria-pressed");
   const url = page.url();
   await page.getByRole("combobox").first().focus();
@@ -58,7 +58,7 @@ test("a saved theme that arrives late leaves a half-filled form alone", async ({
     await route.continue();
   });
   await openWith(page, "quartz", "light", "/#holdings");
-  await expect(page.getByRole("tab", { name: /^Positions/ })).toBeVisible();
+  await showHoldings(page);
   await openAddForm(page);
   const panel = page.getByRole("complementary").filter({ has: page.locator("form") });
   // The panel puts the focus on its first control once it is open.

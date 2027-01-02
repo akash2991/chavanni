@@ -60,6 +60,8 @@ test("the page and its forms fit a phone and a desktop, and pass the accessibili
       for (const open of ["Edit: Home loan, Example Bank", "Balance: Home loan, Example Bank", "Payments: Home loan, Example Bank", "Payments: KIRAN RAO", "Cash: KIRAN RAO", "Edit: TV: Loan, lender not known"]) {
         if (open.endsWith("KIRAN RAO")) await openPart(page, "Lent to friends");
         else await openPart(page, "Loans");
+        // A part that is opened again has its closed loans folded away.
+        if (open.includes("TV:") && !(await page.getByRole("button", { name: open }).isVisible())) await page.getByText("Closed (4)").press("Enter");
         await page.getByRole("button", { name: open }).click();
         await expect(page.getByRole("dialog")).toBeVisible();
         await expect(page.getByText("Loading…")).toHaveCount(0);
