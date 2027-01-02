@@ -42,14 +42,20 @@ from chavanni.core.ledger.models import (
 from chavanni.core.rounding import to_paisa
 from chavanni.core.tax.fund_class import EQUITY_ORIENTED, elss_status
 from chavanni.core.tax.gains import (
+    NPS_TAX_UNSUPPORTED,
     RealizedGainRow,
     _harvest_price,
     _net_same_rate_ltcg,
     _raw_groups,
     _set_off,
+    left_out_gain_apart,
     realized_gains,
 )
-from chavanni.core.tax.rebate import REBATE_INCOME_LIMIT, rebate_lost_to_gains
+from chavanni.core.tax.rebate import (
+    REBATE_INCOME_LIMIT,
+    rebate_lost_to_gains,
+    unused_basic_exemption,
+)
 from chavanni.core.tax.rules import equity_ltcg_exemption
 
 # The types of `fund_types` that are funds of Indian shares.
@@ -65,6 +71,8 @@ REBATE_NOTE = (
     "Check with your CA: a tax-free gain still counts towards the "
     f"₹{REBATE_INCOME_LIMIT / 100000:.0f} lakh rebate line of the new regime."
 )
+
+NEXT_YEAR_NOTE = "Placed here because this year's tax isn't known"
 
 NO_LIST = "No list of this fund's shares is loaded, so it can't be compared with the others."
 _Raw = dict[tuple[str, Decimal | None], Decimal]
@@ -210,6 +218,8 @@ class StepPerson:
     income: str = "unknown"
     # More income tax because these gains take total income over the rebate line. None unless an amount was given.
     rebate_tax: Decimal | None = None
+    # Why the sales are in this year, where that needs saying.
+    note: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -362,22 +372,58 @@ def _held_units(
 
 @dataclass(frozen=True, slots=True)
 class _YearBefore:
-    """What a person has already realised this tax year, and the room the next one starts with."""
+    """What a person has already realised this tax year, and the room each of the two years has."""
 
     raw: _Raw
+    # The s.112A limit of each year, and with an income given, the basic exemption it leaves unused.
     limit: Decimal
     next_limit: Decimal
     missing: str | None
     fy: str = ""
+    next_fy: str = ""
     income: Income = Income()
+    # The gain in this year's sales that the totals leave out, when it is known and can't be an equity
+    # gain or a loss (`left_out_gain_apart`). None when there are none, or they could be anything.
+    left_out: Decimal | None = None
 
     def rebate_lost(self, moved: Sequence[_Held], *, this_year: bool) -> Decimal | None:
-        """More tax on the person's other income, as these gains join total income. The same income is taken for both years."""
-        if self.income.kind != "amount" or self.income.amount is None:
+        """More tax on the person's other income of that year, as these gains join total income."""
+        said = self.income if this_year else self.income.next_year()
+        if said.kind != "amount" or said.amount is None:
             return None
-        before = sum(self.raw.values(), ZERO) if this_year else ZERO
+        before = sum(self.raw.values(), ZERO) + (self.left_out or ZERO) if this_year else ZERO
         after = before + sum((amount for h in moved for amount in h.raw.values()), ZERO)
-        return rebate_lost_to_gains(self.income.amount, before, after, self.fy)
+        return rebate_lost_to_gains(said.amount, before, after, self.fy if this_year else self.next_fy)
+
+    def left_out_changes_nothing(self, moving: Sequence[_Held]) -> bool:
+        """Whether this year's tax of selling any of `moving` is the same whatever the sales left out are.
+
+        By `_set_off`: a gain outside s.112A takes none of the free limit, and meets an equity gain
+        only through a loss, which goes against the lowest-taxed gain first. So the gain must be known,
+        and no loss may be among this year's results or these funds. With an income given, the gain
+        also counts towards the rebate line, where its class would decide the tax: then only while
+        everything together stays under the line.
+        """
+        if self.left_out is None:
+            return False
+        results = [*self.raw.values(), *(amount for h in moving for amount in h.raw.values())]
+        if any(amount < ZERO for amount in results):
+            return False
+        if self.income.kind == "amount" and self.income.amount is not None:
+            return self.income.amount + self.left_out + sum(results, ZERO) <= REBATE_INCOME_LIMIT
+        return True
+
+
+def _limit(ledger: Ledger, pan: str, fy: str, said: Income, gains_besides: Decimal) -> Decimal:
+    """The s.112A limit, and the basic exemption that an income the person gave leaves unused.
+
+    `gains_besides` are the year's other gains, which use the basic exemption before an equity gain does.
+    Not for a person who said they weren't resident that year.
+    """
+    limit = equity_ltcg_exemption(fy)
+    if said.kind != "amount" or said.amount is None or ledger.tax_residency.get((pan, fy)) is False:
+        return limit
+    return limit + unused_basic_exemption(said.amount + gains_besides, fy)
 
 
 def _gains_of_trial_sales(
@@ -407,15 +453,21 @@ def _gains_of_trial_sales(
             mine.gain += sum((r.gain for r in rows), ZERO)
             for group, amount in _raw_groups(rows).items():
                 mine.raw[group] = mine.raw.get(group, ZERO) + amount
-        missing = (
-            None
-            if report.totals_complete
-            else f"{report.excluded_sales_count} of this year's sales have no cost or date on record, "
-            "so the tax-free room left this year isn't known."
-        )
+        missing = left_out = None
+        if not report.totals_complete:
+            left_out = left_out_gain_apart(report.incomplete_rows)
+            by_hand = all(r.left_by_hand for r in report.incomplete_rows if NPS_TAX_UNSUPPORTED not in r.reasons)
+            missing = f"{report.excluded_sales_count} of this year's sales " + (
+                "are left for you to work out, and with them a loss or the rebate line could change this tax."
+                if by_hand
+                else "have no cost or date on record, so the tax-free room left this year isn't known."
+            )
+        raw = dict(_raw_groups(own))
+        said = incomes.get(pan, Income())
+        besides = sum((amount for (bucket, _rate), amount in raw.items() if bucket != "112A" and amount > ZERO), ZERO)
         before[pan] = _YearBefore(
-            dict(_raw_groups(own)), report.ltcg_112a_exemption_limit, equity_ltcg_exemption(next_fy), missing,
-            fy, incomes.get(pan, Income()),
+            raw, _limit(ledger, pan, fy, said, besides + (left_out or ZERO)), _limit(ledger, pan, next_fy, said.next_year(), ZERO),
+            missing, fy, next_fy, said, left_out,
         )
     return before
 
@@ -470,29 +522,45 @@ def split_over_two_years(moving: Sequence[_Held], year: _YearBefore) -> _Split:
     def next_year(chosen: Sequence[_Held]) -> Decimal:
         return _set_off_of(year.next_limit, *(h.raw for h in chosen))[0] + (year.rebate_lost(chosen, this_year=False) or ZERO)
 
+    def value(chosen: Sequence[_Held]) -> Decimal:
+        return sum((h.free_value for h in chosen), ZERO)
+
+    def without_tax(chosen: Sequence[_Held], tax: Callable[[Sequence[_Held]], Decimal]) -> list[_Held]:
+        kept: list[_Held] = []
+        for h in sorted(chosen, key=lambda h: (-h.free_value, h.instrument_id)):
+            if tax([*kept, h]) <= ZERO:
+                kept.append(h)
+        return kept
+
     order = sorted(moving, key=lambda h: (-h.gain, h.instrument_id))
+    small = len(order) <= _EVERY_SPLIT_UP_TO
+    # While this year's tax isn't known, what next year taxes at nil waits for it: the most money that can.
+    waits: list[_Held] = []
+    if year.missing is not None:
+        waits = without_tax(order, next_year)
+        for mask in range(1 << len(order)) if small else ():
+            tried = [h for n, h in enumerate(order) if mask >> n & 1]
+            if value(tried) > value(waits) and next_year(tried) <= ZERO:
+                waits = tried
+    open_ = [h for h in order if h not in waits]
     best: tuple[Decimal, Decimal, Decimal, int] | None = None
     now: list[_Held] = []
-    if len(order) <= _EVERY_SPLIT_UP_TO:
-        for mask in range(1 << len(order)):
-            first = [h for n, h in enumerate(order) if mask >> n & 1]
-            rest = [h for n, h in enumerate(order) if not mask >> n & 1]
+    if small:
+        for mask in range(1 << len(open_)):
+            first = [h for n, h in enumerate(open_) if mask >> n & 1]
+            rest = [*waits, *(h for n, h in enumerate(open_) if not mask >> n & 1)]
             tax, used = this_year(first)
-            found = (tax + next_year(rest), used, -sum((h.free_value for h in first), ZERO), mask)
+            found = (tax + next_year(rest), used, -value(first), mask)
             if best is None or found < best:
                 best, now = found, first
     else:
-        for h in order:
+        for h in open_:
             if this_year([*now, h]) <= this_year(now):
                 now.append(h)
     later = [h for h in order if h not in now]
 
     def free_of_tax(chosen: list[_Held], tax: Callable[[Sequence[_Held]], Decimal]) -> Decimal:
-        kept: list[_Held] = []
-        for h in sorted(chosen, key=lambda h: (-h.free_value, h.instrument_id)):
-            if tax([*kept, h]) <= ZERO:
-                kept.append(h)
-        return sum((h.free_value for h in kept), ZERO)
+        return value(without_tax(chosen, tax))
 
     at_once = this_year(order)
     return _Split(
@@ -625,6 +693,9 @@ def _fund_moves(
             )
         )
 
+    for person, found in moving.items():
+        if before[person].missing is not None and before[person].left_out_changes_nothing(found):
+            before[person] = replace(before[person], missing=None)
     splits = {person: split_over_two_years(found, before[person]) for person, found in moving.items()}
     for person, split in splits.items():
         for h in split.this_year:
@@ -699,8 +770,10 @@ def _fund_moves(
             chosen = split.this_year if when == "this_year" else split.next_year
             if not chosen:
                 continue
-            why = before[person].missing if when == "this_year" else None
+            year = before[person]
+            why = year.missing if when == "this_year" else None
             rebate = split.rebate_this if when == "this_year" else split.rebate_next
+            waited = when == "next_year" and year.missing is not None and split.tax_next <= ZERO
             people.append(
                 StepPerson(
                     pan=person,
@@ -710,8 +783,9 @@ def _fund_moves(
                     tax=None if why else (split.tax_this if when == "this_year" else split.tax_next) - (rebate or ZERO),
                     missing=why,
                     loss_used=to_paisa(split.loss_used) if when == "this_year" and not why else ZERO,
-                    income=before[person].income.kind,
+                    income=year.income.kind if when == "this_year" else year.income.next_year().kind,
                     rebate_tax=rebate,
+                    note=NEXT_YEAR_NOTE if waited else None,
                 )
             )
         if people:
@@ -770,7 +844,8 @@ def _fund_moves(
         not_known=not_known,
         line_unchecked=tuple(
             p for p, s in known_split.items()
-            if before[p].income.kind == "unknown" and any(h.gain > ZERO for h in (*s.this_year, *s.next_year))
+            if before[p].income.kind == "unknown" and any(h.gain > ZERO for h in s.this_year)
+            or before[p].income.next_year().kind == "unknown" and any(h.gain > ZERO for h in s.next_year)
         ),
         incomes=tuple((p, before[p].income) for p in in_view if p in before),
         rebate_line=REBATE_INCOME_LIMIT,

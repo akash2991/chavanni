@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation
 
 from chavanni.core.bank.schema import ensure_bank_schema, get_meta, has_table, now_text, set_meta
@@ -111,40 +111,63 @@ class Income:
     """A person's income of the year besides capital gains, as far as they said.
 
     `above`: well over the rebate line, so no rebate is at stake. `amount`: this many rupees.
+    `next_amount`: rupees from the next 1 April. None: the same as this year.
     """
 
     kind: str = "unknown"
     amount: Decimal | None = None
+    next_amount: Decimal | None = None
+
+    def next_year(self) -> Income:
+        """What holds from the next 1 April."""
+        return Income(self.kind, self.amount) if self.next_amount is None else Income("amount", self.next_amount)
 
 
-def checked_income(kind: str, amount: object) -> Income:
-    if kind not in INCOME_KINDS:
-        raise FundChoiceError("Income is not known, above the line, or an amount.")
-    if kind != "amount":
-        return Income(kind)
+def _rupees(amount: object) -> Decimal:
     try:
         rupees = Decimal(str(amount).replace(",", "").strip())
     except InvalidOperation as exc:
         raise FundChoiceError("Type the income as a number of rupees.") from exc
     if not rupees.is_finite() or rupees < 0 or rupees > _INCOME_MAX:
         raise FundChoiceError("Type the income as a number of rupees.")
-    return Income("amount", rupees.quantize(Decimal(1)))
+    return rupees.quantize(Decimal(1))
+
+
+def checked_income(kind: str, amount: object, next_amount: object = None) -> Income:
+    """`next_amount` empty or None: the same from the next 1 April as this year."""
+    if kind not in INCOME_KINDS:
+        raise FundChoiceError("Income is not known, above the line, or an amount.")
+    later = None if next_amount is None or not str(next_amount).strip() else _rupees(next_amount)
+    return Income(kind, _rupees(amount) if kind == "amount" else None, later)
 
 
 def load_incomes(conn: sqlite3.Connection) -> dict[str, Income]:
     """By the person's opaque id."""
     if not has_table(conn, "bank_fund_incomes"):
         return {}
-    return {
+    found = {
         str(r[0]): Income(str(r[1]), None if r[2] is None else Decimal(r[2]))
         for r in conn.execute("SELECT person, kind, amount FROM bank_fund_incomes ORDER BY person")
     }
+    # A database last opened by an earlier version has no table for next year yet.
+    if has_table(conn, "bank_fund_next_incomes"):
+        for person, amount in conn.execute("SELECT person, amount FROM bank_fund_next_incomes ORDER BY person"):
+            found[str(person)] = replace(found.get(str(person), Income()), next_amount=Decimal(amount))
+    return dict(sorted(found.items()))
 
 
 def set_income(conn: sqlite3.Connection, person: str, said: Income) -> None:
     """`said` as `checked_income` returned it. Not known keeps no entry."""
     ensure_bank_schema(conn)
     with write_tx(conn):
+        if said.next_amount is None:
+            conn.execute("DELETE FROM bank_fund_next_incomes WHERE person = ?", (person,))
+        else:
+            conn.execute(
+                "INSERT INTO bank_fund_next_incomes (person, amount, updated_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(person) DO UPDATE SET amount = excluded.amount, updated_at = excluded.updated_at",
+                (person, str(said.next_amount), now_text()),
+            )
         if said.kind == "unknown":
             conn.execute("DELETE FROM bank_fund_incomes WHERE person = ?", (person,))
             return

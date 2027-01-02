@@ -124,6 +124,7 @@ class StepPersonDto(BaseModel):
     rebate_tax: str | None = Field(
         description="More income tax because these gains take total income over the rebate line. None unless an amount was given."
     )
+    note: str | None = Field(description="Why the sales are in this year, where that needs saying.")
     funds: list[StepFundDto]
 
 
@@ -143,6 +144,7 @@ class IncomeDto(BaseModel):
     label: str
     kind: Literal["unknown", "above", "amount"]
     amount: str | None
+    next_amount: str | None = Field(description="Rupees a year from the next 1 April. None: the same as this year.")
 
 
 class LossKeptDto(BaseModel):
@@ -184,6 +186,10 @@ def _pct(value: Decimal | None) -> str | None:
     return None if value is None else f"{value:.1f}"
 
 
+def _rupees(value: Decimal | None) -> str | None:
+    return None if value is None else f"{value:.0f}"
+
+
 def _response(ledger: Ledger, report: MovesReport, choices: dict[str, FundChoice]) -> FundMovesResponse:
     def who(pan: str) -> dict[str, str]:
         info = ledger.pans[pan]
@@ -222,7 +228,7 @@ def _response(ledger: Ledger, report: MovesReport, choices: dict[str, FundChoice
         return StepPersonDto(
             **who(p.pan), value=_s(p.value) or "0.00", gain=_s(p.gain), tax=_s(p.tax), missing=p.missing,
             loss_used=_s(p.loss_used) if p.loss_used else None,
-            income=p.income, rebate_tax=_s(p.rebate_tax),  # type: ignore[arg-type]
+            income=p.income, rebate_tax=_s(p.rebate_tax), note=p.note,  # type: ignore[arg-type]
             funds=[
                 StepFundDto(
                     instrument_id=f.instrument_id, name=redact_text(f.name),
@@ -242,7 +248,7 @@ def _response(ledger: Ledger, report: MovesReport, choices: dict[str, FundChoice
         not_known=[PersonNoteDto(**who(pan), why=why) for pan, why in report.not_known],
         line_unchecked=[PersonNoteDto(**who(pan), why="Income besides these gains isn't known.") for pan in report.line_unchecked],
         incomes=[
-            IncomeDto(**who(pan), kind=said.kind, amount=None if said.amount is None else f"{said.amount:.0f}")  # type: ignore[arg-type]
+            IncomeDto(**who(pan), kind=said.kind, amount=_rupees(said.amount), next_amount=_rupees(said.next_amount))  # type: ignore[arg-type]
             for pan, said in sorted(report.incomes, key=lambda found: order[found[0]])
         ],
         rebate_line=f"{report.rebate_line:.0f}",
@@ -345,16 +351,19 @@ class IncomeBody(BaseModel):
         description="`above`: well over the rebate line. `amount`: `amount` rupees. `unknown` forgets what was said."
     )
     amount: str | None = Field(default=None, max_length=20)
+    next_amount: str | None = Field(
+        default=None, max_length=20, description="Rupees a year from the next 1 April. None or empty: the same as this year."
+    )
 
 
 @router.put("/api/fund-moves/income/{pan_id}", response_model=IncomeBody, tags=["portfolio"])
 def put_fund_moves_income(pan_id: str, body: IncomeBody, request: Request, conn: DbDep) -> IncomeBody:
-    """A person's income of the year besides these gains, to see whether a tax-free gain costs them the rebate."""
+    """A person's income besides these gains, this year and from 1 April, to see whether a tax-free gain costs them the rebate."""
     require_full_session(request, conn, get_config(request))
     _scope_pan(conn, pan_id, required=True)
     try:
-        said = checked_income(body.kind, body.amount)
+        said = checked_income(body.kind, body.amount, body.next_amount)
     except FundChoiceError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     set_income(conn, pan_id, said)
-    return IncomeBody(kind=said.kind, amount=None if said.amount is None else f"{said.amount:.0f}")  # type: ignore[arg-type]
+    return IncomeBody(kind=said.kind, amount=_rupees(said.amount), next_amount=_rupees(said.next_amount))  # type: ignore[arg-type]
