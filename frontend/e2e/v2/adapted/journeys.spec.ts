@@ -13,7 +13,7 @@ import {
   taxEstimate,
   taxGain,
 } from "../../testData";
-import { choose, expectFigures, openAddForm, openFiles, optionNames, rowOpener } from "../uiChecks";
+import { choose, expectFigures, openAddForm, openFiles, optionNames, rowOpener, showHoldings } from "../uiChecks";
 import { openPage } from "../menu";
 
 async function disableBackgroundPrefetch(page: Page): Promise<void> {
@@ -619,7 +619,7 @@ test("loads pages and ECharts only when needed", async ({ page, appServer }) => 
   });
 
   await page.goto(`${appServer.url}/#reconcile?view=units`);
-  await expect(page.getByRole("tab", { name: /^Units/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("navigation", { name: "Parts of Reconcile" }).getByRole("button", { name: /^Units/ })).toHaveAttribute("aria-current", "true");
   expect(requested.some((path) => path.includes("/ReconcileV2-"))).toBe(true);
   expect(requested.some((path) => path.includes("/SummaryV2-"))).toBe(false);
   expect(requested.some((path) => path.includes("/echarts-"))).toBe(false);
@@ -639,7 +639,7 @@ test("loads every page from the navigation", async ({ page, appServer }) => {
   await page.goto(appServer.url);
   await expect(page.getByRole("region", { name: "Returns" })).toBeVisible();
   const pages: Array<[string, string]> = [
-    ["Holdings", "Positions ("],
+    ["Holdings", "Open lots ("],
     ["Quality", "Quality"],
     ["Inbox", "Inbox"],
     ["Import & export", "Add by hand"],
@@ -647,7 +647,7 @@ test("loads every page from the navigation", async ({ page, appServer }) => {
     ["Reconcile", "Bank and investments"],
     ["Look-through", "Look-through"],
     ["Settings", "Family & PANs"],
-    ["Summary", "Money put in"],
+    ["Summary", "Net worth over time"],
   ];
   for (const [button, text] of pages) {
     await openPage(page, button);
@@ -673,7 +673,7 @@ test("shows a reload message when a page chunk cannot be loaded", async ({
 
   await page.unroute("**/assets/*.js");
   await alert.getByRole("button", { name: "Reload page" }).click();
-  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+  await showHoldings(page);
 });
 
 test("saves, edits and deletes a share merger from either company's page", async ({

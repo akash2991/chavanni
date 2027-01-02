@@ -11,7 +11,7 @@ import {
   type AppServer,
 } from "../fixtures";
 import { ONE_PAN } from "../../testData";
-import { choose, expectFigures } from "../uiChecks";
+import { choose, expectFigures, positionsTab } from "../uiChecks";
 import { openPage } from "../menu";
 
 /** IST calendar date this many days ago; dates are worked out so no year label is written here. */
@@ -281,7 +281,7 @@ test("events without traded units show a dash everywhere and edit without unit f
   await form.getByRole("button", { name: "Cancel" }).click();
 
   // The holding panel follows the same rule in its table and its own edit form.
-  await page.getByRole("tab", { name: /^Positions/ }).click();
+  await positionsTab(page).click();
   for (const ev of nonUnit) {
     await page.getByRole("row").filter({ hasText: ev.name }).first().click();
     const panel = page.getByRole("complementary", { name: ev.name });

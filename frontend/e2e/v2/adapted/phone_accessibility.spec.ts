@@ -7,15 +7,7 @@ import {
   test,
   type AppServer,
 } from "../fixtures";
-import {
-  addAxeFailures,
-  addOverflowFailures,
-  choose,
-  closeThemePicker,
-  openThemePicker,
-  optionNames,
-  stylesSettled,
-} from "../uiChecks";
+import { addAxeFailures, addOverflowFailures, choose, closeThemePicker, openThemePicker, optionNames, stylesSettled, positionsTab } from "../uiChecks";
 import { openPage } from "../menu";
 
 let defaultServer: AppServer;
@@ -67,7 +59,7 @@ async function waitLoaded(page: Page, path: string): Promise<void> {
     // The first page each test opens: several tabs may start on a cold server at once.
     await expect(page.locator("main h1").first()).toBeVisible({ timeout: 30_000 });
   } else if (path === "/holdings") {
-    await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+    await expect(positionsTab(page)).toBeVisible();
   } else if (path === "/health") {
     await expect(page.getByRole("heading", { name: "Quality" }).first()).toBeVisible();
   } else if (path === "/overlap") {
@@ -110,6 +102,10 @@ async function prepareTax(page: Page, preferPerson?: string): Promise<void> {
 interface TabDef {
   label: string;
   button?: RegExp;
+  /** Checked with the first one where only the start of each page is. */
+  base?: boolean;
+  /** A part in the strip under the page's figures, which a page with nothing to show leaves out. */
+  part?: RegExp;
 }
 
 interface GroupDef {
@@ -124,21 +120,41 @@ function groups(server: AppServer, taxPerson?: string): Array<GroupDef & { base:
   const taxPrep = (page: Page) => prepareTax(page, taxPerson);
   const base = server.url;
   return [
-    { base, path: "/overview", tabId: "overview", label: "Summary", tabs: [{ label: "Summary" }] },
+    {
+      base,
+      path: "/overview",
+      tabId: "overview",
+      label: "Summary",
+      tabs: [{ label: "Summary" }, { label: "money in and out", part: /^Money in and out/ }, { label: "more", part: /^More/ }, { label: "what you own", part: /^What you own/ }],
+    },
     {
       base,
       path: "/holdings",
       tabId: "holdings",
       label: "Holdings",
       tabs: [
-        { label: "positions", button: /^Positions \(/ },
+        // What opens first: the holdings, or with a long list the figures of each type.
+        { label: "first part" },
+        { label: "positions", button: /^(Positions|All holdings) \(/, base: true },
         { label: "open lots", button: /^Open lots \(/ },
         { label: "ledger events", button: /^Ledger events \(/ },
       ],
     },
     { base, path: "/todo", tabId: "todo", label: "To do", tabs: [{ label: "To do" }] },
     { base, path: "/health", tabId: "health", label: "Quality", tabs: [{ label: "Quality" }] },
-    { base, path: "/overlap", tabId: "overlap", label: "Look-through", tabs: [{ label: "Look-through" }] },
+    {
+      base,
+      path: "/overlap",
+      tabId: "overlap",
+      label: "Look-through",
+      tabs: [
+        { label: "Look-through" },
+        { label: "sectors", part: /^Sectors and size/ },
+        { label: "funds", part: /^Funds/ },
+        { label: "not covered", part: /^Not covered/ },
+        { label: "companies", part: /^Companies/ },
+      ],
+    },
     {
       base,
       path: "/inbox",
@@ -162,7 +178,7 @@ function groups(server: AppServer, taxPerson?: string): Array<GroupDef & { base:
         { label: "files", button: /^Files$/ },
       ],
     },
-    { base, path: "/reconcile", tabId: "reconcile", label: "Reconcile", tabs: [{ label: "bank", button: /^Bank and investments/ }, { label: "units", button: /^Units/ }] },
+    { base, path: "/reconcile", tabId: "reconcile", label: "Reconcile", tabs: [{ label: "bank" }, { label: "units", button: /^Units/ }] },
     {
       base,
       path: "/tax",
@@ -192,21 +208,35 @@ function groups(server: AppServer, taxPerson?: string): Array<GroupDef & { base:
   ];
 }
 
+/** A tab of a page, or a part in the strip under its figures. */
+const partButton = (page: Page, name: RegExp) =>
+  page.getByRole("tab", { name }).or(page.getByTestId("section-strip").getByRole("button", { name })).first();
+
+/** Opens the tab or part. False for a part the page has left out, which only a page without `full` data may. */
+async function openTab(page: Page, tab: TabDef, full = false): Promise<boolean> {
+  const name = tab.button ?? tab.part;
+  if (!name) return true;
+  const button = partButton(page, name);
+  // The strip comes with the page's figures, a moment after its heading.
+  if (tab.part && !full && !(await button.waitFor({ timeout: 2_000 }).then(() => true, () => false))) return false;
+  await clickFast(button);
+  await page.waitForTimeout(30);
+  return true;
+}
+
 async function visitGroup(
   page: Page,
   group: GroupDef & { base?: string },
   onTab: (label: string) => Promise<void>,
-  onlyBase = false
+  onlyBase = false,
+  full = false
 ): Promise<void> {
   await navigateTo(page, group.tabId);
   await waitLoaded(page, group.path);
   if (group.prepare) await group.prepare(page);
-  const tabs = onlyBase ? group.tabs.slice(0, 1) : group.tabs;
+  const tabs = onlyBase ? group.tabs.filter((tab, i) => i === 0 || tab.base) : group.tabs;
   for (const tab of tabs) {
-    if (tab.button) {
-      await clickFast(page.getByRole("tab", { name: tab.button }).first());
-      await page.waitForTimeout(30);
-    }
+    if (!(await openTab(page, tab, full))) continue;
     await onTab(`${group.label} ${tab.label}`);
   }
 }
@@ -258,7 +288,7 @@ test("no page or tab scrolls sideways at 360, 390, 768 or 1280 px", async ({ pag
       for (const group of groups(defaultServer)) {
         await visitGroup(p, group, async (label) => {
           await addOverflowFailures(p, `${label} @${viewport.width}`, failures);
-        });
+        }, false, true);
       }
     })
   );
@@ -369,10 +399,7 @@ test("axe: every page and tab in light and dark has no serious or critical findi
     for (const theme of ["light", "dark"] as const) {
       await ensureTheme(page, theme);
       for (const tab of group.tabs) {
-        if (tab.button) {
-          await clickFast(page.getByRole("tab", { name: tab.button }).first());
-          await page.waitForTimeout(30);
-        }
+        if (!(await openTab(page, tab, true))) continue;
         await addAxeFailures(page, `${group.label} ${tab.label} @390 ${theme}`, failures);
       }
     }
