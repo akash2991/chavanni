@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Rupees } from "../bank/bankShared";
 import { EmptyState } from "../../../components/common/EmptyState";
 import { FilesLink } from "../FilesLink";
@@ -107,6 +107,14 @@ export const BankMatches: React.FC<{
   const [provider, setProvider] = useState("");
   const [person, setPerson] = useState("");
   const [refreshToken, setRefreshToken] = useState(0);
+  // Choosing a person replaces the cards with that person's list, so the focus goes to its title.
+  const openTitle = useRef<HTMLHeadingElement>(null);
+  const toTitle = useRef(false);
+  useEffect(() => {
+    if (!toTitle.current || !openTitle.current) return;
+    toTitle.current = false;
+    openTitle.current.focus({ preventScroll: true });
+  }, [bankPart, person]);
   const query = { owner, fy, provider };
   const qs = new URLSearchParams({ limit: "0" });
   for (const [key, value] of Object.entries(query)) if (value) qs.set(key, value);
@@ -214,7 +222,9 @@ export const BankMatches: React.FC<{
                   onChoose={() => {
                     const leaving = p.owner_id === chosen?.owner_id;
                     setPerson(leaving ? "" : p.owner_id);
-                    if (!leaving) setBankPart("look");
+                    if (leaving) return;
+                    toTitle.current = true;
+                    setBankPart("look");
                   }}
                 />
               </li>
@@ -225,7 +235,7 @@ export const BankMatches: React.FC<{
       {part === "look" && (
       <section className="min-w-0 space-y-2">
         <div className="flex flex-wrap items-center gap-x-3">
-          <h2 className={chosen ? "text-lg font-semibold tracking-tight" : "sr-only"}>
+          <h2 ref={openTitle} tabIndex={-1} className={chosen ? "text-lg font-semibold tracking-tight" : "sr-only"}>
             To look at{chosen && ` · ${chosen.owner_label}`}
           </h2>
           {chosen && (
